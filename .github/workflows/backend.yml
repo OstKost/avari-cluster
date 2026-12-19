@@ -32,8 +32,8 @@ jobs:
         run: |
           git fetch --depth=1 origin "$BASE_SHA"
           baseline=$(mktemp -d)
-          git archive "$BASE_SHA" backend/api | tar -x -C "$baseline"
-          sh scripts/check-compatibility.sh "$baseline/backend/api"
+          git archive "$BASE_SHA" api | tar -x -C "$baseline"
+          sh scripts/check-compatibility.sh "$baseline/api"
       - name: Check Node imports
         run: sh scripts/check-boundaries.sh
       - name: Test, including OpenAPI contract

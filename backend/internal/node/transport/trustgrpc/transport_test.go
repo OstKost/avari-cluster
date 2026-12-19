@@ -291,19 +291,9 @@ func TestSignedCommandDeliveryToAuthenticatedOwner(t *testing.T) {
 	ca := newCA(t)
 	serverCert := ca.certificate(t, "node-a", true)
 	clientCert := ca.certificate(t, "node-b", false)
-	server, err := trustgrpc.NewServer(&tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: ca.pool, Certificates: []tls.Certificate{serverCert}}, regA, storeA, emptySource{}, membership{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	go server.Serve(listener)
-	defer server.Stop()
+	address := startNodeA(t, ctx, dir, root, ca.cert.Raw, serverCert)
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: ca.pool, Certificates: []tls.Certificate{clientCert}}
-	client, err := trustgrpc.NewClient(listener.Addr().String(), cfg, "node-a", membership{})
+	client, err := trustgrpc.NewClient(address, cfg, "node-a", membership{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +310,7 @@ func TestSignedCommandDeliveryToAuthenticatedOwner(t *testing.T) {
 	if _, err := client.ListPending(ctx, "node-c", 0, 10); err == nil {
 		t.Fatal("different owner accepted")
 	}
-	wrongPeer, err := trustgrpc.NewClient(listener.Addr().String(), cfg, "node-b", membership{})
+	wrongPeer, err := trustgrpc.NewClient(address, cfg, "node-b", membership{})
 	if err != nil {
 		t.Fatal(err)
 	}

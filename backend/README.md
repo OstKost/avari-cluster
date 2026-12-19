@@ -42,3 +42,5 @@ RuntimePort v1 для Ensure и Observe проверяется командой 
 | POST /runtime/v1/observe | JSON с profile_id | 200 и JSON профиля или null при отсутствии |
 
 Лимит тела запроса — 16 КиБ. При потере ответа или ошибке следует проверить состояние через Observe. Операции с экспортируемыми секретами относятся к локальному Vault на Owner по OQ-11B и будут проверяться в E04.
+
+Для E01-S02 выполните из backend `go test -race ./internal/node/transport/trustgrpc -run TestSignedCommandDeliveryToAuthenticatedOwner`. Тест поднимает gRPC-сервер Node A в дочернем процессе с отдельным соединением к базе A. В основном процессе Owner B получает команду по mTLS и применяет её через FakeGate. Проверяющий клиент читает подписанный результат Owner по сети и сверяет состояния Applying и Applied в базе A. Сертификаты и команды синтетические.
