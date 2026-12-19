@@ -1,0 +1,213 @@
+openapi: 3.0.3
+info:
+  title: Avari Cluster Node API
+  version: 0.1.0-draft
+  description: >-
+    Предварительный контракт первого вертикального среза. Команды содержат
+    подписанный конверт и проверяются при приёме и на Owner. Формат конверта,
+    полномочия для чтения и конфигурация TLS определяются Security ADR.
+paths:
+  /api/v1/profiles:
+    post:
+      operationId: createProfile
+      summary: Принять команду создания профиля
+      description: >-
+        Ответ 202 означает локальный приём команды. Operation ID должен оставаться
+        неизменным при повторе. JSON-поля имеют точные имена и не могут повторяться.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProfile'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/profiles/{id}:
+    delete:
+      operationId: revokeProfile
+      summary: Принять команду отзыва профиля
+      description: >-
+        Принятый запрос отзыва может оставаться в ожидании Owner и runtime.
+        JSON-поля имеют точные имена и не могут повторяться.
+      parameters:
+        - $ref: '#/components/parameters/ProfileId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeProfile'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/operations/{id}:
+    get:
+      operationId: getOperation
+      summary: Получить статус операции
+      description: >-
+        Требует независимой авторизации чтения для конкретной операции. Механизм
+        аутентификации будет определён в Security ADR.
+      parameters:
+        - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Текущее локально известное состояние операции
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/Unavailable'
+components:
+  parameters:
+    ProfileId:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+    OperationId:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+  schemas:
+    Identifier:
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: '^[A-Za-z0-9_-]+$'
+    Envelope:
+      type: string
+      format: byte
+      description: >-
+        Base64-кодированный подписанный конверт размером до 65536 байт после
+        декодирования. Формат конверта будет определён в Security ADR.
+    CreateProfile:
+      type: object
+      additionalProperties: false
+      required: [operation_id, profile_id, owner_id, protocol, envelope]
+      properties:
+        operation_id:
+          $ref: '#/components/schemas/Identifier'
+        profile_id:
+          $ref: '#/components/schemas/Identifier'
+        owner_id:
+          $ref: '#/components/schemas/Identifier'
+        protocol:
+          type: string
+          minLength: 1
+        envelope:
+          $ref: '#/components/schemas/Envelope'
+    RevokeProfile:
+      type: object
+      additionalProperties: false
+      required: [operation_id, owner_id, expected_version, envelope]
+      properties:
+        operation_id:
+          $ref: '#/components/schemas/Identifier'
+        owner_id:
+          $ref: '#/components/schemas/Identifier'
+        expected_version:
+          type: integer
+          minimum: 1
+          maximum: 18446744073709551615
+        envelope:
+          $ref: '#/components/schemas/Envelope'
+    Accepted:
+      type: object
+      required: [operation_id]
+      properties:
+        operation_id:
+          $ref: '#/components/schemas/Identifier'
+    Operation:
+      type: object
+      required: [operation_id, status]
+      properties:
+        operation_id:
+          $ref: '#/components/schemas/Identifier'
+        status:
+          type: string
+          enum: [AcceptedLocally, Applying, Applied, Conflict]
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+  responses:
+    Accepted:
+      description: Команда принята на данном Node
+      headers:
+        Location:
+          description: Путь для просмотра статуса операции
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Accepted'
+    Invalid:
+      description: Некорректный запрос или превышен лимит тела 96 KiB
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Отказано в доступе
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Operation ID уже связан с другой командой или конвертом
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    UnsupportedMedia:
+      description: Требуется application/json
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Операция не найдена
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unavailable:
+      description: Операция временно недоступна
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

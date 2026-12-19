@@ -1,0 +1,192 @@
+package trust
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/OstKost/avari-cluster/backend/internal/node/commands"
+	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
+	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
+)
+
+func TestSignedRegistryLifecycleAndRestart(t *testing.T) {
+	ctx := context.Background()
+	rootPub, rootPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subjectPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1700000000, 0)
+	grant := sign(t, rootPriv, "avari-grant-v1", []any{"avari-grant-v1", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 60})
+	issue := sign(t, rootPriv, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(1), "issue", grant})
+	revoke := sign(t, rootPriv, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(2), "revoke", grant})
+	path := filepath.Join(t.TempDir(), "trust.db")
+	reg, err := OpenRegistry(path, "cluster-a", rootPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.ApplySigned(ctx, revoke); !errors.Is(err, ErrMissingGrantEvent) {
+		t.Fatalf("out of order=%v", err)
+	}
+	if err := reg.ApplySigned(ctx, issue); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.ApplySigned(ctx, issue); err != nil {
+		t.Fatal(err)
+	}
+	active, err := reg.GrantActive(ctx, "cluster-a", "grant-1", grant)
+	if err != nil || !active {
+		t.Fatalf("active=%v err=%v", active, err)
+	}
+	if err := reg.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reg, err = OpenRegistry(path, "cluster-a", rootPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reg.Close()
+	if err := reg.ApplySigned(ctx, revoke); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.ApplySigned(ctx, revoke); err != nil {
+		t.Fatal(err)
+	}
+	active, err = reg.GrantActive(ctx, "cluster-a", "grant-1", grant)
+	if err != nil || active {
+		t.Fatalf("revoked active=%v err=%v", active, err)
+	}
+	if err := reg.ApplySigned(ctx, issue); err != nil {
+		t.Fatal(err)
+	}
+	active, err = reg.GrantActive(ctx, "cluster-a", "grant-1", grant)
+	if err != nil || active {
+		t.Fatalf("old issue resurrected grant: %v %v", active, err)
+	}
+}
+
+func TestRegistryRejectsUntrustedOrMismatchedChanges(t *testing.T) {
+	ctx := context.Background()
+	rootPub, rootPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, otherPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "trust.db")
+	reg, err := OpenRegistry(path, "cluster-a", rootPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reg.Close()
+	grant := sign(t, rootPriv, "avari-grant-v1", []any{"avari-grant-v1", "cluster-a", "grant-1", []byte(subject), "node-b", "p", "create", int64(1), int64(100)})
+	bad := sign(t, otherPriv, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(1), "issue", grant})
+	if err := reg.ApplySigned(ctx, bad); err == nil {
+		t.Fatal("untrusted event accepted")
+	}
+	wrong := sign(t, rootPriv, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "other", uint64(1), "issue", grant})
+	if err := reg.ApplySigned(ctx, wrong); err == nil {
+		t.Fatal("mismatched grant accepted")
+	}
+	if active, err := reg.GrantActive(ctx, "cluster-a", "grant-1", grant); err != nil || active {
+		t.Fatalf("unknown active=%v err=%v", active, err)
+	}
+	otherPub := otherPriv.Public().(ed25519.PublicKey)
+	if reopened, err := OpenRegistry(path, "cluster-a", otherPub); err == nil {
+		reopened.Close()
+		t.Fatal("different authority accepted")
+	}
+	if reopened, err := OpenRegistry(path, "cluster-b", rootPub); err == nil {
+		reopened.Close()
+		t.Fatal("different cluster accepted")
+	}
+}
+
+func TestSignedRegistryRevocationStopsPendingOwnerDecision(t *testing.T) {
+	ctx := context.Background()
+	rootPub, rootPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subjectPub, subjectPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1700000000, 0)
+	grant := sign(t, rootPriv, "avari-grant-v1", []any{"avari-grant-v1", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 60})
+	issue := sign(t, rootPriv, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(1), "issue", grant})
+	revoke := sign(t, rootPriv, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(2), "revoke", grant})
+	command := sign(t, subjectPriv, "avari-command-v1", []any{"avari-command-v1", "cluster-a", "grant-1", "op", "p", "node-b", "awg", uint64(0), "create"})
+	envelope, err := json.Marshal([]string{grant, command})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	trustPath := filepath.Join(dir, "trust.db")
+	nodePath := filepath.Join(dir, "node.db")
+	reg, err := OpenRegistry(trustPath, "cluster-a", rootPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.ApplySigned(ctx, issue); err != nil {
+		t.Fatal(err)
+	}
+	verifier, err := New("cluster-a", rootPub, reg, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := storage.Open(nodePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	service, err := commands.New("node-b", store, verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := profiles.Command{OperationID: "op", ProfileID: "p", OwnerID: "node-b", Protocol: "awg", Kind: profiles.Create}
+	if _, err := service.Submit(ctx, cmd, envelope); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.ApplySigned(ctx, revoke); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reg, err = OpenRegistry(trustPath, "cluster-a", rootPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reg.Close()
+	verifier, err = New("cluster-a", rootPub, reg, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err = commands.New("node-b", store, verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Decide(ctx, "op"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("revocation ignored: %v", err)
+	}
+	op, err := store.Get(ctx, "op")
+	if err != nil || op.Status != storage.AcceptedLocally {
+		t.Fatalf("operation=%+v err=%v", op, err)
+	}
+}

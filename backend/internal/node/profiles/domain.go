@@ -1,0 +1,121 @@
+// Package profiles defines owner decisions for profile desired state.
+package profiles
+
+import (
+	"errors"
+	"fmt"
+)
+
+var (
+	ErrInvalid          = errors.New("invalid profile command")
+	ErrNotOwner         = errors.New("node is not the profile owner")
+	ErrConflict         = errors.New("profile version conflict")
+	ErrOperationIDReuse = errors.New("operation ID already used for a different command")
+	ErrEnvelopeMismatch = errors.New("operation ID is associated with a different signed envelope")
+	ErrNotFound         = errors.New("operation not found")
+)
+
+type Kind string
+
+const (
+	Create Kind = "create"
+	Revoke Kind = "revoke"
+)
+
+// Profile is desired state. Revoked does not indicate that the runtime has
+// applied a revocation. Runtime observations must be tracked separately.
+type Profile struct {
+	ID       string
+	OwnerID  string
+	Protocol string
+	Version  uint64
+	Revoked  bool
+}
+
+type Command struct {
+	OperationID     string
+	ProfileID       string
+	OwnerID         string
+	Protocol        string
+	ExpectedVersion uint64
+	Kind            Kind
+}
+
+type DecisionStatus string
+
+const (
+	DecisionAccepted DecisionStatus = "Accepted"
+	DecisionConflict DecisionStatus = "Conflict"
+)
+
+// Decision is the Owner's result for a command, before runtime confirmation.
+type Decision struct {
+	Status  DecisionStatus
+	Profile *Profile
+}
+
+// OwnerResult distinguishes an Owner decision from runtime confirmation.
+type OwnerResult struct {
+	Decision Decision
+	Applied  bool
+}
+
+// Validate checks the command's shape independently of current profile state.
+// Authorization and version checks are performed by the caller and owner.
+func (cmd Command) Validate() error {
+	if cmd.OperationID == "" || cmd.ProfileID == "" || cmd.OwnerID == "" {
+		return ErrInvalid
+	}
+	switch cmd.Kind {
+	case Create:
+		if cmd.Protocol == "" || cmd.ExpectedVersion != 0 {
+			return ErrInvalid
+		}
+	case Revoke:
+		if cmd.ExpectedVersion == 0 {
+			return ErrInvalid
+		}
+	default:
+		return ErrInvalid
+	}
+	return nil
+}
+
+// Decide computes a desired-state transition. The caller must authorize the
+// command, serialize decisions on the owner and persist the result atomically
+// with operation deduplication. No runtime operation is performed here.
+func Decide(nodeID string, current *Profile, cmd Command) (Profile, error) {
+	if nodeID == "" {
+		return Profile{}, ErrInvalid
+	}
+	if err := cmd.Validate(); err != nil {
+		return Profile{}, err
+	}
+	if nodeID != cmd.OwnerID {
+		return Profile{}, ErrNotOwner
+	}
+	if current != nil && (current.ID != cmd.ProfileID || current.OwnerID != cmd.OwnerID) {
+		return Profile{}, ErrConflict
+	}
+
+	switch cmd.Kind {
+	case Create:
+		if current != nil {
+			return Profile{}, ErrConflict
+		}
+		return Profile{ID: cmd.ProfileID, OwnerID: cmd.OwnerID, Protocol: cmd.Protocol, Version: 1}, nil
+	case Revoke:
+		if current == nil || current.Version != cmd.ExpectedVersion || current.Revoked {
+			return Profile{}, ErrConflict
+		}
+		if current.Version == ^uint64(0) {
+			return Profile{}, fmt.Errorf("%w: profile version exhausted", ErrConflict)
+		}
+		next := *current
+		next.Version++
+		next.Revoked = true
+		return next, nil
+	default:
+		return Profile{}, ErrInvalid
+	}
+}

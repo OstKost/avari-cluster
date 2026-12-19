@@ -1,0 +1,48 @@
+# Документация Avari Cluster
+
+Агент начинает с Task Contract задачи и читает документы по своему модулю. Идентификаторы FR, OQ, ADR, M и POC сохранены из v0.7.
+
+- [Направление новой архитектуры](development/architecture-direction.md) — решение пользователя о самостоятельном проектировании и влияние на v0.7.
+- [Предложение по AI PDLC](development/workflow.md) — SDD, тестирование, роли, задачи, ветки и релизы.
+- [Шаблон Task Contract](development/task-template.md) — контекст на одну задачу и форма передачи результата.
+- [План первого публичного релиза](../../avari-server-gate/docs/cluster-release/implementation-plan.md) — обязательный состав, вехи, зависимости и критерии приёмки.
+- [Backlog полноценного релиза](../../avari-server-gate/docs/cluster-release/release/README.md) — Epic, User Story по FAST и SPIDR, критерии выпуска и правила SMART/TOTE.
+- [Предлагаемый стартовый backlog](../../avari-server-gate/docs/cluster-release/bootstrap-backlog.md) — последовательность подготовки и первый сценарий.
+- [Дизайн Client](development/client-design.md) — строгий fantasy tech на основе Avari Keys.
+- [Дизайн-система v0.1](avari-v2-design-system-v0.1.md) — подробные сценарии, сетка, компоненты и приёмка. В §4 описана отдельная светлая палитра для обсуждения.
+
+## Базовая спецификация v0.7
+
+Разделы извлечены из [снимка PRD v0.7](avari-v2-prd-architecture-v0.7.md), который сохранён как историческая ссылка. Номера § относятся к снимку и совпадают с заголовками в тематических файлах. Текущие уточнения вносите в тематический документ и реестр решений, когда меняется статус решения.
+
+OQ-01–07 утверждены. OQ-10A и OQ-11B [утверждены](development/runtime-options.md). Открыты OQ-08, OQ-09 и OQ-12. OQ-13 и OQ-14 утверждены для первого публичного релиза. Статусы ADR и PoC указаны в их реестрах. Документы в `development/` содержат предложения по организации работ.
+
+| Документ | Разделы v0.7 |
+|---|---|
+| [Продукт и требования](v0.7/product.md) | §1 |
+| [Топология, компоненты и стек](v0.7/system-overview.md) | §2, §9 |
+| [VPN Data Plane](v0.7/data-plane.md) | §3 |
+| [Client, discovery и полномочия](v0.7/clients.md) | §4 |
+| [Данные и репликация](v0.7/replication.md) | §5 |
+| [API и межсервисные интерфейсы](v0.7/api.md) | §6 |
+| [Monitoring Plane](v0.7/monitoring.md) | §7 |
+| [Модель безопасности](v0.7/security.md) | §8 |
+| [Реестр ADR и открытые вопросы](v0.7/decisions.md) | §10, §12, §13, §20 |
+| [Реестр PoC](v0.7/poc.md) | §11 |
+| [Справочные документы](v0.7/references.md) | §14 |
+| [Аудит и переиспользование Gate и Keys](v0.7/existing-assets.md) | §15 |
+| [Модули и границы runtime](v0.7/module-architecture.md) | §16 |
+| [Репозитории и дерево кода](v0.7/repository-layout.md) | §17 |
+| [Исходная модель работы агентов](v0.7/agent-model.md) | §18 |
+| [Этапы реализации и миграция](v0.7/roadmap.md) | §19 |
+
+## Маршруты чтения
+
+| Зона | Начать с | Открыть по задаче |
+|---|---|---|
+| Архитектура и интеграция | [Топология](v0.7/system-overview.md), [модули](v0.7/module-architecture.md) | [Решения](v0.7/decisions.md), [API](v0.7/api.md), [репозитории](v0.7/repository-layout.md) |
+| Node | [Модули](v0.7/module-architecture.md), [репликация](v0.7/replication.md) | [API](v0.7/api.md), [security](v0.7/security.md) |
+| Gate | [Data Plane](v0.7/data-plane.md), [аудит](v0.7/existing-assets.md) | [Runtime boundary и контракт §16.1–16.4](v0.7/module-architecture.md), [PoC](v0.7/poc.md) |
+| Monitoring | [Monitoring](v0.7/monitoring.md), [API §6.3–6.4](v0.7/api.md) | [Топология](v0.7/system-overview.md), [OQ-09](v0.7/decisions.md) |
+| Client | [Client](v0.7/clients.md), [дизайн](development/client-design.md) | [API §6.1](v0.7/api.md), [security](v0.7/security.md), [OQ-08](v0.7/decisions.md) |
+| Релиз и миграция | [Roadmap](v0.7/roadmap.md), [PoC](v0.7/poc.md) | [Продукт](v0.7/product.md), [аудит](v0.7/existing-assets.md) |

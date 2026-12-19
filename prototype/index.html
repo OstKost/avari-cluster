@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Профили — Avari</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#/" aria-label="Avari — профили"><span class="brand-mark">A</span><span class="brand-name">AVARI<small>CLUSTER</small></span></a>
+      <div class="nav-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+      <nav aria-label="Основная навигация"><a href="map.html" class="nav-item" title="Карта экранов"><span class="nav-icon">◇</span><span class="nav-text">Карта экранов</span></a><a href="#/" class="nav-item active" title="Профили"><span class="nav-icon">▤</span><span class="nav-text">Профили</span></a></nav>
+      <div class="sidebar-bottom"><span class="demo-dot"></span><span class="nav-text">Демонстрационные данные</span></div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar"><button class="menu-button icon-button" id="menu" aria-label="Открыть меню" aria-expanded="false" aria-controls="sidebar">☰</button><div class="top-title">Управление кластером</div><div class="connection"><span class="live-dot"></span><span>API <span class="connection-node">· Узел A</span></span><span class="connection-sep">/</span><span class="connection-state">На связи</span></div></header>
+      <main id="app" tabindex="-1"></main>
+      <footer>AVARI CLUSTER <span>·</span> Демонстрационный прототип</footer>
+    </div>
+  </div>
+</body>
+</html>

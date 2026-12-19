@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package avari.cluster.v1;
+option go_package = "github.com/OstKost/avari-cluster/backend/gen/cluster/v1;clusterv1";
+
+// Draft contract. A page is source-local and does not prove history completeness.
+service TrustReplication {
+  rpc ListGrantEvents(ListGrantEventsRequest) returns (ListGrantEventsResponse);
+}
+
+service CommandReplication {
+  rpc ListPendingCommands(ListPendingCommandsRequest) returns (ListPendingCommandsResponse);
+  rpc GetOwnerResult(GetOwnerResultRequest) returns (GetOwnerResultResponse);
+}
+
+message ListGrantEventsRequest {
+  int64 after = 1;
+  uint32 limit = 2;
+}
+
+message GrantEvent {
+  int64 cursor = 1;
+  string signed_event = 2;
+}
+
+message ListGrantEventsResponse {
+  repeated GrantEvent events = 1;
+}
+
+message ListPendingCommandsRequest {
+  int64 after = 1;
+  uint32 limit = 2;
+}
+
+message PendingCommand {
+  int64 cursor = 1;
+  string operation_id = 2;
+  string profile_id = 3;
+  string owner_id = 4;
+  string protocol = 5;
+  uint64 expected_version = 6;
+  string kind = 7;
+  bytes signed_envelope = 8;
+}
+
+message ListPendingCommandsResponse {
+  repeated PendingCommand commands = 1;
+}
+
+message GetOwnerResultRequest {
+  string operation_id = 1;
+}
+
+message GetOwnerResultResponse {
+  string signed_result = 1;
+}

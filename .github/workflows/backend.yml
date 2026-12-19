@@ -1,0 +1,44 @@
+name: Backend
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Install pinned tools
+        run: bash scripts/install-ci-tools.sh
+      - name: Scan checkout for secrets
+        run: gitleaks dir --verbose --redact --no-banner ..
+      - name: Verify generated code
+        run: sh scripts/check-proto.sh
+      - name: Compare contracts with PR base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --depth=1 origin "$BASE_SHA"
+          baseline=$(mktemp -d)
+          git archive "$BASE_SHA" backend/api | tar -x -C "$baseline"
+          sh scripts/check-compatibility.sh "$baseline/backend/api"
+      - name: Check Node imports
+        run: sh scripts/check-boundaries.sh
+      - name: Test, including OpenAPI contract
+        run: go test -race ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Run local integration scenario
+        run: go run ./cmd/avari-lab
