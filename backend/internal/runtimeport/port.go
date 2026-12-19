@@ -1,0 +1,139 @@
+// Package runtimeport implements the local v1 Ensure and Observe contract.
+package runtimeport
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
+	"github.com/OstKost/avari-cluster/backend/internal/node/runtime"
+)
+
+const prefix = "/runtime/v1/"
+
+type mutation struct {
+	ID      string           `json:"operation_id"`
+	Profile profiles.Profile `json:"profile"`
+}
+type query struct {
+	ID string `json:"profile_id"`
+}
+
+func decode(w http.ResponseWriter, r *http.Request, target any) bool {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	d.DisallowUnknownFields()
+	if d.Decode(target) != nil || d.Decode(new(any)) != io.EOF {
+		w.WriteHeader(http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+// NewServer accepts requests only from Unix peers approved at connection time.
+func NewServer(gate runtime.Gate, allow func(*net.UnixConn) bool) *http.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+prefix+"ensure", func(w http.ResponseWriter, r *http.Request) {
+		var m mutation
+		if !decode(w, r, &m) {
+			return
+		}
+		if m.ID == "" || m.Profile.ID == "" || m.Profile.OwnerID == "" || m.Profile.Protocol == "" || m.Profile.Version == 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if err := gate.Ensure(r.Context(), m.ID, m.Profile); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST "+prefix+"observe", func(w http.ResponseWriter, r *http.Request) {
+		var q query
+		if !decode(w, r, &q) {
+			return
+		}
+		if q.ID == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		actual, err := gate.Observe(r.Context(), q.ID)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(actual)
+	})
+	type approved struct{}
+	return &http.Server{
+		ReadTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second,
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			peer, ok := c.(*net.UnixConn)
+			return context.WithValue(ctx, approved{}, ok && allow != nil && allow(peer))
+		},
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Context().Value(approved{}) != true {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			mux.ServeHTTP(w, r)
+		}),
+	}
+}
+
+type Client struct{ http *http.Client }
+
+func NewClient(path string) *Client {
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", path)
+	}}
+	return &Client{http: &http.Client{Transport: transport, Timeout: 30 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+}
+
+func (c *Client) call(ctx context.Context, method string, body any, expected int, out any) error {
+	data, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://runtime"+prefix+method, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != expected {
+		return fmt.Errorf("runtime v1 %s: %s", method, resp.Status)
+	}
+	if out == nil {
+		return nil
+	}
+	data, err = io.ReadAll(io.LimitReader(resp.Body, 16385))
+	if err != nil {
+		return err
+	}
+	if len(data) > 16384 {
+		return errors.New("runtime response exceeds limit")
+	}
+	return json.Unmarshal(data, out)
+}
+
+func (c *Client) Ensure(ctx context.Context, id string, p profiles.Profile) error {
+	return c.call(ctx, "ensure", mutation{id, p}, http.StatusNoContent, nil)
+}
+func (c *Client) Observe(ctx context.Context, id string) (*profiles.Profile, error) {
+	var actual *profiles.Profile
+	err := c.call(ctx, "observe", query{id}, http.StatusOK, &actual)
+	return actual, err
+}
