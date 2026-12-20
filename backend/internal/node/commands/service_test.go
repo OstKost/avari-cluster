@@ -276,3 +276,56 @@ func TestAuditAuthorizationDenials(t *testing.T) {
 	auth.allow = false
 	check("runtime", service.AuthorizeExecution(ctx, "op"))
 }
+
+func TestAuditReuseAndWrongOwner(t *testing.T) {
+	ctx := t.Context()
+	db, err := storage.Open(filepath.Join(t.TempDir(), "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	auth := &actorAuthorizer{actor: sha256.Sum256([]byte("actor"))}
+	service, err := commands.New("a", db, auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := profiles.Command{OperationID: "op", ProfileID: "p", OwnerID: "b", Kind: profiles.Create, Protocol: "awg"}
+	envelope := []byte("synthetic-envelope")
+	for _, first := range []bool{true, false} {
+		created, err := service.Submit(ctx, cmd, envelope)
+		if err != nil || created != first {
+			t.Fatal(created, err)
+		}
+	}
+	other := cmd
+	other.ProfileID = "other"
+	if _, err := service.Submit(ctx, other, envelope); !errors.Is(err, profiles.ErrOperationIDReuse) {
+		t.Fatal(err)
+	}
+	if _, err := service.Submit(ctx, cmd, []byte("different")); !errors.Is(err, profiles.ErrEnvelopeMismatch) {
+		t.Fatal(err)
+	}
+	if _, err := service.Decide(ctx, "op"); !errors.Is(err, profiles.ErrNotOwner) {
+		t.Fatal(err)
+	}
+	if err := service.AuthorizeExecution(ctx, "op"); !errors.Is(err, profiles.ErrNotOwner) {
+		t.Fatal(err)
+	}
+	rows, err := db.Audit(ctx, "op", 0, 10)
+	want := []string{"admission/AcceptedLocally", "admission/Reuse", "admission/Reuse", "decision/NotOwner", "runtime/NotOwner"}
+	if err != nil || len(rows) != len(want) {
+		t.Fatal(rows, err)
+	}
+	for i, event := range rows {
+		if event.Stage+"/"+event.Outcome != want[i] {
+			t.Fatalf("%d: %+v", i, event)
+		}
+	}
+	if rows[1].Profile == rows[0].Profile || rows[2].Profile != rows[0].Profile {
+		t.Fatal("wrong attempted profile")
+	}
+	saved, raw, err := db.SignedCommand(ctx, "op")
+	if err != nil || saved != cmd || string(raw) != string(envelope) {
+		t.Fatal("original command changed", err)
+	}
+}

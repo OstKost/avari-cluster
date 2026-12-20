@@ -54,9 +54,13 @@ func (s *Service) Submit(ctx context.Context, cmd profiles.Command, envelope []b
 		err = s.authorizer.Verify(ctx, cmd, envelope)
 	}
 	if err != nil {
-		return false, s.denied(ctx, cmd, "admission", fmt.Errorf("%w: %w", ErrAuthorization, err))
+		return false, s.denied(ctx, cmd, "admission", "Denied", fmt.Errorf("%w: %w", ErrAuthorization, err))
 	}
-	return s.store.AcceptVerified(ctx, cmd, envelope, actor)
+	created, err := s.store.AcceptVerified(ctx, cmd, envelope, actor)
+	if errors.Is(err, profiles.ErrOperationIDReuse) || errors.Is(err, profiles.ErrEnvelopeMismatch) {
+		return false, s.denied(ctx, cmd, "admission", "Reuse", err)
+	}
+	return created, err
 }
 
 // Decide revalidates the original envelope against current trust before the
@@ -67,10 +71,10 @@ func (s *Service) Decide(ctx context.Context, operationID string) (profiles.Deci
 		return profiles.Decision{}, err
 	}
 	if cmd.OwnerID != s.nodeID {
-		return profiles.Decision{}, profiles.ErrNotOwner
+		return profiles.Decision{}, s.denied(ctx, cmd, "decision", "NotOwner", profiles.ErrNotOwner)
 	}
 	if err := s.authorizer.Verify(ctx, cmd, envelope); err != nil {
-		return profiles.Decision{}, s.denied(ctx, cmd, "decision", fmt.Errorf("authorize owner decision: %w", err))
+		return profiles.Decision{}, s.denied(ctx, cmd, "decision", "Denied", fmt.Errorf("authorize owner decision: %w", err))
 	}
 	return s.store.Decide(ctx, s.nodeID, operationID)
 }
@@ -83,17 +87,17 @@ func (s *Service) AuthorizeExecution(ctx context.Context, operationID string) er
 		return err
 	}
 	if cmd.OwnerID != s.nodeID {
-		return profiles.ErrNotOwner
+		return s.denied(ctx, cmd, "runtime", "NotOwner", profiles.ErrNotOwner)
 	}
 	if err := s.authorizer.Verify(ctx, cmd, envelope); err != nil {
-		return s.denied(ctx, cmd, "runtime", fmt.Errorf("authorize execution: %w", err))
+		return s.denied(ctx, cmd, "runtime", "Denied", fmt.Errorf("authorize execution: %w", err))
 	}
 	return nil
 }
 
-// A rejected envelope cannot establish the identity of its sender.
-func (s *Service) denied(ctx context.Context, cmd profiles.Command, stage string, cause error) error {
-	if err := s.store.RecordDenial(ctx, cmd, stage, "Denied"); err != nil {
+// Never attribute a denied attempt to the original operation’s actor.
+func (s *Service) denied(ctx context.Context, cmd profiles.Command, stage, outcome string, cause error) error {
+	if err := s.store.RecordDenial(ctx, cmd, stage, outcome); err != nil {
 		return errors.Join(cause, fmt.Errorf("audit denial: %w", err))
 	}
 	return cause
