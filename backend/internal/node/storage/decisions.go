@@ -115,6 +115,9 @@ func (s *Store) Decide(ctx context.Context, nodeID, operationID string) (Decisio
 	if _, err := conn.ExecContext(ctx, "UPDATE operations SET status = ? WHERE operation_id = ?", operationStatus, operationID); err != nil {
 		return Decision{}, fmt.Errorf("update operation: %w", err)
 	}
+	if err := transition(ctx, conn, operationID, "decision", operationStatus); err != nil {
+		return Decision{}, err
+	}
 	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
 		return Decision{}, fmt.Errorf("commit owner decision: %w", err)
 	}
@@ -139,6 +142,13 @@ func (s *Store) RuntimeJob(ctx context.Context, operationID string) (Job, error)
 
 // ConfirmRuntime atomically records an exact observation and the operation result.
 func (s *Store) ConfirmRuntime(ctx context.Context, operationID string, observed profiles.Profile) error {
+	return s.confirm(ctx, operationID, observed, "runtime")
+}
+func (s *Store) ConfirmRecovered(ctx context.Context, operationID string, observed profiles.Profile) error {
+	return s.confirm(ctx, operationID, observed, "recovery")
+}
+func (s *Store) confirm(ctx context.Context, operationID string, observed profiles.Profile, stage string) error {
+
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return fmt.Errorf("acquire connection: %w", err)
@@ -175,6 +185,9 @@ func (s *Store) ConfirmRuntime(ctx context.Context, operationID string, observed
 	}
 	if _, err := conn.ExecContext(ctx, "UPDATE operations SET status = ? WHERE operation_id = ?", Applied, operationID); err != nil {
 		return fmt.Errorf("update operation: %w", err)
+	}
+	if err := transition(ctx, conn, operationID, stage, Applied); err != nil {
+		return err
 	}
 	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
 		return fmt.Errorf("commit runtime confirmation: %w", err)
