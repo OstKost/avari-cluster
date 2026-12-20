@@ -208,7 +208,10 @@
   border-radius: var(--radius-lg);
   background: var(--color-surface-default);
   overflow: hidden;
-  transition: background-color var(--duration-normal) var(--ease-out), border-color var(--duration-normal) var(--ease-out);
+  box-shadow:
+    -4px 0 10px -8px color-mix(in srgb, var(--zone-color) 85%, transparent),
+    -12px 0 26px -22px color-mix(in srgb, var(--zone-color) 70%, transparent);
+  transition: background-color var(--duration-normal) var(--ease-out), border-color var(--duration-normal) var(--ease-out), box-shadow var(--duration-normal) var(--ease-out);
 }
 .av-zone + .av-zone { margin-top: 12px; }
 .av-zone--critical { --zone-color: var(--color-monitoring-critical); --zone-soft: var(--color-monitoring-critical-soft); }
