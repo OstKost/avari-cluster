@@ -328,7 +328,10 @@
       var query = searchInput ? searchInput.value.trim() : '';
       var sheetInput = qs('[data-search-sheet-input]', sheet);
       if (sheetInput) sheetInput.value = query;
-      openSheet(sheet, searchForm);
+      var searchTrigger = document.activeElement && searchForm.contains(document.activeElement)
+        ? document.activeElement
+        : (searchInput || searchForm);
+      openSheet(sheet, searchTrigger);
       applySearchFilter(sheet, query);
     });
   }

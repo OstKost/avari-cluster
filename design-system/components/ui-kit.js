@@ -32,6 +32,9 @@
     var keyButtons = Array.prototype.slice.call(keyTabs.querySelectorAll('[data-key-filter]'));
     var keyCards = Array.prototype.slice.call(document.querySelectorAll('[data-key-state]'));
     var keyEmpty = document.querySelector('[data-key-empty]');
+    var keyEmptyTitle = keyEmpty ? keyEmpty.querySelector('[data-empty-title]') : null;
+    var keyEmptyText = keyEmpty ? keyEmpty.querySelector('[data-empty-text]') : null;
+    var keyReset = keyEmpty ? keyEmpty.querySelector('[data-key-reset]') : null;
     var keyIndicator = keyTabs.querySelector('.av-tabs__indicator');
 
     function moveIndicator() {
@@ -55,7 +58,7 @@
         var active = button.dataset.keyFilter === filter;
         button.setAttribute('aria-selected', String(active));
         button.tabIndex = active ? 0 : -1;
-        if (button.id) {
+        if (active && button.id) {
           var panel = document.getElementById(button.getAttribute('aria-controls'));
           if (panel) panel.setAttribute('aria-labelledby', button.id);
         }
@@ -65,7 +68,14 @@
         card.hidden = !show;
         if (show) visible += 1;
       });
-      if (keyEmpty) keyEmpty.hidden = visible !== 0;
+      if (keyEmpty) {
+        keyEmpty.hidden = visible !== 0;
+        if (visible === 0) {
+          if (keyEmptyTitle) keyEmptyTitle.textContent = filter === 'all' ? 'В этом разделе пока нет ключей' : 'По выбранному фильтру ключей нет';
+          if (keyEmptyText) keyEmptyText.textContent = filter === 'all' ? 'Создайте ключ, чтобы он появился здесь.' : 'Выберите другой фильтр или покажите все ключи.';
+          if (keyReset) keyReset.hidden = filter === 'all';
+        }
+      }
       moveIndicator();
 
       if (animate && !reduceMotion) {
@@ -100,6 +110,13 @@
       var button = event.target.closest('[data-key-filter]');
       if (button) filterKeys(button.dataset.keyFilter, true);
     });
+    if (keyReset) {
+      keyReset.addEventListener('click', function () {
+        filterKeys('all', true);
+        var allButton = keyButtons.filter(function (button) { return button.dataset.keyFilter === 'all'; })[0];
+        if (allButton) allButton.focus();
+      });
+    }
     keyTabs.addEventListener('keydown', function (event) {
       if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(event.key) === -1) return;
       var current = keyButtons.findIndex(function (button) { return button.getAttribute('aria-selected') === 'true'; });

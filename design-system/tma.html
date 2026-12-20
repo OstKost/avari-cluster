@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23023661'/%3E%3Cpath d='M9 38 19 14l6 11-5 13z' fill='%230DC6FF'/%3E%3Cpath d='M22 12 38 38h-8l-8-14z' fill='%23FFB020'/%3E%3C/svg%3E">
   <meta name="theme-color" content="#0A0C12">
   <title>Обзор — Avari Cluster · Telegram Mini App</title>
   <link rel="stylesheet" href="components/ui-kit.css">
@@ -193,7 +194,7 @@
         <div class="tma-view-head">
           <div>
             <p class="av-eyebrow" style="margin-bottom:6px;">Ключи</p>
-            <h2 id="tma-keys-title">Мои ключи</h2>
+            <h1 id="tma-keys-title">Мои ключи</h1>
             <p>Только ваши профили. Конфигурация запрашивается напрямую с узла-владельца.</p>
           </div>
           <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="create-sheet">
@@ -380,8 +381,9 @@
         </div>
 
         <div class="lk-empty" data-key-empty hidden>
-          <strong>В этом разделе пока нет ключей</strong>
-          Создайте ключ или выберите другой фильтр.
+          <strong data-empty-title>В этом разделе пока нет ключей</strong>
+          <span data-empty-text>Создайте ключ или выберите другой фильтр.</span>
+          <div><button class="av-btn av-btn--secondary av-btn--sm" type="button" data-key-reset hidden>Показать все</button></div>
         </div>
       </section>
 
@@ -390,7 +392,7 @@
         <div class="tma-view-head">
           <div>
             <p class="av-eyebrow" style="margin-bottom:6px;">Мониторинг</p>
-            <h2 id="tma-monitor-title">Доступность серверов</h2>
+            <h1 id="tma-monitor-title">Доступность серверов</h1>
             <p>Базовый статус ваших серверов и время последней проверки.</p>
           </div>
           <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-tma-monitor-refresh>
@@ -425,7 +427,7 @@
         <div class="tma-view-head">
           <div>
             <p class="av-eyebrow" style="margin-bottom:6px;">Оплата</p>
-            <h2 id="tma-pay-title">Баланс и пополнение</h2>
+            <h1 id="tma-pay-title">Баланс и пополнение</h1>
             <p>Валюта «Траффик» · списание раз в месяц.</p>
           </div>
         </div>

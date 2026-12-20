@@ -116,7 +116,7 @@
 .ad-api__status { color: var(--color-text-muted); font-size: 11px; line-height: 1.2; white-space: nowrap; }
 .ad-api__select--custom-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; opacity: 0; pointer-events: none; }
 .ad-api__trigger {
-  display: inline-flex; align-items: center; min-width: 0; max-width: 132px; padding: 0;
+  display: inline-flex; align-items: center; align-self: stretch; min-width: 44px; min-height: 44px; max-width: 132px; margin-block: -1px; padding: 0;
   border: 0; border-radius: 4px; background: transparent; color: var(--color-text-secondary);
   font-size: 12px; font-weight: 500; line-height: 1.2; text-align: left; cursor: pointer;
   transition: color var(--duration-normal) var(--ease-out);
@@ -401,7 +401,7 @@
 .ad-matrix__server { display: grid; justify-items: center; gap: 3px; min-width: 92px; }
 .ad-matrix__server small { color: var(--color-text-muted); font: 500 10px/1.35 var(--font-mono); letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
 .ad-matrix__server small.is-free { color: var(--color-status-success); }
-.ad-matrix__cell { position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; vertical-align: middle; }
+.ad-matrix__cell { position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; vertical-align: middle; }
 .ad-matrix__check { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: default; }
 .ad-matrix__ui {
   width: 24px; height: 24px; display: grid; place-items: center;
@@ -524,7 +524,8 @@
   border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md);
   background: var(--color-surface-raised);
 }
-.ad-confirm-target span { color: var(--color-text-muted); font-size: 12px; line-height: 1.4; }
+.ad-confirm-target > * { min-width: 0; }
+.ad-confirm-target span { color: var(--color-text-muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .ad-confirm-target strong { color: var(--color-text-primary); font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
 .ad-confirm-list { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
 .ad-confirm-list li {
@@ -612,7 +613,7 @@
   .ad-topbar__title { display: none; }
   .ad-api { position: relative; min-width: 44px; justify-content: center; padding: 0 8px; gap: 5px; }
   .ad-api::before { display: inline; }
-  .ad-api__select { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; opacity: 0; }
+  .ad-api__select { position: absolute; inset: -1px; width: auto; height: auto; max-width: none; opacity: 0; }
   .ad-content { padding: 16px var(--space-4) 40px; }
   .ad-page-head { align-items: flex-start; margin-bottom: var(--space-5); }
   .ad-page-head h1 { font-size: 28px; }
