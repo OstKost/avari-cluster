@@ -227,7 +227,11 @@
   filter: blur(42px);
   pointer-events: none;
 }
-.tma-hero .lk-hero__stage { position: relative; z-index: 1; }
+.tma-hero .lk-hero__stage { position: relative; z-index: 1; display: flow-root; }
+/* Give focus rings and the button glow room inside the clipped slider
+   without changing the slide content box (negative margin + equal padding). */
+.tma-hero .lk-hero__viewport { margin: -12px; }
+.tma-hero .lk-hero__slide { padding: 12px; }
 .tma-hero .lk-hero__body { padding-inline: 0; gap: 12px; }
 .tma-hero .lk-hero__title { font-size: 20px; line-height: 1.2; letter-spacing: -0.02em; }
 .tma-hero .lk-hero__meta { gap: 6px 12px; font-size: 13px; }
