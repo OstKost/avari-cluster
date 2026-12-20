@@ -9,8 +9,10 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -28,6 +30,8 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	"github.com/OstKost/avari-cluster/backend/internal/node/runtime"
 	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
+	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
+	"github.com/OstKost/avari-cluster/backend/internal/ownerclient"
 	"github.com/OstKost/avari-cluster/backend/internal/runtimeport"
 	"github.com/go-jose/go-jose/v4"
 	"sync/atomic"
@@ -123,6 +127,7 @@ func TestDistributedReplay(t *testing.T) {
 	ids := []string{"a", "b", "c"}
 	nodes := make([]config, len(ids))
 	gates := make([]*fakegate.Gate, len(ids))
+	token := []byte(rand.Text())
 	lost := &heldReply{committed: make(chan struct{})}
 	for i, id := range ids {
 		tlsKey, result := key(), key()
@@ -140,7 +145,11 @@ func TestDistributedReplay(t *testing.T) {
 			lost.Gate = gate
 			port = lost
 		}
-		srv := runtimeport.NewServer(labPort{port}, func(*net.UnixConn) bool { return true })
+		var adapter runtime.Gate = labPort{port}
+		if id == "b" {
+			adapter = exportPort{labPort{port}, token}
+		}
+		srv := runtimeport.NewServer(adapter, func(*net.UnixConn) bool { return true })
 		go srv.Serve(l)
 		t.Cleanup(func() { srv.Close() })
 	}
@@ -165,13 +174,15 @@ func TestDistributedReplay(t *testing.T) {
 	}
 	regular := issueGrant("g", "p", "web-admin", "create")
 	grant := regular.Grant
-	nodes[0].Grants = []string{regular.Event}
+	g := issueGrant("export", "p", "desktop-admin", "critical:export")
+	nodes[0].Grants = []string{regular.Event, g.Event}
 	for _, event := range nodes[0].Grants {
 		invoke("record-grant", "-event", write("event.jws", []byte(event)))
 	}
 	signature := sign(user, "avari-command-v1", "g", "op", "p", "b", "awg", 0, "create")
 	body := marshal(map[string]any{"operation_id": "op", "profile_id": "p", "owner_id": "b", "protocol": "awg", "envelope": marshal([]string{grant, signature})})
-	sensitive := [][]byte{[]byte(grant), []byte(signature)}
+	encodedToken := []byte(base64.StdEncoding.EncodeToString(token))
+	sensitive := [][]byte{encodedToken, []byte(grant), []byte(signature), token, []byte(g.Grant)}
 	assertClean := func(raw []byte) {
 		t.Helper()
 		for _, secret := range sensitive {
@@ -303,14 +314,56 @@ func TestDistributedReplay(t *testing.T) {
 	}
 	request(1, "/admin/v1/audit/op", 200, `"stage":"recovery"`)
 	post(2, api, "application/json", body, 202)
+	registry, e := trust.OpenRegistry(filepath.Join(dir, "client.db"), "lab", root.Public().(ed25519.PublicKey))
+	check(e)
+	defer registry.Close()
+	for _, event := range members {
+		check(registry.ApplyMembership(t.Context(), event))
+	}
+	direct := ownerclient.Client{Cluster: "lab", Owner: "b", Address: nodes[0].HTTPS, ServerName: "localhost", Registry: registry, Roots: pool, Identity: op}
+	export := func(want error) {
+		t.Helper()
+		data, err := direct.Export(t.Context(), "p", "export", g.Grant, user)
+		if !errors.Is(err, want) || want != nil && len(data) != 0 || want == nil && !bytes.Equal(data, token) {
+			t.Fatalf("export error %v, want %v, size %d", err, want, len(data))
+		}
+	}
+	export(ownerclient.ErrWrongOwner)
+	direct.Address = nodes[1].HTTPS
+	export(ownerclient.ErrDenied)
+	res, e := client.Get("https://" + direct.Address + "/admin/v1/trust/challenge")
+	check(e)
+	challenge, e := io.ReadAll(res.Body)
+	res.Body.Close()
+	check(e)
+	proof := invoke("checkpoint", "-node", "b", "-challenge", strings.TrimSpace(string(challenge)), "-ttl", "1m")
+	post(1, "/admin/v1/trust/checkpoint", "application/jose", []byte(proof), 204)
+	export(nil)
+	var revoked issued
+	check(json.Unmarshal([]byte(invoke("revoke-grant", "-grant", "export")), &revoked))
+	post(1, "/admin/v1/grants", "application/jose", []byte(revoked.Event), 204)
+	export(ownerclient.ErrDenied)
 	stopC(true)
 	stopA(true)
 	stopB(true)
+	export(ownerclient.ErrUnavailable)
 	if got := lost.calls.Load(); got != 1 {
 		t.Fatalf("Ensure called %d times", got)
 	}
 	want := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 1}
 	for i, c := range nodes {
+		files, err := os.ReadDir(c.DataDir)
+		check(err)
+		for _, file := range files {
+			if file.IsDir() {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join(c.DataDir, file.Name()))
+			check(err)
+			if bytes.Contains(raw, token) || bytes.Contains(raw, encodedToken) {
+				t.Fatalf("export token in node %d storage", i)
+			}
+		}
 		db, e := storage.Open(filepath.Join(c.DataDir, "operations.db"))
 		check(e)
 		defer db.Close()
@@ -375,3 +428,16 @@ func (g *heldReply) Ensure(ctx context.Context, id string, p profiles.Profile) e
 type labPort struct{ runtime.Gate }
 
 func (labPort) Protocols() []string { return []string{"awg"} }
+
+type exportPort struct {
+	labPort
+	token []byte
+}
+
+func (p exportPort) Export(ctx context.Context, want profiles.Profile) ([]byte, error) {
+	actual, err := p.Observe(ctx, want.ID)
+	if err != nil || actual == nil || *actual != want || want.Revoked {
+		return nil, errors.New("unavailable")
+	}
+	return p.token, nil
+}
