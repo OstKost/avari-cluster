@@ -5,9 +5,10 @@
 - [Направление новой архитектуры](development/architecture-direction.md) — решение пользователя о самостоятельном проектировании и влияние на v0.7.
 - [Предложение по AI PDLC](development/workflow.md) — SDD, тестирование, роли, задачи, ветки и релизы.
 - [Шаблон Task Contract](development/task-template.md) — контекст на одну задачу и форма передачи результата.
-- [План первого публичного релиза](../../avari-server-gate/docs/cluster-release/implementation-plan.md) — обязательный состав, вехи, зависимости и критерии приёмки.
-- [Backlog полноценного релиза](../../avari-server-gate/docs/cluster-release/release/README.md) — Epic, User Story по FAST и SPIDR, критерии выпуска и правила SMART/TOTE.
-- [Предлагаемый стартовый backlog](../../avari-server-gate/docs/cluster-release/bootstrap-backlog.md) — последовательность подготовки и первый сценарий.
+- [План первого публичного релиза](development/implementation-plan.md) — обязательный состав, вехи, зависимости и критерии приёмки.
+- [Backlog полноценного релиза](development/release/README.md) — Epic, User Story по FAST и SPIDR, критерии выпуска и правила SMART/TOTE.
+- Backlog Server Gate (`avari-server-gate/docs/cluster-release/README.md` в соседнем репозитории) — задачи, требующие изменений в соседнем репозитории.
+- [Предлагаемый стартовый backlog](development/bootstrap-backlog.md) — последовательность подготовки и первый сценарий.
 - [Дизайн Client](development/client-design.md) — строгий fantasy tech на основе Avari Keys.
 - [Дизайн-система v0.1](avari-v2-design-system-v0.1.md) — подробные сценарии, сетка, компоненты и приёмка. В §4 описана отдельная светлая палитра для обсуждения.
 
@@ -15,7 +16,7 @@
 
 Разделы извлечены из [снимка PRD v0.7](avari-v2-prd-architecture-v0.7.md), который сохранён как историческая ссылка. Номера § относятся к снимку и совпадают с заголовками в тематических файлах. Текущие уточнения вносите в тематический документ и реестр решений, когда меняется статус решения.
 
-OQ-01–07 утверждены. OQ-10A и OQ-11B [утверждены](development/runtime-options.md). Открыты OQ-08, OQ-09 и OQ-12. OQ-13 и OQ-14 утверждены для первого публичного релиза. Статусы ADR и PoC указаны в их реестрах. Документы в `development/` содержат предложения по организации работ.
+OQ-01–07 утверждены. OQ-10A и OQ-11B [утверждены](development/runtime-options.md). OQ-09 утверждён по всем пяти пунктам. Открыты OQ-08 и OQ-12. OQ-13 и OQ-14 утверждены для первого публичного релиза. Статусы ADR и PoC указаны в их реестрах. Документы в `development/` содержат предложения по организации работ.
 
 | Документ | Разделы v0.7 |
 |---|---|
