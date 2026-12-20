@@ -121,7 +121,7 @@ func TestAuditMigrationRollback(t *testing.T) {
 		s, e = Open(path)
 		check(e)
 		check(s.db.QueryRow("PRAGMA user_version").Scan(&version))
-		if version != 6 {
+		if version != 7 {
 			t.Fatal(version)
 		}
 		ok, e := s.AcceptDirectory("lab", 6, [32]byte{42})
@@ -198,5 +198,42 @@ func TestAuditOwnerRejection(t *testing.T) {
 	rows, err := s.Audit(t.Context(), "op", 0, 10)
 	if err != nil || len(rows) != 1 || rows[0].Outcome != "Rejected" {
 		t.Fatal(rows, err)
+	}
+}
+
+func TestUpgradeAuditV6PreservesCursor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "node.db")
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := Open(path)
+	check(err)
+	_, err = s.db.Exec("DROP TABLE operation_audit;" + auditSchema + `
+ INSERT INTO operation_audit VALUES(8,'time','op','p','o','a','revoke','runtime','Applied');
+ UPDATE sqlite_sequence SET seq=15 WHERE name='operation_audit';
+ PRAGMA user_version=6;`)
+	check(err)
+	check(s.Close())
+	s, err = Open(path)
+	check(err)
+	defer s.Close()
+	var count int
+	check(s.db.QueryRow(`SELECT count(*) FROM operation_audit INDEXED BY audit_lookup WHERE sequence=8 AND at='time' AND operation='op' AND profile='p' AND owner='o' AND actor='a' AND action='revoke' AND stage='runtime' AND outcome='Applied'`).Scan(&count))
+	if count != 1 {
+		t.Fatal("audit row changed")
+	}
+	const insert = "INSERT INTO operation_audit(operation,profile,owner,actor,action,stage,outcome) VALUES('op2','p','o','a',?,'runtime','Applied')"
+	result, err := s.db.Exec(insert, "rotate")
+	check(err)
+	id, err := result.LastInsertId()
+	check(err)
+	if id != 16 {
+		t.Fatalf("cursor reset: %d", id)
+	}
+	if _, err = s.db.Exec(insert, "unknown"); err == nil {
+		t.Fatal("invalid audit action accepted")
 	}
 }
