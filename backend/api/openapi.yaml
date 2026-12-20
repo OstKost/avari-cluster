@@ -7,6 +7,44 @@ info:
     подписанный конверт и проверяются при приёме и на Owner. Формат конверта,
     полномочия для чтения и конфигурация TLS определяются Security ADR.
 paths:
+  /api/v1/node:
+    get:
+      operationId: publicNode
+      security: []
+      responses:
+        '200':
+          description: Public node identity
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [node_id]
+                properties:
+                  node_id: {type: string}
+  /api/v1/discovery:
+    get:
+      operationId: publicDiscovery
+      security: []
+      description: >-
+        Verify Ed25519 over ASCII avari.discovery.v1 followed by one zero byte
+        and the decoded payload using the pinned registry key. JSON payload
+        contains cluster, version, expires (Unix seconds), nodes (id, url).
+        Reject a foreign cluster, expiry, version rollback or same-version fork.
+      responses:
+        '200':
+          description: Signed public HTTPS origins
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [payload, signature]
+                properties:
+                  payload: {type: string, format: byte}
+                  signature: {type: string, format: byte}
+        '503':
+          description: No current verified registry
   /api/v1/profiles:
     post:
       operationId: createProfile
