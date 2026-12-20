@@ -92,6 +92,10 @@ func TestLostResponseIsRecoveredAfterRestart(t *testing.T) {
 	if err != nil || operation.Status != storage.Applied {
 		t.Fatalf("operation=%+v err=%v", operation, err)
 	}
+	if err := r.Reconcile(ctx, cmd.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	assertAppliedAudit(t, store, cmd.OperationID, "recovery")
 	if gate.mutations != 1 {
 		t.Fatalf("mutations=%d", gate.mutations)
 	}
@@ -134,6 +138,7 @@ func TestRevokeRequiresRuntimeConfirmation(t *testing.T) {
 	if err := reconciler.Reconcile(ctx, create.OperationID); err != nil {
 		t.Fatal(err)
 	}
+	assertAppliedAudit(t, store, create.OperationID, "runtime")
 	revoke := profiles.Command{OperationID: "op-2", ProfileID: create.ProfileID, OwnerID: create.OwnerID, Kind: profiles.Revoke, ExpectedVersion: 1}
 	if _, err := store.Accept(ctx, revoke); err != nil {
 		t.Fatal(err)
@@ -243,5 +248,25 @@ func TestMissingExecutionGuardFailsClosed(t *testing.T) {
 	}
 	if gate.mutations != 0 {
 		t.Fatalf("mutations=%d", gate.mutations)
+	}
+}
+
+func assertAppliedAudit(t *testing.T, store *storage.Store, id, stage string) {
+	t.Helper()
+	events, err := store.Audit(t.Context(), id, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, event := range events {
+		if event.Outcome == "Applied" {
+			count++
+			if event.Stage != stage {
+				t.Fatalf("Applied stage = %q, want %q", event.Stage, stage)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("Applied events = %d, want 1", count)
 	}
 }

@@ -33,6 +33,7 @@ type Gate interface {
 
 type Store interface {
 	RuntimeJob(context.Context, string) (Job, error)
+	ConfirmRecovered(context.Context, string, profiles.Profile) error
 	ConfirmRuntime(context.Context, string, profiles.Profile) error
 }
 
@@ -70,7 +71,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, operationID string) error {
 		return fmt.Errorf("observe runtime: %w", err)
 	}
 	if actual != nil && *actual == job.Profile {
-		return r.Store.ConfirmRuntime(ctx, operationID, *actual)
+		return r.Store.ConfirmRecovered(ctx, operationID, *actual)
 	}
 	if actual != nil && (actual.Version >= job.Profile.Version || actual.OwnerID != job.Profile.OwnerID || actual.ID != job.Profile.ID || actual.Protocol != job.Profile.Protocol) {
 		return ErrObservationMismatch
