@@ -28,6 +28,9 @@ CREATE TABLE confirmed_remote(owner TEXT NOT NULL,id TEXT NOT NULL,data TEXT NOT
 CREATE TABLE confirmed_progress(owner TEXT PRIMARY KEY,cursor INTEGER NOT NULL,head INTEGER NOT NULL);
 PRAGMA user_version=6;`
 
+// Snapshot pages a live latest-state feed. A replacement gets a new sequence
+// and removes its older row. Head may advance between pages, so pinning it
+// would strand readers when a pending row is replaced by a revocation.
 func (s *Store) Snapshot(ctx context.Context, owner string, after int64, limit int) (profiles.Snapshot, error) {
 	p := profiles.Snapshot{Owner: owner, After: after}
 	if limit < 1 || limit > 16 || after < 0 {
@@ -138,4 +141,23 @@ func (s *Store) Confirmed(ctx context.Context, owner, id string) (profiles.Profi
 		return profiles.Profile{}, ErrDecisionMismatch
 	}
 	return v, nil
+}
+
+func validateAppliedProfiles(tx *sql.Tx) error {
+	rows, err := tx.Query("SELECT profile_json FROM runtime_jobs WHERE status='Applied'")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		var v profiles.Profile
+		if err := rows.Scan(&raw); err != nil {
+			return err
+		}
+		if json.Unmarshal([]byte(raw), &v) != nil || !v.ValidConfirmed() || len(v.ID) > 128 || len(v.OwnerID) > 128 || len(v.Protocol) > 128 {
+			return ErrDecisionMismatch
+		}
+	}
+	return rows.Err()
 }

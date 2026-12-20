@@ -153,6 +153,9 @@ func Open(path string) (*Store, error) {
 		}
 	}
 	if version < 6 {
+		if err := validateAppliedProfiles(tx); err != nil {
+			return failTransaction(fmt.Errorf("validate runtime confirmations: %w", err))
+		}
 		if _, err := tx.Exec(snapshotSchema); err != nil {
 			return failTransaction(fmt.Errorf("migrate confirmation schema: %w", err))
 		}

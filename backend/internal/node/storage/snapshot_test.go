@@ -128,3 +128,52 @@ func TestConfirmedMigrationAndTombstone(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestMalformedAppliedRollback(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.db.Exec(`DROP TRIGGER publish_confirmation; DROP TABLE confirmed_feed; DROP TABLE confirmed_remote; DROP TABLE confirmed_progress;
+	PRAGMA user_version=5;
+	INSERT INTO operations VALUES('op','{}','Applied');
+	INSERT INTO decisions VALUES('op','{}');
+	INSERT INTO runtime_jobs VALUES('op','{"ID":"p","OwnerID":"b","Version":1,"Revoked":true,"Protocol":"awg"}','Applied');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if migrated, err := Open(path); err == nil {
+		migrated.Close()
+		t.Fatal("accepted malformed applied profile")
+	}
+}
+
+func TestLiveFeedAdvancesBetweenPages(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(filepath.Join(t.TempDir(), "peer.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p := profiles.Profile{ID: "p", OwnerID: "b", Version: 1, Protocol: "awg"}
+	apply := func(after, head int64, v profiles.Profile) {
+		t.Helper()
+		if err := db.ImportSnapshot(ctx, profiles.Snapshot{Owner: "b", After: after, Head: head, Rows: []profiles.SnapshotRow{{Sequence: after + 1, Profile: v}}}, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply(0, 2, p)
+	other := p
+	other.ID = "other"
+	apply(1, 3, other)
+	p.Version = 2
+	p.Revoked = true
+	apply(2, 3, p)
+	if got, err := db.Confirmed(ctx, "b", "p"); err != nil || got != p {
+		t.Fatal(got, err)
+	}
+}
