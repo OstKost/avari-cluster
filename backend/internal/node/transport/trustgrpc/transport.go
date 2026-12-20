@@ -247,6 +247,10 @@ func (c *Client) GetOwnerResult(ctx context.Context, owner, operationID string) 
 	response, err := c.commands.GetOwnerResult(ctx, &clusterv1.GetOwnerResultRequest{OperationId: operationID}, grpc.Peer(&remote))
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
+			// A negative Owner response is meaningful only from a current member.
+			if peerErr := c.checkPeer(ctx, &remote); peerErr != nil {
+				return "", peerErr
+			}
 			return "", ownerresult.ErrNotReady
 		}
 		return "", err
