@@ -79,6 +79,19 @@ func (r *SignedRegistry) ApplyMembership(ctx context.Context, token string) erro
 		return ErrMissingNodeEvent
 	}
 	if action != "revoke" {
+		if r.issuer {
+			result, err := x509.MarshalPKIXPublicKey(ed25519.PublicKey(signing))
+			if err != nil {
+				return err
+			}
+			var used bool
+			if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM issuer_subjects WHERE spki IN (?,?))", spki, result).Scan(&used); err != nil {
+				return err
+			}
+			if used {
+				return ErrNodeEventConflict
+			}
+		}
 		if err := reserveNodeKeys(ctx, conn, spki, signing); err != nil {
 			return err
 		}
@@ -228,7 +241,16 @@ func (r *SignedRegistry) CurrentNodeKeys(ctx context.Context, id string) ([]byte
 
 // MembershipHistory exports only node events, in predecessor order.
 func (r *SignedRegistry) MembershipHistory(ctx context.Context) ([]string, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT event_jws FROM node_events ORDER BY rowid")
+	return r.historyTokens(ctx, "SELECT event_jws FROM node_events ORDER BY rowid")
+}
+
+// TrustHistory includes grant predecessors as well as revocations.
+func (r *SignedRegistry) TrustHistory(ctx context.Context) ([]string, error) {
+	return r.historyTokens(ctx, "SELECT event_jws FROM trust_events ORDER BY sequence")
+}
+
+func (r *SignedRegistry) historyTokens(ctx context.Context, query string) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}

@@ -11,6 +11,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,11 +41,12 @@ func TestOfflineMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	common := []string{"-authority", write("root", "PRIVATE KEY", der), "-db", filepath.Join(dir, "offline.db"), "-cluster", "test"}
+	fixed := time.Now()
 	invoke := func(action string, flags ...string) []byte {
 		t.Helper()
 		var out bytes.Buffer
 		args := append([]string{action}, common...)
-		if err := run(append(args, flags...), &out); err != nil {
+		if err := runAt(append(args, flags...), &out, fixed); err != nil {
 			t.Fatal(err)
 		}
 		return out.Bytes()
@@ -53,7 +55,7 @@ func TestOfflineMembership(t *testing.T) {
 		t.Helper()
 		var out bytes.Buffer
 		args := append([]string{action}, common...)
-		if err := run(append(args, flags...), &out); err == nil || out.Len() != 0 {
+		if err := runAt(append(args, flags...), &out, fixed); err == nil || out.Len() != 0 {
 			t.Fatalf("%s should fail without output: %v", action, err)
 		}
 	}
@@ -90,10 +92,15 @@ func TestOfflineMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	reject("export", "-authority", write("other", "PRIVATE KEY", other))
+	var freshLeaf []byte
 	for _, pair := range [][2]string{{"enroll", "1"}, {"rotate", "2"}} {
 		tls := key()
 		leaf := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
 		raw, err := x509.CreateCertificate(rand.Reader, leaf, leaf, tls.Public(), tls)
+		if err != nil {
+			t.Fatal(err)
+		}
+		freshLeaf, err = x509.CreateCertificate(rand.Reader, leaf, leaf, key().Public(), tls)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -103,6 +110,100 @@ func TestOfflineMembership(t *testing.T) {
 		}
 		invoke(pair[0], "-node", "a", "-version", pair[1], "-cert", write("leaf", "CERTIFICATE", raw), "-result", write("result", "PUBLIC KEY", pub))
 	}
+	subject, err := x509.MarshalPKIXPublicKey(key().Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	flags := []string{"-grant", "g", "-node", "a", "-role", "desktop-admin", "-profile", "p", "-scope", "critical:create", "-subject", write("subject", "PUBLIC KEY", subject), "-ttl", "1h"}
+	reject("issue-grant", append(flags, "-role", "web-admin")...)
+	reject("issue-grant", append(flags, "-node", "unknown")...)
+	reject("issue-grant", append(flags, "-ttl", "0s")...)
+	issued := invoke("issue-grant", flags...)
+	reject("issue-grant", append(flags, "-profile", "another")...)
+	if !bytes.Equal(issued, invoke("show-grant", "-grant", "g")) {
+		t.Fatal("cannot recover grant")
+	}
+	var receipt struct {
+		Grant, Event string
+		Revoked      bool
+	}
+	if err := json.Unmarshal(issued, &receipt); err != nil || receipt.Revoked {
+		t.Fatal("invalid receipt", err)
+	}
+	replica, err := trust.OpenRegistry(filepath.Join(dir, "replica.db"), "test", root.Public().(ed25519.PublicKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer replica.Close()
+	ctx := t.Context()
+	var members []string
+	if err := json.Unmarshal(invoke("export"), &members); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range members {
+		if err := replica.ApplyMembership(ctx, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gate, err := trust.NewFreshness(replica, "a", time.Minute, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof := func() string {
+		return strings.TrimSpace(string(invoke("checkpoint", "-node", "a", "-challenge", gate.Challenge(), "-ttl", "30s")))
+	}
+	if gate.Accept(ctx, proof()) == nil {
+		t.Fatal("accepted missing grant")
+	}
+	if err := replica.ApplySigned(ctx, receipt.Event); err != nil {
+		t.Fatal(err)
+	}
+	if err := gate.Accept(ctx, proof()); err != nil {
+		t.Fatal(err)
+	}
+	if err := gate.CheckCritical(ctx, "test", "g", receipt.Grant); err != nil {
+		t.Fatal(err)
+	}
+	revoked := invoke("revoke-grant", "-grant", "g")
+	if !bytes.Equal(revoked, invoke("revoke-grant", "-grant", "g")) {
+		t.Fatal("revocation changed")
+	}
+	if err := json.Unmarshal(revoked, &receipt); err != nil || !receipt.Revoked {
+		t.Fatal("invalid revoke", err)
+	}
+	if err := replica.ApplySigned(ctx, receipt.Event); err != nil {
+		t.Fatal(err)
+	}
+	if err := gate.CheckCritical(ctx, "test", "g", receipt.Grant); err == nil {
+		t.Fatal("revocation ignored")
+	}
+	reject("issue-grant", flags...)
+	cold, err := trust.OpenRegistry(filepath.Join(dir, "cold.db"), "test", root.Public().(ed25519.PublicKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cold.Close()
+	var history []string
+	if err := json.Unmarshal(invoke("export-trust"), &history); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range history {
+		if err := cold.ApplySigned(ctx, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gate, err = trust.NewFreshness(cold, "a", time.Minute, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gate.Accept(ctx, proof()); err != nil {
+		t.Fatal(err)
+	}
+	if err := gate.CheckCritical(ctx, "test", "g", receipt.Grant); err == nil {
+		t.Fatal("cold restore revived grant")
+	}
+	reject("issue-grant", append(flags, "-grant", "other", "-subject", filepath.Join(dir, "result"))...)
+	reject("rotate", "-node", "a", "-version", "3", "-cert", write("newleaf", "CERTIFICATE", freshLeaf), "-result", filepath.Join(dir, "subject"))
 	invoke("revoke", "-node", "a", "-version", "3")
 	var events []string
 	if err := json.Unmarshal(invoke("export"), &events); err != nil {

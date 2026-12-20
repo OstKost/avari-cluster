@@ -190,3 +190,35 @@ func TestSignedRegistryRevocationStopsPendingOwnerDecision(t *testing.T) {
 		t.Fatalf("operation=%+v err=%v", op, err)
 	}
 }
+
+func TestIssuerMissingSubjectReservations(t *testing.T) {
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "issuer.db")
+	if err := InitMembershipIssuer(path, "lab", pub); err != nil {
+		t.Fatal(err)
+	}
+	for _, withGrant := range []bool{false, true} {
+		r, err := OpenMembershipIssuer(path, "lab", pub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.db.Exec("DROP TABLE issuer_subjects"); err != nil {
+			t.Fatal(err)
+		}
+		if withGrant {
+			if _, err := r.db.Exec("INSERT INTO grants VALUES ('g','synthetic',1)"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := r.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r, err := OpenMembershipIssuer(path, "lab", pub); err == nil {
+		r.Close()
+		t.Fatal("issuer silently lost reserved subject keys")
+	}
+}
