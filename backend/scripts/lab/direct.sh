@@ -1,0 +1,125 @@
+#!/bin/bash
+set -Eeuo pipefail
+[[ $(cat /var/lib/cloud/data/instance-id) =~ ^avari-[a-f0-9]{32}$ && $(uname -m) == aarch64 && -c /dev/ttyAMA0 ]] || exit 1
+systemctl mask --runtime --now serial-getty@ttyAMA0.service
+umask 077
+exec >/run/avari-direct.log 2>&1
+finish(){
+ trap - EXIT
+ if [ "$1" != 0 ]; then printf '\nAVARI_DIRECT FAILED %d\n' "$2" >/dev/ttyAMA0; fi
+ systemctl --no-block poweroff
+}
+trap 'finish "$?" "$LINENO"' EXIT
+trap 'failed=$LINENO' ERR
+mkdir /run/lab-seed
+mount -t iso9660 -o ro,nosuid,nodev,noexec /dev/disk/by-label/cidata /run/lab-seed
+bin=/root/runtime
+install -m 700 /run/lab-seed/runtime "$bin"
+base=$(mktemp -d /run/avari-test.XXXXXXXX)
+chmod 711 "$base"
+cd "$base"
+mkdir state
+pid=
+http_pid=
+cleanup(){
+ for child in "$http_pid";do if [ -n "$child" ];then kill "$child" 2>/dev/null || true;wait "$child" || true;fi;done
+ if [ -n "$pid" ];then kill "$pid" 2>/dev/null || true; wait "$pid" || true;fi
+ for ns in alice bob server;do ip netns del "$ns" 2>/dev/null||true;done
+ rm -rf "$base"
+}
+for ns in alice bob server; do [ ! -e "/run/netns/$ns" ] || exit 2;done
+trap 'rc=$?; line=${failed:-$LINENO}; cleanup; finish "$rc" "$line"' EXIT
+for ns in alice bob server;do ip netns add "$ns";ip -n "$ns" link set lo up;done
+server(){ ip netns exec server "$@"; }
+for pair in alice:1 bob:2;do
+ ns=${pair%:*}; n=${pair#*:}
+ ip -n server link add "s$n" type veth peer name eth0 netns "$ns"
+ ip -n server addr add "192.0.$n.1/24" dev "s$n"
+ ip -n server link set "s$n" up
+ ip -n "$ns" addr add "192.0.$n.2/24" dev eth0
+ ip -n "$ns" link set eth0 up
+ ip -n "$ns" route add 192.0.2.100/32 via "192.0.$n.1"
+done
+ip -n server addr add 192.0.2.100/32 dev lo
+head -c 32 /dev/urandom >key
+awg genkey >server.key
+pub=$(awg pubkey <server.key)
+{
+ echo '[Interface]'
+ printf 'PrivateKey = %s\n' "$(cat server.key)"
+ echo 'ListenPort = 51820'
+ echo 'Jc = 4
+Jmin = 40
+Jmax = 70
+S1 = 16
+S2 = 32
+H1 = 101
+H2 = 102
+H3 = 103
+H4 = 104'
+} >server.conf
+interface(){
+ ip -n server link add avtest type amneziawg
+ server awg setconf avtest server.conf
+ ip -n server addr add 10.77.0.1/24 dev avtest
+ ip -n server link set avtest up
+}
+interface
+start(){
+ ip netns exec server "$bin" -owner b -node-uid 65534 -state "$base/state" -vault-key "$base/key" -socket "$base/runtime.sock" -interface avtest -public-key "$pub" -endpoint 192.0.2.100:51820 -pool 10.77.0.0/24 -awg "$(command -v awg)" &
+ pid=$!
+ for i in {1..100};do if [ -S runtime.sock ] && kill -0 "$pid";then sleep .15;return;fi;sleep .1;done
+ return 1
+}
+start
+call(){
+ setpriv --reuid=65534 --regid=65534 --clear-groups python3 - "$base/runtime.sock" "$@" <<'PY'
+import base64,http.client,json,socket,sys
+path,action,name,version=sys.argv[1:]
+p=dict(ID=name,OwnerID="b",Protocol="awg",Version=int(version),Revoked=version=="2")
+c=http.client.HTTPConnection("localhost",timeout=8)
+c.sock=socket.socket(socket.AF_UNIX)
+c.sock.settimeout(8)
+c.sock.connect(path)
+method="ensure" if action=="ensure" else "export"
+data=dict(operation_id=name+version,profile=p) if method=="ensure" else p
+c.request("POST","/runtime/v1/"+method,json.dumps(data),{"Content-Type":"application/json"})
+r=c.getresponse()
+if r.status!={"ensure":204,"export":200,"deny":503}[action]: raise RuntimeError("runtime response")
+if action=="export": sys.stdout.buffer.write(base64.b64decode(json.load(r)))
+PY
+}
+for ns in alice bob;do
+ call ensure "$ns" 1
+ call ensure "$ns" 1
+ call export "$ns" 1 >"$ns.conf"
+ ip netns exec "$ns" awg-quick up "$base/$ns.conf"
+done
+mkdir /run/lab-seed-empty
+server python3 -m http.server 8080 --bind 10.77.0.1 --directory /run/lab-seed-empty &
+http_pid=$!
+fetch(){
+ ip netns exec "$1" python3 -c 'import urllib.request;assert urllib.request.urlopen("http://10.77.0.1:8080/",timeout=3).status==200'
+}
+sleep 1
+fetch alice
+fetch bob
+kill "$pid"
+wait "$pid"
+pid=
+ip -n server link del avtest
+interface
+start
+call export alice 1 >again
+cmp alice.conf again
+ip -n alice link del alice
+ip -n bob link del bob
+for ns in alice bob; do ip netns exec "$ns" awg-quick up "$base/$ns.conf"; done
+fetch alice
+call ensure alice 2
+call deny alice 1
+call deny alice 2
+if fetch alice;then false;fi
+fetch bob
+[[ $(server awg show avtest peers | wc -l) == 1 ]]
+printf '\nAVARI_DIRECT OK\n' >/dev/ttyAMA0

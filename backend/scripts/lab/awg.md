@@ -20,3 +20,17 @@ python3 -B scripts/lab/awg.py "$NETWORK_IMAGE" --sha512 "$NETWORK_SHA512" --outp
 bash -n scripts/lab/awg.sh
 python3 -B -m unittest discover -s scripts/lab -p '*test*.py'
 ```
+
+## Проверка AWG Direct через RuntimePort
+
+Из каталога backend соберите исполняемый файл Linux ARM64 и передайте его вместе с образом AWG и SHA-512 из отчёта сборки. Используйте только доверенную сборку runtime. В гостевой системе она запускается с правами root.
+
+```sh
+out=$(mktemp -d)
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o "$out/runtime" ./cmd/avari-runtime
+python3 -B scripts/lab/run.py "$AWG_IMAGE" --sha512 "$AWG_SHA512" --runtime "$out/runtime" --timeout 280
+```
+
+Сценарий использует одноразовую копию образа без внешней сети. Два клиента получают синтетические конфигурации через Unix-сокет от имени непривилегированного UID. Внутри VM проверяются HTTP через AWG, перезапуск runtime с пересозданием интерфейса сервера, повторная выдача конфигурации, отзыв первого клиента и доступ второго. Успех требует кода возврата 0 и строки `AWG Direct OK`. При ошибке номер строки относится к `scripts/lab/direct.sh`.
+
+Этот тест охватывает RuntimePort и адаптер. Для полной приёмки нужны отдельные прогоны с Node, ротацией и перезагрузкой VM.
