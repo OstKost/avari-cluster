@@ -1,10 +1,12 @@
 package mieruruntime
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	"github.com/OstKost/avari-cluster/backend/internal/runtimeport"
+	api "github.com/enfein/mieru/v3/apis/common"
 	"io"
 	"net"
 	"net/netip"
@@ -68,6 +70,7 @@ func TestLiveRevocation(t *testing.T) {
 	a := profiles.Profile{ID: "first", OwnerID: "owner", Protocol: "mieru", Version: 1}
 	b := a
 	b.ID = "second"
+	var datagrams net.PacketConn
 	dial := func(p profiles.Profile) net.Conn {
 		op := p.ID + ":" + strconv.FormatUint(p.Version, 10)
 		check(g.Ensure(t.Context(), op, p))
@@ -87,6 +90,9 @@ func TestLiveRevocation(t *testing.T) {
 		t.Cleanup(func() { cl.Stop() })
 		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 		defer cancel()
+		if p.ID == a.ID && p.Version == 1 {
+			datagrams = probeDNS(t, cl)
+		}
 		c, e := cl.DialContext(ctx, echo.Addr())
 		check(e)
 		t.Cleanup(func() { c.Close() })
@@ -119,6 +125,12 @@ func TestLiveRevocation(t *testing.T) {
 	a.Version, a.RotatedAt = 2, 2
 	rotated := dial(a)
 	closed(first)
+	check(datagrams.SetReadDeadline(time.Now().Add(3 * time.Second)))
+	if _, _, err := datagrams.ReadFrom(make([]byte, 512)); err == nil {
+		t.Fatal("UDP remained active")
+	} else if n, ok := err.(net.Error); ok && n.Timeout() {
+		t.Fatal("UDP association not closed")
+	}
 	ping(rotated)
 	ping(other)
 	a.Version++
@@ -146,5 +158,64 @@ func TestLiveRevocation(t *testing.T) {
 	}
 	if _, err := g.Export(t.Context(), a); err == nil {
 		t.Fatal("revoked export")
+	}
+}
+
+// A synthetic DNS query and NXDOMAIN reply, with no external resolver.
+func probeDNS(t *testing.T, cl client.Client) net.PacketConn {
+	t.Helper()
+	server, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	c, err := cl.DialContext(ctx, server.LocalAddr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	packets := api.NewUDPAssociateWrapper(api.NewPacketOverStreamTunnel(c))
+	deadline := time.Now().Add(3 * time.Second)
+	server.SetDeadline(deadline)
+	packets.SetDeadline(deadline)
+	query := []byte{1, 2, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 3, 'l', 'a', 'b', 4, 't', 'e', 's', 't', 0, 0, 1, 0, 1}
+	if _, err = packets.WriteTo(query, server.LocalAddr()); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 512)
+	n, peer, err := server.ReadFrom(buf)
+	if err != nil || !bytes.Equal(query, buf[:n]) {
+		t.Fatalf("DNS request: %v", err)
+	}
+	stranger, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stranger.Close()
+	if _, err = stranger.WriteTo([]byte("unsolicited"), peer); err != nil {
+		t.Fatal(err)
+	}
+	query[2], query[3] = 0x81, 0x83
+	if _, err = server.WriteTo(query, peer); err != nil {
+		t.Fatal(err)
+	}
+	n, src, err := packets.ReadFrom(buf)
+	if err != nil || src.String() != server.LocalAddr().String() || !bytes.Equal(query, buf[:n]) {
+		t.Fatalf("DNS reply: %v", err)
+	}
+	return packets
+}
+
+func TestUDPRoutePolicy(t *testing.T) {
+	tr := transport{routes: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("fe80::/10"), netip.MustParsePrefix("224.0.0.0/4")}}
+	for _, dst := range []string{"127.0.0.2:53", "127.0.0.1:0", "224.0.0.1:53", "[fe80::1]:53", "[::ffff:127.0.0.2]:53"} {
+		if tr.allowedUDP(netip.MustParseAddrPort(dst)) {
+			t.Fatal("unexpected route", dst)
+		}
+	}
+	if !tr.allowedUDP(netip.MustParseAddrPort("127.0.0.1:53")) {
+		t.Fatal("allowed route rejected")
 	}
 }
