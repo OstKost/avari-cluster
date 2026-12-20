@@ -264,6 +264,240 @@
     }
   });
 
+  /* Animated menu icons: trace on hover, fill + pop on active change */
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  var TRACE_DURATION = 750;
+  var TRACE_STAGGER = 90;
+  var navIconUid = 0;
+
+  var NAV_ICON_SPECS = {
+    home: function (id) {
+      var shape = 'M4 10.6 12 3.6l8 7v9.1a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 19.7z';
+      var door = 'M9.7 21.5v-5.2a2.3 2.3 0 0 1 4.6 0v5.2';
+      return '<defs>'
+        + '<mask id="' + id + '-m" maskUnits="userSpaceOnUse" x="-2" y="-2" width="28" height="28">'
+        + '<path d="' + shape + '" fill="#fff"/>'
+        + '<path d="' + door + '" fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6"/>'
+        + '</mask>'
+        + '<filter id="' + id + '-g" x="-2" y="-2" width="5" height="5" filterUnits="objectBoundingBox"><feGaussianBlur stdDeviation="1.1" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>'
+        + '</defs>'
+        + '<g class="ni-fill" mask="url(#' + id + '-m)"><path d="' + shape + '" fill="currentColor" stroke="currentColor" stroke-linejoin="round" stroke-width="1.9"/></g>'
+        + '<path class="ni-stroke ni-cut" d="' + shape + '" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>'
+        + '<path class="ni-stroke ni-cut" d="' + door + '" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>'
+        + '<circle class="ni-tip" r="1.35" cx="0" cy="0" filter="url(#' + id + '-g)"/>';
+    },
+    key: function (id) {
+      var shaft = 'M11.7 11.7 19.8 19.8';
+      var tooth1 = 'M15.4 15.4l2-2';
+      var tooth2 = 'M17.8 17.8l2-2';
+      return '<defs>'
+        + '<mask id="' + id + '-m" maskUnits="userSpaceOnUse" x="-2" y="-2" width="28" height="28">'
+        + '<circle cx="8.5" cy="8.5" r="4.5" fill="#fff"/>'
+        + '<path d="' + shaft + '" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/>'
+        + '<path d="' + tooth1 + '" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/>'
+        + '<path d="' + tooth2 + '" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/>'
+        + '<circle cx="8.5" cy="8.5" r="1.9" fill="#000"/>'
+        + '</mask>'
+        + '<filter id="' + id + '-g" x="-2" y="-2" width="5" height="5" filterUnits="objectBoundingBox"><feGaussianBlur stdDeviation="1.1" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>'
+        + '</defs>'
+        + '<g class="ni-fill" mask="url(#' + id + '-m)">'
+        + '<circle cx="8.5" cy="8.5" r="4.5" fill="currentColor"/>'
+        + '<path d="' + shaft + '" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>'
+        + '<path d="' + tooth1 + '" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>'
+        + '<path d="' + tooth2 + '" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>'
+        + '</g>'
+        + '<circle class="ni-stroke ni-cut" cx="8.5" cy="8.5" r="4.5" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9"/>'
+        + '<circle class="ni-stroke ni-cut" cx="8.5" cy="8.5" r="1.9" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9"/>'
+        + '<path class="ni-stroke ni-cut" d="' + shaft + '" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>'
+        + '<path class="ni-stroke ni-cut" d="' + tooth1 + '" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>'
+        + '<path class="ni-stroke ni-cut" d="' + tooth2 + '" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>'
+        + '<circle class="ni-tip" r="1.35" cx="0" cy="0" filter="url(#' + id + '-g)"/>';
+    },
+    plus: function (id) {
+      return '<defs><filter id="' + id + '-g" x="-2" y="-2" width="5" height="5" filterUnits="objectBoundingBox"><feGaussianBlur stdDeviation="1.1" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
+        + '<path class="ni-stroke" d="M12 5v14" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>'
+        + '<path class="ni-stroke" d="M5 12h14" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>'
+        + '<circle class="ni-tip" r="1.35" cx="0" cy="0" filter="url(#' + id + '-g)"/>';
+    },
+    wallet: function (id) {
+      var body = 'M4 7a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v1h-2.5a2.5 2.5 0 0 0 0 5H19v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z';
+      var pocket = 'M19 8v5h-2.5a2.5 2.5 0 0 1 0-5H19';
+      return '<defs>'
+        + '<mask id="' + id + '-m" maskUnits="userSpaceOnUse" x="-2" y="-2" width="28" height="28">'
+        + '<path d="' + body + '" fill="#fff"/>'
+        + '<path d="' + pocket + '" fill="none" stroke="#000" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>'
+        + '</mask>'
+        + '<filter id="' + id + '-g" x="-2" y="-2" width="5" height="5" filterUnits="objectBoundingBox"><feGaussianBlur stdDeviation="1.1" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>'
+        + '</defs>'
+        + '<g class="ni-fill" mask="url(#' + id + '-m)"><path d="' + body + '" fill="currentColor" stroke="currentColor" stroke-linejoin="round" stroke-width="1.9"/></g>'
+        + '<path class="ni-stroke ni-cut" d="' + body + '" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>'
+        + '<path class="ni-stroke ni-cut" d="' + pocket + '" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>'
+        + '<circle class="ni-tip" r="1.35" cx="0" cy="0" filter="url(#' + id + '-g)"/>';
+    },
+    sliders: function (id) {
+      return '<defs><filter id="' + id + '-g" x="-2" y="-2" width="5" height="5" filterUnits="objectBoundingBox"><feGaussianBlur stdDeviation="1.1" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>'
+        + '<path class="ni-stroke" d="M4 6h16" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>'
+        + '<path class="ni-stroke" d="M4 12h16" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>'
+        + '<path class="ni-stroke" d="M4 18h16" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>'
+        + '<circle class="ni-stroke" cx="9" cy="6" r="2.2" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9"/>'
+        + '<circle class="ni-stroke" cx="15" cy="12" r="2.2" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9"/>'
+        + '<circle class="ni-stroke" cx="7" cy="18" r="2.2" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9"/>'
+        + '<circle class="ni-tip" r="1.35" cx="0" cy="0" filter="url(#' + id + '-g)"/>';
+    }
+  };
+
+  function traceEase(t) {
+    var u = t;
+    for (var i = 0; i < 6; i++) {
+      var x = ((1.9 * u - 2.85) * u + 1.95) * u - t;
+      var dx = (5.7 * u - 5.7) * u + 1.95;
+      if (Math.abs(x) < 1e-5 || !dx) break;
+      u -= x / dx;
+    }
+    u = Math.max(0, Math.min(1, u));
+    return u * u * (3 - 2 * u);
+  }
+
+  function stopTrace(svg) {
+    if (!svg) return;
+    cancelAnimationFrame(svg._avRaf || 0);
+    svg._avRaf = 0;
+    (svg._avAnims || []).forEach(function (anim) {
+      try { anim.cancel(); } catch (error) {}
+    });
+    svg._avAnims = [];
+    var tip = svg.querySelector('.ni-tip');
+    if (tip) tip.style.opacity = '0';
+  }
+
+  function runTrace(svg) {
+    if (!svg || reduceMotion || !svg.animate) return;
+    var strokes = Array.prototype.slice.call(svg.querySelectorAll('.ni-stroke'));
+    if (!strokes.length) return;
+    stopTrace(svg);
+    var anims = [];
+    strokes.forEach(function (stroke, index) {
+      try {
+        anims.push(stroke.animate([
+          { strokeDashoffset: 1 },
+          { strokeDashoffset: 0 }
+        ], {
+          duration: TRACE_DURATION,
+          delay: index * TRACE_STAGGER,
+          easing: 'cubic-bezier(0.65, 0, 0.35, 1)',
+          fill: 'backwards'
+        }));
+      } catch (error) {}
+    });
+    try {
+      anims.push(svg.animate([
+        { transform: 'rotate(-6deg)' },
+        { transform: 'rotate(0deg)' }
+      ], { duration: TRACE_DURATION, easing: 'ease-out' }));
+    } catch (error) {}
+    svg._avAnims = anims;
+
+    var tip = svg.querySelector('.ni-tip');
+    var first = svg.querySelector('.ni-stroke');
+    if (!tip || !first) return;
+    var length = 0;
+    try { length = first.getTotalLength(); } catch (error) { length = 0; }
+    if (!length) { tip.style.opacity = '0'; return; }
+    var start = performance.now();
+    tip.style.opacity = '0';
+    var step = function (now) {
+      var t = Math.min(1, (now - start) / TRACE_DURATION);
+      try {
+        var point = first.getPointAtLength(traceEase(t) * length);
+        tip.setAttribute('cx', String(point.x));
+        tip.setAttribute('cy', String(point.y));
+      } catch (error) {}
+      tip.style.opacity = String(t < 0.08 ? t / 0.08 : t > 0.85 ? Math.max(0, (1 - t) / 0.15) : 1);
+      if (t < 1) {
+        svg._avRaf = requestAnimationFrame(step);
+      } else {
+        tip.style.opacity = '0';
+        svg._avRaf = 0;
+      }
+    };
+    svg._avRaf = requestAnimationFrame(step);
+  }
+
+  function startHold(svg, trace) {
+    if (!svg || reduceMotion) return;
+    var count = svg.querySelectorAll('.ni-stroke').length;
+    var total = TRACE_DURATION + count * TRACE_STAGGER;
+    svg.setAttribute('data-hold', '1');
+    svg.style.setProperty('--ni-delay', '0s');
+    if (trace) runTrace(svg);
+    if (svg._holdTimer) window.clearTimeout(svg._holdTimer);
+    svg._holdTimer = window.setTimeout(function () {
+      svg._holdTimer = null;
+      svg.removeAttribute('data-hold');
+    }, total);
+  }
+
+  function setSvgActive(svg, active, animate) {
+    var was = svg.classList.contains('is-active');
+    if (active) {
+      if (!was) {
+        if (animate && !reduceMotion) {
+          startHold(svg, true);
+          svg.classList.add('is-active');
+          svg.classList.remove('is-activated');
+          void svg.getBoundingClientRect();
+          svg.classList.add('is-activated');
+          window.setTimeout(function () { svg.classList.remove('is-activated'); }, 540);
+        } else {
+          svg.classList.add('is-active');
+          svg.removeAttribute('data-hold');
+        }
+      }
+    } else if (was || svg.hasAttribute('data-hold')) {
+      svg.classList.remove('is-active', 'is-activated');
+      if (svg._holdTimer) {
+        window.clearTimeout(svg._holdTimer);
+        svg._holdTimer = null;
+      }
+      svg.removeAttribute('data-hold');
+      svg.style.setProperty('--ni-delay', '0s');
+      stopTrace(svg);
+    }
+  }
+
+  function syncActiveIcons(animate) {
+    Array.prototype.forEach.call(document.querySelectorAll('.av-nav-svg'), function (svg) {
+      var link = svg.closest ? svg.closest('a, button') : null;
+      var active = !!(link && link.getAttribute('aria-current') === 'page');
+      setSvgActive(svg, active, animate);
+    });
+  }
+
+  function buildNavIcons() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-nav-icon]'), function (slot) {
+      var name = slot.getAttribute('data-nav-icon');
+      var spec = NAV_ICON_SPECS[name] || NAV_ICON_SPECS.home;
+      var id = 'av-ni-' + name + '-' + (++navIconUid);
+      var svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('class', 'av-nav-svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('width', '22');
+      svg.setAttribute('height', '22');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('focusable', 'false');
+      svg.innerHTML = spec(id);
+      slot.appendChild(svg);
+      var target = svg.closest('a, button') || slot;
+      target.addEventListener('pointerenter', function (event) {
+        if (event.pointerType !== 'mouse') return;
+        runTrace(svg);
+      });
+    });
+  }
+
+  buildNavIcons();
+  syncActiveIcons(false);
+
   /* Active section in sidebar / bottom nav */
   Array.prototype.forEach.call(document.querySelectorAll('.av-nav a[href^="#"], .lk-bottom-nav a[href^="#"]'), function (link) {
     link.addEventListener('click', function () {
@@ -275,6 +509,7 @@
         if (item.getAttribute('href') === href) item.setAttribute('aria-current', 'page');
         else item.removeAttribute('aria-current');
       });
+      syncActiveIcons(true);
     });
   });
 

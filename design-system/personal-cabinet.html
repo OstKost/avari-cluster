@@ -55,19 +55,19 @@
 
       <nav class="av-nav" aria-label="Разделы личного кабинета">
         <a class="av-nav__item" href="#overview" aria-current="page">
-          <svg class="av-icon"><use href="#i-home"></use></svg><span>Обзор</span>
+          <span class="av-nav-icon" data-nav-icon="home" aria-hidden="true"></span><span>Обзор</span>
         </a>
         <a class="av-nav__item" href="#keys">
-          <svg class="av-icon"><use href="#i-key"></use></svg><span>Мои ключи</span><span class="av-nav__badge">4</span>
+          <span class="av-nav-icon" data-nav-icon="key" aria-hidden="true"></span><span>Мои ключи</span><span class="av-nav__badge">4</span>
         </a>
         <a class="av-nav__item" href="#create" data-sheet-open="create-sheet">
-          <svg class="av-icon"><use href="#i-plus"></use></svg><span>Создать ключ</span>
+          <span class="av-nav-icon" data-nav-icon="plus" aria-hidden="true"></span><span>Создать ключ</span>
         </a>
         <a class="av-nav__item" href="#billing">
-          <svg class="av-icon"><use href="#i-wallet"></use></svg><span>Оплата</span>
+          <span class="av-nav-icon" data-nav-icon="wallet" aria-hidden="true"></span><span>Оплата</span>
         </a>
         <a class="av-nav__item" href="#settings" data-sheet-open="settings-sheet">
-          <svg class="av-icon"><use href="#i-sliders"></use></svg><span>Настройки</span>
+          <span class="av-nav-icon" data-nav-icon="sliders" aria-hidden="true"></span><span>Настройки</span>
         </a>
       </nav>
 
@@ -325,11 +325,11 @@
     </div>
 
     <nav class="lk-bottom-nav" aria-label="Основная навигация">
-      <a href="#overview" aria-current="page"><svg class="av-icon"><use href="#i-home"></use></svg><span>Обзор</span></a>
-      <a href="#keys"><svg class="av-icon"><use href="#i-key"></use></svg><span>Ключи</span></a>
-      <a class="lk-bottom-nav__primary" href="#create" data-sheet-open="create-sheet"><span class="lk-bottom-nav__plus" aria-hidden="true"><svg class="av-icon av-icon--sm"><use href="#i-plus"></use></svg></span><span>Создать</span></a>
-      <a href="#billing"><svg class="av-icon"><use href="#i-wallet"></use></svg><span>Оплата</span></a>
-      <a href="#settings" data-sheet-open="settings-sheet"><svg class="av-icon"><use href="#i-sliders"></use></svg><span>Профиль</span></a>
+      <a href="#overview" aria-current="page"><span class="av-nav-icon" data-nav-icon="home" aria-hidden="true"></span><span>Обзор</span></a>
+      <a href="#keys"><span class="av-nav-icon" data-nav-icon="key" aria-hidden="true"></span><span>Ключи</span></a>
+      <a class="lk-bottom-nav__primary" href="#create" data-sheet-open="create-sheet"><span class="lk-bottom-nav__plus" aria-hidden="true"><span class="av-nav-icon" data-nav-icon="plus"></span></span><span>Создать</span></a>
+      <a href="#billing"><span class="av-nav-icon" data-nav-icon="wallet" aria-hidden="true"></span><span>Оплата</span></a>
+      <a href="#settings" data-sheet-open="settings-sheet"><span class="av-nav-icon" data-nav-icon="sliders" aria-hidden="true"></span><span>Профиль</span></a>
     </nav>
   </div>
 
