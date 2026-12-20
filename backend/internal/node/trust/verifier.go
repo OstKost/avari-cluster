@@ -52,7 +52,27 @@ func (v *Verifier) VerifyActor(ctx context.Context, cmd profiles.Command, envelo
 	if err := ctx.Err(); err != nil {
 		return [32]byte{}, err
 	}
-	if len(envelope) == 0 || len(envelope) > 65536 || cmd.Validate() != nil {
+	if cmd.Validate() != nil {
+		return [32]byte{}, ErrUnauthorized
+	}
+	return v.verifyScoped(ctx, cmd, envelope)
+}
+
+// VerifyExport authenticates a challenge without admitting a durable mutation.
+// The caller owns challenge expiration and single-use enforcement.
+func (v *Verifier) VerifyExport(ctx context.Context, owner, profile, nonce string, version uint64, envelope []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if owner == "" || profile == "" || nonce == "" || version == 0 {
+		return ErrUnauthorized
+	}
+	_, err := v.verifyScoped(ctx, profiles.Command{OwnerID: owner, ProfileID: profile, OperationID: nonce, ExpectedVersion: version, Kind: "export"}, envelope)
+	return err
+}
+
+func (v *Verifier) verifyScoped(ctx context.Context, cmd profiles.Command, envelope []byte) ([32]byte, error) {
+	if len(envelope) == 0 || len(envelope) > 65536 {
 		return [32]byte{}, ErrUnauthorized
 	}
 	var tokens []string
@@ -65,6 +85,9 @@ func (v *Verifier) VerifyActor(ctx context.Context, cmd profiles.Command, envelo
 	}
 	cluster, grantID := grant.cluster, grant.id
 	kind, critical := strings.CutPrefix(grant.action, "critical:")
+	if cmd.Kind == "export" && !critical {
+		return [32]byte{}, ErrUnauthorized
+	}
 	if cluster != v.cluster || grant.owner != cmd.OwnerID || grant.profile != cmd.ProfileID || kind != string(cmd.Kind) {
 		return [32]byte{}, ErrUnauthorized
 	}
