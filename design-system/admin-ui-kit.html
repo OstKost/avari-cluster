@@ -139,9 +139,10 @@
         <div class="av-card ak-demo">
           <span class="ak-demo__label">Верхняя панель · элементы</span>
           <div class="ak-topbar-preview">
-            <span class="ad-api" title="Выбранный API-узел и статус связи">
+            <span class="ad-api" data-api-short="A" title="Выбор API-узла. Текущий: API · Узел A. Связь стабильна.">
               <span class="ad-api__dot" aria-hidden="true"></span>
-              <select class="ad-api__select" aria-label="Выбранный API-узел в примере"><option>API · Узел A</option><option>API · Узел B (резерв)</option></select>
+              <select class="ad-api__select" data-api-select aria-label="Выбранный API-узел в примере"><option value="a">API · Узел A</option><option value="b">API · Узел B (резерв)</option></select>
+              <span class="ad-api__caret" aria-hidden="true"></span>
               <span class="ad-api__status">Связь стабильна</span>
             </span>
             <div class="ad-search" role="search">

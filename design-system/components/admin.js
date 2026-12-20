@@ -275,9 +275,8 @@
       var chip = select.closest('.ad-api');
       var selected = select.options[select.selectedIndex] ? select.options[select.selectedIndex].textContent : '';
       if (chip) {
-        chip.setAttribute('title', 'Выбранный API-узел: ' + selected + '. Связь стабильна.');
-        var shortLabel = chip.querySelector('[data-api-short]');
-        if (shortLabel) shortLabel.textContent = select.value === 'b' ? 'B' : 'A';
+        chip.setAttribute('title', 'Выбор API-узла. Текущий: ' + selected + '. Связь стабильна.');
+        chip.dataset.apiShort = select.value === 'b' ? 'B' : 'A';
       }
       var panel = qs('.ad-panel:not([hidden])');
       if (panel) showResult(panel, 'API-узел выбран', 'Текущий API-узел: ' + selected + '. Подключение активно, данные синхронизируются.', false);
