@@ -123,3 +123,34 @@ func TestDeniedPeerAndUnknownVersion(t *testing.T) {
 		t.Fatalf("status %d mutations %d", resp.StatusCode, gate.mutations)
 	}
 }
+
+type conflictGate struct{ runtime.Gate }
+
+func (conflictGate) Ensure(context.Context, string, profiles.Profile) error {
+	return profiles.ErrOperationIDReuse
+}
+func (conflictGate) Protocols() []string { return []string{"awg"} }
+
+func TestRuntimePortMutationConflict(t *testing.T) {
+	c := runtimeport.NewClient(serveGate(t, conflictGate{}, func(*net.UnixConn) bool { return true }))
+	p := profiles.Profile{ID: "p", OwnerID: "a", Version: 1, Protocol: "awg"}
+	if err := c.Ensure(t.Context(), "op", p); !errors.Is(err, profiles.ErrOperationIDReuse) {
+		t.Fatalf("lost mutation conflict: %v", err)
+	}
+}
+
+func TestRuntimePortCapabilities(t *testing.T) {
+	for _, allowed := range []bool{false, true} {
+		c := runtimeport.NewClient(serveGate(t, conflictGate{}, func(*net.UnixConn) bool { return allowed }))
+		caps, err := c.Capabilities(t.Context())
+		if !allowed {
+			if err == nil {
+				t.Fatal("unapproved peer received capabilities")
+			}
+			continue
+		}
+		if err != nil || caps.Version != 1 || caps.Export || len(caps.Protocols) != 1 || caps.Protocols[0] != "awg" {
+			t.Fatalf("caps=%+v err=%v", caps, err)
+		}
+	}
+}

@@ -39,6 +39,18 @@ func decode(w http.ResponseWriter, r *http.Request, target any) bool {
 // NewServer accepts requests only from Unix peers approved at connection time.
 func NewServer(gate runtime.Gate, allow func(*net.UnixConn) bool) *http.Server {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+prefix+"capabilities", func(w http.ResponseWriter, r *http.Request) {
+		if !decode(w, r, &struct{}{}) {
+			return
+		}
+		provider, ok := gate.(interface{ Protocols() []string })
+		if !ok {
+			w.WriteHeader(503)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(Capabilities{Version: 1, Protocols: provider.Protocols()})
+	})
 	mux.HandleFunc("POST "+prefix+"ensure", func(w http.ResponseWriter, r *http.Request) {
 		var m mutation
 		if !decode(w, r, &m) {
@@ -49,6 +61,11 @@ func NewServer(gate runtime.Gate, allow func(*net.UnixConn) bool) *http.Server {
 			return
 		}
 		if err := gate.Ensure(r.Context(), m.ID, m.Profile); err != nil {
+			if errors.Is(err, profiles.ErrOperationIDReuse) {
+				w.Header().Set("X-Avari-Error", "mutation_id_reuse")
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
@@ -113,8 +130,12 @@ func (c *Client) call(ctx context.Context, method string, body any, expected int
 		return err
 	}
 	defer resp.Body.Close()
+	markers := resp.Header.Values("X-Avari-Error")
+	if method == "ensure" && resp.StatusCode == http.StatusConflict && len(markers) == 1 && markers[0] == "mutation_id_reuse" {
+		return profiles.ErrOperationIDReuse
+	}
 	if resp.StatusCode != expected {
-		return fmt.Errorf("runtime v1 %s: %s", method, resp.Status)
+		return fmt.Errorf("runtime v1 %s: %d %s", method, resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 	if out == nil {
 		return nil
@@ -136,4 +157,27 @@ func (c *Client) Observe(ctx context.Context, id string) (*profiles.Profile, err
 	var actual *profiles.Profile
 	err := c.call(ctx, "observe", query{id}, http.StatusOK, &actual)
 	return actual, err
+}
+
+// Capabilities describes the adapter contract, independently of live health.
+type Capabilities struct {
+	Version   int      `json:"version"`
+	Protocols []string `json:"protocols"`
+	Export    bool     `json:"export"`
+}
+
+func (c *Client) Capabilities(ctx context.Context) (Capabilities, error) {
+	var caps Capabilities
+	if err := c.call(ctx, "capabilities", struct{}{}, http.StatusOK, &caps); err != nil {
+		return Capabilities{}, err
+	}
+	if caps.Version != 1 || len(caps.Protocols) == 0 {
+		return Capabilities{}, errors.New("incompatible runtime")
+	}
+	for _, protocol := range caps.Protocols {
+		if protocol == "" {
+			return Capabilities{}, errors.New("empty runtime protocol")
+		}
+	}
+	return caps, nil
 }
