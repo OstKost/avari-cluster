@@ -1,0 +1,377 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/OstKost/avari-cluster/backend/internal/lab/fakegate"
+	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
+	"github.com/OstKost/avari-cluster/backend/internal/node/runtime"
+	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
+	"github.com/OstKost/avari-cluster/backend/internal/runtimeport"
+	"github.com/go-jose/go-jose/v4"
+	"sync/atomic"
+)
+
+func TestDistributedReplay(t *testing.T) {
+	check := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	dir, e := os.MkdirTemp("/tmp", "avari-node-")
+	check(e)
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	write := func(name string, b []byte) string {
+		p := filepath.Join(dir, name)
+		check(os.WriteFile(p, b, 0600))
+		return p
+	}
+	marshal := func(v any) []byte { b, e := json.Marshal(v); check(e); return b }
+	key := func() ed25519.PrivateKey { _, k, e := ed25519.GenerateKey(rand.Reader); check(e); return k }
+	saveKey := func(name string, k ed25519.PrivateKey) string {
+		der, e := x509.MarshalPKCS8PrivateKey(k)
+		check(e)
+		return write(name, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	}
+	sign := func(k ed25519.PrivateKey, typ string, fields ...any) string {
+		signer, e := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: k}, (&jose.SignerOptions{}).WithType(jose.ContentType(typ)))
+		check(e)
+		s, e := signer.Sign(marshal(append([]any{typ, "lab"}, fields...)))
+		check(e)
+		v, e := s.CompactSerialize()
+		check(e)
+		return v
+	}
+	binary := filepath.Join(dir, "avari-node")
+	if out, e := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); e != nil {
+		t.Fatalf("%v %s", e, out)
+	}
+	now := time.Now()
+	caKey, root, user := key(), key(), key()
+	ca := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "lab"}, IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour)}
+	issue := func(n int64, k ed25519.PrivateKey) string {
+		tpl := &x509.Certificate{SerialNumber: big.NewInt(n), Subject: pkix.Name{CommonName: "local"}, DNSNames: []string{"localhost"}, KeyUsage: x509.KeyUsageDigitalSignature, NotBefore: ca.NotBefore, NotAfter: ca.NotAfter}
+		if n == 1 {
+			tpl = ca
+		}
+		der, e := x509.CreateCertificate(rand.Reader, tpl, ca, k.Public(), caKey)
+		check(e)
+		return write(tpl.SerialNumber.String()+".crt", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	}
+	caPath := issue(1, caKey)
+	opKey := key()
+	opPath := issue(2, opKey)
+	op, e := tls.LoadX509KeyPair(opPath, saveKey("operator.key", opKey))
+	check(e)
+	pool := x509.NewCertPool()
+	b, e := os.ReadFile(caPath)
+	check(e)
+	pool.AppendCertsFromPEM(b)
+	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "localhost", Certificates: []tls.Certificate{op}}}}
+	defer client.CloseIdleConnections()
+	var reservations []net.Listener
+	address := func() string {
+		l, e := net.Listen("tcp", "127.0.0.1:0")
+		check(e)
+		reservations = append(reservations, l)
+		return l.Addr().String()
+	}
+	tool := filepath.Join(dir, "avari-membership")
+	if out, e := exec.Command("go", "build", "-o", tool, "../avari-membership").CombinedOutput(); e != nil {
+		t.Fatalf("%v %s", e, out)
+	}
+	authority := saveKey("authority.pem", root)
+	invoke := func(action string, extra ...string) string {
+		t.Helper()
+		args := []string{action, "-db", filepath.Join(dir, "offline.db"), "-cluster", "lab", "-authority", authority}
+		out, e := exec.Command(tool, append(args, extra...)...).CombinedOutput()
+		if e != nil {
+			t.Fatalf("%s: %v %s", action, e, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	register := func(action, version string, c config, result ed25519.PrivateKey) string {
+		der, e := x509.MarshalPKIXPublicKey(result.Public())
+		check(e)
+		pub := write(c.Node+version+".pub", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+		return invoke(action, "-node", c.Node, "-version", version, "-cert", c.Certificate, "-result", pub)
+	}
+	invoke("init")
+	var members []string
+	ids := []string{"a", "b", "c"}
+	nodes := make([]config, len(ids))
+	gates := make([]*fakegate.Gate, len(ids))
+	lost := &heldReply{committed: make(chan struct{})}
+	for i, id := range ids {
+		tlsKey, result := key(), key()
+		c := config{TrustMaxAge: "1m", Cluster: "lab", Node: id, Root: root.Public().(ed25519.PublicKey), DataDir: filepath.Join(dir, id), HTTPS: address(), GRPC: address(), Socket: filepath.Join(dir, id+".sock"), PeerCA: caPath, OperatorCA: caPath, OperatorCert: opPath, Certificate: issue(int64(i+3), tlsKey), TLSKey: saveKey(id+".key", tlsKey), SigningKey: saveKey(id+".sign", result)}
+		members = append(members, register("enroll", "1", c, result))
+		nodes[i] = c
+		gate, e := fakegate.Open(filepath.Join(dir, id+".db"))
+		check(e)
+		gates[i] = gate
+		t.Cleanup(func() { gate.Close() })
+		l, e := net.Listen("unix", c.Socket)
+		check(e)
+		var port runtime.Gate = gate
+		if id == "b" {
+			lost.Gate = gate
+			port = lost
+		}
+		srv := runtimeport.NewServer(labPort{port}, func(*net.UnixConn) bool { return true })
+		go srv.Serve(l)
+		t.Cleanup(func() { srv.Close() })
+	}
+	for _, l := range reservations {
+		check(l.Close())
+	}
+	subjectDER, e := x509.MarshalPKIXPublicKey(user.Public())
+	check(e)
+	subjectPath := write("actor.pub", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: subjectDER}))
+	type issued struct {
+		Grant, Event string
+		Revoked      bool
+	}
+	issueGrant := func(id, profile, role, scope string) issued {
+		var output issued
+		data := invoke("issue-grant", "-grant", id, "-node", "b", "-profile", profile, "-role", role, "-scope", scope, "-subject", subjectPath, "-ttl", "10m")
+		check(json.Unmarshal([]byte(data), &output))
+		if output.Grant == "" || output.Event == "" || output.Revoked || data != invoke("show-grant", "-grant", id) {
+			t.Fatal("issuance recovery failed")
+		}
+		return output
+	}
+	regular := issueGrant("g", "p", "web-admin", "create")
+	grant := regular.Grant
+	nodes[0].Grants = []string{regular.Event}
+	for _, event := range nodes[0].Grants {
+		invoke("record-grant", "-event", write("event.jws", []byte(event)))
+	}
+	signature := sign(user, "avari-command-v1", "g", "op", "p", "b", "awg", 0, "create")
+	body := marshal(map[string]any{"operation_id": "op", "profile_id": "p", "owner_id": "b", "protocol": "awg", "envelope": marshal([]string{grant, signature})})
+	sensitive := [][]byte{[]byte(grant), []byte(signature)}
+	assertClean := func(raw []byte) {
+		t.Helper()
+		for _, secret := range sensitive {
+			if bytes.Contains(raw, secret) {
+				t.Fatal("signed grant or command leaked into logs or response")
+			}
+		}
+	}
+	request := func(i int, path string, status int, want string) {
+		t.Helper()
+		var got string
+		for deadline := time.Now().Add(12 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			url := "https://" + nodes[i].HTTPS + path
+			var res *http.Response
+			var err error
+			if path == "/api/v1/profiles" {
+				res, err = client.Post(url, "application/json", bytes.NewReader(body))
+			} else {
+				res, err = client.Get(url)
+			}
+			if err != nil {
+				got = err.Error()
+				continue
+			}
+			data, err := io.ReadAll(res.Body)
+			res.Body.Close()
+			check(err)
+			assertClean(data)
+			got = res.Status
+			if res.StatusCode == status && strings.Contains(string(data), want) {
+				return
+			}
+		}
+		t.Fatalf("node %d %s expected %d %s got %s", i, path, status, want, got)
+	}
+	var crashOwner func()
+	launch := func(i int) func(bool) {
+		c, p := nodes[i], nodes[1]
+		if i == 1 {
+			p = nodes[0]
+		}
+		c.Membership = members
+		c.Peers = []struct{ ID, Address, ServerName string }{{p.Node, p.GRPC, "localhost"}}
+		if i == 1 {
+			c.Peers = append(c.Peers, struct{ ID, Address, ServerName string }{"c", nodes[2].GRPC, "localhost"})
+		}
+		cmd := exec.Command(binary, "-config", write(c.Node+".json", marshal(c)))
+		var log bytes.Buffer
+		cmd.Stderr = &log
+		cmd.Stdout = &log
+		check(cmd.Start())
+		finished := make(chan error, 1)
+		go func() { finished <- cmd.Wait() }()
+		stopped := false
+		stop := func(signal bool) {
+			if stopped {
+				return
+			}
+			stopped = true
+			if signal {
+				cmd.Process.Signal(syscall.SIGTERM)
+			}
+			select {
+			case e := <-finished:
+				assertClean(log.Bytes())
+				if e != nil {
+					t.Errorf("%v %s", e, log.String())
+				}
+			case <-time.After(8 * time.Second):
+				cmd.Process.Kill()
+				<-finished
+				t.Errorf("shutdown timeout %s", log.String())
+			}
+		}
+		if i == 1 {
+			crashOwner = func() {
+				check(cmd.Process.Kill())
+				stopped = true
+				select {
+				case err := <-finished:
+					assertClean(log.Bytes())
+					exit, ok := err.(*exec.ExitError)
+					if !ok || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+						t.Fatalf("expected killed owner, got %v", err)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("owner did not exit")
+				}
+			}
+		}
+		t.Cleanup(func() { stop(true) })
+		request(i, "/live", 204, "")
+		request(i, "/ready", 204, "")
+		request(i, "/ready/runtime", 204, "")
+		return stop
+	}
+	post := func(i int, path, typ string, body []byte, want int) {
+		t.Helper()
+		res, e := client.Post("https://"+nodes[i].HTTPS+path, typ, bytes.NewReader(body))
+		check(e)
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("post %s got %d want %d", path, res.StatusCode, want)
+		}
+	}
+	const status = "/api/v1/operations/op"
+	const api = "/api/v1/profiles"
+	nodes[2].Grants = nodes[0].Grants
+	stopA := launch(0)
+	stopC := launch(2)
+	post(0, api, "application/json", body, 202)
+	request(0, status, 200, "AcceptedLocally")
+	stopA(true)
+	stopA = launch(0)
+	request(0, status, 200, "AcceptedLocally")
+	launch(1)
+	select {
+	case <-lost.committed:
+	case <-time.After(15 * time.Second):
+		t.Fatal("runtime mutation not committed")
+	}
+	request(1, status, 200, "Applying")
+	crashOwner()
+	post(2, api, "application/json", body, 202)
+	request(2, status, 200, "AcceptedLocally")
+	stopB := launch(1)
+	for i := range nodes {
+		request(i, status, 200, "Applied")
+	}
+	request(1, "/admin/v1/audit/op", 200, `"stage":"recovery"`)
+	post(2, api, "application/json", body, 202)
+	stopC(true)
+	stopA(true)
+	stopB(true)
+	if got := lost.calls.Load(); got != 1 {
+		t.Fatalf("Ensure called %d times", got)
+	}
+	want := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 1}
+	for i, c := range nodes {
+		db, e := storage.Open(filepath.Join(c.DataDir, "operations.db"))
+		check(e)
+		defer db.Close()
+		saved, envelope, e := db.SignedCommand(context.Background(), "op")
+		check(e)
+		if saved.OperationID != "op" || saved.ProfileID != "p" || saved.OwnerID != "b" || saved.Kind != profiles.Create || !bytes.Equal(envelope, marshal([]string{grant, signature})) {
+			t.Fatalf("node %d different command", i)
+		}
+		actual, e := db.Profile(context.Background(), "p")
+		check(e)
+		if actual != want {
+			t.Fatalf("node %d profile %+v", i, actual)
+		}
+		events, e := db.Audit(context.Background(), "op", 0, 10)
+		check(e)
+		assertClean(marshal(events))
+		if len(events) != 3 || events[0].Stage != "admission" || events[2].Outcome != "Applied" || events[0].Actor != fmt.Sprintf("%x", sha256.Sum256(user.Public().(ed25519.PublicKey))) || events[2].Actor != events[0].Actor {
+			t.Fatalf("node %d audit %+v", i, events)
+		}
+		if i == 1 && (events[1].Stage != "decision" || events[2].Stage != "recovery") {
+			t.Fatalf("unexpected owner events %+v", events)
+		}
+		if i != 1 && (events[1].Stage != "import-decision" || events[2].Stage != "import-runtime") {
+			t.Fatalf("unexpected replica events %+v", events)
+		}
+		pending, e := db.ListPending(context.Background(), "b", 0, 10)
+		check(e)
+		waiting, e := db.ListAwaitingResults(context.Background(), "b", 0, 10)
+		check(e)
+		if len(pending)+len(waiting) > 0 {
+			t.Fatalf("node %d still has pending work", i)
+		}
+		runtimeProfile, e := gates[i].Observe(context.Background(), "p")
+		check(e)
+		if i == 1 && (runtimeProfile == nil || *runtimeProfile != want) || i != 1 && runtimeProfile != nil {
+			t.Fatalf("node %d runtime mismatch", i)
+		}
+	}
+}
+
+// Hold the first successful Ensure after commit. The test kills only the
+// owner process, leaving the independent runtime intact and no response sent.
+type heldReply struct {
+	*fakegate.Gate
+	committed chan struct{}
+	calls     atomic.Int32
+}
+
+func (g *heldReply) Ensure(ctx context.Context, id string, p profiles.Profile) error {
+	n := g.calls.Add(1)
+	if err := g.Gate.Ensure(ctx, id, p); err != nil {
+		return err
+	}
+	if n == 1 {
+		close(g.committed)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return nil
+}
+
+type labPort struct{ runtime.Gate }
+
+func (labPort) Protocols() []string { return []string{"awg"} }
