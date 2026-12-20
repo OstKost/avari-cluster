@@ -137,3 +137,24 @@ func Decide(nodeID string, current *Profile, cmd Command) (Profile, error) {
 		return Profile{}, ErrInvalid
 	}
 }
+
+// ValidateTransition checks a serialized runtime mutation against the same
+// lifecycle rules as the Owner. The runtime receives no grants or credentials.
+func ValidateTransition(id string, previous *Profile, next Profile) error {
+	cmd := Command{OwnerID: next.OwnerID, OperationID: id, ProfileID: next.ID}
+	if previous == nil {
+		cmd.Kind = Create
+		cmd.Protocol = next.Protocol
+	} else {
+		cmd.ExpectedVersion = previous.Version
+		cmd.Kind = Rotate
+		if next.Revoked {
+			cmd.Kind = Revoke
+		}
+	}
+	expected, err := Decide(next.OwnerID, previous, cmd)
+	if err != nil || expected != next || !next.ValidConfirmed() {
+		return ErrConflict
+	}
+	return nil
+}
