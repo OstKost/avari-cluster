@@ -29,5 +29,5 @@ func (p Snapshot) Valid(limit int) bool {
 
 // ValidConfirmed covers the currently supported create/revoke lifecycle.
 func (v Profile) ValidConfirmed() bool {
-	return v.ID != "" && v.OwnerID != "" && v.Protocol != "" && ((v.Version == 1 && !v.Revoked) || (v.Version == 2 && v.Revoked))
+	return v.RotatedAt == 0 && v.ID != "" && v.OwnerID != "" && v.Protocol != "" && ((v.Version == 1 && !v.Revoked) || (v.Version == 2 && v.Revoked))
 }

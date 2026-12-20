@@ -25,11 +25,24 @@ const (
 // Profile is desired state. Revoked does not indicate that the runtime has
 // applied a revocation. Runtime observations must be tracked separately.
 type Profile struct {
-	ID       string
-	OwnerID  string
-	Protocol string
-	Version  uint64
-	Revoked  bool
+	ID        string
+	OwnerID   string
+	Protocol  string
+	Version   uint64
+	Revoked   bool
+	RotatedAt uint64 `json:",omitempty"`
+}
+
+// ValidRotation checks the credential version independently of command admission.
+// Zero denotes the initial key. Revocation cannot also rotate a credential.
+func (p Profile) ValidRotation() bool {
+	return p.RotatedAt == 0 || p.RotatedAt >= 2 && (p.RotatedAt < p.Version || p.RotatedAt == p.Version && !p.Revoked)
+}
+
+// RotationFollows allows skipped versions but never retroactive key changes.
+func (p Profile) RotationFollows(old Profile) bool {
+	return old.ValidRotation() && p.ValidRotation() && p.Version >= old.Version &&
+		(p.RotatedAt == old.RotatedAt || p.RotatedAt > old.Version)
 }
 
 type Command struct {
