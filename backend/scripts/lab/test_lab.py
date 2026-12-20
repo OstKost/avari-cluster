@@ -33,6 +33,15 @@ class LabTests(unittest.TestCase):
                 self.assertEqual(src.read_bytes(), data)
                 dst.unlink()
 
+    def test_direct_report(self):
+        ok = b"AVARI_DIRECT OK\r\n"
+        fail = b"AVARI_DIRECT FAILED 91\n"
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run.direct_report(ok), 0)
+            for raw in (b"", fail, fail + ok, ok + ok, ok + fail):
+                with self.assertRaises(ValueError):
+                    run.direct_report(raw)
+
     def test_serial(self):
         text = b"".join(f"AVARI_LAB {k} OK\r\n".encode() for k in run.CHECKS)
         end = b"AVARI_LAB END\r\n"

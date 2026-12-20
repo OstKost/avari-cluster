@@ -62,7 +62,11 @@ def run(args, work):
     seed.mkdir()
     (seed / "meta-data").write_text("instance-id: avari-" + os.urandom(16).hex() +
                                     "\nlocal-hostname: avari-probe\n")
-    shutil.copyfile(Path(__file__).with_name("probe.sh"), seed / "user-data")
+    script = "probe.sh"
+    if args.runtime:
+        script = "direct.sh"
+        shutil.copyfile(args.runtime, seed / "runtime")
+    shutil.copyfile(Path(__file__).with_name(script), seed / "user-data")
     subprocess.run(["hdiutil", "makehybrid", "-quiet", "-iso", "-joliet",
                     "-default-volume-name", "cidata", "-o", "seed.iso", "seed"],
                    cwd=work, check=True, timeout=30)
@@ -75,13 +79,28 @@ def run(args, work):
         "-drive", "if=virtio,format=qcow2,file=disk.qcow2",
         "-drive", "if=virtio,format=raw,readonly=on,file=seed.iso",
     ], cwd=work, check=True, timeout=args.timeout)
-    return report((work / "serial.log").read_bytes())
+    serial = (work / "serial.log").read_bytes()
+    if args.runtime:
+        return direct_report(serial)
+    return report(serial)
+
+
+def direct_report(serial):
+    rows = [line for line in serial.splitlines() if line.startswith(b"AVARI_DIRECT ")]
+    if rows != [b"AVARI_DIRECT OK"]:
+        for line in rows:
+            if re.fullmatch(rb"AVARI_DIRECT FAILED [0-9]+", line):
+                print(line.decode())
+        raise ValueError("AWG Direct scenario incomplete")
+    print("AWG Direct OK")
+    return 0
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("--sha512", required=True)
+    parser.add_argument("--runtime", type=Path, help="test Linux arm64 runtime on disposable AWG guest")
     parser.add_argument("--timeout", type=int, default=240)
     args = parser.parse_args()
     if not re.fullmatch("[a-fA-F0-9]{128}", args.sha512) or args.timeout <= 0:
