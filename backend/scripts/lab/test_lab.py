@@ -75,6 +75,18 @@ class LabTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run.direct_report(b"AVARI_DIRECT OK\n", "HY2")
 
+    def test_combined_requires_cluster_and_own_marker(self):
+        result = subprocess.run([sys.executable, "-B", run.__file__, "missing",
+                                 "--sha512", "a"*128, "--runtime", "rt", "--combined"],
+                                capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"--combined requires", result.stderr)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run.direct_report(b"AVARI_DIRECT COMBINED\n", "COMBINED"), 0)
+            for marker in (b"OK", b"HY2", b"CLUSTER"):
+                with self.assertRaises(ValueError):
+                    run.direct_report(b"AVARI_DIRECT " + marker, "COMBINED")
+
     def test_serial(self):
         text = b"".join(f"AVARI_LAB {k} OK\r\n".encode() for k in run.CHECKS)
         end = b"AVARI_LAB END\r\n"

@@ -77,6 +77,17 @@ interface(){
 interface
 runtime_args=(-owner b -node-uid 65534 -vault-key "$base/key" -interface avtest -public-key "$pub"
  -endpoint 192.0.2.100:51820 -pool 10.77.0.0/24 -awg "$(command -v awg)")
+combined=no
+replay_prefix=()
+if [[ -f /run/lab-seed/combined ]]; then
+ combined=yes
+ replay_prefix=(ip netns exec alice)
+ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+  -subj /CN=hy2.test -addext subjectAltName=DNS:hy2.test -keyout tls.key -out cert.pem
+ chmod 644 cert.pem
+ runtime_args+=(-hy2-listen 192.0.2.100:24443 -hy2-endpoint 192.0.2.100:24443 -hy2-name hy2.test
+  -hy2-allow 10.77.0.1/32 -hy2-cert "$base/cert.pem" -hy2-key "$base/tls.key")
+fi
 start(){
  ip netns exec server "$bin" "${runtime_args[@]}" -state "$base/state" -socket "$base/runtime.sock" &
  pid=$!
@@ -185,7 +196,7 @@ if [[ -f /run/lab-seed/replay ]]; then
  install -d -m 755 "$labbin"
  for exe in replay avari-node avari-membership; do install -m 755 "/run/lab-seed/$exe" "$labbin/$exe"; done
  install -d -o 65534 -g 65534 -m 700 exchange
- AVARI_AWG_VM="$base" setpriv --reuid=65534 --regid=65534 --clear-groups "$labbin/replay" -test.run '^TestDistributedReplay$' -test.timeout 100s >test.log 2>&1 &
+ AVARI_COMBINED="$combined" AVARI_AWG_VM="$base" "${replay_prefix[@]}" setpriv --reuid=65534 --regid=65534 --clear-groups "$labbin/replay" -test.run '^TestDistributedReplay$' -test.timeout 100s >test.log 2>&1 &
  replay_pid=$!
  for n in 1 2; do
   for i in {1..600}; do
@@ -200,6 +211,12 @@ if [[ -f /run/lab-seed/replay ]]; then
    sleep .1
   done
   [[ -f exchange/$n ]]
+  if [[ $combined == yes ]]; then
+   fetch bob
+   [[ $(server awg show avtest peers | wc -l) == 1 ]]
+   setpriv --reuid=65534 --regid=65534 --clear-groups touch "exchange/$n.ok"
+   continue
+  fi
   if [[ $n == 2 ]] && fetch alice; then false; fi
   ip -n alice link del alice
   # Only import the key from the unprivileged process. Never execute its hooks.
@@ -222,7 +239,11 @@ print("\n".join(template))' >alice.conf
  if fetch alice; then false; fi
  fetch bob
  [[ $(server awg show avtest peers | wc -l) == 1 ]]
- printf '\nAVARI_DIRECT CLUSTER\n' >/dev/ttyAMA0
+ if [[ $combined == yes ]]; then
+  printf '\nAVARI_DIRECT COMBINED\n' >/dev/ttyAMA0
+ else
+  printf '\nAVARI_DIRECT CLUSTER\n' >/dev/ttyAMA0
+ fi
  exit 0
 fi
 if $resume; then

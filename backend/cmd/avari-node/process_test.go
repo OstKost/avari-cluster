@@ -39,6 +39,10 @@ import (
 
 func TestDistributedReplay(t *testing.T) {
 	vm := os.Getenv("AVARI_AWG_VM")
+	protocol := "awg"
+	if vm != "" && os.Getenv("AVARI_COMBINED") == "yes" {
+		protocol = "hy2"
+	}
 	if vm != "" && (os.Getuid() != 65534 || !strings.HasPrefix(vm, "/run/avari-test.")) {
 		t.Fatal("requires disposable guest")
 	}
@@ -197,8 +201,8 @@ func TestDistributedReplay(t *testing.T) {
 	for _, event := range nodes[0].Grants {
 		invoke("record-grant", "-event", write("event.jws", []byte(event)))
 	}
-	signature := sign(user, "avari-command-v1", "g", "op", "p", "b", "awg", 0, "create")
-	body := marshal(map[string]any{"operation_id": "op", "profile_id": "p", "owner_id": "b", "protocol": "awg", "envelope": marshal([]string{grant, signature})})
+	signature := sign(user, "avari-command-v1", "g", "op", "p", "b", protocol, 0, "create")
+	body := marshal(map[string]any{"operation_id": "op", "profile_id": "p", "owner_id": "b", "protocol": protocol, "envelope": marshal([]string{grant, signature})})
 	encodedToken := []byte(base64.StdEncoding.EncodeToString(token))
 	rotateSig := sign(user, "avari-command-v1", "rotate", "rot", "p", "b", "", 1, "rotate")
 	rotate := marshal(map[string]any{"operation_id": "rot", "owner_id": "b", "expected_version": 1, "envelope": marshal([]string{rotation.Grant, rotateSig})})
@@ -344,6 +348,7 @@ func TestDistributedReplay(t *testing.T) {
 	}
 	direct := ownerclient.Client{Cluster: "lab", Owner: "b", Address: nodes[0].HTTPS, ServerName: "localhost", Registry: registry, Roots: pool, Identity: op}
 	generation := 0
+	var credential []byte
 	export := func(want error) {
 		t.Helper()
 		data, err := direct.Export(t.Context(), "p", "export", g.Grant, user)
@@ -352,6 +357,14 @@ func TestDistributedReplay(t *testing.T) {
 		}
 		if vm != "" && want == nil {
 			generation++
+			if protocol == "hy2" {
+				if credential != nil {
+					probeHy2(t, vm, credential, false)
+				}
+				probeHy2(t, vm, data, true)
+				credential = data
+				data = []byte("ok")
+			}
 			base := filepath.Join(vm, "exchange", fmt.Sprint(generation))
 			check(os.WriteFile(base+".tmp", data, 0600))
 			check(os.Rename(base+".tmp", base))
@@ -417,9 +430,15 @@ func TestDistributedReplay(t *testing.T) {
 	if actual == nil || actual.Revoked || actual.Version != 2 {
 		t.Fatal("offline owner changed runtime")
 	}
+	if protocol == "hy2" {
+		probeHy2(t, vm, credential, true)
+	}
 	stopB = launch(1)
 	for i := range nodes {
 		request(i, "/api/v1/operations/del", 200, "Applied")
+	}
+	if protocol == "hy2" {
+		probeHy2(t, vm, credential, false)
 	}
 	stopC(true)
 	stopA(true)
@@ -428,7 +447,7 @@ func TestDistributedReplay(t *testing.T) {
 	if got := lost.calls.Load(); got != 3 {
 		t.Fatalf("Ensure called %d times", got)
 	}
-	want := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 3, RotatedAt: 2, Revoked: true}
+	want := profiles.Profile{ID: "p", OwnerID: "b", Protocol: protocol, Version: 3, RotatedAt: 2, Revoked: true}
 	for i, c := range nodes {
 		files, err := os.ReadDir(c.DataDir)
 		check(err)
@@ -537,4 +556,14 @@ type vmPort struct {
 
 func (v vmPort) Export(ctx context.Context, p profiles.Profile) ([]byte, error) {
 	return v.client.Export(ctx, p)
+}
+
+func (v vmPort) Protocols() []string {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	caps, err := v.client.Capabilities(ctx)
+	if err != nil {
+		return nil
+	}
+	return caps.Protocols
 }
