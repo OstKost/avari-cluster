@@ -1,0 +1,55 @@
+import contextlib
+import hashlib
+import io
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import run
+
+
+class LabTests(unittest.TestCase):
+    def test_usage(self):
+        for args in ([], ["--sha512", "abc"], ["--sha512", "a"*128, "--timeout", "0"]):
+            result = subprocess.run([sys.executable, "-B", run.__file__, "missing", *args],
+                                    capture_output=True)
+            self.assertEqual(result.returncode, 2)
+
+    def test_invalid_images(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "image"
+            dst = Path(tmp) / "copy"
+            for change in (None, 0, 15, 79):
+                data = bytearray(b"QFI\xfb\0\0\0\3" + bytes(96))
+                if change is not None:
+                    data[change] = 4
+                src.write_bytes(data)
+                sha = hashlib.sha512(data).hexdigest() if change is not None else "0"*128
+                with self.assertRaises(ValueError):
+                    run.copy_image(src, dst, sha)
+                self.assertEqual(src.read_bytes(), data)
+                dst.unlink()
+
+    def test_serial(self):
+        text = b"".join(f"AVARI_LAB {k} OK\r\n".encode() for k in run.CHECKS)
+        end = b"AVARI_LAB END\r\n"
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run.report(text + end), 0)
+            self.assertEqual(run.report(text.replace(b"OK", b"UNAVAILABLE", 1) + end), 2)
+        for malformed in (text, end, text + text + end, end + text, text + end + end):
+            with self.assertRaises(ValueError):
+                run.report(malformed)
+
+    def test_timeout_cleanup(self):
+        with patch.object(sys, "argv", ["run.py", "image", "--sha512", "a"*128]), \
+                patch.object(run, "run", side_effect=subprocess.TimeoutExpired("qemu", 1)) as mock, \
+                patch.object(run.signal, "signal"), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(run.main(), 1)
+            self.assertFalse(mock.call_args.args[1].exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
