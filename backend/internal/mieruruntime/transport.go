@@ -95,7 +95,7 @@ func (tr *transport) serve(c net.Conn) {
 	}
 	c.SetReadDeadline(time.Now().Add(5 * time.Second))
 	var req model.Request
-	if req.ReadFromSocks5(c) != nil || req.Command != 1 {
+	if req.ReadFromSocks5(c) != nil || (req.Command != 1 && req.Command != 3) {
 		return
 	}
 	c.SetReadDeadline(time.Time{})
@@ -110,6 +110,10 @@ func (tr *transport) serve(c net.Conn) {
 		return
 	}
 	defer func() { tr.mu.Lock(); delete(tr.flows, c); tr.mu.Unlock() }()
+	if req.Command == 3 {
+		tr.serveUDP(c, id)
+		return
+	}
 	dst, e := netip.ParseAddrPort(req.DstAddr.String())
 	if e != nil || dst.Port() == 0 {
 		return
