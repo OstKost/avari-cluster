@@ -99,6 +99,7 @@
       font-weight: 600; font-size: var(--text-sm); cursor: pointer;
       transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease, transform 120ms ease;
     }
+    .btn-sm { min-height: 36px; padding: 0 12px; font-size: 13px; border-radius: var(--radius-sm); }
     .btn:active { transform: scale(.995); }
     .btn-primary { background: var(--color-action-primary); color: var(--color-action-on-primary); border-color: color-mix(in srgb, var(--color-fx-hover) 42%, transparent); }
     .btn-primary:hover { background: var(--color-action-primary-hover); border-color: var(--color-fx-hover); box-shadow: 0 0 0 1px var(--color-fx-hover); }
@@ -130,24 +131,37 @@
     .badge-info { background: var(--color-status-info-soft); color: var(--color-status-info); }
     .badge-neutral { background: var(--color-status-neutral-soft); color: var(--color-status-neutral); }
     details.zone {
+      position: relative;
       border: 1px solid var(--color-border-default);
-      border-left: 3px solid var(--zone-color);
       border-radius: var(--radius-lg);
       background: var(--color-surface-default);
       overflow: hidden;
     }
     details.zone + details.zone { margin-top: 12px; }
+    details.zone::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; z-index: 2;
+      background: linear-gradient(180deg, var(--zone-color), color-mix(in srgb, var(--zone-color) 58%, transparent));
+      pointer-events: none;
+    }
     details.zone summary {
       list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 16px;
-      padding: 18px 20px; background: var(--zone-soft);
+      padding: 18px 20px;
+      background: linear-gradient(180deg, var(--zone-surface-soft), color-mix(in srgb, var(--zone-color) 4%, var(--color-surface-default)));
     }
     details.zone summary::-webkit-details-marker { display: none; }
     .zone-title { display: flex; align-items: center; gap: 12px; font-weight: 600; }
     .zone-meta { color: var(--color-text-secondary); font-size: 14px; }
-    .zone-body { padding: 16px 20px 20px; display: grid; gap: 12px; border-top: 1px solid var(--color-border-subtle); }
+    .zone-head-right { display: flex; align-items: center; gap: 14px; }
+    .zone-chevron { width: 9px; height: 9px; flex: none; border-right: 1.5px solid var(--zone-color); border-bottom: 1.5px solid var(--zone-color); transform: rotate(45deg) translateY(-2px); transition: transform var(--duration-slow) var(--ease-standard); }
+    details.zone[open] .zone-chevron { transform: rotate(-135deg) translateY(-2px); }
+    .zone-body {
+      padding: 16px 20px 20px; display: grid; gap: 12px;
+      background: linear-gradient(180deg, color-mix(in srgb, var(--zone-color) 4%, var(--color-surface-default)), var(--color-surface-default) 72px);
+    }
     .zone-critical { --zone-color: var(--color-monitoring-critical); --zone-soft: var(--color-monitoring-critical-soft); }
     .zone-warning { --zone-color: var(--color-monitoring-warning); --zone-soft: var(--color-monitoring-warning-soft); }
     .zone-healthy { --zone-color: var(--color-monitoring-healthy); --zone-soft: var(--color-monitoring-healthy-soft); }
+    .zone-critical, .zone-warning, .zone-healthy { --zone-surface-soft: color-mix(in srgb, var(--zone-color) 10%, var(--color-surface-default)); }
     .list-row { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--color-border-subtle); }
     .list-row:first-child { border-top: 0; padding-top: 0; }
     .list-row strong { display: block; font-weight: 500; }
@@ -156,6 +170,21 @@
     .matrix th, .matrix td { padding: 12px; text-align: left; border-bottom: 1px solid var(--color-border-subtle); }
     .matrix th { color: var(--color-text-muted); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
     .matrix td:not(:first-child), .matrix th:not(:first-child) { text-align: center; }
+    .matrix-box { position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; vertical-align: middle; }
+    .matrix-check { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: default; }
+    .matrix-box__ui {
+      width: 24px; height: 24px; display: grid; place-items: center;
+      border: 1px solid transparent; border-radius: 7px;
+      transition: background-color var(--duration-normal) var(--ease-out), border-color var(--duration-normal) var(--ease-out), box-shadow var(--duration-normal) var(--ease-out);
+    }
+    .matrix-box__ui::before { content: "—"; color: var(--color-text-disabled); font-size: 13px; font-weight: 600; line-height: 1; }
+    .matrix-check:checked + .matrix-box__ui::before { content: "✓"; color: var(--color-status-success); font-size: 16px; }
+    .matrix-panel.is-editing .matrix-check:not(:disabled) { cursor: pointer; }
+    .matrix-panel.is-editing .matrix-box__ui { border-color: var(--color-border-strong); background: var(--color-surface-input); }
+    .matrix-panel.is-editing .matrix-check:not(:checked) + .matrix-box__ui::before { content: ""; }
+    .matrix-panel.is-editing .matrix-check:checked + .matrix-box__ui { border-color: var(--color-status-success); background: var(--color-status-success-soft); }
+    .matrix-panel.is-editing .matrix-check:not(:disabled):hover + .matrix-box__ui { border-color: var(--color-fx-hover); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-fx-hover) 14%, transparent), 0 0 20px -10px var(--color-fx-hover); }
+    .matrix-panel.is-editing .matrix-check:not(:disabled):focus-visible + .matrix-box__ui { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
     .check { color: var(--color-status-success); font-weight: 700; }
     .dash { color: var(--color-text-disabled); }
     .billing-total { display: flex; align-items: baseline; gap: 10px; margin: 12px 0 4px; }
@@ -295,20 +324,20 @@
         <div><h2 id="monitoring-title">Мониторинг: красная → оранжевая → зелёная</h2><p>Сначала важный минимум. Каждая зона сворачивается; детали раскрываются по запросу.</p></div>
       </div>
       <details class="zone zone-critical" open>
-        <summary><span class="zone-title"><span class="badge badge-danger">2</span>Проблемы и аварии</span><span class="zone-meta">Требуют действия</span></summary>
+        <summary><span class="zone-title"><span class="badge badge-danger">2</span>Проблемы и аварии</span><span class="zone-head-right"><span class="zone-meta">Требуют действия</span><span class="zone-chevron" aria-hidden="true"></span></span></summary>
         <div class="zone-body">
           <div class="list-row"><div><strong>Узел B недоступен</strong><span>Проверка из внешней сети · 14:31</span></div><button class="btn btn-secondary" type="button">Открыть узел</button></div>
           <div class="list-row"><div><strong>Каскад A → C: нет активного Exit</strong><span>Fail Closed · 14:30</span></div><button class="btn btn-secondary" type="button">Переключить Exit</button></div>
         </div>
       </details>
       <details class="zone zone-warning">
-        <summary><span class="zone-title"><span class="badge badge-warning">1</span>Потенциальные проблемы и блокировки</span><span class="zone-meta">Наблюдать</span></summary>
+        <summary><span class="zone-title"><span class="badge badge-warning">1</span>Потенциальные проблемы и блокировки</span><span class="zone-head-right"><span class="zone-meta">Наблюдать</span><span class="zone-chevron" aria-hidden="true"></span></span></summary>
         <div class="zone-body">
           <div class="list-row"><div><strong>Узел D: нестабильный UDP 443</strong><span>2 из 5 проверок с ошибкой · 14:28</span></div><button class="btn btn-secondary" type="button">Детали проверки</button></div>
         </div>
       </details>
       <details class="zone zone-healthy">
-        <summary><span class="zone-title"><span class="badge badge-success">6</span>Работоспособные каскады и серверы</span><span class="zone-meta">Данные свежие</span></summary>
+        <summary><span class="zone-title"><span class="badge badge-success">6</span>Работоспособные каскады и серверы</span><span class="zone-head-right"><span class="zone-meta">Данные свежие</span><span class="zone-chevron" aria-hidden="true"></span></span></summary>
         <div class="zone-body">
           <div class="list-row"><div><strong>Exit A · Entry A → Exit A</strong><span>Проверка пройдена · 14:32</span></div><button class="btn btn-ghost" type="button">Свернуть детали</button></div>
         </div>
@@ -320,16 +349,48 @@
         <div><h2 id="roles-title">Роли, матрица серверов и ключ</h2><p>Эксклюзивный сервер доступен только эксклюзивам и админу; при совмещении ролей доступность объединяется.</p></div>
       </div>
       <div class="grid-2">
-        <div class="panel">
-          <h3 style="margin-bottom:16px;">Роли → серверы</h3>
+        <div class="panel" id="matrix-panel">
+          <div class="row between" style="margin-bottom:8px; gap:12px; flex-wrap:wrap;">
+            <h3 style="margin:0;">Роли → серверы</h3>
+            <div class="row" style="gap:8px;">
+              <button class="btn btn-secondary btn-sm" type="button" id="matrix-edit" aria-pressed="false">Редактировать</button>
+              <button class="btn btn-primary btn-sm" type="button" id="matrix-save" hidden>Сохранить</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="matrix-cancel" hidden>Отмена</button>
+            </div>
+          </div>
+          <p class="small muted" id="matrix-status" aria-live="polite" style="margin:0 0 12px; min-height:20px;">Просмотр матрицы. Нажмите «Редактировать», чтобы изменить доступ ролей к серверам.</p>
           <div style="overflow-x:auto">
             <table class="matrix">
               <thead><tr><th>Роль</th><th>Exit A</th><th>Exit B</th><th>Entry A</th><th>Эксклюзив</th></tr></thead>
               <tbody>
-                <tr><td>Стандарт</td><td class="check">✓</td><td class="check">✓</td><td class="check">✓</td><td class="dash">—</td></tr>
-                <tr><td>Премиум</td><td class="check">✓</td><td class="check">✓</td><td class="check">✓</td><td class="dash">—</td></tr>
-                <tr><td>Эксклюзив</td><td class="dash">—</td><td class="dash">—</td><td class="dash">—</td><td class="check">✓</td></tr>
-                <tr><td>Тест</td><td class="check">✓</td><td class="dash">—</td><td class="check">✓</td><td class="dash">—</td></tr>
+                <tr>
+                  <td>Стандарт</td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Стандарт — Exit A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Стандарт — Exit B"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Стандарт — Entry A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" disabled aria-label="Стандарт — Эксклюзив"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                </tr>
+                <tr>
+                  <td>Премиум</td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Премиум — Exit A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Премиум — Exit B"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Премиум — Entry A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" disabled aria-label="Премиум — Эксклюзив"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                </tr>
+                <tr>
+                  <td>Эксклюзив</td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" disabled aria-label="Эксклюзив — Exit A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" disabled aria-label="Эксклюзив — Exit B"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" disabled aria-label="Эксклюзив — Entry A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Эксклюзив — Эксклюзив"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                </tr>
+                <tr>
+                  <td>Тест</td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Тест — Exit A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" disabled aria-label="Тест — Exit B"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Тест — Entry A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" disabled aria-label="Тест — Эксклюзив"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -404,6 +465,108 @@
           buttons.forEach((item) => item.setAttribute('aria-pressed', String(item.dataset.setTheme === saved)));
         }
       } catch (error) {}
+
+      const prefersReduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+      // Monitoring zones: smooth open / close instead of native details snap.
+      Array.from(document.querySelectorAll('details.zone')).forEach((details) => {
+        const summary = details.querySelector('summary');
+        const body = details.querySelector('.zone-body');
+        if (!summary || !body) return;
+        summary.addEventListener('click', (event) => {
+          event.preventDefault();
+          if (details.dataset.animating === '1') return;
+          if (prefersReduced) {
+            details.open = !details.open;
+            return;
+          }
+          details.dataset.animating = '1';
+          const body = details.querySelector('.zone-body');
+          const clearBody = () => {
+            body.style.overflow = '';
+            body.style.height = '';
+            body.style.opacity = '';
+            delete details.dataset.animating;
+          };
+          if (details.open) {
+            const startHeight = body.getBoundingClientRect().height;
+            body.style.overflow = 'hidden';
+            const anim = body.animate([
+              { height: startHeight + 'px', opacity: 1 },
+              { height: '0px', opacity: 0 }
+            ], { duration: 240, easing: 'cubic-bezier(0.4, 0, 1, 1)' });
+            let finished = false;
+            const finish = () => {
+              if (finished) return;
+              finished = true;
+              try { anim.cancel(); } catch (error) {}
+              details.open = false;
+              clearBody();
+            };
+            anim.onfinish = finish;
+            window.setTimeout(finish, 280);
+          } else {
+            details.open = true;
+            body.style.overflow = 'hidden';
+            body.style.height = '0px';
+            body.style.opacity = '0';
+            const targetHeight = body.scrollHeight;
+            const anim = body.animate([
+              { height: '0px', opacity: 0 },
+              { height: targetHeight + 'px', opacity: 1 }
+            ], { duration: 320, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+            let finished = false;
+            const finish = () => {
+              if (finished) return;
+              finished = true;
+              try { anim.cancel(); } catch (error) {}
+              clearBody();
+            };
+            anim.onfinish = finish;
+            window.setTimeout(finish, 360);
+          }
+        });
+      });
+
+      // Role matrix: view mode + editable checkboxes with save / cancel.
+      const matrixPanel = document.getElementById('matrix-panel');
+      if (matrixPanel) {
+        const checks = Array.from(matrixPanel.querySelectorAll('.matrix-check'));
+        const editButton = document.getElementById('matrix-edit');
+        const saveButton = document.getElementById('matrix-save');
+        const cancelButton = document.getElementById('matrix-cancel');
+        const status = document.getElementById('matrix-status');
+        let snapshot = [];
+
+        const setEditing = (editing) => {
+          matrixPanel.classList.toggle('is-editing', editing);
+          checks.forEach((check) => { check.disabled = !editing; });
+          editButton.hidden = editing;
+          saveButton.hidden = !editing;
+          cancelButton.hidden = !editing;
+          editButton.setAttribute('aria-pressed', String(editing));
+        };
+
+        editButton.addEventListener('click', () => {
+          snapshot = checks.map((check) => check.checked);
+          setEditing(true);
+          status.textContent = 'Режим редактирования: отметьте серверы, доступные каждой роли. Изменения вступят в силу после подтверждения.';
+          if (checks[0]) checks[0].focus();
+        });
+
+        cancelButton.addEventListener('click', () => {
+          checks.forEach((check, index) => { check.checked = snapshot[index]; });
+          setEditing(false);
+          status.textContent = 'Изменения отменены. Матрица возвращена к исходному состоянию.';
+          editButton.focus();
+        });
+
+        saveButton.addEventListener('click', () => {
+          setEditing(false);
+          status.textContent = 'Изменения матрицы сохранены в демо-режиме. В приложении потребуется подтверждение.';
+          editButton.focus();
+        });
+      }
     })();
   </script>
 </body>
