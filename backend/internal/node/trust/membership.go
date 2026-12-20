@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -16,7 +17,7 @@ var (
 	ErrNodeEventConflict = errors.New("node event conflicts with recorded history")
 )
 
-// ApplyMembership verifies an authority-signed node enrollment or revocation.
+// ApplyMembership verifies an authority-signed node enrollment, rotation or revocation.
 // TLS and result-signing keys are distinct and bound to one node identity.
 func (r *SignedRegistry) ApplyMembership(ctx context.Context, token string) error {
 	if len(token) == 0 || len(token) > 65536 {
@@ -36,7 +37,7 @@ func (r *SignedRegistry) ApplyMembership(ctx context.Context, token string) erro
 	if !decode(fields[0], &typ) || !decode(fields[1], &cluster) || !decode(fields[2], &nodeID) || !decode(fields[3], &version) || !decode(fields[4], &action) || !decode(fields[5], &spki) || !decode(fields[6], &signing) {
 		return ErrUnauthorized
 	}
-	if typ != "avari-node-event-v1" || cluster != r.cluster || nodeID == "" || len(nodeID) > 128 || len(spki) == 0 || len(spki) > 2048 || len(signing) != ed25519.PublicKeySize || !((action == "enroll" && version == 1) || (action == "revoke" && version == 2)) {
+	if typ != "avari-node-event-v1" || cluster != r.cluster || nodeID == "" || len(nodeID) > 128 || len(spki) == 0 || len(spki) > 2048 || len(signing) != ed25519.PublicKeySize || !((action == "enroll" && version == 1) || ((action == "revoke" || action == "rotate") && version >= 2 && version <= math.MaxInt64)) {
 		return ErrUnauthorized
 	}
 	public, err := x509.ParsePKIXPublicKey(spki)
@@ -70,6 +71,18 @@ func (r *SignedRegistry) ApplyMembership(ctx context.Context, token string) erro
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	var last uint64
+	if err := conn.QueryRowContext(ctx, "SELECT COALESCE(MAX(version),0) FROM node_events WHERE node_id=?", nodeID).Scan(&last); err != nil {
+		return err
+	}
+	if version != last+1 {
+		return ErrMissingNodeEvent
+	}
+	if action != "revoke" {
+		if err := reserveNodeKeys(ctx, conn, spki, signing); err != nil {
+			return err
+		}
+	}
 	if version == 1 {
 		_, err = conn.ExecContext(ctx, "INSERT INTO nodes (node_id, tls_spki, signing_key, revoked) VALUES (?, ?, ?, 0)", nodeID, spki, signing)
 		if err != nil {
@@ -85,11 +98,20 @@ func (r *SignedRegistry) ApplyMembership(ctx context.Context, token string) erro
 		if err != nil {
 			return err
 		}
-		if revoked || !bytes.Equal(existingSPKI, spki) || !bytes.Equal(existingSigning, signing) {
+		if revoked {
 			return ErrNodeEventConflict
 		}
-		if _, err := conn.ExecContext(ctx, "UPDATE nodes SET revoked = 1 WHERE node_id = ?", nodeID); err != nil {
-			return err
+		if action == "rotate" {
+			if _, err := conn.ExecContext(ctx, "UPDATE nodes SET tls_spki=?, signing_key=? WHERE node_id=?", spki, signing, nodeID); err != nil {
+				return err
+			}
+		} else {
+			if !bytes.Equal(existingSPKI, spki) || !bytes.Equal(existingSigning, signing) {
+				return ErrNodeEventConflict
+			}
+			if _, err := conn.ExecContext(ctx, "UPDATE nodes SET revoked = 1 WHERE node_id = ?", nodeID); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := conn.ExecContext(ctx, "INSERT INTO node_events (node_id, version, event_jws) VALUES (?, ?, ?)", nodeID, version, token); err != nil {
@@ -140,4 +162,84 @@ func (r *SignedRegistry) ResolveOwner(ctx context.Context, nodeID string) (ed255
 		return nil, ErrUnauthorized
 	}
 	return ed25519.PublicKey(key), nil
+}
+
+// Reserve canonical SPKIs across both roles and all generations. A rollback of
+// the membership transaction also rolls back the reservations.
+func reserveNodeKeys(ctx context.Context, conn *sql.Conn, spki, signing []byte) error {
+	result, err := x509.MarshalPKIXPublicKey(ed25519.PublicKey(signing))
+	if err != nil {
+		return err
+	}
+	res, err := conn.ExecContext(ctx, "INSERT OR IGNORE INTO used_node_keys(spki) VALUES (?),(?)", spki, result)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 2 {
+		return ErrNodeEventConflict
+	}
+	return nil
+}
+
+func migrateNodeKeys(ctx context.Context, conn *sql.Conn, root ed25519.PublicKey) error {
+	if _, err := conn.ExecContext(ctx, "CREATE TABLE used_node_keys(spki BLOB PRIMARY KEY NOT NULL)"); err != nil {
+		return err
+	}
+	rootDER, err := x509.MarshalPKIXPublicKey(root)
+	if err != nil {
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, "INSERT INTO used_node_keys VALUES (?)", rootDER); err != nil {
+		return err
+	}
+	// Before v4 a node could only be enrolled and revoked, so nodes contains
+	// every historical pair, including those belonging to revoked members.
+	rows, err := conn.QueryContext(ctx, "SELECT tls_spki,signing_key FROM nodes")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var tlsKey, result []byte
+		if err := rows.Scan(&tlsKey, &result); err != nil {
+			return err
+		}
+		if err := reserveNodeKeys(ctx, conn, tlsKey, result); err != nil {
+			return err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = conn.ExecContext(ctx, "PRAGMA user_version=4")
+	return err
+}
+
+// CurrentNodeKeys returns the public keys needed to issue a matching revocation.
+func (r *SignedRegistry) CurrentNodeKeys(ctx context.Context, id string) ([]byte, ed25519.PublicKey, error) {
+	var spki, signing []byte
+	err := r.db.QueryRowContext(ctx, "SELECT tls_spki,signing_key FROM nodes WHERE node_id=? AND revoked=0", id).Scan(&spki, &signing)
+	return spki, signing, err
+}
+
+// MembershipHistory exports only node events, in predecessor order.
+func (r *SignedRegistry) MembershipHistory(ctx context.Context) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT event_jws FROM node_events ORDER BY rowid")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var events []string
+	for rows.Next() {
+		var token string
+		if err := rows.Scan(&token); err != nil {
+			return nil, err
+		}
+		events = append(events, token)
+	}
+	return events, rows.Err()
 }

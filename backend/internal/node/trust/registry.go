@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 
 	jose "github.com/go-jose/go-jose/v4"
@@ -28,6 +29,32 @@ type SignedRegistry struct {
 }
 
 func OpenRegistry(path, cluster string, root ed25519.PublicKey) (*SignedRegistry, error) {
+	return openRegistry(path, cluster, root, nodeRegistry)
+}
+
+type registryMode uint8
+
+const (
+	nodeRegistry registryMode = iota
+	createIssuer
+	existingIssuer
+)
+
+// InitMembershipIssuer exclusively creates the offline membership journal.
+func InitMembershipIssuer(path, cluster string, root ed25519.PublicKey) error {
+	r, err := openRegistry(path, cluster, root, createIssuer)
+	if err != nil {
+		return err
+	}
+	return r.Close()
+}
+
+// OpenMembershipIssuer never initializes an absent or unmarked journal.
+func OpenMembershipIssuer(path, cluster string, root ed25519.PublicKey) (*SignedRegistry, error) {
+	return openRegistry(path, cluster, root, existingIssuer)
+}
+
+func openRegistry(path, cluster string, root ed25519.PublicKey, role registryMode) (*SignedRegistry, error) {
 	if path == "" || cluster == "" || len(root) != ed25519.PublicKeySize {
 		return nil, ErrUnauthorized
 	}
@@ -37,6 +64,18 @@ func OpenRegistry(path, cluster string, root ed25519.PublicKey) (*SignedRegistry
 	}
 	uri := &url.URL{Scheme: "file", Path: absolute}
 	q := uri.Query()
+	if role == createIssuer {
+		f, err := os.OpenFile(absolute, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return nil, err
+		}
+		if err := f.Close(); err != nil {
+			return nil, err
+		}
+	}
+	if role != nodeRegistry {
+		q.Set("mode", "rw")
+	}
 	q.Add("_pragma", "busy_timeout(5000)")
 	q.Add("_pragma", "synchronous(FULL)")
 	uri.RawQuery = q.Encode()
@@ -46,6 +85,15 @@ func OpenRegistry(path, cluster string, root ed25519.PublicKey) (*SignedRegistry
 	}
 	db.SetMaxOpenConns(1)
 	fail := func(err error) (*SignedRegistry, error) { db.Close(); return nil, err }
+	if role == existingIssuer {
+		var marker int
+		if err := db.QueryRow("SELECT initialized FROM membership_issuer").Scan(&marker); err != nil {
+			return fail(fmt.Errorf("open initialized membership issuer: %w", err))
+		}
+		if marker != 1 {
+			return fail(errors.New("invalid membership issuer"))
+		}
+	}
 	var mode string
 	if err := db.QueryRow("PRAGMA journal_mode = WAL").Scan(&mode); err != nil {
 		return fail(err)
@@ -68,7 +116,27 @@ func OpenRegistry(path, cluster string, root ed25519.PublicKey) (*SignedRegistry
 		if err := conn.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 			return err
 		}
-		if version > 3 {
+		if role == nodeRegistry {
+			var issuer bool
+			if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='membership_issuer')").Scan(&issuer); err != nil {
+				return err
+			}
+			if issuer {
+				return errors.New("membership issuer cannot be used as node registry")
+			}
+		}
+		if version == 0 && role == existingIssuer {
+			return errors.New("uninitialized membership issuer")
+		}
+		if role == createIssuer {
+			if version != 0 {
+				return errors.New("issuer already initialized")
+			}
+			if _, err := conn.ExecContext(ctx, "CREATE TABLE membership_issuer(initialized INTEGER PRIMARY KEY CHECK(initialized=1)); INSERT INTO membership_issuer VALUES (1)"); err != nil {
+				return err
+			}
+		}
+		if version > 4 {
 			return fmt.Errorf("unsupported trust database version %d", version)
 		}
 		if version == 0 {
@@ -117,6 +185,11 @@ func OpenRegistry(path, cluster string, root ed25519.PublicKey) (*SignedRegistry
 		}
 		if storedCluster != cluster || !bytes.Equal(storedRoot, root) {
 			return errors.New("trust database identity mismatch")
+		}
+		if version < 4 {
+			if err := migrateNodeKeys(ctx, conn, root); err != nil {
+				return err
+			}
 		}
 		_, err := conn.ExecContext(ctx, "COMMIT")
 		return err
