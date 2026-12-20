@@ -194,6 +194,9 @@ print("\n".join(template))' >alice.conf
   setpriv --reuid=65534 --regid=65534 --clear-groups touch "exchange/$n.ok"
  done
  wait "$replay_pid"
+ if fetch alice; then false; fi
+ fetch bob
+ [[ $(server awg show avtest peers | wc -l) == 1 ]]
  printf '\nAVARI_DIRECT CLUSTER\n' >/dev/ttyAMA0
  exit 0
 fi
