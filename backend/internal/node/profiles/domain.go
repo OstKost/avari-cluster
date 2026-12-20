@@ -50,8 +50,9 @@ const (
 
 // Decision is the Owner's result for a command, before runtime confirmation.
 type Decision struct {
-	Status  DecisionStatus
-	Profile *Profile
+	RejectionDigest string `json:",omitempty"`
+	Status          DecisionStatus
+	Profile         *Profile
 }
 
 // OwnerResult distinguishes an Owner decision from runtime confirmation.

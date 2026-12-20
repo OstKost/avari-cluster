@@ -222,3 +222,82 @@ func TestIssuerMissingSubjectReservations(t *testing.T) {
 		t.Fatal("issuer silently lost reserved subject keys")
 	}
 }
+
+func TestOnlyVerifiedExplicitRevocationIsTerminal(t *testing.T) {
+	ctx := context.Background()
+	check := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	pub, root, e := ed25519.GenerateKey(rand.Reader)
+	check(e)
+	subject, actor, e := ed25519.GenerateKey(rand.Reader)
+	check(e)
+	_, other, e := ed25519.GenerateKey(rand.Reader)
+	check(e)
+	dir := t.TempDir()
+	reg, e := OpenRegistry(filepath.Join(dir, "trust.db"), "lab", pub)
+	check(e)
+	defer reg.Close()
+	db, e := storage.Open(filepath.Join(dir, "node.db"))
+	check(e)
+	defer db.Close()
+	now := time.Unix(100, 0)
+	gate, e := NewFreshness(reg, "b", time.Minute, func() time.Time { return now })
+	check(e)
+	v, e := New("lab", pub, gate, func() time.Time { return now })
+	check(e)
+	svc, e := commands.New("b", db, v)
+	check(e)
+	cmd := profiles.Command{OperationID: "op", ProfileID: "p", OwnerID: "b", Kind: profiles.Create, Protocol: "awg"}
+	grant := sign(t, root, "avari-grant-v2", []any{"avari-grant-v2", "lab", "g", subject, "b", "p", "critical:create", 1, 200, "desktop-admin"})
+	issue := sign(t, root, "avari-grant-event-v1", []any{"avari-grant-event-v1", "lab", "g", 1, "issue", grant})
+	revoke := sign(t, root, "avari-grant-event-v1", []any{"avari-grant-event-v1", "lab", "g", 2, "revoke", grant})
+	envelope := func(g string, key ed25519.PrivateKey) []byte {
+		sig := sign(t, key, "avari-command-v1", []any{"avari-command-v1", "lab", "g", "op", "p", "b", "awg", 0, "create"})
+		raw, e := json.Marshal([]string{g, sig})
+		check(e)
+		return raw
+	}
+	retryable := func(raw []byte) {
+		t.Helper()
+		err := v.Verify(ctx, cmd, raw)
+		if err == nil || errors.Is(err, profiles.ErrGrantRevoked) {
+			t.Fatalf("incorrect classification %v", err)
+		}
+		if _, e := db.Get(ctx, "op"); !errors.Is(e, storage.ErrNotFound) {
+			t.Fatalf("unexpected operation %v", e)
+		}
+	}
+	valid := envelope(grant, actor)
+	retryable(valid)
+	check(reg.ApplySigned(ctx, issue))
+	retryable(valid)
+	now = time.Unix(201, 0)
+	retryable(valid)
+	check(reg.ApplySigned(ctx, revoke))
+	retryable(envelope(grant, other))
+	different := sign(t, root, "avari-grant-v2", []any{"avari-grant-v2", "lab", "g", subject, "b", "p", "critical:create", 1, 300, "desktop-admin"})
+	retryable(envelope(different, actor))
+	if _, e := svc.Submit(ctx, cmd, valid); !errors.Is(e, commands.ErrAuthorization) {
+		t.Fatal(e)
+	}
+	if _, e := db.Get(ctx, "op"); !errors.Is(e, storage.ErrNotFound) {
+		t.Fatal("direct denial created an operation")
+	}
+	if err := v.Verify(ctx, cmd, valid); !errors.Is(err, profiles.ErrGrantRevoked) || !errors.Is(err, ErrUnauthorized) {
+		t.Fatal(err)
+	}
+	if !reg.ConfirmRevoked(ctx, cmd, valid) {
+		t.Fatal("missing proof")
+	}
+	foreign := cmd
+	foreign.ProfileID = "other"
+	if reg.ConfirmRevoked(ctx, foreign, valid) {
+		t.Fatal("wrong scope")
+	}
+	check(reg.Close())
+	retryable(valid)
+}

@@ -4,6 +4,7 @@ package ownerresult
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -67,10 +68,21 @@ func (p *Publisher) Get(ctx context.Context, operationID string) (string, error)
 		if result.Applied {
 			state = "Applied"
 		}
+	} else if result.Decision.Status == profiles.DecisionRejected {
+		if result.Decision.Profile != nil || result.Applied || !validDigest(result.Decision.RejectionDigest) {
+			return "", ErrInvalidResult
+		}
+		state = "Rejected"
 	} else if result.Decision.Status != profiles.DecisionConflict || result.Decision.Profile != nil || result.Applied {
 		return "", ErrInvalidResult
 	}
-	payload, err := json.Marshal([]any{"avari-owner-result-v1", p.cluster, p.owner, operationID, state, profileID, protocol, version, revoked})
+	fields := []any{"avari-owner-result-v1", p.cluster, p.owner, operationID, state, profileID, protocol, version, revoked}
+	if state == "Rejected" {
+		fields = append(fields, result.Decision.RejectionDigest)
+	} else if result.Decision.RejectionDigest != "" {
+		return "", ErrInvalidResult
+	}
+	payload, err := json.Marshal(fields)
 	if err != nil {
 		return "", err
 	}
@@ -79,6 +91,11 @@ func (p *Publisher) Get(ctx context.Context, operationID string) (string, error)
 		return "", err
 	}
 	return signed.CompactSerialize()
+}
+
+func validDigest(value string) bool {
+	b, err := hex.DecodeString(value)
+	return err == nil && len(b) == 32 && hex.EncodeToString(b) == value
 }
 
 type Verifier struct {
@@ -119,19 +136,29 @@ func (v *Verifier) Verify(ctx context.Context, owner, operationID, token string)
 		return profiles.OwnerResult{}, ErrInvalidResult
 	}
 	var fields []json.RawMessage
-	if json.Unmarshal(payload, &fields) != nil || len(fields) != 9 {
+	if json.Unmarshal(payload, &fields) != nil || (len(fields) != 9 && len(fields) != 10) {
 		return profiles.OwnerResult{}, ErrInvalidResult
 	}
 	var typ, cluster, signer, op, state, profileID, protocol string
 	var version uint64
 	var revoked bool
 	values := []any{&typ, &cluster, &signer, &op, &state, &profileID, &protocol, &version, &revoked}
-	for i := range fields {
+	for i := range values {
 		if string(fields[i]) == "null" || json.Unmarshal(fields[i], values[i]) != nil {
 			return profiles.OwnerResult{}, ErrInvalidResult
 		}
 	}
 	if typ != "avari-owner-result-v1" || cluster != v.cluster || signer != owner || op != operationID {
+		return profiles.OwnerResult{}, ErrInvalidResult
+	}
+	if state == "Rejected" {
+		var digest string
+		if len(fields) != 10 || profileID != "" || protocol != "" || version != 0 || revoked || json.Unmarshal(fields[9], &digest) != nil || !validDigest(digest) {
+			return profiles.OwnerResult{}, ErrInvalidResult
+		}
+		return profiles.OwnerResult{Decision: profiles.Decision{Status: profiles.DecisionRejected, RejectionDigest: digest}}, nil
+	}
+	if len(fields) != 9 {
 		return profiles.OwnerResult{}, ErrInvalidResult
 	}
 	switch state {
@@ -170,6 +197,28 @@ func (r *Receiver) Import(ctx context.Context, owner, operationID, token string)
 	result, err := r.verifier.Verify(ctx, owner, operationID, token)
 	if err != nil {
 		return err
+	}
+	if result.Decision.Status == profiles.DecisionRejected {
+		source, ok := r.sink.(interface {
+			SignedCommand(context.Context, string) (profiles.Command, []byte, error)
+		})
+		if !ok {
+			return ErrInvalidResult
+		}
+		cmd, envelope, err := source.SignedCommand(ctx, operationID)
+		if err != nil {
+			return err
+		}
+		digest, err := profiles.RejectionDigest(cmd, envelope)
+		if err != nil || cmd.OperationID != operationID || cmd.OwnerID != owner || digest != result.Decision.RejectionDigest {
+			return ErrInvalidResult
+		}
+		registry, ok := r.verifier.keys.(interface {
+			ConfirmRevoked(context.Context, profiles.Command, []byte) bool
+		})
+		if !ok || !registry.ConfirmRevoked(ctx, cmd, envelope) {
+			return ErrInvalidResult
+		}
 	}
 	if err := r.sink.ImportDecision(ctx, owner, operationID, result.Decision); err != nil {
 		return err
