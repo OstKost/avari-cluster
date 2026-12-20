@@ -70,7 +70,7 @@ h3 { font-size: 20px; line-height: 1.25; letter-spacing: -0.015em; }
     transform var(--duration-fast) var(--ease-out);
 }
 .av-btn:hover { text-decoration: none; }
-.av-btn:active { transform: scale(.995); }
+.av-btn:active { transform: translateY(1px); }
 .av-btn:disabled, .av-btn[aria-disabled="true"] { opacity: .48; cursor: not-allowed; pointer-events: none; transform: none; }
 .av-btn--sm { min-height: 36px; padding: 0 12px; border-radius: var(--radius-sm); font-size: 13px; }
 .av-btn--lg { min-height: var(--control-height-lg); padding: 0 20px; }

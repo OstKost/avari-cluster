@@ -100,7 +100,7 @@
       transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease, transform 120ms ease;
     }
     .btn-sm { min-height: 36px; padding: 0 12px; font-size: 13px; border-radius: var(--radius-sm); }
-    .btn:active { transform: scale(.995); }
+    .btn:active { transform: translateY(1px); }
     .btn-primary { background: var(--color-action-primary); color: var(--color-action-on-primary); border-color: color-mix(in srgb, var(--color-fx-hover) 42%, transparent); }
     .btn-primary:hover { background: var(--color-action-primary-hover); border-color: var(--color-fx-hover); box-shadow: 0 0 0 1px var(--color-fx-hover); }
     .btn-secondary { background: transparent; color: var(--color-text-primary); border-color: var(--color-border-strong); }
@@ -133,16 +133,12 @@
     details.zone {
       position: relative;
       border: 1px solid var(--color-border-default);
+      border-left: 3px solid var(--zone-color);
       border-radius: var(--radius-lg);
       background: var(--color-surface-default);
       overflow: hidden;
     }
     details.zone + details.zone { margin-top: 12px; }
-    details.zone::before {
-      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; z-index: 2;
-      background: linear-gradient(180deg, var(--zone-color), color-mix(in srgb, var(--zone-color) 58%, transparent));
-      pointer-events: none;
-    }
     details.zone summary {
       list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 16px;
       padding: 18px 20px;
