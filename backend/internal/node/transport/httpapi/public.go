@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -23,9 +24,15 @@ type Directory struct {
 	Nodes   []Endpoint `json:"nodes"`
 }
 
+// DirectoryStore atomically accepts a newer version or an exact replay.
+type DirectoryStore interface {
+	AcceptDirectory(cluster string, version uint64, digest [32]byte) (bool, error)
+}
+
 // PublicDirectory caches only verified public addresses. The pinned key and
 // cluster come from the operator, never from a discovery response.
 type PublicDirectory struct {
+	store   DirectoryStore
 	cluster string
 	key     ed25519.PublicKey
 	now     func() time.Time
@@ -35,14 +42,14 @@ type PublicDirectory struct {
 	body    []byte
 }
 
-func NewDirectory(cluster string, key ed25519.PublicKey) *PublicDirectory {
-	return &PublicDirectory{cluster: cluster, key: bytes.Clone(key), now: time.Now}
+func NewDirectory(cluster string, key ed25519.PublicKey, store DirectoryStore) *PublicDirectory {
+	return &PublicDirectory{store: store, cluster: cluster, key: bytes.Clone(key), now: time.Now}
 }
 
 var errDirectory = errors.New("invalid or stale discovery directory")
 
 func (p *PublicDirectory) Publish(d Directory, sig []byte) error {
-	if p.cluster == "" || d.Cluster != p.cluster || len(p.key) != ed25519.PublicKeySize || d.Version == 0 || len(d.Nodes) == 0 {
+	if p.store == nil || p.cluster == "" || d.Cluster != p.cluster || len(p.key) != ed25519.PublicKeySize || d.Version == 0 || len(d.Nodes) == 0 {
 		return errDirectory
 	}
 	seen := map[string]bool{}
@@ -67,6 +74,13 @@ func (p *PublicDirectory) Publish(d Directory, sig []byte) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if d.Expires <= p.now().Unix() || d.Version < p.version || (d.Version == p.version && !bytes.Equal(body, p.body)) {
+		return errDirectory
+	}
+	ok, err := p.store.AcceptDirectory(d.Cluster, d.Version, sha256.Sum256(body))
+	if err != nil {
+		return err
+	}
+	if !ok {
 		return errDirectory
 	}
 	p.body, p.version, p.expires = body, d.Version, d.Expires
