@@ -99,6 +99,87 @@ paths:
           $ref: '#/components/responses/UnsupportedMedia'
         '500':
           $ref: '#/components/responses/Unavailable'
+  /api/v1/profiles/{id}/config/challenge:
+    post:
+      operationId: issueConfigChallenge
+      description: Требуется операторский mTLS. Одноразовый запрос действует 30 секунд и привязан к сертификату клиента, владельцу, профилю и версии.
+      parameters:
+        - $ref: '#/components/parameters/ProfileId'
+        - name: X-Avari-Owner
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/Identifier'
+      responses:
+        '200':
+          description: Ответ владельца с Cache-Control no-store
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [Nonce, Version]
+                properties:
+                  Nonce:
+                    type: string
+                  Version:
+                    type: integer
+                    minimum: 1
+        '400':
+          description: Некорректный запрос
+        '403':
+          description: Выдача запрещена
+        '421':
+          description: Запрос направлен другому узлу
+        '503':
+          description: Владелец или runtime недоступен
+        '404':
+          description: Профиль отсутствует
+        '429':
+          description: Лимит одноразовых запросов исчерпан
+  /api/v1/profiles/{id}/config:
+    get:
+      operationId: exportProfileConfig
+      description: Обращение напрямую к Owner с тем же сертификатом mTLS и подписанным доказательством critical:export. После попытки запросите новый challenge.
+      parameters:
+        - $ref: '#/components/parameters/ProfileId'
+        - name: X-Avari-Owner
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/Identifier'
+        - name: X-Avari-Challenge
+          in: header
+          required: true
+          schema:
+            type: string
+      security:
+        - ExportProof: []
+      responses:
+        '200':
+          description: Ответ владельца с Cache-Control no-store
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Некорректный запрос
+        '403':
+          description: Выдача запрещена
+        '421':
+          description: Запрос направлен другому узлу
+        '503':
+          description: Владелец или runtime недоступен
   /api/v1/operations/{id}:
     get:
       operationId: getOperation
@@ -137,6 +218,12 @@ paths:
         '500':
           $ref: '#/components/responses/Unavailable'
 components:
+  securitySchemes:
+    ExportProof:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: Avari и подписанный конверт в base64url без заполнения
   parameters:
     ProfileId:
       name: id
