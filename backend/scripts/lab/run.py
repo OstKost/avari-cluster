@@ -66,6 +66,9 @@ def run(args, work):
     if args.runtime:
         script = "direct.sh"
         shutil.copyfile(args.runtime, seed / "runtime")
+    if args.cluster:
+        for name in ("avari-node", "avari-membership", "replay"):
+            shutil.copyfile(args.cluster / name, seed / name)
     if args.reboot:
         (seed / "reboot").touch()
     shutil.copyfile(Path(__file__).with_name(script), seed / "user-data")
@@ -89,7 +92,7 @@ def run(args, work):
         subprocess.run(command, cwd=work, check=True, timeout=args.timeout)
         return direct_report((work / "serial.log").read_bytes(), "RESTORED")
     if args.runtime:
-        return direct_report(serial)
+        return direct_report(serial, "CLUSTER" if args.cluster else "OK")
     return report(serial)
 
 
@@ -111,7 +114,10 @@ def main():
     parser.add_argument("--runtime", type=Path, help="test Linux arm64 runtime on disposable AWG guest")
     parser.add_argument("--timeout", type=int, default=240)
     parser.add_argument("--reboot", action="store_true", help="cold boot the same disposable disk after revocation")
+    parser.add_argument("--cluster", type=Path, help="directory with Linux arm64 Node, membership CLI and replay test")
     args = parser.parse_args()
+    if args.cluster and (not args.runtime or args.reboot):
+        parser.error("--cluster requires --runtime and a single boot")
     if args.reboot and not args.runtime:
         parser.error("--reboot requires --runtime")
     if not re.fullmatch("[a-fA-F0-9]{128}", args.sha512) or args.timeout <= 0:

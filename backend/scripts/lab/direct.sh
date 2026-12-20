@@ -155,6 +155,48 @@ call deny alice 3
 if fetch alice;then false;fi
 fetch bob
 [[ $(server awg show avtest peers | wc -l) == 1 ]]
+if [[ -f /run/lab-seed/replay ]]; then
+ labbin=/usr/local/libexec/avari-lab
+ install -d -m 755 "$labbin"
+ for exe in replay avari-node avari-membership; do install -m 755 "/run/lab-seed/$exe" "$labbin/$exe"; done
+ install -d -o 65534 -g 65534 -m 700 exchange
+ AVARI_AWG_VM="$base" setpriv --reuid=65534 --regid=65534 --clear-groups "$labbin/replay" -test.run '^TestDistributedReplay$' -test.timeout 100s >test.log 2>&1 &
+ replay_pid=$!
+ for n in 1 2; do
+  for i in {1..600}; do
+   [[ -f exchange/$n ]] && break
+   if ! kill -0 "$replay_pid" 2>/dev/null; then
+    failed=$(sed -nE 's/.*process_test.go:([0-9]+).*/9\1/p' test.log | head -1)
+    if [[ -z "$failed" ]]; then
+     wait "$replay_pid" || failed=$((8000+$?))
+    fi
+    exit 1
+   fi
+   sleep .1
+  done
+  [[ -f exchange/$n ]]
+  if [[ $n == 2 ]] && fetch alice; then false; fi
+  ip -n alice link del alice
+  # Only import the key from the unprivileged process. Never execute its hooks.
+  setpriv --reuid=65534 --regid=65534 --clear-groups cat "exchange/$n" | python3 -c '
+import base64,pathlib,sys
+template=pathlib.Path("bob.conf").read_text().splitlines()
+lines=sys.stdin.buffer.read(8192).decode().splitlines()
+key=lines[1].removeprefix("PrivateKey = ")
+if len(base64.b64decode(key,validate=True))!=32 or lines[2]!="Address = 10.77.0.4/32": sys.exit(1)
+template[1:3]=["PrivateKey = "+key,lines[2]]
+if lines!=template: sys.exit(1)
+print("\n".join(template))' >alice.conf
+  ip netns exec alice awg-quick up "$base/alice.conf"
+  fetch alice
+  fetch bob
+  [[ $(server awg show avtest peers | wc -l) == 2 ]]
+  setpriv --reuid=65534 --regid=65534 --clear-groups touch "exchange/$n.ok"
+ done
+ wait "$replay_pid"
+ printf '\nAVARI_DIRECT CLUSTER\n' >/dev/ttyAMA0
+ exit 0
+fi
 if $resume; then
  printf '\nAVARI_DIRECT RESTORED\n' >/dev/ttyAMA0
 elif [[ -f /run/lab-seed/reboot ]]; then

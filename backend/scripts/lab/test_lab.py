@@ -52,6 +52,18 @@ class LabTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     run.direct_report(raw, "RESTORED")
 
+    def test_cluster_is_distinct(self):
+        for args in (["--cluster", "bin"], ["--cluster", "bin", "--runtime", "rt", "--reboot"]):
+            result = subprocess.run([sys.executable, "-B", run.__file__, "missing",
+                                     "--sha512", "a"*128, *args], capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"--cluster requires", result.stderr)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run.direct_report(b"AVARI_DIRECT CLUSTER\n", "CLUSTER"), 0)
+            for marker in (b"OK", b"RESTORED", b"SAVED"):
+                with self.assertRaises(ValueError):
+                    run.direct_report(b"AVARI_DIRECT " + marker, "CLUSTER")
+
     def test_serial(self):
         text = b"".join(f"AVARI_LAB {k} OK\r\n".encode() for k in run.CHECKS)
         end = b"AVARI_LAB END\r\n"
