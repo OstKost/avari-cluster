@@ -5,11 +5,13 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
-
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 )
 
 func TestCheckpointCriticalGrant(t *testing.T) {
@@ -22,7 +24,7 @@ func TestCheckpointCriticalGrant(t *testing.T) {
 	}
 	pub, root, e := ed25519.GenerateKey(rand.Reader)
 	check(e)
-	subject, _, e := ed25519.GenerateKey(rand.Reader)
+	subject, actor, e := ed25519.GenerateKey(rand.Reader)
 	check(e)
 	open := func(path string) *SignedRegistry {
 		reg, e := OpenRegistry(path, "lab", pub)
@@ -39,7 +41,7 @@ func TestCheckpointCriticalGrant(t *testing.T) {
 	gate, e := NewFreshness(node, "a", pilotMaxAge, clock)
 	check(e)
 	makeEvent := func(id, kind string) (string, string) {
-		grant := sign(t, root, "avari-grant-v1", []any{"avari-grant-v1", "lab", id, subject, "a", "p", kind, 1, 9999})
+		grant := sign(t, root, "avari-grant-v2", []any{"avari-grant-v2", "lab", id, subject, "a", "p", kind, 1, 9999, "desktop-admin"})
 		event := sign(t, root, "avari-grant-event-v1", []any{"avari-grant-event-v1", "lab", id, 1, "issue", grant})
 		check(issuer.ApplySigned(ctx, event))
 		return grant, event
@@ -52,13 +54,31 @@ func TestCheckpointCriticalGrant(t *testing.T) {
 	check(e)
 	enrollment := sign(t, root, "avari-node-event-v1", []any{"avari-node-event-v1", "lab", "a", 1, "enroll", spki, result})
 	check(issuer.ApplySigned(ctx, enrollment))
-	grant, event := makeEvent("g", "create")
+	grant, event := makeEvent("g", "critical:create")
 	_, missing := makeEvent("other", "create")
 	check(node.ApplySigned(ctx, event))
 	check(node.ApplySigned(ctx, enrollment))
+	cmd := profiles.Command{OperationID: "op", ProfileID: "p", OwnerID: "a", Kind: profiles.Create, Protocol: "awg"}
+	signature := sign(t, actor, "avari-command-v1", []any{"avari-command-v1", "lab", "g", "op", "p", "a", "awg", 0, "create"})
+	envelope, e := json.Marshal([]string{grant, signature})
+	check(e)
+	withoutGuard, e := New("lab", pub, node, clock)
+	check(e)
+	if e := withoutGuard.Verify(ctx, cmd, envelope); !errors.Is(e, ErrUnauthorized) {
+		t.Fatalf("critical scope without freshness: %v", e)
+	}
+	for _, failure := range []error{context.Canceled, context.DeadlineExceeded, ErrStale, errors.New("storage unavailable")} {
+		v, err := New("lab", pub, criticalFailure{node, failure}, clock)
+		check(err)
+		if got := v.Verify(ctx, cmd, envelope); !errors.Is(got, failure) {
+			t.Fatalf("expected %v, got %v", failure, got)
+		}
+	}
 	verify := func(allowed bool) {
 		t.Helper()
-		if e := gate.CheckCritical(ctx, "lab", "g", grant); (e == nil) != allowed {
+		v, e := New("lab", pub, gate, clock)
+		check(e)
+		if e := v.Verify(ctx, cmd, envelope); (e == nil) != allowed {
 			t.Fatalf("allowed=%v got %v", allowed, e)
 		}
 	}
@@ -260,3 +280,10 @@ func TestCheckpointInvalidProof(t *testing.T) {
 		t.Fatalf("disabled maxAge must refuse proof: %v", e)
 	}
 }
+
+type criticalFailure struct {
+	Registry
+	err error
+}
+
+func (g criticalFailure) CheckCritical(context.Context, string, string, string) error { return g.err }

@@ -231,21 +231,8 @@ func (r *SignedRegistry) ApplySigned(ctx context.Context, event string) error {
 	if typ != "avari-grant-event-v1" || cluster != r.cluster || grantID == "" || !((action == "issue" && version == 1) || (action == "revoke" && version == 2)) {
 		return ErrUnauthorized
 	}
-	grantPayload, err := verifyJWS(grant, "avari-grant-v1", r.root)
-	if err != nil {
-		return ErrUnauthorized
-	}
-	grantFields, ok := array(grantPayload, 9)
-	if !ok {
-		return ErrUnauthorized
-	}
-	var grantType, grantCluster, grantName, owner, profile, kind string
-	var subject []byte
-	var nbf, exp int64
-	if !decode(grantFields[0], &grantType) || !decode(grantFields[1], &grantCluster) || !decode(grantFields[2], &grantName) || !decode(grantFields[3], &subject) || !decode(grantFields[4], &owner) || !decode(grantFields[5], &profile) || !decode(grantFields[6], &kind) || !decode(grantFields[7], &nbf) || !decode(grantFields[8], &exp) {
-		return ErrUnauthorized
-	}
-	if grantType != "avari-grant-v1" || grantCluster != cluster || grantName != grantID || len(subject) != ed25519.PublicKeySize || owner == "" || profile == "" || (kind != "create" && kind != "revoke") || nbf <= 0 || exp <= nbf {
+	claims, err := parseGrant(grant, r.root, true)
+	if err != nil || claims.cluster != cluster || claims.id != grantID {
 		return ErrUnauthorized
 	}
 	conn, err := r.db.Conn(ctx)

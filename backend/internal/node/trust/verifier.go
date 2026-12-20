@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
@@ -49,25 +50,16 @@ func (v *Verifier) Verify(ctx context.Context, cmd profiles.Command, envelope []
 	if json.Unmarshal(envelope, &tokens) != nil || len(tokens) != 2 || tokens[0] == "" || tokens[1] == "" {
 		return ErrUnauthorized
 	}
-	grantBytes, err := verifyJWS(tokens[0], "avari-grant-v1", v.root)
+	grant, err := parseGrant(tokens[0], v.root, false)
 	if err != nil {
 		return ErrUnauthorized
 	}
-	grant, ok := array(grantBytes, 9)
-	if !ok {
+	cluster, grantID := grant.cluster, grant.id
+	kind, critical := strings.CutPrefix(grant.action, "critical:")
+	if cluster != v.cluster || grant.owner != cmd.OwnerID || grant.profile != cmd.ProfileID || kind != string(cmd.Kind) {
 		return ErrUnauthorized
 	}
-	var typ, cluster, grantID, owner, profile, kind string
-	var subject []byte
-	var notBefore, expires int64
-	if !decode(grant[0], &typ) || !decode(grant[1], &cluster) || !decode(grant[2], &grantID) || !decode(grant[3], &subject) || !decode(grant[4], &owner) || !decode(grant[5], &profile) || !decode(grant[6], &kind) || !decode(grant[7], &notBefore) || !decode(grant[8], &expires) {
-		return ErrUnauthorized
-	}
-	now := v.now().Unix()
-	if typ != "avari-grant-v1" || cluster != v.cluster || grantID == "" || len(subject) != ed25519.PublicKeySize || owner != cmd.OwnerID || profile != cmd.ProfileID || kind != string(cmd.Kind) || notBefore <= 0 || expires <= notBefore || now < notBefore || now >= expires {
-		return ErrUnauthorized
-	}
-	commandBytes, err := verifyJWS(tokens[1], "avari-command-v1", ed25519.PublicKey(subject))
+	commandBytes, err := verifyJWS(tokens[1], "avari-command-v1", grant.subject)
 	if err != nil {
 		return ErrUnauthorized
 	}
@@ -83,14 +75,31 @@ func (v *Verifier) Verify(ctx context.Context, cmd profiles.Command, envelope []
 	if commandType != "avari-command-v1" || commandCluster != v.cluster || commandGrant != grantID || signed != cmd {
 		return ErrUnauthorized
 	}
-	active, err := v.registry.GrantActive(ctx, cluster, grantID, tokens[0])
-	if err != nil {
-		return err
+	if critical {
+		guard, ok := v.registry.(interface {
+			CheckCritical(context.Context, string, string, string) error
+		})
+		if !ok {
+			return ErrUnauthorized
+		}
+		if err := guard.CheckCritical(ctx, cluster, grantID, tokens[0]); err != nil {
+			return err
+		}
+
+	} else {
+		active, err := v.registry.GrantActive(ctx, cluster, grantID, tokens[0])
+		if err != nil {
+			return err
+		}
+		if !active {
+			return ErrUnauthorized
+		}
 	}
-	if !active {
+	now := v.now().Unix()
+	if now < grant.start || now >= grant.end {
 		return ErrUnauthorized
 	}
-	return nil
+	return ctx.Err()
 }
 
 func verifyJWS(compact, typ string, key ed25519.PublicKey) ([]byte, error) {
