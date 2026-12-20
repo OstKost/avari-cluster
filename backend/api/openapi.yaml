@@ -194,7 +194,7 @@ components:
           $ref: '#/components/schemas/Identifier'
         status:
           type: string
-          enum: [AcceptedLocally, Applying, Applied, Conflict]
+          enum: [AcceptedLocally, Applying, Applied, Conflict, Rejected]
     Error:
       type: object
       required: [error]

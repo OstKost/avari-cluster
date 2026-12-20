@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/commands"
+	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
 	"github.com/OstKost/avari-cluster/backend/internal/node/transport/httpapi"
 	"github.com/getkin/kin-openapi/openapi3"
@@ -45,6 +46,18 @@ func TestOpenAPIContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cmd := profiles.Command{OperationID: "op-3", OwnerID: "node-b", ProfileID: "p-3", Kind: profiles.Create, Protocol: "awg"}
+	envelope := []byte(`["grant","signature"]`)
+	if _, err := store.AcceptSigned(ctx, cmd, envelope); err != nil {
+		t.Fatal(err)
+	}
+	digest, err := profiles.RejectionDigest(cmd, envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ImportDecision(ctx, cmd.OwnerID, cmd.OperationID, profiles.Decision{Status: profiles.DecisionRejected, RejectionDigest: digest}); err != nil {
+		t.Fatal(err)
+	}
 	create := `{"operation_id":"op-1","profile_id":"p-1","owner_id":"node-b","protocol":"awg","envelope":"c2lnbmVkOm9wLTE="}`
 	revoke := `{"operation_id":"op-2","owner_id":"node-b","expected_version":1,"envelope":"c2lnbmVkOm9wLTI="}`
 	tests := []struct {
@@ -56,6 +69,7 @@ func TestOpenAPIContract(t *testing.T) {
 		{"operation", http.MethodGet, "/api/v1/operations/op-1", "", http.StatusOK, true},
 		{"conflict", http.MethodPost, "/api/v1/profiles", strings.Replace(create, `"p-1"`, `"p-2"`, 1), http.StatusConflict, true},
 		{"revoke", http.MethodDelete, "/api/v1/profiles/p-1", revoke, http.StatusAccepted, true},
+		{"rejected", http.MethodGet, "/api/v1/operations/op-3", "", http.StatusOK, true},
 		{"missing", http.MethodGet, "/api/v1/operations/absent", "", http.StatusNotFound, true},
 		{"bad payload", http.MethodPost, "/api/v1/profiles", `{}`, http.StatusBadRequest, false},
 	}
@@ -77,6 +91,9 @@ func TestOpenAPIContract(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, req)
+			if tc.name == "rejected" && !strings.Contains(w.Body.String(), `"status":"Rejected"`) {
+				t.Fatal(w.Body.String())
+			}
 			if w.Code != tc.status {
 				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 			}
@@ -114,7 +131,7 @@ func TestOperationResponseStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	schema := doc.Paths.Find("/api/v1/operations/{id}").Get.Responses.Status(200).Value.Content.Get("application/json").Schema.Value
-	for _, status := range []storage.Status{storage.AcceptedLocally, storage.Applying, storage.Applied, storage.Conflict} {
+	for _, status := range []storage.Status{storage.AcceptedLocally, storage.Applying, storage.Applied, storage.Conflict, storage.Rejected} {
 		response := map[string]any{"operation_id": "op-1", "status": string(status)}
 		if err := schema.VisitJSON(response); err != nil {
 			t.Fatal(err)
