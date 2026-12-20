@@ -1,0 +1,757 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0A0C12">
+  <title>Обзор — Avari Cluster · Telegram Mini App</title>
+  <link rel="stylesheet" href="components/ui-kit.css">
+  <link rel="stylesheet" href="components/tma.css">
+  <script defer src="components/ui-kit.js"></script>
+  <script defer src="components/tma.js"></script>
+</head>
+<body class="tma-body">
+  <svg xmlns="http://www.w3.org/2000/svg" class="av-sr-only" aria-hidden="true" focusable="false">
+    <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M5 5h14v10H5zM3 19h18l-2-4H5z"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M8 3h8v18H8zM11 18h2"/></symbol>
+    <symbol id="i-tablet" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM10 18h4"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><path d="M5 4h14v6H5zM5 14h14v6H5zM8 7h.01M8 17h.01M16 7h.01M16 17h.01"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 7.5 7 10 4-2.5 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3 20h18zM12 9v5M12 17h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M5 20h14"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM5 15V4h10"/></symbol>
+    <symbol id="i-card" viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 10h18"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><path d="M4 7h16v4H4zM6 11v9h12v-9M9 15h6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="14" cy="10" r="4"/><path d="M10.5 13.5 4 20v2h3v-2h2v-2h2l1-1"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12v4M4 7v10a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1-2-2Z"/><path d="M15.5 13.5h2.5"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  </svg>
+
+  <div class="tma-shell" data-tma-shell>
+    <div class="tma-top-stack">
+      <header class="tma-topbar">
+        <a class="tma-brand" href="#home" data-tma-nav="home" aria-label="Avari, личный кабинет в Telegram">
+          <span class="av-brand__mark" aria-hidden="true">A</span>
+          <span class="tma-brand__text"><span class="tma-brand__name">AVARI</span><span class="tma-brand__sub">Mini App</span></span>
+        </a>
+        <div class="tma-topbar__spacer"></div>
+        <span class="tma-api" data-tma-api title="Выбранный API-узел: Узел A. Связь стабильна.">
+          <span class="lk-api__dot" aria-hidden="true"></span>
+          <span data-tma-api-label>API · Узел A</span>
+        </span>
+        <button class="tma-avatar-btn" type="button" data-sheet-open="profile-sheet" aria-label="Профиль и настройки">
+          <span class="av-avatar" aria-hidden="true">А</span>
+        </button>
+      </header>
+
+      <div class="tma-banner-slot">
+        <div class="tma-offline" data-tma-offline role="alert" hidden>
+          <svg class="av-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+          <div>
+            <strong>Соединение с API-узлом потеряно</strong>
+            <span data-tma-offline-text>Узел A не отвечает. Показаны сохранённые данные на 14:30 — они могут быть устаревшими. VPN-подключение при этом не прерывается.</span>
+          </div>
+          <div class="tma-offline__actions">
+            <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="api-switch-sheet" data-tma-open-switch>Переключить на Узел B</button>
+            <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-demo-retry>Повторить проверку</button>
+          </div>
+        </div>
+        <div class="tma-offline tma-offline--success" data-tma-sync-result role="status" hidden>
+          <svg class="av-icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+          <div>
+            <strong data-tma-sync-title>Связь восстановлена</strong>
+            <span data-tma-sync-text>Данные синхронизированы только что. VPN-подключение и маршрут Entry → Exit не изменились.</span>
+          </div>
+          <div class="tma-offline__actions">
+            <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-dismiss-sync>Скрыть</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <main class="tma-main">
+      <!-- ============================== ОБЗОР ============================== -->
+      <section class="tma-view" id="tma-view-home" data-tma-view="home" aria-labelledby="tma-home-title">
+        <div class="tma-view-head">
+          <div>
+            <p class="av-eyebrow" style="margin-bottom:6px;">Обзор</p>
+            <h1 id="tma-home-title">Привет, Алексей</h1>
+            <p>Ключи, баланс и базовый мониторинг — в одном месте. Всё управление кластером остаётся в веб-админке.</p>
+          </div>
+          <span class="av-badge av-badge--success" style="margin-top:4px;"><span class="av-badge__dot"></span>Доступ активен</span>
+        </div>
+
+        <section class="av-card av-card--glass lk-hero tma-hero" aria-labelledby="hero-title" data-hero>
+          <span class="av-sr-only" data-hero-live aria-live="polite"></span>
+          <div class="lk-hero__stage">
+            <div class="lk-hero__viewport" data-hero-viewport>
+              <div class="lk-hero__track" data-hero-track>
+                <article class="lk-hero__slide" data-hero-slide data-key-slide data-key-name="Ноутбук" data-key-protocol="AmneziaWG · Direct" data-key-server="Exit B · Финляндия" data-key-traffic="14,2 ГБ" data-key-activity="сегодня, 14:32" data-key-status="Применено" aria-roledescription="слайд" aria-label="1 из 2">
+                  <div class="lk-hero__body">
+                    <div class="av-row av-between av-row--nowrap">
+                      <span class="av-eyebrow">Активное подключение</span>
+                      <span class="av-badge av-badge--success"><span class="av-badge__dot"></span>Применено</span>
+                    </div>
+                    <div>
+                      <h2 class="lk-hero__title" id="hero-title">Ноутбук · AmneziaWG · Direct</h2>
+                      <p class="av-muted av-small" style="margin-top:6px;">Узел-владелец Exit B · Финляндия. Подтверждено сегодня, 14:32.</p>
+                    </div>
+                    <div class="lk-hero__meta">
+                      <span><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-globe"></use></svg>Финляндия</span>
+                      <span><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-server"></use></svg>Exit B</span>
+                      <span><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-clock"></use></svg>обновлено 2 мин назад</span>
+                    </div>
+                    <div class="lk-hero__actions">
+                      <button class="av-btn av-btn--primary" type="button" data-sheet-open="config-sheet">Получить конфигурацию</button>
+                      <button class="av-btn av-btn--ghost" type="button" data-sheet-open="create-sheet">Создать ещё</button>
+                    </div>
+                  </div>
+                </article>
+                <article class="lk-hero__slide" data-hero-slide data-key-slide data-key-name="Домашний ПК" data-key-protocol="AmneziaWG · Double Hop" data-key-server="Entry A → Exit B" data-key-traffic="6,8 ГБ" data-key-activity="вчера, 22:10" data-key-status="Применено" aria-roledescription="слайд" aria-label="2 из 2" aria-hidden="true" inert>
+                  <div class="lk-hero__body">
+                    <div class="av-row av-between av-row--nowrap">
+                      <span class="av-eyebrow">Активное подключение</span>
+                      <span class="av-badge av-badge--success"><span class="av-badge__dot"></span>Применено</span>
+                    </div>
+                    <div>
+                      <h2 class="lk-hero__title" id="hero-title-2">Домашний ПК · AmneziaWG · Double Hop</h2>
+                      <p class="av-muted av-small" style="margin-top:6px;">Маршрут Entry A → Exit B. Подтверждено вчера, 22:10.</p>
+                    </div>
+                    <div class="lk-hero__meta">
+                      <span><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-globe"></use></svg>Финляндия</span>
+                      <span><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-server"></use></svg>Entry A → Exit B</span>
+                      <span><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-clock"></use></svg>обновлено вчера, 22:10</span>
+                    </div>
+                    <div class="lk-hero__actions">
+                      <button class="av-btn av-btn--primary" type="button" data-sheet-open="config-sheet">Получить конфигурацию</button>
+                      <button class="av-btn av-btn--ghost" type="button" data-sheet-open="create-sheet">Создать ещё</button>
+                    </div>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </div>
+          <div class="lk-hero__footer">
+            <button class="lk-hero__nav lk-hero__nav--prev" type="button" data-hero-prev aria-label="Предыдущее подключение"><svg class="av-icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg></button>
+            <div class="tma-hero__mid">
+              <span class="lk-hero__dots" data-hero-dots aria-hidden="true"></span>
+              <span class="lk-hero__count" data-hero-count aria-hidden="true">1 / 2</span>
+            </div>
+            <button class="lk-hero__nav lk-hero__nav--next" type="button" data-hero-next aria-label="Следующее подключение"><svg class="av-icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg></button>
+          </div>
+        </section>
+
+        <section class="av-card tma-card tma-balance-card" aria-labelledby="tma-balance-title">
+          <div class="av-card__head">
+            <div>
+              <h2 class="av-card__title" id="tma-balance-title">Баланс</h2>
+              <p class="av-card__sub">Траффик · списание 1 января</p>
+            </div>
+            <span class="av-badge av-badge--warning">К оплате</span>
+          </div>
+          <div class="av-balance">
+            <span class="av-balance__label">Доступно</span>
+            <span class="av-amount av-amount--lg av-balance__value av-balance__value--negative">
+              <strong>−100</strong>
+              <svg class="av-currency" viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M10 10h44l-4 9H38v37H26V19H14z"/><path fill="currentColor" fill-opacity=".55" d="M10 52C20 34 36 24 56 16 44 27 30 39 20 55c-3-3-6-4-10-3z"/></svg>
+            </span>
+            <span class="tma-balance-card__meta">Списание 1 января — 320 ₮. Отрицательный баланс отображается явно и допустим.</span>
+          </div>
+          <div class="tma-balance-card__actions">
+            <button class="av-btn av-btn--secondary" type="button" data-sheet-open="pay-sheet">Пополнить</button>
+            <a class="av-btn av-btn--ghost" href="#pay" data-tma-nav="pay">Посмотреть расчёт</a>
+          </div>
+        </section>
+
+        <section class="av-card tma-card tma-monitor-card" aria-labelledby="tma-monitor-preview-title">
+          <div class="av-card__head">
+            <div>
+              <h2 class="av-card__title" id="tma-monitor-preview-title">Ваши серверы</h2>
+              <p class="av-card__sub">Базовый мониторинг доступности</p>
+            </div>
+            <span class="av-badge av-badge--success">2 из 3</span>
+          </div>
+          <div class="tma-monitor-list">
+            <div class="lk-server-row"><span><span class="lk-dot lk-dot--healthy" aria-hidden="true"></span>Финляндия · Exit B</span><strong>Доступен</strong></div>
+            <div class="lk-server-row"><span><span class="lk-dot lk-dot--healthy" aria-hidden="true"></span>Нидерланды · Exit A</span><strong>Доступен</strong></div>
+            <div class="lk-server-row"><span><span class="lk-dot lk-dot--warning" aria-hidden="true"></span>Германия · Exit C</span><strong>Проверка</strong></div>
+          </div>
+          <p class="tma-freshness" data-tma-freshness>Обновлено 2 мин назад · проверки узлов</p>
+          <a class="av-btn av-btn--ghost av-btn--full" href="#monitor" data-tma-nav="monitor" style="margin-top:12px;">Открыть мониторинг<svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-arrow"></use></svg></a>
+        </section>
+      </section>
+
+      <!-- ============================== КЛЮЧИ ============================== -->
+      <section class="tma-view" id="tma-view-keys" data-tma-view="keys" hidden aria-labelledby="tma-keys-title">
+        <div class="tma-view-head">
+          <div>
+            <p class="av-eyebrow" style="margin-bottom:6px;">Ключи</p>
+            <h2 id="tma-keys-title">Мои ключи</h2>
+            <p>Только ваши профили. Конфигурация запрашивается напрямую с узла-владельца.</p>
+          </div>
+          <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="create-sheet">
+            <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-key"></use></svg>Создать ключ
+          </button>
+        </div>
+
+        <section class="av-card tma-card tma-limit" aria-labelledby="tma-limit-title">
+          <div class="tma-limit__row"><span id="tma-limit-title">Лимит роли «Стандарт»</span><strong>6 из 6</strong></div>
+          <div class="tma-meter" role="progressbar" aria-label="Использовано ключей из лимита роли" aria-valuemin="0" aria-valuemax="6" aria-valuenow="6"><span style="width:100%"></span></div>
+          <p class="tma-limit__note">Активных и ожидающих ключей — 6 из 6. Новый ключ сверх лимита создаётся черновиком и ждёт одобрения администратора.</p>
+        </section>
+
+        <div class="av-tabs tma-tabs" role="tablist" aria-label="Фильтр ключей" data-key-tabs>
+          <button class="av-tab" type="button" role="tab" id="tma-tab-all" aria-selected="true" aria-controls="keys-list" data-key-filter="all">Все <span class="av-tab__count">8</span></button>
+          <button class="av-tab" type="button" role="tab" id="tma-tab-active" aria-selected="false" aria-controls="keys-list" data-key-filter="active" tabindex="-1">Активные <span class="av-tab__count">4</span></button>
+          <button class="av-tab" type="button" role="tab" id="tma-tab-pending" aria-selected="false" aria-controls="keys-list" data-key-filter="pending" tabindex="-1">Ожидают <span class="av-tab__count">2</span></button>
+          <button class="av-tab" type="button" role="tab" id="tma-tab-draft" aria-selected="false" aria-controls="keys-list" data-key-filter="draft" tabindex="-1">Черновик <span class="av-tab__count">1</span></button>
+          <button class="av-tab" type="button" role="tab" id="tma-tab-archived" aria-selected="false" aria-controls="keys-list" data-key-filter="archived" tabindex="-1">Архив <span class="av-tab__count">1</span></button>
+          <span class="av-tabs__indicator" aria-hidden="true"></span>
+        </div>
+
+        <div class="tma-keys" id="keys-list" role="tabpanel" aria-labelledby="tma-tab-all">
+          <article class="av-key-card" data-key-state="active" data-key-name="Ноутбук" data-key-protocol="AmneziaWG · Direct" data-key-server="Exit B · Финляндия" data-key-traffic="14,2 ГБ" data-key-activity="сегодня, 14:32" data-key-status="Применено">
+            <div class="av-key-card__head">
+              <div class="av-key-card__device">
+                <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-laptop"></use></svg></span>
+                <div><h3>Ноутбук</h3><p>AmneziaWG · Direct</p></div>
+              </div>
+              <span class="av-badge av-badge--success"><span class="av-badge__dot"></span>Применено</span>
+            </div>
+            <div class="av-key-card__meta">
+              <div><span>Сервер</span><strong>Exit B · Финляндия</strong></div>
+              <div><span>Трафик за месяц</span><strong>14,2 ГБ</strong></div>
+              <div><span>Последняя активность</span><strong>сегодня, 14:32</strong></div>
+            </div>
+            <div class="av-key-card__actions">
+              <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="config-sheet">Конфигурация</button>
+              <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-sheet-open="details-sheet">Открыть</button>
+            </div>
+          </article>
+
+          <article class="av-key-card" data-key-state="active" data-key-name="Домашний ПК" data-key-protocol="AmneziaWG · Double Hop" data-key-server="Entry A → Exit B" data-key-traffic="6,8 ГБ" data-key-activity="вчера, 22:10" data-key-status="Применено">
+            <div class="av-key-card__head">
+              <div class="av-key-card__device">
+                <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-laptop"></use></svg></span>
+                <div><h3>Домашний ПК</h3><p>AmneziaWG · Double Hop</p></div>
+              </div>
+              <span class="av-badge av-badge--success"><span class="av-badge__dot"></span>Применено</span>
+            </div>
+            <div class="av-key-card__meta">
+              <div><span>Маршрут</span><strong>Entry A → Exit B</strong></div>
+              <div><span>Трафик за месяц</span><strong>6,8 ГБ</strong></div>
+              <div><span>Последняя активность</span><strong>вчера, 22:10</strong></div>
+            </div>
+            <div class="av-key-card__actions">
+              <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="config-sheet">Конфигурация</button>
+              <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-sheet-open="details-sheet">Открыть</button>
+            </div>
+          </article>
+
+          <article class="av-key-card" data-key-state="active" data-key-name="Телефон" data-key-protocol="AmneziaWG · Direct" data-key-server="Exit B · Финляндия" data-key-traffic="2,4 ГБ" data-key-activity="сегодня, 14:05" data-key-status="Применено">
+            <div class="av-key-card__head">
+              <div class="av-key-card__device">
+                <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-phone"></use></svg></span>
+                <div><h3>Телефон</h3><p>AmneziaWG · Direct</p></div>
+              </div>
+              <span class="av-badge av-badge--success"><span class="av-badge__dot"></span>Применено</span>
+            </div>
+            <div class="av-key-card__meta">
+              <div><span>Сервер</span><strong>Exit B · Финляндия</strong></div>
+              <div><span>Трафик за месяц</span><strong>2,4 ГБ</strong></div>
+              <div><span>Последняя активность</span><strong>сегодня, 14:05</strong></div>
+            </div>
+            <div class="av-key-card__actions">
+              <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="config-sheet">Конфигурация</button>
+              <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-sheet-open="details-sheet">Открыть</button>
+            </div>
+          </article>
+
+          <article class="av-key-card" data-key-state="active" data-key-name="Рабочий ПК" data-key-protocol="AmneziaWG · Direct" data-key-server="Exit A · Нидерланды" data-key-traffic="3,1 ГБ" data-key-activity="вчера, 19:40" data-key-status="Применено">
+            <div class="av-key-card__head">
+              <div class="av-key-card__device">
+                <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-laptop"></use></svg></span>
+                <div><h3>Рабочий ПК</h3><p>AmneziaWG · Direct</p></div>
+              </div>
+              <span class="av-badge av-badge--success"><span class="av-badge__dot"></span>Применено</span>
+            </div>
+            <div class="av-key-card__meta">
+              <div><span>Сервер</span><strong>Exit A · Нидерланды</strong></div>
+              <div><span>Трафик за месяц</span><strong>3,1 ГБ</strong></div>
+              <div><span>Последняя активность</span><strong>вчера, 19:40</strong></div>
+            </div>
+            <div class="av-key-card__actions">
+              <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="config-sheet">Конфигурация</button>
+              <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-sheet-open="details-sheet">Открыть</button>
+            </div>
+          </article>
+
+          <article class="av-key-card" data-key-state="pending" data-key-name="iPhone" data-key-protocol="AmneziaWG · Direct" data-key-server="Exit B · Финляндия" data-key-traffic="0 ГБ" data-key-activity="создан сегодня, 14:20" data-key-status="Ожидает узел-владелец">
+            <div class="av-key-card__head">
+              <div class="av-key-card__device">
+                <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-phone"></use></svg></span>
+                <div><h3>iPhone</h3><p>AmneziaWG · Direct</p></div>
+              </div>
+              <span class="av-badge av-badge--warning"><span class="av-badge__dot"></span>Ожидает узел-владелец</span>
+            </div>
+            <div class="av-key-card__meta">
+              <div><span>Сервер</span><strong>Exit B · Финляндия</strong></div>
+              <div><span>Создан</span><strong>сегодня, 14:20</strong></div>
+              <div><span>Статус</span><strong>Команда принята локально</strong></div>
+            </div>
+            <div class="av-key-card__note">
+              <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-clock"></use></svg>
+              <span>Конфигурация станет доступна после подтверждения узла-владельца.</span>
+            </div>
+            <div class="av-key-card__actions">
+              <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="pending-sheet">Проверить статус</button>
+            </div>
+          </article>
+
+          <article class="av-key-card" data-key-state="pending" data-key-name="Роутер" data-key-protocol="AmneziaWG · Direct" data-key-server="Exit A · Нидерланды" data-key-traffic="0 ГБ" data-key-activity="создан сегодня, 14:18" data-key-status="Ожидает узел-владелец">
+            <div class="av-key-card__head">
+              <div class="av-key-card__device">
+                <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-server"></use></svg></span>
+                <div><h3>Роутер</h3><p>AmneziaWG · Direct</p></div>
+              </div>
+              <span class="av-badge av-badge--warning"><span class="av-badge__dot"></span>Ожидает узел-владелец</span>
+            </div>
+            <div class="av-key-card__meta">
+              <div><span>Сервер</span><strong>Exit A · Нидерланды</strong></div>
+              <div><span>Создан</span><strong>сегодня, 14:18</strong></div>
+              <div><span>Статус</span><strong>Команда принята локально</strong></div>
+            </div>
+            <div class="av-key-card__note">
+              <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-clock"></use></svg>
+              <span>Конфигурация станет доступна после подтверждения узла-владельца.</span>
+            </div>
+            <div class="av-key-card__actions">
+              <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="pending-sheet">Проверить статус</button>
+            </div>
+          </article>
+
+          <article class="av-key-card" data-key-state="draft" data-key-name="Планшет" data-key-protocol="AmneziaWG · Direct" data-key-server="Exit B · Финляндия" data-key-traffic="0 ГБ" data-key-activity="создан сегодня, 14:25" data-key-status="Черновик · ожидает одобрения">
+            <div class="av-key-card__head">
+              <div class="av-key-card__device">
+                <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-tablet"></use></svg></span>
+                <div><h3>Планшет</h3><p>AmneziaWG · Direct</p></div>
+              </div>
+              <span class="av-badge av-badge--info"><span class="av-badge__dot"></span>Ожидает одобрения</span>
+            </div>
+            <div class="av-key-card__meta">
+              <div><span>Сервер</span><strong>Exit B · Финляндия</strong></div>
+              <div><span>Лимит роли</span><strong>Сверх лимита</strong></div>
+              <div><span>Создан</span><strong>сегодня, 14:25</strong></div>
+            </div>
+            <div class="av-key-card__note">
+              <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-clock"></use></svg>
+              <span>Черновик: активных и ожидающих ключей — 6 из 6. Ключ станет доступен после одобрения администратора.</span>
+            </div>
+            <div class="av-key-card__actions">
+              <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-sheet-open="details-sheet">Открыть</button>
+            </div>
+          </article>
+
+          <article class="av-key-card" data-key-state="archived" data-key-name="Старый ПК" data-key-protocol="AmneziaWG · Direct" data-key-server="Exit A · Нидерланды" data-key-traffic="—" data-key-activity="отключён 18 дек, 09:12" data-key-status="Архив">
+            <div class="av-key-card__head">
+              <div class="av-key-card__device">
+                <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-laptop"></use></svg></span>
+                <div><h3>Старый ПК</h3><p>AmneziaWG · Direct</p></div>
+              </div>
+              <span class="av-badge av-badge--neutral"><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-archive"></use></svg>Архив</span>
+            </div>
+            <div class="av-key-card__meta">
+              <div><span>Сервер</span><strong>Exit A · Нидерланды</strong></div>
+              <div><span>Отключён</span><strong>18 дек, 09:12</strong></div>
+              <div><span>Причина</span><strong>Смена роли</strong></div>
+            </div>
+            <div class="av-key-card__note">
+              <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-info"></use></svg>
+              <span>Отключён после смены роли. Восстановление недоступно — запись оставлена для истории.</span>
+            </div>
+          </article>
+        </div>
+
+        <div class="lk-empty" data-key-empty hidden>
+          <strong>В этом разделе пока нет ключей</strong>
+          Создайте ключ или выберите другой фильтр.
+        </div>
+      </section>
+
+      <!-- ============================== МОНИТОРИНГ ============================== -->
+      <section class="tma-view" id="tma-view-monitor" data-tma-view="monitor" hidden aria-labelledby="tma-monitor-title">
+        <div class="tma-view-head">
+          <div>
+            <p class="av-eyebrow" style="margin-bottom:6px;">Мониторинг</p>
+            <h2 id="tma-monitor-title">Доступность серверов</h2>
+            <p>Базовый статус ваших серверов и время последней проверки.</p>
+          </div>
+          <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-tma-monitor-refresh>
+            <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg><span>Обновить</span>
+          </button>
+        </div>
+
+        <section class="av-card tma-card tma-monitor-card" aria-labelledby="tma-monitor-list-title">
+          <div class="av-card__head">
+            <div>
+              <h2 class="av-card__title" id="tma-monitor-list-title">Ваши серверы</h2>
+              <p class="av-card__sub">Доступность по последним проверкам</p>
+            </div>
+            <span class="av-badge av-badge--success">2 из 3</span>
+          </div>
+          <div class="tma-monitor-list">
+            <div class="lk-server-row"><span><span class="lk-dot lk-dot--healthy" aria-hidden="true"></span>Финляндия · Exit B</span><strong>Доступен</strong></div>
+            <div class="lk-server-row"><span><span class="lk-dot lk-dot--healthy" aria-hidden="true"></span>Нидерланды · Exit A</span><strong>Доступен</strong></div>
+            <div class="lk-server-row"><span><span class="lk-dot lk-dot--warning" aria-hidden="true"></span>Германия · Exit C</span><strong>Проверка</strong></div>
+          </div>
+          <p class="tma-freshness" data-tma-freshness>Обновлено 2 мин назад · проверки узлов</p>
+        </section>
+
+        <div class="av-notice tma-monitor-note">
+          <svg class="av-icon" aria-hidden="true"><use href="#i-info"></use></svg>
+          <div><strong>Только базовый статус</strong>Полная диагностика, проверка портов и переключение узлов выполняются в веб-админке. Здесь видно, доступны ли серверы вашей роли.</div>
+        </div>
+      </section>
+
+      <!-- ============================== ОПЛАТА ============================== -->
+      <section class="tma-view" id="tma-view-pay" data-tma-view="pay" hidden aria-labelledby="tma-pay-title">
+        <div class="tma-view-head">
+          <div>
+            <p class="av-eyebrow" style="margin-bottom:6px;">Оплата</p>
+            <h2 id="tma-pay-title">Баланс и пополнение</h2>
+            <p>Валюта «Траффик» · списание раз в месяц.</p>
+          </div>
+        </div>
+
+        <section class="av-card tma-card tma-pay-card" aria-labelledby="tma-pay-card-title">
+          <div class="av-card__head">
+            <div>
+              <h2 class="av-card__title" id="tma-pay-card-title">К оплате</h2>
+              <p class="av-card__sub">Списание 1 января · 320 ₮</p>
+            </div>
+            <span class="av-badge av-badge--warning">К оплате</span>
+          </div>
+          <div class="av-balance">
+            <span class="av-balance__label">Баланс</span>
+            <span class="av-amount av-amount--md av-balance__value av-balance__value--negative">
+              <strong>−100</strong>
+              <svg class="av-currency" viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M10 10h44l-4 9H38v37H26V19H14z"/><path fill="currentColor" fill-opacity=".55" d="M10 52C20 34 36 24 56 16 44 27 30 39 20 55c-3-3-6-4-10-3z"/></svg>
+            </span>
+            <span class="av-balance__meta">После пополнения баланс изменится после ручной проверки администратором.</span>
+          </div>
+          <div class="av-progress-stack" style="margin-top:16px;" aria-label="Структура начисления: профили 37,5%, серверы 37,5%, трафик 25%"><span></span><span></span><span></span></div>
+          <div class="av-legend" style="margin-top:10px;">
+            <span><i style="background:var(--color-chart-profile)"></i>Профили 37,5%</span>
+            <span><i style="background:var(--color-action-secondary)"></i>Серверы 37,5%</span>
+            <span><i style="background:var(--color-text-muted)"></i>Трафик 25%</span>
+          </div>
+          <div class="tma-pay-breakdown" style="margin-top:16px;">
+            <div class="tma-pay-breakdown__row"><span>Профили</span><strong>37,5%</strong></div>
+            <div class="tma-pay-breakdown__row"><span>Серверы</span><strong>37,5%</strong></div>
+            <div class="tma-pay-breakdown__row"><span>Трафик</span><strong>25%</strong></div>
+            <div class="tma-pay-breakdown__row tma-pay-breakdown__total"><span>Итого к списанию</span><strong>320 ₮</strong></div>
+          </div>
+          <p class="tma-pay-note" style="margin-top:8px;">Итог округляется до 10 ₮ шагами по 10 ₮. Отрицательный баланс отображается явно и допустим.</p>
+          <button class="av-btn av-btn--primary av-btn--full" type="button" data-sheet-open="pay-sheet">
+            <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-card"></use></svg>Пополнить баланс
+          </button>
+        </section>
+
+        <section class="av-card tma-card" aria-labelledby="tma-history-title">
+          <div class="av-card__head">
+            <div>
+              <h2 class="av-card__title" id="tma-history-title">Последние операции</h2>
+              <p class="av-card__sub">Пополнения и списания</p>
+            </div>
+          </div>
+          <div class="tma-history">
+            <div class="lk-event">
+              <span class="lk-event__dot lk-event__dot--info" aria-hidden="true"></span>
+              <div><span>Платёж 500 ₮ отправлен на проверку</span><time datetime="2026-12-19T18:40">19 дек, 18:40</time></div>
+            </div>
+            <div class="lk-event">
+              <span class="lk-event__dot" aria-hidden="true"></span>
+              <div><span>Списание за декабрь — 320 ₮</span><time datetime="2026-12-01T00:00">1 дек, 00:00</time></div>
+            </div>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <nav class="tma-tabbar" aria-label="Основная навигация">
+    <a href="#home" data-tma-nav="home" aria-current="page"><span class="av-nav-icon" data-nav-icon="home" aria-hidden="true"></span><span>Обзор</span></a>
+    <a href="#keys" data-tma-nav="keys"><span class="av-nav-icon" data-nav-icon="key" aria-hidden="true"></span><span>Ключи</span></a>
+    <a href="#monitor" data-tma-nav="monitor"><span class="av-nav-icon" data-nav-icon="monitor" aria-hidden="true"></span><span>Мониторинг</span></a>
+    <a href="#pay" data-tma-nav="pay"><span class="av-nav-icon" data-nav-icon="wallet" aria-hidden="true"></span><span>Оплата</span></a>
+  </nav>
+
+  <div class="av-overlay" id="sheet-overlay" aria-hidden="true"></div>
+
+  <!-- ============================== ШТОРКИ ============================== -->
+  <section class="av-sheet tma-sheet tma-sheet--stack" id="config-sheet" role="dialog" aria-modal="true" aria-labelledby="config-sheet-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="config-sheet-title">Получить конфигурацию</h2>
+        <p class="av-sheet__sub" data-config-target>Ноутбук · AmneziaWG · Direct · Exit B</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="av-notice" style="margin-bottom:14px;">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+      <div><strong>Выдача с узла-владельца</strong>Конфигурация запрашивается напрямую у узла-владельца. Это демонстрационный экран без реального секрета — не пересылайте файл посторонним.</div>
+    </div>
+    <div class="av-scan-placeholder" aria-hidden="true">QR-код<br>демо</div>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--primary" type="button"><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-download"></use></svg>Скачать файл</button>
+      <button class="av-btn av-btn--secondary" type="button" data-copy="avari://demo/profile/laptop" data-config-copy><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-copy"></use></svg><span data-copy-label>Скопировать ссылку</span></button>
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Закрыть</button>
+    </div>
+  </section>
+
+  <section class="av-sheet tma-sheet" id="pending-sheet" role="dialog" aria-modal="true" aria-labelledby="pending-sheet-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="pending-sheet-title">Ожидает узел-владелец</h2>
+        <p class="av-sheet__sub" data-pending-target>iPhone · AmneziaWG · Direct</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="av-notice av-notice--warning">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-clock"></use></svg>
+      <div><strong>Команда принята локально</strong>Узел-владелец ещё не подтвердил применение. Конфигурация станет доступна после подтверждения.</div>
+    </div>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--secondary" type="button" data-sheet-close><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg>Проверить снова</button>
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Закрыть</button>
+    </div>
+  </section>
+
+  <section class="av-sheet tma-sheet" id="pay-sheet" role="dialog" aria-modal="true" aria-labelledby="pay-sheet-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="pay-sheet-title">Пополнить баланс</h2>
+        <p class="av-sheet__sub">Валюта «Траффик» · списание раз в месяц</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="av-notice" style="margin-bottom:14px;">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-card"></use></svg>
+      <div><strong>Как работает пополнение</strong>Вы отмечаете оплату, администратор проверяет её вручную. После одобрения сумма попадает на виртуальный баланс.</div>
+    </div>
+    <form class="av-stack" data-pay-form>
+      <div class="av-field">
+        <label for="tma-pay-amount">Сумма пополнения, ₮</label>
+        <input class="av-input av-nums" id="tma-pay-amount" name="amount" type="number" min="10" step="10" value="500" inputmode="numeric">
+        <span class="av-help">Начисления округляются до 10 ₮. Отрицательный баланс допустим.</span>
+      </div>
+      <div class="av-notice av-notice--success" data-pay-status hidden></div>
+      <div class="av-sheet__actions" style="margin-top:2px;">
+        <button class="av-btn av-btn--primary" type="submit">Отметить оплату</button>
+        <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Закрыть</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="av-sheet tma-sheet" id="create-sheet" role="dialog" aria-modal="true" aria-labelledby="create-sheet-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="create-sheet-title">Создать ключ</h2>
+        <p class="av-sheet__sub">Роль «Стандарт» · лимит 6 ключей исчерпан</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <form class="av-stack" data-tma-create-form>
+      <div class="av-segmented av-segmented--primary" role="group" aria-label="Режим выбора" data-segmented>
+        <button type="button" data-tma-create-mode="auto" aria-pressed="true">Авто</button>
+        <button type="button" data-tma-create-mode="manual" aria-pressed="false">Вручную</button>
+      </div>
+
+      <div class="av-field">
+        <label for="tma-key-name">Название ключа</label>
+        <input class="av-input" id="tma-key-name" name="key-name" type="text" placeholder="Например, «Ноутбук»" autocomplete="off">
+        <span class="av-help">Так ключ будет называться в списке и в конфигурации.</span>
+      </div>
+
+      <div class="tma-mode-panel" data-tma-create-panel="auto">
+        <div class="av-field">
+          <span class="av-field__label">Для чего нужен ключ</span>
+          <div class="av-choice-list">
+            <label class="av-choice"><input type="radio" name="tma-scenario" value="reliable" checked><span><strong>Надёжный VPN (каскад)</strong><span>Double Hop через Entry и Exit</span></span></label>
+            <label class="av-choice"><input type="radio" name="tma-scenario" value="games"><span><strong>Для игр</strong><span>Минимальная задержка</span></span></label>
+            <label class="av-choice"><input type="radio" name="tma-scenario" value="social"><span><strong>Для соцсетей</strong><span>Стабильные соединения</span></span></label>
+          </div>
+        </div>
+        <div class="av-field">
+          <label for="tma-create-country-auto">Страна</label>
+          <select class="av-select" id="tma-create-country-auto" name="country-auto">
+            <option>Финляндия</option>
+            <option>Нидерланды</option>
+            <option>Германия</option>
+          </select>
+          <span class="av-help">Показываются только серверы, доступные вашей роли.</span>
+        </div>
+      </div>
+
+      <div class="tma-mode-panel" data-tma-create-panel="manual" hidden>
+        <div class="av-field">
+          <label for="tma-create-country-manual">Страна</label>
+          <select class="av-select" id="tma-create-country-manual" name="country-manual">
+            <option>Финляндия</option>
+            <option>Нидерланды</option>
+            <option>Германия</option>
+          </select>
+        </div>
+        <div class="av-field">
+          <label for="tma-create-type">Тип подключения</label>
+          <select class="av-select" id="tma-create-type" name="connection-type">
+            <option>Direct — один узел</option>
+            <option>Double Hop — каскад</option>
+          </select>
+        </div>
+        <div class="av-field">
+          <label for="tma-create-protocol">Протокол</label>
+          <select class="av-select" id="tma-create-protocol" name="protocol">
+            <option>AmneziaWG</option>
+            <option>VLESS + REALITY</option>
+          </select>
+          <span class="av-help">Если не уверены, выберите «Авто» — система предложит подходящий вариант.</span>
+        </div>
+      </div>
+
+      <div class="av-notice av-notice--warning">
+        <svg class="av-icon" aria-hidden="true"><use href="#i-clock"></use></svg>
+        <div><strong>Лимит роли исчерпан</strong>Активных и ожидающих ключей — 6 из 6. Новый ключ будет создан черновиком и отправлен на одобрение администратору.</div>
+      </div>
+
+      <div class="av-notice av-notice--success" data-create-status hidden>
+        <svg class="av-icon" aria-hidden="true"><use href="#i-clock"></use></svg>
+        <div><strong>Черновик создан</strong><span data-create-status-text>Ключ создан как черновик и отправлен на одобрение администратору.</span></div>
+      </div>
+
+      <div class="av-sheet__actions">
+        <button class="av-btn av-btn--primary" type="submit">Создать черновик</button>
+        <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Отмена</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="av-sheet tma-sheet" id="details-sheet" role="dialog" aria-modal="true" aria-labelledby="details-sheet-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="details-sheet-title" data-details-title>Ноутбук</h2>
+        <p class="av-sheet__sub" data-details-sub>AmneziaWG · Direct</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="av-detail-grid">
+      <div><span>Сервер</span><strong data-detail="server">Exit B · Финляндия</strong></div>
+      <div><span>Трафик за месяц</span><strong data-detail="traffic">14,2 ГБ</strong></div>
+      <div><span>Последняя активность</span><strong data-detail="activity">сегодня, 14:32</strong></div>
+      <div><span>Статус</span><strong data-detail="status">Применено</strong></div>
+    </div>
+    <div class="av-notice">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+      <div><strong>Только ваши данные</strong>В карточке показываются метаданные ключа. Секреты выдаются отдельно с узла-владельца.</div>
+    </div>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Закрыть</button>
+    </div>
+  </section>
+
+  <section class="av-sheet tma-sheet" id="api-switch-sheet" role="dialog" aria-modal="true" aria-labelledby="api-switch-sheet-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="api-switch-sheet-title">Переключить API-узел?</h2>
+        <p class="av-sheet__sub">Узел A не отвечает · доступен резервный Узел B</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="av-notice av-notice--warning" style="margin-bottom:12px;">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+      <div><strong>Соединение с API потеряно</strong>Интерфейс показывает сохранённые данные на 14:30. Без подтверждения переключение не выполняется.</div>
+    </div>
+    <div class="av-notice" style="margin-bottom:12px;">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+      <div><strong>VPN-подключение не изменится</strong>Узел B — резервный управляющий API-узел для заявок, статусов и настроек. Маршрут Entry → Exit и ваш VPN-трафик остаются прежними. Если узел запросит повторную авторизацию, потребуется подтвердить сессию.</div>
+    </div>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--primary" type="button" data-api-switch-confirm data-sheet-close data-autofocus>Переключить на Узел B</button>
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Остаться на Узле A</button>
+    </div>
+  </section>
+
+  <section class="av-sheet tma-sheet" id="profile-sheet" role="dialog" aria-modal="true" aria-labelledby="profile-sheet-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="profile-sheet-title">Профиль и настройки</h2>
+        <p class="av-sheet__sub">Алексей · @alexey · роль «Стандарт»</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="av-stack">
+      <div class="lk-profile">
+        <span class="av-avatar" aria-hidden="true">А</span>
+        <div class="lk-profile__info">
+          <div class="lk-profile__name" title="Алексей">Алексей</div>
+          <div class="lk-profile__meta">
+            <span class="lk-profile__handle" title="@alexey">@alexey</span>
+            <span class="av-badge av-badge--info" title="Роль: Стандарт">Стандарт</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="av-notice">
+        <svg class="av-icon" aria-hidden="true"><use href="#i-key"></use></svg>
+        <div><strong>Роль «Стандарт»</strong>Доступны серверы из списка. Лимит — 6 ключей: активные и ожидающие учитываются вместе. Сверх лимита ключ создаётся черновиком и ждёт одобрения администратора.</div>
+      </div>
+
+      <div class="av-field">
+        <span class="av-field__label">Тема оформления</span>
+        <div class="av-theme-switch" role="group" aria-label="Тема оформления">
+          <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
+          <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+          <button type="button" data-set-theme="fantasy" aria-pressed="false">Fantasy</button>
+        </div>
+        <span class="av-help">Основная тема — тёмная. В Telegram Mini App можно следовать теме хоста; в прототипе доступны все три темы.</span>
+      </div>
+
+      <div class="tma-profile-conn" data-tma-profile-conn>
+        <div class="tma-profile-conn__info">
+          <p class="av-eyebrow">Связь с API</p>
+          <strong data-tma-profile-api>Узел A (API)</strong>
+          <span><span class="lk-api__dot" aria-hidden="true"></span><span data-tma-profile-status>Связь стабильна</span></span>
+        </div>
+      </div>
+
+      <div class="tma-demo-block">
+        <p class="tma-demo-label">Демо прототипа</p>
+        <p class="tma-demo-help">Кнопка ниже запускает сценарий потери связи: постоянный баннер, подтверждаемое переключение на резервный API-узел и восстановление данных. В рабочем приложении она не показывается.</p>
+        <button class="av-btn av-btn--secondary av-btn--full" type="button" data-demo-offline>
+          <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-alert"></use></svg>Смоделировать обрыв связи
+        </button>
+      </div>
+
+      <div class="av-sheet__actions">
+        <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Закрыть</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="tma-toast" data-tma-toast role="status" aria-live="polite" hidden></div>
+</body>
+</html>
