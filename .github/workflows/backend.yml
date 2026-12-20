@@ -40,6 +40,8 @@ jobs:
           python3 -B scripts/lab/test_lab.py
           bash -n scripts/lab/build.sh
           python3 -B scripts/lab/build_test.py
+          bash -n scripts/lab/awg.sh
+          python3 -B -m unittest discover -s scripts/lab -p 'awg_test.py'
       - name: Check Node imports
         run: sh scripts/check-boundaries.sh
       - name: Test, including OpenAPI contract
