@@ -110,6 +110,35 @@
       </div>
     </section>
 
+    <section class="uk-section" id="accents" aria-labelledby="accents-title">
+      <div class="uk-section__head">
+        <div><h2 id="accents-title">Цветовые комбинации</h2><p>Основной цвет действия теперь <strong style="color:var(--color-text-primary)">#023661</strong> — насыщенный флотский тёмно-синий. Комбинация меняет цвет ховера, лоадинга, бейджа внимания и фонового свечения; статусы и ошибки остаются семантическими.</p></div>
+      </div>
+      <div class="av-accent-switch" role="group" aria-label="Акцентная палитра">
+        <button class="av-accent-option" type="button" data-set-accent="fleet" aria-pressed="true">
+          <span class="av-accent-dots" aria-hidden="true"><i style="background:#0DC6FF"></i><i style="background:#FF9300"></i><i style="background:#FC5315"></i></span>
+          <span class="av-accent-option__name">Fleet</span>
+          <span class="av-accent-option__role">Ховер — циан, лоадинг — янтарь, внимание — алый. Рекомендуемый баланс.</span>
+        </button>
+        <button class="av-accent-option" type="button" data-set-accent="ember" aria-pressed="false">
+          <span class="av-accent-dots" aria-hidden="true"><i style="background:#FC5315"></i><i style="background:#FF9300"></i><i style="background:#0DC6FF"></i></span>
+          <span class="av-accent-option__name">Ember</span>
+          <span class="av-accent-option__role">Ховер — алый, лоадинг — янтарь, внимание — циан. Тёплый отклик.</span>
+        </button>
+        <button class="av-accent-option" type="button" data-set-accent="amber" aria-pressed="false">
+          <span class="av-accent-dots" aria-hidden="true"><i style="background:#FF9300"></i><i style="background:#0DC6FF"></i><i style="background:#FC5315"></i></span>
+          <span class="av-accent-option__name">Amber</span>
+          <span class="av-accent-option__role">Ховер — янтарь, лоадинг — циан, внимание — алый. Тёплый сигнал.</span>
+        </button>
+        <button class="av-accent-option" type="button" data-set-accent="tide" aria-pressed="false">
+          <span class="av-accent-dots" aria-hidden="true"><i style="background:#0DC6FF"></i><i style="background:#0DC6FF"></i><i style="background:#FF9300"></i></span>
+          <span class="av-accent-option__name">Tide</span>
+          <span class="av-accent-option__role">Своё предложение: без алого в рабочем интерфейсе. Циан + янтарь, самый спокойный.</span>
+        </button>
+      </div>
+      <p class="av-small av-muted" style="margin-top:12px;">Выбор сохраняется и применяется в собранном <a href="personal-cabinet.html">личном кабинете</a>.</p>
+    </section>
+
     <section class="uk-section" id="actions" aria-labelledby="actions-title">
       <div class="uk-section__head">
         <div><h2 id="actions-title">Действия</h2><p>Одно основное действие на шаг. Высота 44 px для касания; danger — только для опасных операций.</p></div>
@@ -342,7 +371,7 @@
           <span class="uk-demo__label">Разбивка начисления</span>
           <div class="av-progress-stack" aria-hidden="true"><span></span><span></span><span></span></div>
           <div class="av-legend">
-            <span><i style="background:var(--color-action-primary)"></i>Профили 37,5%</span>
+            <span><i style="background:var(--color-chart-profile)"></i>Профили 37,5%</span>
             <span><i style="background:var(--color-action-secondary)"></i>Серверы 37,5%</span>
             <span><i style="background:var(--color-text-muted)"></i>Трафик 25%</span>
           </div>

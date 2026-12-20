@@ -5,7 +5,11 @@
     "version": "1.0.0",
     "status": "approved",
     "defaultTheme": "dark",
-    "themes": ["dark", "light", "fantasy"]
+    "themes": [
+      "dark",
+      "light",
+      "fantasy"
+    ]
   },
   "themes": {
     "dark": {
@@ -38,11 +42,11 @@
           "focus": "{color.cyan.500}"
         },
         "action": {
-          "primary": "{color.ember.500}",
-          "primaryHover": "{color.ember.400}",
-          "primaryActive": "{color.ember.600}",
-          "onPrimary": "#140804",
-          "primarySoft": "rgba(252, 83, 21, 0.14)",
+          "primary": "#023661",
+          "primaryHover": "#0A4A7A",
+          "primaryActive": "#062B4D",
+          "onPrimary": "#F2F5F8",
+          "primarySoft": "rgba(2, 54, 97, 0.35)",
           "secondary": "{color.cyan.500}",
           "onSecondary": "#04151C",
           "secondarySoft": "rgba(13, 198, 255, 0.12)"
@@ -81,9 +85,18 @@
           "glassBorder": "rgba(255, 255, 255, 0.10)"
         },
         "ambient": {
-          "a": "rgba(252, 83, 21, 0.24)",
-          "b": "rgba(13, 198, 255, 0.18)",
-          "c": "rgba(2, 54, 97, 0.45)"
+          "a": "rgba(2, 54, 97, 0.62)",
+          "b": "rgba(13, 198, 255, 0.14)",
+          "c": "rgba(6, 27, 51, 0.70)"
+        },
+        "fx": {
+          "hover": "#0DC6FF",
+          "loading": "#FF9300",
+          "attention": "#FC5315",
+          "onFx": "#0A0C12"
+        },
+        "chart": {
+          "profile": "#2F6D9C"
         }
       },
       "shadow": {
@@ -123,11 +136,11 @@
           "focus": "{color.cyan.600}"
         },
         "action": {
-          "primary": "#C0451D",
-          "primaryHover": "#A93B18",
-          "primaryActive": "#8F3214",
+          "primary": "#023661",
+          "primaryHover": "#0A4A7A",
+          "primaryActive": "#062B4D",
           "onPrimary": "#FFFFFF",
-          "primarySoft": "#FCE6DD",
+          "primarySoft": "#DCE8F2",
           "secondary": "{color.cyan.700}",
           "onSecondary": "#FFFFFF",
           "secondarySoft": "#DDF3F8"
@@ -166,9 +179,18 @@
           "glassBorder": "rgba(10, 12, 18, 0.08)"
         },
         "ambient": {
-          "a": "rgba(252, 83, 21, 0.14)",
-          "b": "rgba(13, 198, 255, 0.12)",
-          "c": "rgba(2, 54, 97, 0.08)"
+          "a": "rgba(2, 54, 97, 0.10)",
+          "b": "rgba(13, 198, 255, 0.10)",
+          "c": "rgba(2, 54, 97, 0.06)"
+        },
+        "fx": {
+          "hover": "#0A8FB8",
+          "loading": "#C56C00",
+          "attention": "#C0451D",
+          "onFx": "#FFFFFF"
+        },
+        "chart": {
+          "profile": "#023661"
         }
       },
       "shadow": {
@@ -208,11 +230,11 @@
           "focus": "{color.teal.500}"
         },
         "action": {
-          "primary": "{color.gold.500}",
-          "primaryHover": "{color.gold.400}",
-          "primaryActive": "{color.gold.600}",
-          "onPrimary": "#1A1206",
-          "primarySoft": "rgba(214, 164, 74, 0.16)",
+          "primary": "#023661",
+          "primaryHover": "#0A4A7A",
+          "primaryActive": "#062B4D",
+          "onPrimary": "#F6F0E4",
+          "primarySoft": "rgba(2, 54, 97, 0.42)",
           "secondary": "{color.teal.500}",
           "onSecondary": "#061A17",
           "secondarySoft": "rgba(95, 208, 196, 0.14)"
@@ -254,6 +276,15 @@
           "a": "rgba(139, 108, 255, 0.22)",
           "b": "rgba(214, 164, 74, 0.16)",
           "c": "rgba(95, 208, 196, 0.12)"
+        },
+        "fx": {
+          "hover": "#5FD0C4",
+          "loading": "#D6A44A",
+          "attention": "#FF7A86",
+          "onFx": "#0A0C12"
+        },
+        "chart": {
+          "profile": "#5B6BA8"
         }
       },
       "shadow": {
@@ -262,6 +293,34 @@
         "lg": "0 28px 80px -32px rgba(2, 1, 6, 0.78)",
         "focus": "0 0 0 2px #0D0916, 0 0 0 4px #5FD0C4"
       }
+    }
+  },
+  "accents": {
+    "status": "experimental — выбрать одну комбинацию",
+    "primary": "#023661",
+    "fleet": {
+      "description": "Рекомендуемый баланс: ховер — циан, лоадинг — янтарь, внимание — алый.",
+      "hover": "#0DC6FF",
+      "loading": "#FF9300",
+      "attention": "#FC5315"
+    },
+    "ember": {
+      "description": "Тёплый отклик: ховер — алый, лоадинг — янтарь, внимание — циан.",
+      "hover": "#FC5315",
+      "loading": "#FF9300",
+      "attention": "#0DC6FF"
+    },
+    "amber": {
+      "description": "Тёплый сигнал: ховер — янтарь, лоадинг — циан, внимание — алый.",
+      "hover": "#FF9300",
+      "loading": "#0DC6FF",
+      "attention": "#FC5315"
+    },
+    "tide": {
+      "description": "Своё предложение: без алого в рабочем интерфейсе, циан + янтарь.",
+      "hover": "#0DC6FF",
+      "loading": "#0DC6FF",
+      "attention": "#FF9300"
     }
   }
 }

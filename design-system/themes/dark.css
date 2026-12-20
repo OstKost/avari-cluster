@@ -25,14 +25,20 @@
   --color-border-strong: #3A4352;
   --color-border-focus: #0DC6FF;
 
-  --color-action-primary: #FC5315;
-  --color-action-primary-hover: #FF7A3D;
-  --color-action-primary-active: #DB5227;
-  --color-action-on-primary: #140804;
-  --color-action-primary-soft: rgba(252, 83, 21, 0.14);
+  --color-action-primary: #023661;
+  --color-action-primary-hover: #0A4A7A;
+  --color-action-primary-active: #062B4D;
+  --color-action-on-primary: #F2F5F8;
+  --color-action-primary-soft: rgba(2, 54, 97, 0.35);
   --color-action-secondary: #0DC6FF;
   --color-action-on-secondary: #04151C;
   --color-action-secondary-soft: rgba(13, 198, 255, 0.12);
+
+  --color-fx-hover: #0DC6FF;
+  --color-fx-loading: #FF9300;
+  --color-fx-attention: #FC5315;
+  --color-on-fx: #0A0C12;
+  --color-chart-profile: #2F6D9C;
 
   --color-focus-ring: #0DC6FF;
 
@@ -60,9 +66,9 @@
   --color-overlay-backdrop: rgba(0, 0, 0, 0.68);
   --color-glass-bg: rgba(14, 17, 24, 0.78);
   --color-glass-border: rgba(255, 255, 255, 0.10);
-  --color-ambient-a: rgba(252, 83, 21, 0.24);
-  --color-ambient-b: rgba(13, 198, 255, 0.18);
-  --color-ambient-c: rgba(2, 54, 97, 0.45);
+  --color-ambient-a: rgba(2, 54, 97, 0.62);
+  --color-ambient-b: rgba(13, 198, 255, 0.14);
+  --color-ambient-c: rgba(6, 27, 51, 0.70);
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-md: 0 12px 32px -16px rgba(0, 0, 0, 0.55);

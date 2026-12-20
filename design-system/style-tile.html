@@ -100,8 +100,8 @@
       transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease, transform 120ms ease;
     }
     .btn:active { transform: scale(.995); }
-    .btn-primary { background: var(--color-action-primary); color: var(--color-action-on-primary); }
-    .btn-primary:hover { background: var(--color-action-primary-hover); }
+    .btn-primary { background: var(--color-action-primary); color: var(--color-action-on-primary); border-color: color-mix(in srgb, var(--color-fx-hover) 42%, transparent); }
+    .btn-primary:hover { background: var(--color-action-primary-hover); border-color: var(--color-fx-hover); box-shadow: 0 0 0 1px var(--color-fx-hover); }
     .btn-secondary { background: transparent; color: var(--color-text-primary); border-color: var(--color-border-strong); }
     .btn-secondary:hover { background: var(--color-surface-hover); }
     .btn-ghost { background: transparent; color: var(--color-text-secondary); }
@@ -162,7 +162,7 @@
     .billing-total strong { font-family: var(--font-display); font-size: clamp(40px, 5vw, 56px); line-height: 1; letter-spacing: -0.04em; }
     .currency { width: 1em; height: 1em; display: inline-block; vertical-align: -0.08em; color: var(--color-currency); }
     .bar { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: var(--color-surface-raised); margin: 20px 0 12px; }
-    .bar span:nth-child(1) { width: 37.5%; background: var(--color-action-primary); }
+    .bar span:nth-child(1) { width: 37.5%; background: var(--color-chart-profile); }
     .bar span:nth-child(2) { width: 37.5%; background: var(--color-action-secondary); }
     .bar span:nth-child(3) { width: 25%; background: var(--color-text-muted); }
     .legend { display: flex; flex-wrap: wrap; gap: 10px 16px; font-size: 13px; color: var(--color-text-secondary); }
@@ -238,7 +238,7 @@
       <div class="swatches">
         <div class="swatch"><div class="swatch-color" style="background: var(--color-bg-canvas)"></div><div class="swatch-meta"><strong>Canvas</strong><span>--color-bg-canvas</span></div></div>
         <div class="swatch"><div class="swatch-color" style="background: var(--color-surface-default)"></div><div class="swatch-meta"><strong>Surface</strong><span>--color-surface-default</span></div></div>
-        <div class="swatch"><div class="swatch-color" style="background: var(--color-action-primary)"></div><div class="swatch-meta"><strong>Ember</strong><span>--color-action-primary</span></div></div>
+        <div class="swatch"><div class="swatch-color" style="background: var(--color-action-primary)"></div><div class="swatch-meta"><strong>Primary · Fleet</strong><span>--color-action-primary</span></div></div>
         <div class="swatch"><div class="swatch-color" style="background: var(--color-action-secondary)"></div><div class="swatch-meta"><strong>Cyan</strong><span>--color-action-secondary</span></div></div>
         <div class="swatch"><div class="swatch-color" style="background: var(--color-status-success)"></div><div class="swatch-meta"><strong>Healthy</strong><span>--color-status-success</span></div></div>
         <div class="swatch"><div class="swatch-color" style="background: var(--color-status-danger)"></div><div class="swatch-meta"><strong>Critical</strong><span>--color-status-danger</span></div></div>
@@ -365,7 +365,7 @@
           <div class="billing-total"><strong>320</strong><svg class="currency" viewBox="0 0 64 64" role="img" aria-label="Траффик"><path fill="currentColor" d="M10 10h44l-4 9H38v37H26V19H14z"/><path fill="currentColor" fill-opacity=".55" d="M10 52C20 34 36 24 56 16 44 27 30 39 20 55c-3-3-6-4-10-3z"/></svg></div>
           <p class="small muted" style="margin:0 0 16px;">Баланс: −100 ₮ · следующее списание 1 января</p>
           <div class="bar" aria-hidden="true"><span></span><span></span><span></span></div>
-          <div class="legend"><span><i style="background:var(--color-action-primary)"></i>Профили 37,5%</span><span><i style="background:var(--color-action-secondary)"></i>Серверы 37,5%</span><span><i style="background:var(--color-text-muted)"></i>Трафик 25%</span></div>
+          <div class="legend"><span><i style="background:var(--color-chart-profile)"></i>Профили 37,5%</span><span><i style="background:var(--color-action-secondary)"></i>Серверы 37,5%</span><span><i style="background:var(--color-text-muted)"></i>Трафик 25%</span></div>
         </div>
         <div class="lk-preview">
           <span class="ambient-dot one" aria-hidden="true"></span><span class="ambient-dot two" aria-hidden="true"></span>

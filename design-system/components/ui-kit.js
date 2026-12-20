@@ -2,6 +2,7 @@
   'use strict';
 
   var THEME_KEY = 'avari-theme';
+  var ACCENT_KEY = 'avari-accent';
   var root = document.documentElement;
 
   /* Theme switch */
@@ -23,6 +24,28 @@
     var savedTheme = localStorage.getItem(THEME_KEY);
     if (savedTheme) applyTheme(savedTheme, false);
   } catch (error) {}
+
+  /* Accent combination switch */
+  var accentButtons = Array.prototype.slice.call(document.querySelectorAll('[data-set-accent]'));
+  function applyAccent(accent, persist) {
+    if (['fleet', 'ember', 'amber', 'tide'].indexOf(accent) === -1) return;
+    root.dataset.accent = accent;
+    accentButtons.forEach(function (button) {
+      button.setAttribute('aria-pressed', String(button.dataset.setAccent === accent));
+    });
+    if (persist) {
+      try { localStorage.setItem(ACCENT_KEY, accent); } catch (error) {}
+    }
+  }
+  accentButtons.forEach(function (button) {
+    button.addEventListener('click', function () { applyAccent(button.dataset.setAccent, true); });
+  });
+  try {
+    var savedAccent = localStorage.getItem(ACCENT_KEY);
+    applyAccent(savedAccent || 'fleet', false);
+  } catch (error) {
+    applyAccent('fleet', false);
+  }
 
   /* Key filters (personal cabinet) */
   var keyTabs = document.querySelector('[data-key-tabs]');

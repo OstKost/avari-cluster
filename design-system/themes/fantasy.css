@@ -24,14 +24,20 @@
   --color-border-strong: #4B3A61;
   --color-border-focus: #5FD0C4;
 
-  --color-action-primary: #D6A44A;
-  --color-action-primary-hover: #E6B866;
-  --color-action-primary-active: #B98B38;
-  --color-action-on-primary: #1A1206;
-  --color-action-primary-soft: rgba(214, 164, 74, 0.16);
+  --color-action-primary: #023661;
+  --color-action-primary-hover: #0A4A7A;
+  --color-action-primary-active: #062B4D;
+  --color-action-on-primary: #F6F0E4;
+  --color-action-primary-soft: rgba(2, 54, 97, 0.42);
   --color-action-secondary: #5FD0C4;
   --color-action-on-secondary: #061A17;
   --color-action-secondary-soft: rgba(95, 208, 196, 0.14);
+
+  --color-fx-hover: #5FD0C4;
+  --color-fx-loading: #D6A44A;
+  --color-fx-attention: #FF7A86;
+  --color-on-fx: #0A0C12;
+  --color-chart-profile: #5B6BA8;
 
   --color-focus-ring: #5FD0C4;
 
