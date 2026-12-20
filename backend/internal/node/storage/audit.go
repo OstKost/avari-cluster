@@ -17,7 +17,7 @@ CREATE TABLE operation_audit(
  operation TEXT NOT NULL,profile TEXT NOT NULL,owner TEXT NOT NULL,
  actor TEXT NOT NULL, action TEXT NOT NULL CHECK(action IN ('create','revoke')),
  stage TEXT NOT NULL CHECK(stage IN ('admission','decision','runtime','recovery','import-decision','import-runtime')),
- outcome TEXT NOT NULL CHECK(outcome IN ('AcceptedLocally','Applying','Applied','Conflict','Denied','NotOwner','Reuse'))
+ outcome TEXT NOT NULL CHECK(outcome IN ('AcceptedLocally','Applying','Applied','Conflict','Rejected','Denied','NotOwner','Reuse'))
 );
 CREATE INDEX audit_lookup ON operation_audit(operation,sequence);
 PRAGMA user_version=5;`

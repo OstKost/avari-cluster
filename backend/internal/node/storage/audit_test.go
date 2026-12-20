@@ -184,3 +184,19 @@ func TestAuditRemoteReplay(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditOwnerRejection(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	cmd := profiles.Command{OperationID: "op", ProfileID: "p", OwnerID: "b", Protocol: "awg", Kind: profiles.Create}
+	if err := record(t.Context(), s.db, cmd, "", "import-decision", "Rejected"); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.Audit(t.Context(), "op", 0, 10)
+	if err != nil || len(rows) != 1 || rows[0].Outcome != "Rejected" {
+		t.Fatal(rows, err)
+	}
+}
