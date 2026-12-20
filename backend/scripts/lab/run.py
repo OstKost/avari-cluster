@@ -75,6 +75,10 @@ def run(args, work):
         shutil.copyfile(args.hy2_test or args.mieru_test, seed / "adapter-test")
         if args.mieru_test:
             (seed / "mieru").touch()
+    if args.xray_test:
+        script = "xray.sh"
+        shutil.copyfile(args.xray_test, seed / "xray-test")
+        shutil.copyfile(args.xray, seed / "xray")
     if args.cluster:
         for name in ("avari-node", "avari-membership", "replay"):
             shutil.copyfile(args.cluster / name, seed / name)
@@ -100,6 +104,8 @@ def run(args, work):
         (work / "serial.log").rename(work / "first.log")
         subprocess.run(command, cwd=work, check=True, timeout=args.timeout)
         return direct_report((work / "serial.log").read_bytes(), "RESTORED")
+    if args.xray_test:
+        return direct_report(serial, "XRAY")
     if args.mieru_cluster:
         return direct_report(serial, "MIERU_CLUSTER")
     if args.combined:
@@ -120,7 +126,7 @@ def direct_report(serial, expected="OK"):
             if re.fullmatch(rb"AVARI_DIRECT FAILED [0-9]+", line):
                 print(line.decode())
         raise ValueError("Direct scenario incomplete")
-    print({"HY2": "Hy2 Direct OK", "MIERU": "Mieru Direct OK"}.get(expected, f"AWG Direct {expected}"), flush=True)
+    print({"XRAY": "Xray Direct OK", "HY2": "Hy2 Direct OK", "MIERU": "Mieru Direct OK"}.get(expected, f"AWG Direct {expected}"), flush=True)
     return 0
 
 
@@ -128,6 +134,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("--sha512", required=True)
+    parser.add_argument("--xray-test", type=Path, help="Linux arm64 VLESS Direct test binary")
+    parser.add_argument("--xray", type=Path, help="Linux arm64 Xray binary")
     parser.add_argument("--runtime", type=Path, help="test Linux arm64 runtime on disposable AWG guest")
     parser.add_argument("--timeout", type=int, default=240)
     parser.add_argument("--reboot", action="store_true", help="cold boot the same disposable disk after revocation")
@@ -137,6 +145,9 @@ def main():
     parser.add_argument("--mieru-test", type=Path, help="Linux arm64 Mieru lifecycle test binary")
     parser.add_argument("--mieru-cluster", action="store_true", help="use Mieru through Node alongside active AWG")
     args = parser.parse_args()
+    if (args.xray or args.xray_test) and (not args.xray or not args.xray_test or args.runtime or
+            args.cluster or args.reboot or args.hy2_test or args.mieru_test or args.combined or args.mieru_cluster):
+        parser.error("--xray and --xray-test require each other and a dedicated scenario")
     if args.mieru_cluster and (not args.cluster or args.combined):
         parser.error("--mieru-cluster requires --cluster without --combined")
     if args.combined and not args.cluster:

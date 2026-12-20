@@ -87,6 +87,19 @@ class LabTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     run.direct_report(b"AVARI_DIRECT " + marker, "COMBINED")
 
+    def test_xray_scenario(self):
+        for args in (["--xray", "x"], ["--xray-test", "t"],
+                     ["--xray", "x", "--xray-test", "t", "--runtime", "rt"]):
+            result = subprocess.run([sys.executable, "-B", run.__file__, "missing",
+                                     "--sha512", "a"*128, *args], capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"--xray and --xray-test", result.stderr)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(run.direct_report(b"AVARI_DIRECT XRAY\n", "XRAY"), 0)
+            self.assertEqual(out.getvalue(), "Xray Direct OK\n")
+            with self.assertRaises(ValueError):
+                run.direct_report(b"AVARI_DIRECT OK\n", "XRAY")
+
     def test_mieru_requires_dedicated_scenario(self):
         for args in ([], ["--runtime","rt","--hy2-test","ht"], ["--runtime","rt","--reboot"], ["--runtime","rt","--cluster","bin"]):
             result = subprocess.run([sys.executable, "-B", run.__file__, "missing",
