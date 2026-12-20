@@ -99,7 +99,7 @@ func TestAuditMigrationRollback(t *testing.T) {
 		t.Fatal("missing discovery baseline")
 	}
 	// Simulate v4 and a name collision in the second migration statement.
-	_, e = s.db.Exec("DROP TABLE operation_audit; CREATE INDEX audit_lookup ON operations(status); PRAGMA user_version=4")
+	_, e = s.db.Exec("DROP TRIGGER publish_confirmation; DROP TABLE confirmed_feed; DROP TABLE confirmed_remote; DROP TABLE confirmed_progress; DROP TABLE operation_audit; CREATE INDEX audit_lookup ON operations(status); PRAGMA user_version=4")
 	check(e)
 	check(s.Close())
 	if failed, e := Open(path); e == nil {
@@ -121,7 +121,7 @@ func TestAuditMigrationRollback(t *testing.T) {
 		s, e = Open(path)
 		check(e)
 		check(s.db.QueryRow("PRAGMA user_version").Scan(&version))
-		if version != 5 {
+		if version != 6 {
 			t.Fatal(version)
 		}
 		ok, e := s.AcceptDirectory("lab", 6, [32]byte{42})
