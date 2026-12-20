@@ -224,6 +224,15 @@ func (g *Gate) Ensure(ctx context.Context, id string, p profiles.Profile) error 
 		if old != p {
 			return profiles.ErrOperationIDReuse
 		}
+		// A previous commit may have completed before transport publication.
+		// Reconcile the latest durable generation, never the replayed payload.
+		current, err := g.load(ctx, p.ID)
+		if err != nil {
+			return err
+		}
+		if !g.matches(current) {
+			g.apply(current)
+		}
 		return nil
 	}
 	if !errors.Is(e, sql.ErrNoRows) {
@@ -268,6 +277,11 @@ func (g *Gate) Ensure(ctx context.Context, id string, p profiles.Profile) error 
 	if e = tx.Commit(); e != nil {
 		return e
 	}
+	g.apply(r)
+	return nil
+}
+func (g *Gate) apply(r record) {
+	p := r.Profile
 	next := maps.Clone(g.active)
 	delete(next, p.ID)
 	if !p.Revoked {
@@ -275,7 +289,7 @@ func (g *Gate) Ensure(ctx context.Context, id string, p profiles.Profile) error 
 	}
 	g.publish(next)
 	g.active = next
-	return nil
+
 }
 func (g *Gate) Observe(ctx context.Context, id string) (*profiles.Profile, error) {
 	g.mu.Lock()

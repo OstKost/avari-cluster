@@ -104,6 +104,13 @@ func TestDurableLifecycle(t *testing.T) {
 	p.Version++
 	p.Revoked = true
 	check(g.Ensure(ctx, "revoke", p))
+	// Simulate a durable commit with the previous generation still published.
+	g.active[p.ID] = rotated
+	g.publish(g.active)
+	check(g.Ensure(ctx, "revoke", p))
+	if len(g.tr.users) != 0 || len(g.active) != 0 {
+		t.Fatal("replayed revoke left live credential")
+	}
 	check(g.Close())
 	g = nil
 	g, e = Open(path, key, cfg)
