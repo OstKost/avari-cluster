@@ -2,7 +2,9 @@ package vlessruntime
 
 import (
 	"crypto/ecdh"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"net/netip"
@@ -40,7 +42,7 @@ func (c Config) serverJSON(active map[string]string) ([]byte, error) {
 			return nil, errProfile
 		}
 		seen[id] = true
-		clients = append(clients, object{"id": id, "flow": "xtls-rprx-vision"})
+		clients = append(clients, object{"id": id, "email": profileHandle(name), "flow": "xtls-rprx-vision"})
 	}
 	inbound := object{
 		"listen": c.Listen.Addr().String(), "port": c.Listen.Port(), "protocol": "vless",
@@ -58,4 +60,11 @@ func (c Config) serverJSON(active map[string]string) ([]byte, error) {
 		"outbounds": []object{{"protocol": "blackhole", "tag": "deny"}, {"protocol": "freedom", "tag": "direct"}},
 		"routing":   object{"domainStrategy": "AsIs", "rules": []object{{"type": "field", "ip": c.Routes, "outboundTag": "direct"}}},
 	})
+}
+
+// Xray indexes accounts by a lowercased email. Use a stable label that
+// preserves case distinctions in profile IDs and is independent of rotation.
+func profileHandle(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return hex.EncodeToString(sum[:])
 }

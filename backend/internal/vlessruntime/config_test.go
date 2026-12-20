@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/netip"
+	"strings"
 	"testing"
 )
 
@@ -24,7 +25,9 @@ func TestServerConfiguration(t *testing.T) {
 	}
 	var config struct {
 		Inbounds []struct {
-			Settings struct{ Clients []struct{ ID, Flow string } }
+			Settings struct {
+				Clients []struct{ ID, Flow, Email string }
+			}
 		}
 		Outbounds []struct{ Protocol, Tag string }
 		Routing   struct {
@@ -38,7 +41,7 @@ func TestServerConfiguration(t *testing.T) {
 		t.Fatal("expected one inbound")
 	}
 	clients := config.Inbounds[0].Settings.Clients
-	if len(clients) != 1 || clients[0].ID != id || clients[0].Flow != "xtls-rprx-vision" {
+	if len(clients) != 1 || clients[0].Email != profileHandle("alpha") || clients[0].ID != id || clients[0].Flow != "xtls-rprx-vision" {
 		t.Fatal("wrong client")
 	}
 	rules := config.Routing.Rules
@@ -61,5 +64,12 @@ func TestServerConfiguration(t *testing.T) {
 		bad = c
 		bad.Routes = routes
 		reject(bad, active)
+	}
+}
+
+func TestXrayProfileHandles(t *testing.T) {
+	a, b := profileHandle("alpha"), profileHandle("ALPHA")
+	if a == "" || a == "alpha" || a != profileHandle("alpha") || strings.EqualFold(a, b) {
+		t.Fatal("Xray needs distinct stable case-insensitive handles")
 	}
 }
