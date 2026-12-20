@@ -75,6 +75,19 @@ func (v *Verifier) Verify(ctx context.Context, cmd profiles.Command, envelope []
 	if commandType != "avari-command-v1" || commandCluster != v.cluster || commandGrant != grantID || signed != cmd {
 		return ErrUnauthorized
 	}
+	// Even an expired grant may have a durable revocation. Never infer
+	// revocation from time, a missing grant or failed registry access.
+	if registry, ok := v.registry.(interface {
+		grantRevoked(context.Context, string, string, string) (bool, error)
+	}); ok {
+		revoked, err := registry.grantRevoked(ctx, cluster, grantID, tokens[0])
+		if err != nil {
+			return err
+		}
+		if revoked {
+			return errors.Join(ErrUnauthorized, profiles.ErrGrantRevoked)
+		}
+	}
 	if critical {
 		guard, ok := v.registry.(interface {
 			CheckCritical(context.Context, string, string, string) error
@@ -124,4 +137,24 @@ func array(data []byte, length int) ([]json.RawMessage, bool) {
 
 func decode(data json.RawMessage, value any) bool {
 	return string(data) != "null" && json.Unmarshal(data, value) == nil
+}
+
+// ConfirmRevoked rechecks the original command and the locally replicated
+// authority event. A remote statement alone cannot terminate the operation.
+func (r *SignedRegistry) ConfirmRevoked(ctx context.Context, cmd profiles.Command, envelope []byte) bool {
+	v := Verifier{cluster: r.cluster, root: r.root, registry: r, now: time.Now}
+	return errors.Is(v.Verify(ctx, cmd, envelope), profiles.ErrGrantRevoked)
+}
+
+func (r *SignedRegistry) grantRevoked(ctx context.Context, cluster, id, token string) (bool, error) {
+	if r.cluster != cluster {
+		return false, ErrUnauthorized
+	}
+	var revoked bool
+	err := r.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM grants WHERE grant_id=? AND grant_jws=? AND revoked=1)", id, token).Scan(&revoked)
+	return revoked, err
+}
+
+func (f *Freshness) grantRevoked(ctx context.Context, cluster, id, token string) (bool, error) {
+	return f.registry.grantRevoked(ctx, cluster, id, token)
 }
