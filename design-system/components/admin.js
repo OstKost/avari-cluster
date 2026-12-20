@@ -635,7 +635,10 @@
       setText(sheet, '[data-approve-username]', '@' + pendingRequest.username);
       setText(sheet, '[data-approve-inviter]', pendingRequest.inviter ? 'Пригласил: @' + pendingRequest.inviter : 'Приглашение не указано');
       var select = qs('[data-approve-role]', sheet);
-      if (select) select.value = 'standard';
+      if (select) {
+        select.value = 'standard';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
       updateApproveRoleHelp(sheet);
     });
   });
@@ -731,7 +734,10 @@
       setText(sheet, '[data-role-change-user]', pendingUser.name + ' · @' + pendingUser.username);
       setText(sheet, '[data-role-change-current]', ROLE_LABELS[pendingUser.currentRole] || pendingUser.currentRole);
       var select = qs('[data-role-change-select]', sheet);
-      if (select) select.value = pendingUser.currentRole;
+      if (select) {
+        select.value = pendingUser.currentRole;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
       updateRoleChangeHelp(sheet, pendingUser.currentRole);
     });
   });

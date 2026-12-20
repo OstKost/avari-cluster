@@ -91,6 +91,7 @@
 .ad-topbar__actions { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 
 .ad-api {
+  position: relative;
   display: inline-flex; align-items: center; gap: 6px;
   min-width: 0; min-height: 44px; padding: 0 10px;
   border: 1px solid var(--color-border-subtle); border-radius: var(--radius-full);
@@ -113,6 +114,18 @@
 .ad-api__select option { background: var(--color-surface-overlay); color: var(--color-text-primary); }
 .ad-api__select:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 3px; border-radius: 4px; }
 .ad-api__status { color: var(--color-text-muted); font-size: 11px; line-height: 1.2; white-space: nowrap; }
+.ad-api__select--custom-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+.ad-api__trigger {
+  display: inline-flex; align-items: center; min-width: 0; max-width: 132px; padding: 0;
+  border: 0; border-radius: 4px; background: transparent; color: var(--color-text-secondary);
+  font-size: 12px; font-weight: 500; line-height: 1.2; text-align: left; cursor: pointer;
+  transition: color var(--duration-normal) var(--ease-out);
+}
+.ad-api__trigger .av-select-trigger__value { flex: 0 1 auto; }
+.ad-api__trigger:hover { color: var(--color-text-primary); }
+.ad-api__trigger:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 3px; border-radius: 4px; }
+.ad-api.is-open .ad-api__caret { transform: translateY(2px) rotate(-135deg); color: var(--color-text-primary); }
+.av-select-menu--api { left: auto; right: 0; min-width: 228px; width: max-content; max-width: min(300px, calc(100vw - 24px)); }
 .ad-api::before { content: attr(data-api-short); display: none; color: var(--color-text-secondary); font-size: 12px; font-weight: 500; line-height: 1; }
 .ad-api__caret { width: 6px; height: 6px; flex: none; margin-left: -2px; color: var(--color-text-muted); border-right: 1.4px solid currentColor; border-bottom: 1.4px solid currentColor; transform: translateY(-1px) rotate(45deg); transition: color var(--duration-normal) var(--ease-out); }
 .ad-api:hover { border-color: var(--color-border-default); background: color-mix(in srgb, var(--color-surface-raised) 70%, transparent); }

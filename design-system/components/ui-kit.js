@@ -596,6 +596,377 @@
     });
   });
 
+  /* App-styled selects: custom listbox on tablet/desktop, native select on phones */
+  var selectMedia = window.matchMedia ? window.matchMedia('(min-width: 768px)') : null;
+  var selectControllers = [];
+  var selectUid = 0;
+
+  function isCustomSelectViewport() {
+    return selectMedia ? selectMedia.matches : window.innerWidth >= 768;
+  }
+
+  function createCustomSelect(select, variant) {
+    if (select.dataset.customSelectReady === '1') return null;
+    select.dataset.customSelectReady = '1';
+    var isChip = variant === 'chip';
+    var chip = isChip ? select.closest('.ad-api') : null;
+    if (isChip && !chip) {
+      select.dataset.customSelectReady = '0';
+      return null;
+    }
+
+    var uid = ++selectUid;
+    var selectId = select.id || ('av-select-' + uid);
+    var labelEl = select.id ? document.querySelector('label[for="' + select.id + '"]') : null;
+    var labelText = select.getAttribute('aria-label') || (labelEl ? labelEl.textContent.trim() : '');
+
+    var trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = isChip ? 'ad-api__trigger' : 'av-select-trigger';
+    trigger.id = selectId + '-trigger';
+    trigger.setAttribute('role', 'combobox');
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+
+    var srLabel = document.createElement('span');
+    srLabel.className = 'av-sr-only';
+    srLabel.id = trigger.id + '-label';
+    srLabel.textContent = labelText || 'Выберите значение';
+    var valueSpan = document.createElement('span');
+    valueSpan.className = 'av-select-trigger__value';
+    valueSpan.id = trigger.id + '-value';
+    trigger.appendChild(srLabel);
+    trigger.appendChild(valueSpan);
+    trigger.setAttribute('aria-labelledby', srLabel.id + ' ' + valueSpan.id);
+
+    if (!isChip) {
+      var caret = document.createElement('span');
+      caret.className = 'av-select-trigger__caret';
+      caret.setAttribute('aria-hidden', 'true');
+      trigger.appendChild(caret);
+    }
+
+    var menu = document.createElement('ul');
+    menu.className = 'av-select-menu' + (isChip ? ' av-select-menu--api' : '');
+    menu.id = trigger.id + '-menu';
+    menu.setAttribute('role', 'listbox');
+    menu.tabIndex = -1;
+    menu.hidden = true;
+    trigger.setAttribute('aria-controls', menu.id);
+
+    var optionNodes = [];
+    Array.prototype.forEach.call(select.options, function (option, index) {
+      var node = document.createElement('li');
+      node.className = 'av-select-option';
+      node.id = menu.id + '-opt-' + index;
+      node.setAttribute('role', 'option');
+      node.setAttribute('data-index', String(index));
+      node.setAttribute('aria-selected', String(index === select.selectedIndex));
+      if (option.disabled) node.setAttribute('aria-disabled', 'true');
+      var label = document.createElement('span');
+      label.className = 'av-select-option__label';
+      label.textContent = option.textContent.trim();
+      var check = document.createElement('span');
+      check.className = 'av-select-option__check';
+      check.setAttribute('aria-hidden', 'true');
+      node.appendChild(label);
+      node.appendChild(check);
+      menu.appendChild(node);
+      optionNodes.push(node);
+    });
+
+    var wrap = null;
+    var originalTabIndex = select.getAttribute('tabindex');
+    if (isChip) {
+      chip.classList.add('ad-api--enhanced');
+      select.classList.add('ad-api__select--custom-hidden');
+      chip.insertBefore(trigger, select);
+      chip.appendChild(menu);
+    } else {
+      wrap = document.createElement('div');
+      wrap.className = 'av-select-wrap';
+      select.parentNode.insertBefore(wrap, select);
+      wrap.appendChild(select);
+      wrap.appendChild(trigger);
+      wrap.appendChild(menu);
+    }
+    select.tabIndex = -1;
+    select.setAttribute('aria-hidden', 'true');
+    if (labelEl && select.id) labelEl.htmlFor = trigger.id;
+
+    var host = chip || wrap;
+    var open = false;
+    var activeIndex = select.selectedIndex >= 0 ? select.selectedIndex : 0;
+    var typeBuffer = '';
+    var typeTimer = null;
+
+    function firstEnabled() {
+      for (var i = 0; i < select.options.length; i++) {
+        if (!select.options[i].disabled) return i;
+      }
+      return -1;
+    }
+
+    function lastEnabled() {
+      for (var i = select.options.length - 1; i >= 0; i--) {
+        if (!select.options[i].disabled) return i;
+      }
+      return -1;
+    }
+
+    function updateActive(scroll) {
+      optionNodes.forEach(function (node, index) {
+        node.classList.toggle('is-active', index === activeIndex && open);
+      });
+      var activeNode = optionNodes[activeIndex];
+      if (activeNode && open) {
+        trigger.setAttribute('aria-activedescendant', activeNode.id);
+        if (scroll && typeof activeNode.scrollIntoView === 'function') {
+          try { activeNode.scrollIntoView({ block: 'nearest' }); } catch (error) {}
+        }
+      } else {
+        trigger.removeAttribute('aria-activedescendant');
+      }
+    }
+
+    function moveActive(step) {
+      var count = select.options.length;
+      if (!count) return;
+      var index = activeIndex < 0 ? 0 : activeIndex;
+      for (var n = 0; n < count; n++) {
+        index = (index + step + count) % count;
+        if (!select.options[index].disabled) {
+          activeIndex = index;
+          updateActive(true);
+          return;
+        }
+      }
+    }
+
+    function setActive(index, scroll) {
+      if (!select.options[index] || select.options[index].disabled) return;
+      activeIndex = index;
+      updateActive(scroll !== false);
+    }
+
+    function positionMenu() {
+      if (isChip) return;
+      menu.classList.remove('av-select-menu--up');
+      var rect = trigger.getBoundingClientRect();
+      var boundaryTop = 0;
+      var boundaryBottom = window.innerHeight;
+      var sheet = trigger.closest ? trigger.closest('.av-sheet') : null;
+      if (sheet) {
+        var sheetRect = sheet.getBoundingClientRect();
+        boundaryTop = Math.max(boundaryTop, sheetRect.top);
+        boundaryBottom = Math.min(boundaryBottom, sheetRect.bottom);
+      }
+      var menuHeight = Math.min(menu.scrollHeight || 0, 264);
+      var below = boundaryBottom - rect.bottom;
+      var above = rect.top - boundaryTop;
+      if (below < menuHeight + 12 && above > below) menu.classList.add('av-select-menu--up');
+    }
+
+    function closeMenu(refocus) {
+      if (!open) return;
+      open = false;
+      menu.hidden = true;
+      host.classList.remove('is-open');
+      trigger.setAttribute('aria-expanded', 'false');
+      trigger.removeAttribute('aria-activedescendant');
+      optionNodes.forEach(function (node) { node.classList.remove('is-active'); });
+      if (refocus) trigger.focus();
+    }
+
+    function openMenu(step) {
+      sync();
+      if (!select.options.length || select.disabled) return;
+      if (activeIndex < 0 || activeIndex >= select.options.length || select.options[activeIndex].disabled) {
+        activeIndex = firstEnabled();
+      }
+      if (activeIndex < 0) return;
+      open = true;
+      menu.hidden = false;
+      host.classList.add('is-open');
+      trigger.setAttribute('aria-expanded', 'true');
+      updateActive(false);
+      positionMenu();
+      if (step) moveActive(step);
+    }
+
+    function sync() {
+      var index = select.selectedIndex >= 0 ? select.selectedIndex : 0;
+      var text = select.options[index] ? select.options[index].textContent.trim() : '';
+      valueSpan.textContent = text;
+      trigger.title = text;
+      trigger.disabled = !!select.disabled;
+      optionNodes.forEach(function (node, optionIndex) {
+        node.setAttribute('aria-selected', String(optionIndex === select.selectedIndex));
+        var disabled = !!(select.options[optionIndex] && select.options[optionIndex].disabled);
+        if (disabled) node.setAttribute('aria-disabled', 'true');
+        else node.removeAttribute('aria-disabled');
+      });
+    }
+
+    function choose(index) {
+      if (!select.options[index] || select.options[index].disabled) return;
+      var changed = select.selectedIndex !== index;
+      if (changed) {
+        select.selectedIndex = index;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      sync();
+      closeMenu(true);
+    }
+
+    function runTypeahead(character) {
+      typeBuffer += character.toLowerCase();
+      if (typeTimer) window.clearTimeout(typeTimer);
+      typeTimer = window.setTimeout(function () { typeBuffer = ''; typeTimer = null; }, 500);
+      var count = select.options.length;
+      for (var n = 0; n < count; n++) {
+        var index = (activeIndex + n) % count;
+        var option = select.options[index];
+        if (!option.disabled && option.textContent.trim().toLowerCase().indexOf(typeBuffer) === 0) {
+          setActive(index, true);
+          return;
+        }
+      }
+    }
+
+    function onNativeChange() { sync(); }
+    function onFormReset() { window.setTimeout(function () { sync(); if (open) closeMenu(false); }, 0); }
+    function onResize() { if (open) closeMenu(false); }
+    function onDocumentPointerDown(event) {
+      if (!open) return;
+      if (trigger.contains(event.target) || menu.contains(event.target)) return;
+      closeMenu(false);
+    }
+
+    trigger.addEventListener('click', function () {
+      if (select.disabled) return;
+      if (open) closeMenu(true);
+      else openMenu(0);
+    });
+
+    trigger.addEventListener('keydown', function (event) {
+      var key = event.key;
+      if (!open) {
+        if (key === 'ArrowDown' || key === 'ArrowUp') {
+          event.preventDefault();
+          openMenu(key === 'ArrowDown' ? 1 : -1);
+        } else if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+          event.preventDefault();
+          openMenu(0);
+        } else if (key === 'Home' || key === 'End') {
+          event.preventDefault();
+          openMenu(0);
+          setActive(key === 'Home' ? firstEnabled() : lastEnabled(), true);
+        }
+        return;
+      }
+      if (key === 'ArrowDown') {
+        event.preventDefault();
+        moveActive(1);
+      } else if (key === 'ArrowUp') {
+        event.preventDefault();
+        moveActive(-1);
+      } else if (key === 'Home') {
+        event.preventDefault();
+        setActive(firstEnabled(), true);
+      } else if (key === 'End') {
+        event.preventDefault();
+        setActive(lastEnabled(), true);
+      } else if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+        event.preventDefault();
+        choose(activeIndex);
+      } else if (key === 'Escape') {
+        event.preventDefault();
+        closeMenu(true);
+      } else if (key === 'Tab') {
+        closeMenu(false);
+      } else if (key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        runTypeahead(key);
+      }
+    });
+
+    optionNodes.forEach(function (node, index) {
+      node.addEventListener('mousedown', function (event) { event.preventDefault(); });
+      node.addEventListener('mouseenter', function () {
+        if (!select.options[index].disabled) setActive(index, false);
+      });
+      node.addEventListener('click', function () { choose(index); });
+    });
+
+    select.addEventListener('change', onNativeChange);
+    var form = select.closest ? select.closest('form') : null;
+    if (form) form.addEventListener('reset', onFormReset);
+    document.addEventListener('pointerdown', onDocumentPointerDown, true);
+    window.addEventListener('resize', onResize);
+
+    sync();
+
+    return {
+      destroy: function () {
+        closeMenu(false);
+        select.removeEventListener('change', onNativeChange);
+        document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+        window.removeEventListener('resize', onResize);
+        if (form) form.removeEventListener('reset', onFormReset);
+        if (labelEl && select.id) labelEl.htmlFor = select.id;
+        if (trigger.parentNode) trigger.parentNode.removeChild(trigger);
+        if (menu.parentNode) menu.parentNode.removeChild(menu);
+        if (isChip) {
+          chip.classList.remove('ad-api--enhanced', 'is-open');
+          select.classList.remove('ad-api__select--custom-hidden');
+        }
+        if (wrap) {
+          if (select.parentNode === wrap && wrap.parentNode) wrap.parentNode.insertBefore(select, wrap);
+          if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+        }
+        select.removeAttribute('aria-hidden');
+        if (originalTabIndex === null) select.removeAttribute('tabindex');
+        else select.setAttribute('tabindex', originalTabIndex);
+        select.dataset.customSelectReady = '0';
+      }
+    };
+  }
+
+  var customSelectsActive = false;
+
+  function initCustomSelects(force) {
+    var next = isCustomSelectViewport();
+    if (!force && next === customSelectsActive) return;
+    selectControllers.forEach(function (controller) { controller.destroy(); });
+    selectControllers = [];
+    customSelectsActive = next;
+    if (!next) return;
+    Array.prototype.forEach.call(document.querySelectorAll('select.av-select, select.ad-api__select'), function (select) {
+      var variant = select.classList.contains('ad-api__select') ? 'chip' : 'field';
+      var controller = createCustomSelect(select, variant);
+      if (controller) selectControllers.push(controller);
+    });
+  }
+
+  function syncCustomSelectMode() { initCustomSelects(false); }
+
+  initCustomSelects(true);
+  window.addEventListener('resize', syncCustomSelectMode);
+  if (selectMedia) {
+    if (selectMedia.addEventListener) selectMedia.addEventListener('change', syncCustomSelectMode);
+    else if (selectMedia.addListener) selectMedia.addListener(syncCustomSelectMode);
+  }
+  if (window.ResizeObserver) {
+    var lastSelectViewportWidth = window.innerWidth;
+    var selectResizeObserver = new ResizeObserver(function () {
+      if (window.innerWidth === lastSelectViewportWidth) return;
+      lastSelectViewportWidth = window.innerWidth;
+      syncCustomSelectMode();
+    });
+    selectResizeObserver.observe(document.documentElement);
+  }
+
   window.AvariUI = {
     openSheet: openSheet,
     closeSheet: closeSheet,
