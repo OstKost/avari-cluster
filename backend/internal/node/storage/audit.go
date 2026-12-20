@@ -10,17 +10,31 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 )
 
-const auditSchema = `
+const auditStart = `
 CREATE TABLE operation_audit(
  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
  at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
  operation TEXT NOT NULL,profile TEXT NOT NULL,owner TEXT NOT NULL,
- actor TEXT NOT NULL, action TEXT NOT NULL CHECK(action IN ('create','revoke')),
+ actor TEXT NOT NULL, action TEXT NOT NULL CHECK(action IN (`
+const auditEnd = `)),
  stage TEXT NOT NULL CHECK(stage IN ('admission','decision','runtime','recovery','import-decision','import-runtime')),
  outcome TEXT NOT NULL CHECK(outcome IN ('AcceptedLocally','Applying','Applied','Conflict','Rejected','Denied','NotOwner','Reuse'))
 );
 CREATE INDEX audit_lookup ON operation_audit(operation,sequence);
-PRAGMA user_version=5;`
+`
+const auditSchema = auditStart + "'create','revoke'" + auditEnd + "PRAGMA user_version=5;"
+
+// Rebuild the CHECK constraint inside Open's transaction. Retain the high
+// water mark even when the most recent audit rows have been pruned.
+const auditRotationSchema = `
+ALTER TABLE operation_audit RENAME TO audit_v6;
+DROP INDEX audit_lookup;
+` + auditStart + "'create','revoke','rotate'" + auditEnd + `
+INSERT INTO operation_audit SELECT * FROM audit_v6;
+DELETE FROM sqlite_sequence WHERE name='operation_audit';
+INSERT INTO sqlite_sequence(name,seq) SELECT 'operation_audit',seq FROM sqlite_sequence WHERE name='audit_v6';
+DROP TABLE audit_v6;
+PRAGMA user_version=7;`
 
 type AuditEvent struct {
 	Sequence  int64  `json:"sequence"`

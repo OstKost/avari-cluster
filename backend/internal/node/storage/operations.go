@@ -85,7 +85,7 @@ func Open(path string) (*Store, error) {
 	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return failTransaction(err)
 	}
-	if version > 6 {
+	if version > 7 {
 		return failTransaction(fmt.Errorf("unsupported database version %d", version))
 	}
 	if version == 0 {
@@ -158,6 +158,11 @@ func Open(path string) (*Store, error) {
 		}
 		if _, err := tx.Exec(snapshotSchema); err != nil {
 			return failTransaction(fmt.Errorf("migrate confirmation schema: %w", err))
+		}
+	}
+	if version < 7 {
+		if _, err := tx.Exec(auditRotationSchema); err != nil {
+			return failTransaction(fmt.Errorf("migrate rotation audit: %w", err))
 		}
 	}
 	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS discovery_head(
