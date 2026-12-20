@@ -1,0 +1,127 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"math/big"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
+)
+
+func TestOfflineMembership(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, kind string, der []byte) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der}), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	key := func() ed25519.PrivateKey {
+		_, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return priv
+	}
+	root := key()
+	der, err := x509.MarshalPKCS8PrivateKey(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	common := []string{"-authority", write("root", "PRIVATE KEY", der), "-db", filepath.Join(dir, "offline.db"), "-cluster", "test"}
+	invoke := func(action string, flags ...string) []byte {
+		t.Helper()
+		var out bytes.Buffer
+		args := append([]string{action}, common...)
+		if err := run(append(args, flags...), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Bytes()
+	}
+	reject := func(action string, flags ...string) {
+		t.Helper()
+		var out bytes.Buffer
+		args := append([]string{action}, common...)
+		if err := run(append(args, flags...), &out); err == nil || out.Len() != 0 {
+			t.Fatalf("%s should fail without output: %v", action, err)
+		}
+	}
+	missing := filepath.Join(dir, "missing.db")
+	for _, action := range []string{"enroll", "rotate", "revoke", "export"} {
+		reject(action, "-db", missing, "-node", "a", "-version", "1")
+		if _, err := os.Stat(missing); !os.IsNotExist(err) {
+			t.Fatalf("%s created DB: %v", action, err)
+		}
+	}
+	empty := filepath.Join(dir, "empty.db")
+	if err := os.WriteFile(empty, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	reject("export", "-db", empty)
+	nodeDB := filepath.Join(dir, "other-node.db")
+	node, err := trust.OpenRegistry(nodeDB, "test", root.Public().(ed25519.PublicKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reject("export", "-db", nodeDB)
+	invoke("init")
+	reject("init")
+	if misplaced, err := trust.OpenRegistry(filepath.Join(dir, "offline.db"), "test", root.Public().(ed25519.PublicKey)); err == nil {
+		misplaced.Close()
+		t.Fatal("node accepted issuer database")
+	}
+	reject("export", "-cluster", "other")
+	other, err := x509.MarshalPKCS8PrivateKey(key())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reject("export", "-authority", write("other", "PRIVATE KEY", other))
+	for _, pair := range [][2]string{{"enroll", "1"}, {"rotate", "2"}} {
+		tls := key()
+		leaf := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+		raw, err := x509.CreateCertificate(rand.Reader, leaf, leaf, tls.Public(), tls)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pub, err := x509.MarshalPKIXPublicKey(key().Public())
+		if err != nil {
+			t.Fatal(err)
+		}
+		invoke(pair[0], "-node", "a", "-version", pair[1], "-cert", write("leaf", "CERTIFICATE", raw), "-result", write("result", "PUBLIC KEY", pub))
+	}
+	invoke("revoke", "-node", "a", "-version", "3")
+	var events []string
+	if err := json.Unmarshal(invoke("export"), &events); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 3 {
+		t.Fatalf("events: %d", len(events))
+	}
+	reg, err := trust.OpenRegistry(filepath.Join(dir, "node.db"), "test", root.Public().(ed25519.PublicKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reg.Close()
+	for _, event := range events {
+		if err := reg.ApplyMembership(context.Background(), event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := reg.ResolveOwner(context.Background(), "a"); err != trust.ErrUnauthorized {
+		t.Fatalf("after revoke: %v", err)
+	}
+}
