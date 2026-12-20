@@ -66,11 +66,13 @@ def run(args, work):
     if args.runtime:
         script = "direct.sh"
         shutil.copyfile(args.runtime, seed / "runtime")
-    if args.hy2_test:
-        script = "hy2.sh"
-        shutil.copyfile(args.hy2_test, seed / "hytest")
     if args.combined:
         (seed / "combined").touch()
+    if args.hy2_test or args.mieru_test:
+        script = "adapter.sh"
+        shutil.copyfile(args.hy2_test or args.mieru_test, seed / "adapter-test")
+        if args.mieru_test:
+            (seed / "mieru").touch()
     if args.cluster:
         for name in ("avari-node", "avari-membership", "replay"):
             shutil.copyfile(args.cluster / name, seed / name)
@@ -98,6 +100,8 @@ def run(args, work):
         return direct_report((work / "serial.log").read_bytes(), "RESTORED")
     if args.combined:
         return direct_report(serial, "COMBINED")
+    if args.mieru_test:
+        return direct_report(serial, "MIERU")
     if args.hy2_test:
         return direct_report(serial, "HY2")
     if args.runtime:
@@ -112,7 +116,7 @@ def direct_report(serial, expected="OK"):
             if re.fullmatch(rb"AVARI_DIRECT FAILED [0-9]+", line):
                 print(line.decode())
         raise ValueError("Direct scenario incomplete")
-    print("Hy2 Direct OK" if expected == "HY2" else f"AWG Direct {expected}", flush=True)
+    print({"HY2": "Hy2 Direct OK", "MIERU": "Mieru Direct OK"}.get(expected, f"AWG Direct {expected}"), flush=True)
     return 0
 
 
@@ -126,9 +130,12 @@ def main():
     parser.add_argument("--cluster", type=Path, help="directory with Linux arm64 Node, membership CLI and replay test")
     parser.add_argument("--hy2-test", type=Path, help="Linux arm64 Hy2 lifecycle test binary")
     parser.add_argument("--combined", action="store_true", help="use Hy2 through Node alongside active AWG")
+    parser.add_argument("--mieru-test", type=Path, help="Linux arm64 Mieru lifecycle test binary")
     args = parser.parse_args()
     if args.combined and not args.cluster:
         parser.error("--combined requires --cluster")
+    if args.mieru_test and (not args.runtime or args.reboot or args.cluster or args.hy2_test):
+        parser.error("--mieru-test requires --runtime and no other scenario")
     if args.hy2_test and (not args.runtime or args.reboot or args.cluster):
         parser.error("--hy2-test requires --runtime without --cluster or --reboot")
     if args.cluster and (not args.runtime or args.reboot):

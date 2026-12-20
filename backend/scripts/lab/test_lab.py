@@ -87,6 +87,17 @@ class LabTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     run.direct_report(b"AVARI_DIRECT " + marker, "COMBINED")
 
+    def test_mieru_requires_dedicated_scenario(self):
+        for args in ([], ["--runtime","rt","--hy2-test","ht"], ["--runtime","rt","--reboot"], ["--runtime","rt","--cluster","bin"]):
+            result = subprocess.run([sys.executable, "-B", run.__file__, "missing",
+                                     "--sha512", "a"*128, "--mieru-test", "test", *args], capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"--mieru-test requires", result.stderr)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run.direct_report(b"AVARI_DIRECT MIERU\n", "MIERU"), 0)
+            with self.assertRaises(ValueError):
+                run.direct_report(b"AVARI_DIRECT HY2\n", "MIERU")
+
     def test_serial(self):
         text = b"".join(f"AVARI_LAB {k} OK\r\n".encode() for k in run.CHECKS)
         end = b"AVARI_LAB END\r\n"

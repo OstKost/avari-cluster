@@ -42,7 +42,7 @@ jobs:
           python3 -B scripts/lab/build_test.py
           bash -n scripts/lab/awg.sh
           bash -n scripts/lab/direct.sh
-          bash -n scripts/lab/hy2.sh
+          bash -n scripts/lab/adapter.sh
           GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/avari-runtime
           python3 -B -m unittest discover -s scripts/lab -p 'awg_test.py'
       - name: Check Node imports
