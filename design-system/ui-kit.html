@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UI Kit · Личный кабинет — Avari Cluster</title>
+  <link rel="stylesheet" href="components/ui-kit.css">
+  <script defer src="components/ui-kit.js"></script>
+  <style>
+    .uk-wrap { width: min(1240px, calc(100% - 80px)); margin-inline: auto; }
+    .uk-topbar { position: sticky; top: 0; z-index: var(--z-sticky); background: var(--color-glass-bg); border-bottom: 1px solid var(--color-glass-border); backdrop-filter: blur(18px); }
+    .uk-topbar__inner { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+    .uk-topbar__nav { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .uk-topbar__nav a { color: var(--color-text-secondary); font-size: var(--text-sm); text-decoration: none; }
+    .uk-topbar__nav a:hover, .uk-topbar__nav a[aria-current="page"] { color: var(--color-text-primary); }
+    .uk-main { padding: 48px 0 96px; }
+    .uk-hero { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); gap: 40px; align-items: end; margin-bottom: 48px; }
+    .uk-hero p { color: var(--color-text-secondary); font-size: 18px; line-height: 1.65; }
+    .uk-section { margin-top: 56px; scroll-margin-top: 88px; }
+    .uk-section__head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; margin-bottom: 20px; }
+    .uk-section__head p { margin-top: 8px; color: var(--color-text-muted); max-width: 70ch; }
+    .uk-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+    .uk-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+    .uk-grid-2 > *, .uk-grid-3 > * { min-width: 0; }
+    .uk-demo { display: grid; gap: 14px; align-content: start; }
+    .uk-demo__label { color: var(--color-text-muted); font: 500 11px/1.3 var(--font-mono); letter-spacing: .05em; text-transform: uppercase; }
+    .uk-divider { height: 1px; background: var(--color-border-subtle); margin: 4px 0; }
+    .uk-token-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--color-border-subtle); font-size: var(--text-sm); }
+    .uk-token-row:first-child { border-top: 0; padding-top: 0; }
+    .uk-token-row code { color: var(--color-text-muted); font: 400 12px/1.3 var(--font-mono); overflow-wrap: anywhere; }
+    .uk-link-row { display: flex; gap: 16px; flex-wrap: wrap; }
+    .uk-link-row a { font-size: var(--text-sm); font-weight: 500; }
+
+    @media (max-width: 1024px) {
+      .uk-wrap { width: min(100% - 48px, 960px); }
+      .uk-hero { grid-template-columns: 1fr; gap: 20px; }
+      .uk-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 768px) {
+      .uk-topbar__inner { min-height: 56px; }
+      .uk-topbar__nav { display: none; }
+      .uk-main { padding-top: 32px; }
+      .uk-grid-2, .uk-grid-3 { grid-template-columns: 1fr; }
+      .uk-section__head { display: block; }
+      .av-theme-switch button { min-height: 36px; }
+    }
+    @media (max-width: 390px) {
+      .uk-wrap { width: calc(100% - 32px); }
+      .av-theme-switch button { padding: 0 9px; font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="av-sr-only" aria-hidden="true" focusable="false">
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="14" cy="10" r="4"/><path d="M10.5 13.5 4 20v2h3v-2h2v-2h2l1-1"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12v4M4 7v10a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1-2-2Z"/><path d="M15.5 13.5h2.5"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 5 2 7H4c0-2 2-2 2-7ZM10 20a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><path d="M5 4h14v6H5zM5 14h14v6H5zM8 7h.01M8 17h.01M16 7h.01M16 17h.01"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M5 5h14v10H5zM3 19h18l-2-4H5z"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M8 3h8v18H8zM11 18h2"/></symbol>
+    <symbol id="i-tablet" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM10 18h4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 7.5 7 10 4-2.5 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3 20h18zM12 9v5M12 17h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M5 20h14"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM5 15V4h10"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-card" viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 10h18"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><path d="M4 7h16v4H4zM6 11v9h12v-9M9 15h6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+
+  <header class="uk-topbar">
+    <div class="uk-wrap uk-topbar__inner">
+      <a class="av-brand" href="ui-kit.html">
+        <span class="av-brand__mark" aria-hidden="true">A</span>
+        <span>UI KIT<small>Личный кабинет</small></span>
+      </a>
+      <nav class="uk-topbar__nav" aria-label="Навигация по UI Kit">
+        <a href="style-tile.html">Style Tile</a>
+        <a href="personal-cabinet.html">Личный кабинет</a>
+        <a href="#actions">Действия</a>
+        <a href="#fields">Поля</a>
+        <a href="#keys">Ключи</a>
+        <a href="#billing">Биллинг</a>
+      </nav>
+      <div class="av-theme-switch" role="group" aria-label="Тема оформления">
+        <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
+        <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+        <button type="button" data-set-theme="fantasy" aria-pressed="false">Fantasy</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="uk-wrap uk-main">
+    <section class="uk-hero">
+      <div>
+        <p class="av-eyebrow" style="margin-bottom:12px;">UI Kit · Личный кабинет · v1.0</p>
+        <h1>Компоненты личного кабинета</h1>
+      </div>
+      <div class="av-stack">
+        <p>Готовые элементы для ЛК: действия, поля, статусы, карточки ключей, биллинг, навигация и оверлеи. Всё построено на токенах дизайн-системы.</p>
+        <div class="uk-link-row">
+          <a href="personal-cabinet.html">Открыть собранный личный кабинет →</a>
+          <a href="style-tile.html">Вернуться к Style Tile</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="uk-section" id="actions" aria-labelledby="actions-title">
+      <div class="uk-section__head">
+        <div><h2 id="actions-title">Действия</h2><p>Одно основное действие на шаг. Высота 44 px для касания; danger — только для опасных операций.</p></div>
+      </div>
+      <div class="uk-grid-2">
+        <div class="av-card uk-demo">
+          <span class="uk-demo__label">Кнопки</span>
+          <div class="av-row">
+            <button class="av-btn av-btn--primary" type="button">Создать ключ</button>
+            <button class="av-btn av-btn--secondary" type="button">Экспертный режим</button>
+            <button class="av-btn av-btn--ghost" type="button">Отмена</button>
+            <button class="av-btn av-btn--danger" type="button">Отключить ключ</button>
+          </div>
+          <div class="av-row">
+            <button class="av-btn av-btn--primary av-btn--sm" type="button">Маленькая</button>
+            <button class="av-btn av-btn--primary av-btn--lg" type="button">Большая</button>
+            <button class="av-btn av-btn--primary" type="button" disabled>Disabled</button>
+            <button class="av-btn av-btn--secondary" type="button"><span class="av-btn__spinner" aria-hidden="true"></span>Загрузка</button>
+          </div>
+          <div class="av-row">
+            <button class="av-btn av-btn--icon" type="button" aria-label="Уведомления"><svg class="av-icon"><use href="#i-bell"></use></svg></button>
+            <button class="av-btn av-btn--icon" type="button" aria-label="Пополнить"><svg class="av-icon"><use href="#i-wallet"></use></svg></button>
+            <a class="av-btn av-btn--soft" href="#keys">Текстовая ссылка-действие <svg class="av-icon av-icon--sm"><use href="#i-arrow"></use></svg></a>
+          </div>
+        </div>
+        <div class="av-card uk-demo">
+          <span class="uk-demo__label">Типографика в карточках</span>
+          <div>
+            <p class="av-eyebrow">Заголовок раздела</p>
+            <h3 style="margin-top:8px;">Мои ключи</h3>
+            <p class="av-muted av-small" style="margin-top:8px;">Основной текст — Inter 16/24. ID и технические значения — JetBrains Mono 13.</p>
+          </div>
+          <div class="av-divider"></div>
+          <div class="av-row av-between">
+            <span class="av-small av-muted">Последнее подтверждение</span>
+            <span class="av-mono">2026-12-20 14:32</span>
+          </div>
+          <div class="av-row av-between">
+            <span class="av-small av-muted">Сумма к оплате</span>
+            <span class="av-amount av-amount--sm"><strong>320</strong><svg class="av-currency" viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M10 10h44l-4 9H38v37H26V19H14z"/><path fill="currentColor" fill-opacity=".55" d="M10 52C20 34 36 24 56 16 44 27 30 39 20 55c-3-3-6-4-10-3z"/></svg></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="uk-section" id="fields" aria-labelledby="fields-title">
+      <div class="uk-section__head">
+        <div><h2 id="fields-title">Поля и переключатели</h2><p>Label постоянный, подсказка и ошибка — рядом с полем. Сегментированный контроль — для 2–4 взаимоисключающих режимов.</p></div>
+      </div>
+      <div class="uk-grid-2">
+        <div class="av-card uk-demo">
+          <span class="uk-demo__label">Поля</span>
+          <div class="av-field">
+            <label for="demo-name">Имя ключа</label>
+            <input class="av-input" id="demo-name" value="Ноутбук">
+            <span class="av-help">Понятное имя, чтобы не путать устройства.</span>
+          </div>
+          <div class="av-field">
+            <label for="demo-search">Поиск по ключам</label>
+            <div class="av-search">
+              <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-key"></use></svg>
+              <input class="av-input" id="demo-search" type="search" placeholder="Имя, сервер или протокол">
+            </div>
+          </div>
+          <div class="av-field">
+            <label for="demo-server">Сервер</label>
+            <select class="av-select" id="demo-server">
+              <option>Финляндия · Exit B</option>
+              <option>Нидерланды · Exit A</option>
+              <option>Германия · Exit C</option>
+            </select>
+            <span class="av-help">Показываются только серверы, доступные роли «Стандарт».</span>
+          </div>
+          <div class="av-field">
+            <label for="demo-error">Имя устройства</label>
+            <input class="av-input" id="demo-error" aria-invalid="true" value="Дом" aria-describedby="demo-error-text">
+            <span class="av-error" id="demo-error-text">Слишком короткое имя. Используйте минимум 3 символа.</span>
+          </div>
+        </div>
+        <div class="av-card uk-demo">
+          <span class="uk-demo__label">Режимы и выбор</span>
+          <div class="av-segmented av-segmented--primary" role="group" aria-label="Режим выбора ключа" data-segmented>
+            <button type="button" aria-pressed="false">Авто</button>
+            <button type="button" aria-pressed="true">Эксперт</button>
+          </div>
+          <div class="av-row av-between">
+            <span class="av-small">Уведомления в Telegram</span>
+            <label class="av-switch"><input type="checkbox" checked><span class="av-switch__track"></span><span class="av-sr-only">Уведомления в Telegram</span></label>
+          </div>
+          <div class="av-row av-between">
+            <span class="av-small">Показывать архивные ключи</span>
+            <label class="av-switch"><input type="checkbox"><span class="av-switch__track"></span><span class="av-sr-only">Показывать архивные ключи</span></label>
+          </div>
+          <div class="av-divider"></div>
+          <div class="av-choice-list">
+            <label class="av-choice"><input type="radio" name="uk-scenario" value="reliable" checked><span><strong>Надёжный VPN (каскад)</strong><span>Double Hop через Entry и Exit</span></span></label>
+            <label class="av-choice"><input type="radio" name="uk-scenario" value="games"><span><strong>Для игр</strong><span>Минимальная задержка</span></span></label>
+            <label class="av-choice"><input type="radio" name="uk-scenario" value="social"><span><strong>Для соцсетей</strong><span>Стабильные соединения</span></span></label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="uk-section" aria-labelledby="status-title">
+      <div class="uk-section__head">
+        <div><h2 id="status-title">Статусы и сообщения</h2><p>Цвет всегда сопровождается текстом. Долгоживущая проблема остаётся рядом с контекстом.</p></div>
+      </div>
+      <div class="av-card uk-demo">
+        <div class="av-row">
+          <span class="av-badge av-badge--success"><span class="av-badge__dot"></span>Применено</span>
+          <span class="av-badge av-badge--warning"><span class="av-badge__dot"></span>Ожидает узел-владелец</span>
+          <span class="av-badge av-badge--danger"><span class="av-badge__dot"></span>Ошибка</span>
+          <span class="av-badge av-badge--info"><span class="av-badge__dot"></span>В обработке</span>
+          <span class="av-badge av-badge--neutral"><svg class="av-icon av-icon--sm"><use href="#i-archive"></use></svg>Архив</span>
+        </div>
+        <div class="uk-grid-2">
+          <div class="av-notice av-notice--success"><svg class="av-icon"><use href="#i-shield"></use></svg><div><strong>Оплата одобрена</strong>Сумма зачислена на виртуальный баланс.</div></div>
+          <div class="av-notice av-notice--warning"><svg class="av-icon"><use href="#i-clock"></use></svg><div><strong>Ожидает узел-владелец</strong>Команда принята локально. Конфигурация станет доступна после подтверждения.</div></div>
+          <div class="av-notice av-notice--danger"><svg class="av-icon"><use href="#i-alert"></use></svg><div><strong>Узел-владелец недоступен</strong>Получить конфигурацию сейчас нельзя. Повторите запрос позже.</div></div>
+          <div class="av-notice"><svg class="av-icon"><use href="#i-info"></use></svg><div><strong>Округление до 10 ₮</strong>Итоговая сумма всегда кратна 10; компоненты не округляются.</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="uk-section" id="keys" aria-labelledby="keys-kit-title">
+      <div class="uk-section__head">
+        <div><h2 id="keys-kit-title">Карточки ключей и состояния</h2><p>Активный, ожидающий, архивный и черновик сверх лимита. Архивный ключ не имеет действия восстановления.</p></div>
+      </div>
+      <div class="uk-grid-2">
+        <article class="av-key-card" data-key-state="active">
+          <div class="av-key-card__head">
+            <div class="av-key-card__device">
+              <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-laptop"></use></svg></span>
+              <div><h3>Ноутбук</h3><p>AmneziaWG · Direct</p></div>
+            </div>
+            <span class="av-badge av-badge--success"><span class="av-badge__dot"></span>Применено</span>
+          </div>
+          <div class="av-key-card__meta">
+            <div><span>Сервер</span><strong>Exit B · Финляндия</strong></div>
+            <div><span>Трафик за месяц</span><strong>14,2 ГБ</strong></div>
+            <div><span>Последняя активность</span><strong>сегодня, 14:32</strong></div>
+          </div>
+          <div class="av-key-card__actions">
+            <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="demo-sheet">Получить конфигурацию</button>
+            <button class="av-btn av-btn--ghost av-btn--sm" type="button">Открыть</button>
+          </div>
+        </article>
+
+        <article class="av-key-card" data-key-state="pending">
+          <div class="av-key-card__head">
+            <div class="av-key-card__device">
+              <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-phone"></use></svg></span>
+              <div><h3>iPhone</h3><p>AmneziaWG · Direct</p></div>
+            </div>
+            <span class="av-badge av-badge--warning"><span class="av-badge__dot"></span>Ожидает узел-владелец</span>
+          </div>
+          <div class="av-key-card__meta">
+            <div><span>Сервер</span><strong>Exit B · Финляндия</strong></div>
+            <div><span>Создан</span><strong>сегодня, 14:20</strong></div>
+            <div><span>Статус</span><strong>Команда принята локально</strong></div>
+          </div>
+          <div class="av-key-card__note"><svg class="av-icon av-icon--sm"><use href="#i-clock"></use></svg><span>Конфигурация станет доступна после подтверждения узла-владельца.</span></div>
+          <div class="av-key-card__actions"><button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="demo-sheet">Проверить статус</button></div>
+        </article>
+
+        <article class="av-key-card" data-key-state="draft">
+          <div class="av-key-card__head">
+            <div class="av-key-card__device">
+              <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-tablet"></use></svg></span>
+              <div><h3>Рабочий планшет</h3><p>AmneziaWG · Direct</p></div>
+            </div>
+            <span class="av-badge av-badge--info"><span class="av-badge__dot"></span>Черновик · ожидает одобрения</span>
+          </div>
+          <div class="av-key-card__meta">
+            <div><span>Сервер</span><strong>Exit B · Финляндия</strong></div>
+            <div><span>Лимит роли</span><strong>6 ключей превышен</strong></div>
+            <div><span>Создан</span><strong>сегодня, 14:40</strong></div>
+          </div>
+          <div class="av-key-card__note"><svg class="av-icon av-icon--sm"><use href="#i-info"></use></svg><span>Ключ создан как черновик. Администратор одобрит его вручную — до этого конфигурация недоступна.</span></div>
+          <div class="av-key-card__actions"><button class="av-btn av-btn--secondary av-btn--sm" type="button">Отменить черновик</button></div>
+        </article>
+
+        <article class="av-key-card" data-key-state="archived">
+          <div class="av-key-card__head">
+            <div class="av-key-card__device">
+              <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-tablet"></use></svg></span>
+              <div><h3>Старый планшет</h3><p>AmneziaWG · Direct</p></div>
+            </div>
+            <span class="av-badge av-badge--neutral"><svg class="av-icon av-icon--sm"><use href="#i-archive"></use></svg>Архив</span>
+          </div>
+          <div class="av-key-card__meta">
+            <div><span>Сервер</span><strong>Exit A · Нидерланды</strong></div>
+            <div><span>Отключён</span><strong>18 дек, 09:12</strong></div>
+            <div><span>Причина</span><strong>Смена роли</strong></div>
+          </div>
+          <div class="av-key-card__note"><svg class="av-icon av-icon--sm"><use href="#i-info"></use></svg><span>Восстановление недоступно — запись оставлена только для истории.</span></div>
+        </article>
+      </div>
+
+      <div class="uk-grid-3" style="margin-top:20px;">
+        <div class="av-card av-demo">
+          <span class="uk-demo__label">Загрузка</span>
+          <div class="av-skeleton" aria-label="Загрузка"><span></span><span></span><span></span></div>
+        </div>
+        <div class="av-card av-demo">
+          <span class="uk-demo__label">Пусто</span>
+          <div class="av-state-card" style="padding:20px 14px;"><svg class="av-icon"><use href="#i-key"></use></svg><strong>Ключей пока нет</strong><p>Создайте первый ключ — он появится здесь.</p><button class="av-btn av-btn--primary av-btn--sm" type="button">Создать ключ</button></div>
+        </div>
+        <div class="av-card av-demo">
+          <span class="uk-demo__label">Ошибка</span>
+          <div class="av-state-card" style="padding:20px 14px;"><svg class="av-icon" style="color:var(--color-status-danger)"><use href="#i-alert"></use></svg><strong>Не удалось загрузить ключи</strong><p>Проверьте соединение с API и повторите запрос.</p><button class="av-btn av-btn--secondary av-btn--sm" type="button">Повторить</button></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="uk-section" id="billing" aria-labelledby="billing-kit-title">
+      <div class="uk-section__head">
+        <div><h2 id="billing-kit-title">Биллинг и валюта</h2><p>Суммы с символом ₮, отрицательный баланс выделяется цветом и знаком. Разбивка 37,5 / 37,5 / 25.</p></div>
+      </div>
+      <div class="uk-grid-3">
+        <div class="av-card uk-demo">
+          <span class="uk-demo__label">Баланс</span>
+          <div class="av-balance">
+            <span class="av-balance__label">Баланс</span>
+            <span class="av-amount av-amount--lg av-balance__value av-balance__value--negative"><strong>−100</strong><svg class="av-currency" viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M10 10h44l-4 9H38v37H26V19H14z"/><path fill="currentColor" fill-opacity=".55" d="M10 52C20 34 36 24 56 16 44 27 30 39 20 55c-3-3-6-4-10-3z"/></svg></span>
+            <span class="av-balance__meta">Списание 1 января — 320 ₮</span>
+          </div>
+        </div>
+        <div class="av-card uk-demo">
+          <span class="uk-demo__label">Разбивка начисления</span>
+          <div class="av-progress-stack" aria-hidden="true"><span></span><span></span><span></span></div>
+          <div class="av-legend">
+            <span><i style="background:var(--color-action-primary)"></i>Профили 37,5%</span>
+            <span><i style="background:var(--color-action-secondary)"></i>Серверы 37,5%</span>
+            <span><i style="background:var(--color-text-muted)"></i>Трафик 25%</span>
+          </div>
+          <p class="av-small av-muted">Бюджет = 1,50 × стоимость общих серверов. Эксклюзивные серверы бесплатны.</p>
+        </div>
+        <div class="av-card uk-demo">
+          <span class="uk-demo__label">Действие</span>
+          <div class="av-row av-between"><span class="av-small av-muted">Сумма к оплате</span><span class="av-amount av-amount--sm"><strong>320</strong><svg class="av-currency" viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M10 10h44l-4 9H38v37H26V19H14z"/><path fill="currentColor" fill-opacity=".55" d="M10 52C20 34 36 24 56 16 44 27 30 39 20 55c-3-3-6-4-10-3z"/></svg></span></div>
+          <button class="av-btn av-btn--primary av-btn--full" type="button" data-sheet-open="demo-sheet">Пополнить баланс</button>
+          <p class="av-small av-muted">Округление итога до 10 ₮. Отрицательный баланс допустим.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="uk-section" id="navigation" aria-labelledby="navigation-title">
+      <div class="uk-section__head">
+        <div><h2 id="navigation-title">Навигация и оболочка</h2><p>Каркас личного кабинета: сайдбар 248 px, лента 640 px, правая колонка 320 px. На мобильном — верхняя панель и нижняя навигация.</p></div>
+      </div>
+      <div class="uk-grid-2">
+        <div class="av-card uk-demo">
+          <span class="uk-demo__label">Пункты навигации</span>
+          <nav class="av-nav" aria-label="Пример навигации">
+            <a class="av-nav__item" href="#navigation" aria-current="page"><svg class="av-icon"><use href="#i-laptop"></use></svg><span>Обзор</span></a>
+            <a class="av-nav__item" href="#keys"><svg class="av-icon"><use href="#i-key"></use></svg><span>Мои ключи</span><span class="av-nav__badge">4</span></a>
+            <a class="av-nav__item" href="#actions"><svg class="av-icon"><use href="#i-plus"></use></svg><span>Создать ключ</span></a>
+            <a class="av-nav__item" href="#billing"><svg class="av-icon"><use href="#i-wallet"></use></svg><span>Оплата</span></a>
+          </nav>
+          <div class="av-divider"></div>
+          <p class="av-small av-muted">Ссылка ведёт на страницу, кнопка выполняет действие. Активный пункт имеет <code>aria-current="page"</code>.</p>
+        </div>
+        <div class="av-card uk-demo">
+          <span class="uk-demo__label">Служебные элементы</span>
+          <div class="av-row">
+            <span class="lk-api"><span class="lk-api__dot"></span><span>API · Узел A</span></span>
+            <span class="av-badge av-badge--success"><span class="av-badge__dot"></span>Доступ активен</span>
+            <span class="av-badge av-badge--info">Стандарт</span>
+          </div>
+          <div class="av-row av-between">
+            <span class="av-small">Баланс</span>
+            <span class="av-amount av-amount--sm"><strong>−100</strong><svg class="av-currency" viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M10 10h44l-4 9H38v37H26V19H14z"/><path fill="currentColor" fill-opacity=".55" d="M10 52C20 34 36 24 56 16 44 27 30 39 20 55c-3-3-6-4-10-3z"/></svg></span>
+          </div>
+          <div class="av-theme-switch" role="group" aria-label="Тема оформления в примере">
+            <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
+            <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+            <button type="button" data-set-theme="fantasy" aria-pressed="false">Fantasy</button>
+          </div>
+          <p class="av-small av-muted">Полный каркас с адаптацией и свайпами — на странице <a href="personal-cabinet.html">Личный кабинет</a>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="uk-section" id="tokens" aria-labelledby="tokens-title">
+      <div class="uk-section__head">
+        <div><h2 id="tokens-title">Токены, которые используют компоненты</h2><p>Полный набор — в <a href="tokens/tokens.css">tokens.css</a> и <a href="tokens/components.json">components.json</a>.</p></div>
+      </div>
+      <div class="av-card">
+        <div class="uk-token-row"><span>Основное действие</span><code>--color-action-primary</code></div>
+        <div class="uk-token-row"><span>Поверхность карточки</span><code>--color-surface-default</code></div>
+        <div class="uk-token-row"><span>Граница</span><code>--color-border-default</code></div>
+        <div class="uk-token-row"><span>Радиус карточки</span><code>--radius-lg · 20px</code></div>
+        <div class="uk-token-row"><span>Базовый шаг отступов</span><code>--space-4 · 16px</code></div>
+        <div class="uk-token-row"><span>Длительность перехода</span><code>--duration-normal · 200ms</code></div>
+      </div>
+    </section>
+
+    <footer class="uk-footer av-muted av-small" style="margin-top:56px; padding-top:24px; border-top:1px solid var(--color-border-default); display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap;">
+      <span>Avari Cluster · UI Kit личного кабинета · v1.0</span>
+      <span>Источник истины: design-system/MASTER.md</span>
+    </footer>
+  </main>
+
+  <div class="av-overlay" id="uk-overlay" aria-hidden="true"></div>
+  <section class="av-sheet av-sheet--desktop" id="demo-sheet" role="dialog" aria-modal="true" aria-labelledby="demo-sheet-title" aria-hidden="true" data-overlay="uk-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="demo-sheet-title">Демонстрационное действие</h2>
+        <p class="av-sheet__sub">Пример модального окна на десктопе и bottom sheet на мобильном</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="av-notice">
+      <svg class="av-icon"><use href="#i-info"></use></svg>
+      <div><strong>Фокус и Escape</strong>Окно удерживает фокус, закрывается по Escape и возвращает фокус на кнопку, которая его открыла.</div>
+    </div>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--primary" type="button" data-sheet-close>Понятно</button>
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Закрыть</button>
+    </div>
+  </section>
+</body>
+</html>

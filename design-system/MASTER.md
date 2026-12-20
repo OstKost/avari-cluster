@@ -8,7 +8,7 @@
 - [PRD v0.7](../_docs/avari-v2-prd-architecture-v0.7.md)
 - [Критерии приёмки](acceptance.md)
 
-Superdesign читает этот файл через `.superdesign/design-system.md`. Токены лежат в [tokens/](tokens/), темы — в [themes/](themes/), визуальная проверка — в [style-tile.html](style-tile.html).
+Superdesign читает этот файл через `.superdesign/design-system.md`. Токены лежат в [tokens/](tokens/), темы — в [themes/](themes/), визуальная проверка — в [style-tile.html](style-tile.html). UI Kit личного кабинета — [ui-kit.html](ui-kit.html), собранный экран — [personal-cabinet.html](personal-cabinet.html).
 
 ---
 
