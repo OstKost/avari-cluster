@@ -406,10 +406,10 @@
       summary: 'Доступен с 1 из 4 проверенных узлов: Exit A. Не отвечает с API · Узел A, Entry A и Exit C.',
       verdict: 'Затронуто 14 профилей каскада Entry A → Exit B. Рекомендуется переключить Exit каскада на Exit A и повторить проверку.',
       rows: [
-        { from: 'API · Узел A', check: 'TCP handshake', proto: 'VLESS · 443', transport: 'TCP', result: 'Ошибка: таймаут 5 с', ok: false },
-        { from: 'Entry A · Нидерланды', check: 'UDP probe', proto: 'AmneziaWG · 51820', transport: 'UDP', result: 'Ошибка: нет ответа', ok: false },
-        { from: 'Exit A · Нидерланды', check: 'TCP handshake', proto: 'VLESS · 443', transport: 'TCP', result: 'Успешно · 31 мс', ok: true },
-        { from: 'Exit C · Германия', check: 'TLS handshake', proto: 'VLESS · 443', transport: 'TCP', result: 'Ошибка: таймаут 5 с', ok: false }
+        { from: 'API · Узел A', check: 'TCP handshake', proto: 'VLESS · 443', transport: 'TCP', short: 'Ошибка', detail: 'Таймаут 5 с', ok: false },
+        { from: 'Entry A · Нидерланды', check: 'UDP probe', proto: 'AmneziaWG · 51820', transport: 'UDP', short: 'Ошибка', detail: 'Нет ответа', ok: false },
+        { from: 'Exit A · Нидерланды', check: 'TCP handshake', proto: 'VLESS · 443', transport: 'TCP', short: 'Успешно', detail: 'Ответ за 31 мс', ok: true },
+        { from: 'Exit C · Германия', check: 'TLS handshake', proto: 'VLESS · 443', transport: 'TCP', short: 'Ошибка', detail: 'Таймаут 5 с', ok: false }
       ]
     },
     'exit-c': {
@@ -418,13 +418,15 @@
       summary: 'Сервер отвечает по TCP, но 2 из 4 проверок не прошли: потеря пакетов 4,8% на UDP-проверках.',
       verdict: 'Признаки нестабильности или фильтрации UDP. Наблюдайте за каскадом Entry A → Exit C; при ухудшении переключите Exit на Exit A.',
       rows: [
-        { from: 'API · Узел A', check: 'TCP handshake', proto: 'VLESS · 443', transport: 'TCP', result: 'Успешно · 38 мс', ok: true },
-        { from: 'Entry A · Нидерланды', check: 'UDP probe', proto: 'AmneziaWG · 51820', transport: 'UDP', result: 'Ошибка: потеря пакетов 4,8%', ok: false },
-        { from: 'Exit A · Нидерланды', check: 'UDP probe', proto: 'AmneziaWG · 51820', transport: 'UDP', result: 'Ошибка: нет ответа 2 из 5', ok: false },
-        { from: 'API · Узел B (резерв)', check: 'TCP handshake', proto: 'VLESS · 443', transport: 'TCP', result: 'Успешно · 61 мс', ok: true }
+        { from: 'API · Узел A', check: 'TCP handshake', proto: 'VLESS · 443', transport: 'TCP', short: 'Успешно', detail: 'Ответ за 38 мс', ok: true },
+        { from: 'Entry A · Нидерланды', check: 'UDP probe', proto: 'AmneziaWG · 51820', transport: 'UDP', short: 'Ошибка', detail: 'Потеря пакетов 4,8%', ok: false },
+        { from: 'Exit A · Нидерланды', check: 'UDP probe', proto: 'AmneziaWG · 51820', transport: 'UDP', short: 'Ошибка', detail: 'Нет ответа: 2 из 5', ok: false },
+        { from: 'API · Узел B (резерв)', check: 'TCP handshake', proto: 'VLESS · 443', transport: 'TCP', short: 'Успешно', detail: 'Ответ за 61 мс', ok: true }
       ]
     }
   };
+
+  var checkHintUid = 0;
 
   function fillCheckSheet(sheet, data) {
     if (!sheet || !data) return;
@@ -447,7 +449,24 @@
       tdTransport.setAttribute('data-label', 'Транспорт');
       var tdResult = document.createElement('td');
       tdResult.setAttribute('data-label', 'Результат');
-      setBadge(tdResult, row.ok ? 'success' : 'danger', row.result, true);
+      var hint = el('span', 'av-hint');
+      hint.dataset.detail = row.detail;
+      var trigger = el('span', 'av-badge av-badge--' + (row.ok ? 'success' : 'danger') + ' av-hint__trigger');
+      trigger.setAttribute('tabindex', '0');
+      trigger.setAttribute('role', 'note');
+      trigger.setAttribute('aria-label', row.short + ': ' + row.detail);
+      var hintId = 'check-result-hint-' + (++checkHintUid);
+      trigger.setAttribute('aria-describedby', hintId);
+      var dot = el('span', 'av-badge__dot');
+      dot.setAttribute('aria-hidden', 'true');
+      trigger.appendChild(dot);
+      trigger.appendChild(document.createTextNode(row.short));
+      var pop = el('span', 'av-hint__pop', row.detail);
+      pop.id = hintId;
+      pop.setAttribute('role', 'tooltip');
+      hint.appendChild(trigger);
+      hint.appendChild(pop);
+      tdResult.appendChild(hint);
       tr.appendChild(tdFrom);
       tr.appendChild(tdCheck);
       tr.appendChild(tdProto);

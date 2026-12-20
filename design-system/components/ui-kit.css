@@ -180,6 +180,43 @@ h3 { font-size: 20px; line-height: 1.25; letter-spacing: -0.015em; }
 .av-badge--info { background: var(--color-status-info-soft); color: var(--color-status-info); }
 .av-badge--neutral { background: var(--color-status-neutral-soft); color: var(--color-status-neutral); }
 
+/* Compact status hint: minimum in the block, detail on hover/focus; touch layouts show the detail inline */
+.av-hint { position: relative; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; max-width: 100%; vertical-align: middle; }
+.av-hint__trigger {
+  padding: 4px 10px;
+  cursor: help; white-space: nowrap; overflow-wrap: normal; text-wrap: nowrap;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, currentColor 60%, transparent);
+}
+.av-hint__trigger:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; border-radius: 4px; }
+.av-hint__pop {
+  position: absolute; z-index: var(--z-dropdown); top: 50%; right: calc(100% + 10px);
+  width: max-content; max-width: 200px; padding: 8px 10px;
+  border: 1px solid var(--color-border-default); border-radius: var(--radius-sm);
+  background: var(--color-surface-overlay); color: var(--color-text-primary); box-shadow: var(--shadow-md);
+  font-family: var(--font-body); font-size: 12px; font-weight: 500; line-height: 1.35; text-align: left;
+  white-space: normal; overflow-wrap: anywhere;
+  opacity: 0; visibility: hidden; pointer-events: none; transform: translate(4px, -50%);
+  transition: opacity var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+.av-hint__pop::after {
+  content: ""; position: absolute; top: 50%; left: 100%; width: 8px; height: 8px;
+  background: var(--color-surface-overlay); border-top: 1px solid var(--color-border-default); border-right: 1px solid var(--color-border-default);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.av-hint:hover .av-hint__pop, .av-hint:focus-within .av-hint__pop { opacity: 1; visibility: visible; transform: translate(0, -50%); }
+
+@media (max-width: 767px), (hover: none) {
+  .av-hint::after {
+    content: attr(data-detail);
+    color: var(--color-text-muted); font-size: 12px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere;
+  }
+  .av-hint__pop { display: none; }
+  .av-hint__trigger { cursor: default; text-decoration: none; }
+}
+
 .av-avatar {
   display: inline-grid; place-items: center; width: 44px; height: 44px; flex: none;
   border-radius: 50%; background: color-mix(in srgb, var(--color-fx-hover) 16%, transparent); color: var(--color-fx-hover);
