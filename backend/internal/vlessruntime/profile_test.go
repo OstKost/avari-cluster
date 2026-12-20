@@ -52,7 +52,7 @@ func validRealityForTest(t *testing.T) Reality {
 }
 
 func TestRealityURIFormat(t *testing.T) {
-	credential := "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e"
+	credential := randomUUIDv4(t)
 	pbk := syntheticPublicKey(1)
 	c := Reality{
 		Endpoint:  testAddrPort(t, "198.51.100.10:443"),
@@ -132,7 +132,7 @@ func TestRealityURIRandomUUIDv4Credential(t *testing.T) {
 }
 
 func TestRealityURIIPv6(t *testing.T) {
-	credential := "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e"
+	credential := randomUUIDv4(t)
 	pbk := syntheticPublicKey(2)
 	c := Reality{
 		Endpoint:  testAddrPort(t, "[2001:db8::1]:443"),
@@ -155,7 +155,7 @@ func TestRealityURIIPv6(t *testing.T) {
 }
 
 func TestRealityURIInvalidConfig(t *testing.T) {
-	credential := "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e"
+	credential := randomUUIDv4(t)
 	valid := validRealityForTest(t)
 
 	tests := []struct {
@@ -228,7 +228,7 @@ func TestRealityURIInvalidCredential(t *testing.T) {
 
 func TestRealityURINoLeaks(t *testing.T) {
 	valid := validRealityForTest(t)
-	secretCredential := "super-secret-credential-marker-9f8e7d"
+	secretCredential := randomUUIDv4(t) + "!"
 
 	_, err := valid.URI("synthetic", secretCredential)
 	if err == nil {
@@ -240,6 +240,7 @@ func TestRealityURINoLeaks(t *testing.T) {
 
 	// Valid credential with broken config must not leak the credential or
 	// sensitive config values from the error.
+	secretCredential = randomUUIDv4(t)
 	secretName := "synthetic"
 	secretSNI := "secret-sni-marker.example.test"
 	secretPublicKey := syntheticPublicKey(3)
@@ -266,7 +267,7 @@ func TestRealityURINoLeaks(t *testing.T) {
 
 func TestRealityURINameEscaping(t *testing.T) {
 	c := validRealityForTest(t)
-	credential := "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e"
+	credential := randomUUIDv4(t)
 	names := []string{
 		"Synthetic Node",
 		"node#1",
@@ -299,7 +300,7 @@ func TestRealityURINameEscaping(t *testing.T) {
 
 func TestInvalidName(t *testing.T) {
 	for _, name := range []string{"", "  ", "a\nb", "\xff"} {
-		if s, err := validRealityForTest(t).URI(name, "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e"); err == nil || s != "" {
+		if s, err := validRealityForTest(t).URI(name, randomUUIDv4(t)); err == nil || s != "" {
 			t.Fatal("invalid name accepted")
 		}
 	}
