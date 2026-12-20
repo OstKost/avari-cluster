@@ -192,7 +192,8 @@ func TestDistributedReplay(t *testing.T) {
 	grant := regular.Grant
 	g := issueGrant("export", "p", "desktop-admin", "critical:export")
 	rotation := issueGrant("rotate", "p", "desktop-admin", "critical:rotate")
-	nodes[0].Grants = []string{regular.Event, g.Event, rotation.Event}
+	removal := issueGrant("remove", "p", "web-admin", "revoke")
+	nodes[0].Grants = []string{regular.Event, g.Event, rotation.Event, removal.Event}
 	for _, event := range nodes[0].Grants {
 		invoke("record-grant", "-event", write("event.jws", []byte(event)))
 	}
@@ -201,7 +202,9 @@ func TestDistributedReplay(t *testing.T) {
 	encodedToken := []byte(base64.StdEncoding.EncodeToString(token))
 	rotateSig := sign(user, "avari-command-v1", "rotate", "rot", "p", "b", "", 1, "rotate")
 	rotate := marshal(map[string]any{"operation_id": "rot", "owner_id": "b", "expected_version": 1, "envelope": marshal([]string{rotation.Grant, rotateSig})})
-	sensitive := [][]byte{[]byte(rotation.Grant), []byte(rotateSig), encodedToken, []byte(grant), []byte(signature), token, []byte(g.Grant)}
+	removeSig := sign(user, "avari-command-v1", "remove", "del", "p", "b", "", 2, "revoke")
+	remove := marshal(map[string]any{"operation_id": "del", "owner_id": "b", "expected_version": 2, "envelope": marshal([]string{removal.Grant, removeSig})})
+	sensitive := [][]byte{[]byte(removal.Grant), []byte(removeSig), []byte(rotation.Grant), []byte(rotateSig), encodedToken, []byte(grant), []byte(signature), token, []byte(g.Grant)}
 	assertClean := func(raw []byte) {
 		t.Helper()
 		for _, secret := range sensitive {
@@ -396,14 +399,36 @@ func TestDistributedReplay(t *testing.T) {
 	check(json.Unmarshal([]byte(invoke("revoke-grant", "-grant", "export")), &revoked))
 	post(1, "/admin/v1/grants", "application/jose", []byte(revoked.Event), 204)
 	export(ownerclient.ErrDenied)
+	stopB(true)
+	for _, i := range []int{0, 2} {
+		req, err := http.NewRequest(http.MethodDelete, "https://"+nodes[i].HTTPS+api+"/p", bytes.NewReader(remove))
+		check(err)
+		req.Header.Set("Content-Type", "application/json")
+		r, err := client.Do(req)
+		check(err)
+		r.Body.Close()
+		if r.StatusCode != 202 {
+			t.Fatalf("revoke: %d", r.StatusCode)
+		}
+		request(i, "/api/v1/operations/del", 200, "AcceptedLocally")
+	}
+	actual, err := gates[1].Observe(t.Context(), "p")
+	check(err)
+	if actual == nil || actual.Revoked || actual.Version != 2 {
+		t.Fatal("offline owner changed runtime")
+	}
+	stopB = launch(1)
+	for i := range nodes {
+		request(i, "/api/v1/operations/del", 200, "Applied")
+	}
 	stopC(true)
 	stopA(true)
 	stopB(true)
 	export(ownerclient.ErrUnavailable)
-	if got := lost.calls.Load(); got != 2 {
+	if got := lost.calls.Load(); got != 3 {
 		t.Fatalf("Ensure called %d times", got)
 	}
-	want := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 2, RotatedAt: 2}
+	want := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 3, RotatedAt: 2, Revoked: true}
 	for i, c := range nodes {
 		files, err := os.ReadDir(c.DataDir)
 		check(err)
