@@ -110,6 +110,9 @@ func (s *Store) ImportDecision(ctx context.Context, ownerID, operationID string,
 	if _, err := conn.ExecContext(ctx, "UPDATE operations SET status = ? WHERE operation_id = ?", status, operationID); err != nil {
 		return fmt.Errorf("update operation: %w", err)
 	}
+	if err := transition(ctx, conn, operationID, "import-decision", status); err != nil {
+		return err
+	}
 	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
 		return fmt.Errorf("commit import: %w", err)
 	}
@@ -213,6 +216,9 @@ func (s *Store) ImportRuntimeConfirmation(ctx context.Context, ownerID, operatio
 	}
 	if _, err := conn.ExecContext(ctx, "UPDATE operations SET status = ? WHERE operation_id = ?", Applied, operationID); err != nil {
 		return fmt.Errorf("update operation: %w", err)
+	}
+	if err := transition(ctx, conn, operationID, "import-runtime", Applied); err != nil {
+		return err
 	}
 	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
 		return fmt.Errorf("commit confirmation import: %w", err)
