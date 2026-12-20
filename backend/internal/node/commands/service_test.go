@@ -2,6 +2,8 @@ package commands_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -25,6 +27,73 @@ func (a *authorizer) Verify(_ context.Context, cmd profiles.Command, envelope []
 		return errDenied
 	}
 	return nil
+}
+
+type actorAuthorizer struct {
+	actor       [32]byte
+	actorErr    error
+	verifyErr   error
+	actorCalls  int
+	verifyCalls int
+}
+
+func (a *actorAuthorizer) Verify(_ context.Context, _ profiles.Command, _ []byte) error {
+	a.verifyCalls++
+	return a.verifyErr
+}
+
+func (a *actorAuthorizer) VerifyActor(_ context.Context, _ profiles.Command, _ []byte) ([32]byte, error) {
+	a.actorCalls++
+	return a.actor, a.actorErr
+}
+
+func TestAdmissionAuditUsesVerifiedActorWithoutFallback(t *testing.T) {
+	ctx := context.Background()
+	store, err := storage.Open(filepath.Join(t.TempDir(), "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	actor := sha256.Sum256([]byte("subject-a"))
+	auth := &actorAuthorizer{actor: actor}
+	service, err := commands.New("b", store, auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := profiles.Command{OperationID: "op", ProfileID: "p", OwnerID: "b", Protocol: "awg", Kind: profiles.Create}
+	created, err := service.Submit(ctx, cmd, []byte("signed"))
+	if err != nil || !created {
+		t.Fatalf("created=%v err=%v", created, err)
+	}
+	if auth.actorCalls != 1 || auth.verifyCalls != 0 {
+		t.Fatalf("actor calls=%d verify calls=%d", auth.actorCalls, auth.verifyCalls)
+	}
+	events, err := store.Audit(ctx, cmd.OperationID, 0, 10)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("events=%+v err=%v", events, err)
+	}
+	if events[0].Stage != "admission" || events[0].Outcome != string(storage.AcceptedLocally) || events[0].Actor != hex.EncodeToString(actor[:]) {
+		t.Fatalf("admission audit=%+v", events[0])
+	}
+
+	auth.actorErr = errDenied
+	auth.verifyErr = nil
+	auth.actorCalls, auth.verifyCalls = 0, 0
+	other := cmd
+	other.OperationID = "op2"
+	if _, err := service.Submit(ctx, other, []byte("signed")); !errors.Is(err, errDenied) || !errors.Is(err, commands.ErrAuthorization) {
+		t.Fatalf("actor verification failure: %v", err)
+	}
+	if auth.actorCalls != 1 || auth.verifyCalls != 0 {
+		t.Fatalf("fallback verification: actor calls=%d verify calls=%d", auth.actorCalls, auth.verifyCalls)
+	}
+	if _, err := store.Get(ctx, other.OperationID); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("failed verification accepted operation: %v", err)
+	}
+	events, err = store.Audit(ctx, other.OperationID, 0, 10)
+	if err != nil || len(events) != 1 || events[0].Outcome != "Denied" || events[0].Actor != "" {
+		t.Fatalf("invalid denial audit: %+v err=%v", events, err)
+	}
 }
 
 func TestSignedCommandIsReauthorizedAfterRestart(t *testing.T) {
@@ -155,4 +224,55 @@ func TestRevokedAuthorizationStopsPendingRuntimeMutation(t *testing.T) {
 	if err != nil || op.Status != storage.Applied || gate.mutations != 1 {
 		t.Fatalf("operation=%+v mutations=%d err=%v", op, gate.mutations, err)
 	}
+}
+
+func TestAuditAuthorizationDenials(t *testing.T) {
+	ctx := t.Context()
+	store, err := storage.Open(filepath.Join(t.TempDir(), "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	auth := &authorizer{}
+	service, err := commands.New("b", store, auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := profiles.Command{OperationID: "op", ProfileID: "p", OwnerID: "b", Protocol: "awg", Kind: profiles.Create}
+	submit := func() error {
+		_, err := service.Submit(ctx, cmd, []byte("signed:op"))
+		return err
+	}
+	check := func(stage string, err error) {
+		t.Helper()
+		if !errors.Is(err, errDenied) {
+			t.Fatalf("%s: %v", stage, err)
+		}
+		rows, err := store.Audit(ctx, "op", 0, 10)
+		if err != nil || len(rows) == 0 {
+			t.Fatalf("%s audit: %v %v", stage, rows, err)
+		}
+		last := rows[len(rows)-1]
+		if last.Stage != stage || last.Outcome != "Denied" || last.Actor != "" {
+			t.Fatalf("%s: %+v", stage, last)
+		}
+	}
+	check("admission", submit())
+	auth.allow = true
+	if err := submit(); err != nil {
+		t.Fatal(err)
+	}
+	events, err := store.Audit(ctx, "op", 0, 10)
+	if err != nil || len(events) != 2 || events[1].Outcome != string(storage.AcceptedLocally) || events[1].Actor != "" {
+		t.Fatalf("legacy admission must remain unattributed: %+v err=%v", events, err)
+	}
+	auth.allow = false
+	_, err = service.Decide(ctx, "op")
+	check("decision", err)
+	auth.allow = true
+	if _, err := service.Decide(ctx, "op"); err != nil {
+		t.Fatal(err)
+	}
+	auth.allow = false
+	check("runtime", service.AuthorizeExecution(ctx, "op"))
 }

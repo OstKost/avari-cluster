@@ -5,6 +5,7 @@ package trust
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -40,40 +41,48 @@ func New(cluster string, root ed25519.PublicKey, registry Registry, now func() t
 // for the initiator's command. Each payload is a fixed-length JSON array, so
 // there are no duplicate object keys or cross-implementation canonicalization.
 func (v *Verifier) Verify(ctx context.Context, cmd profiles.Command, envelope []byte) error {
+	_, err := v.VerifyActor(ctx, cmd, envelope)
+	return err
+}
+
+// VerifyActor returns the SHA-256 fingerprint of the verified initiating
+// subject only after checking both signatures, scope, validity, v2 role and
+// current registry, revocation and freshness state.
+func (v *Verifier) VerifyActor(ctx context.Context, cmd profiles.Command, envelope []byte) ([32]byte, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return [32]byte{}, err
 	}
 	if len(envelope) == 0 || len(envelope) > 65536 || cmd.Validate() != nil {
-		return ErrUnauthorized
+		return [32]byte{}, ErrUnauthorized
 	}
 	var tokens []string
 	if json.Unmarshal(envelope, &tokens) != nil || len(tokens) != 2 || tokens[0] == "" || tokens[1] == "" {
-		return ErrUnauthorized
+		return [32]byte{}, ErrUnauthorized
 	}
 	grant, err := parseGrant(tokens[0], v.root, false)
 	if err != nil {
-		return ErrUnauthorized
+		return [32]byte{}, ErrUnauthorized
 	}
 	cluster, grantID := grant.cluster, grant.id
 	kind, critical := strings.CutPrefix(grant.action, "critical:")
 	if cluster != v.cluster || grant.owner != cmd.OwnerID || grant.profile != cmd.ProfileID || kind != string(cmd.Kind) {
-		return ErrUnauthorized
+		return [32]byte{}, ErrUnauthorized
 	}
 	commandBytes, err := verifyJWS(tokens[1], "avari-command-v1", grant.subject)
 	if err != nil {
-		return ErrUnauthorized
+		return [32]byte{}, ErrUnauthorized
 	}
 	fields, ok := array(commandBytes, 9)
 	if !ok {
-		return ErrUnauthorized
+		return [32]byte{}, ErrUnauthorized
 	}
 	var commandType, commandCluster, commandGrant string
 	var signed profiles.Command
 	if !decode(fields[0], &commandType) || !decode(fields[1], &commandCluster) || !decode(fields[2], &commandGrant) || !decode(fields[3], &signed.OperationID) || !decode(fields[4], &signed.ProfileID) || !decode(fields[5], &signed.OwnerID) || !decode(fields[6], &signed.Protocol) || !decode(fields[7], &signed.ExpectedVersion) || !decode(fields[8], &signed.Kind) {
-		return ErrUnauthorized
+		return [32]byte{}, ErrUnauthorized
 	}
 	if commandType != "avari-command-v1" || commandCluster != v.cluster || commandGrant != grantID || signed != cmd {
-		return ErrUnauthorized
+		return [32]byte{}, ErrUnauthorized
 	}
 	// Even an expired grant may have a durable revocation. Never infer
 	// revocation from time, a missing grant or failed registry access.
@@ -82,10 +91,10 @@ func (v *Verifier) Verify(ctx context.Context, cmd profiles.Command, envelope []
 	}); ok {
 		revoked, err := registry.grantRevoked(ctx, cluster, grantID, tokens[0])
 		if err != nil {
-			return err
+			return [32]byte{}, err
 		}
 		if revoked {
-			return errors.Join(ErrUnauthorized, profiles.ErrGrantRevoked)
+			return [32]byte{}, errors.Join(ErrUnauthorized, profiles.ErrGrantRevoked)
 		}
 	}
 	if critical {
@@ -93,26 +102,29 @@ func (v *Verifier) Verify(ctx context.Context, cmd profiles.Command, envelope []
 			CheckCritical(context.Context, string, string, string) error
 		})
 		if !ok {
-			return ErrUnauthorized
+			return [32]byte{}, ErrUnauthorized
 		}
 		if err := guard.CheckCritical(ctx, cluster, grantID, tokens[0]); err != nil {
-			return err
+			return [32]byte{}, err
 		}
 
 	} else {
 		active, err := v.registry.GrantActive(ctx, cluster, grantID, tokens[0])
 		if err != nil {
-			return err
+			return [32]byte{}, err
 		}
 		if !active {
-			return ErrUnauthorized
+			return [32]byte{}, ErrUnauthorized
 		}
 	}
 	now := v.now().Unix()
 	if now < grant.start || now >= grant.end {
-		return ErrUnauthorized
+		return [32]byte{}, ErrUnauthorized
 	}
-	return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return [32]byte{}, err
+	}
+	return sha256.Sum256(grant.subject), nil
 }
 
 func verifyJWS(compact, typ string, key ed25519.PublicKey) ([]byte, error) {

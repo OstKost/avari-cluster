@@ -18,7 +18,8 @@ type Authorizer interface {
 var ErrAuthorization = errors.New("command authorization failed")
 
 type Store interface {
-	AcceptSigned(context.Context, profiles.Command, []byte) (bool, error)
+	RecordDenial(context.Context, profiles.Command, string, string) error
+	AcceptVerified(context.Context, profiles.Command, []byte, [32]byte) (bool, error)
 	SignedCommand(context.Context, string) (profiles.Command, []byte, error)
 	Decide(context.Context, string, string) (profiles.Decision, error)
 }
@@ -43,10 +44,19 @@ func (s *Service) Submit(ctx context.Context, cmd profiles.Command, envelope []b
 	if len(envelope) == 0 || len(envelope) > 65536 {
 		return false, profiles.ErrInvalid
 	}
-	if err := s.authorizer.Verify(ctx, cmd, envelope); err != nil {
-		return false, fmt.Errorf("%w: %w", ErrAuthorization, err)
+	var actor [32]byte
+	var err error
+	if auth, ok := s.authorizer.(interface {
+		VerifyActor(context.Context, profiles.Command, []byte) ([32]byte, error)
+	}); ok {
+		actor, err = auth.VerifyActor(ctx, cmd, envelope)
+	} else {
+		err = s.authorizer.Verify(ctx, cmd, envelope)
 	}
-	return s.store.AcceptSigned(ctx, cmd, envelope)
+	if err != nil {
+		return false, s.denied(ctx, cmd, "admission", fmt.Errorf("%w: %w", ErrAuthorization, err))
+	}
+	return s.store.AcceptVerified(ctx, cmd, envelope, actor)
 }
 
 // Decide revalidates the original envelope against current trust before the
@@ -60,7 +70,7 @@ func (s *Service) Decide(ctx context.Context, operationID string) (profiles.Deci
 		return profiles.Decision{}, profiles.ErrNotOwner
 	}
 	if err := s.authorizer.Verify(ctx, cmd, envelope); err != nil {
-		return profiles.Decision{}, fmt.Errorf("authorize owner decision: %w", err)
+		return profiles.Decision{}, s.denied(ctx, cmd, "decision", fmt.Errorf("authorize owner decision: %w", err))
 	}
 	return s.store.Decide(ctx, s.nodeID, operationID)
 }
@@ -76,7 +86,15 @@ func (s *Service) AuthorizeExecution(ctx context.Context, operationID string) er
 		return profiles.ErrNotOwner
 	}
 	if err := s.authorizer.Verify(ctx, cmd, envelope); err != nil {
-		return fmt.Errorf("authorize execution: %w", err)
+		return s.denied(ctx, cmd, "runtime", fmt.Errorf("authorize execution: %w", err))
 	}
 	return nil
+}
+
+// A rejected envelope cannot establish the identity of its sender.
+func (s *Service) denied(ctx context.Context, cmd profiles.Command, stage string, cause error) error {
+	if err := s.store.RecordDenial(ctx, cmd, stage, "Denied"); err != nil {
+		return errors.Join(cause, fmt.Errorf("audit denial: %w", err))
+	}
+	return cause
 }
