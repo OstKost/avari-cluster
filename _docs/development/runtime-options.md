@@ -1,6 +1,6 @@
 # OQ-10 и OQ-11 · границы Node и управление профилями
 
-Утверждены OQ-10A и OQ-11B (ADR-026, ADR-027, ADR-029). Базовые условия задают [план релиза](../../../avari-server-gate/docs/cluster-release/implementation-plan.md), [OQ-04 и OQ-06](../v0.7/decisions.md) и [матрица Client](../v0.7/clients.md).
+Утверждены OQ-10A и OQ-11B (ADR-026, ADR-027, ADR-029). Базовые условия задают [план релиза](implementation-plan.md), [OQ-04 и OQ-06](../v0.7/decisions.md) и [матрица Client](../v0.7/clients.md).
 
 ## OQ-10 · где разрабатывать и запускать runtime
 

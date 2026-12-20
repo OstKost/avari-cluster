@@ -37,4 +37,4 @@
 - Сохранить резервную копию целевых данных, проверить откат импортированной партии и процедуру поддержки пользователей. Принимать по E08-S09 на синтетической выгрузке.
 - POC-012, ADR-030 и E08-S05/06 сохраняют исторические идентификаторы проверки переноса профилей.
 
-[План первого публичного релиза](../../../avari-server-gate/docs/cluster-release/implementation-plan.md) · [Эксплуатация и выпуск](../../../avari-server-gate/docs/cluster-release/release/release-operations.md)
+[План первого публичного релиза](../development/implementation-plan.md) · [Эксплуатация и выпуск](../development/release/release-operations.md)
