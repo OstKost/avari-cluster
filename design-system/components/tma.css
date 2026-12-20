@@ -217,7 +217,7 @@
 .tma-hero::after {
   content: "";
   position: absolute;
-  z-index: 0;
+  z-index: -1;
   top: -96px;
   right: -64px;
   width: 190px;
@@ -227,18 +227,24 @@
   filter: blur(42px);
   pointer-events: none;
 }
+.tma-hero .lk-hero__stage { position: relative; z-index: 1; }
 .tma-hero .lk-hero__body { padding-inline: 0; gap: 12px; }
 .tma-hero .lk-hero__title { font-size: 20px; line-height: 1.2; letter-spacing: -0.02em; }
 .tma-hero .lk-hero__meta { gap: 6px 12px; font-size: 13px; }
 .tma-hero .lk-hero__meta span { min-width: 0; overflow-wrap: anywhere; }
-.tma-hero .lk-hero__actions { gap: 8px; }
-.tma-hero .lk-hero__actions .av-btn { flex: 1 1 150px; }
+.tma-hero .lk-hero__actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+  align-items: stretch;
+  gap: 10px;
+}
+.tma-hero .lk-hero__actions .av-btn { width: 100%; min-width: 0; }
 .tma-hero .lk-hero__footer {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: center;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 12px;
 }
 .tma-hero__mid { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; }
 .tma-hero .lk-hero__nav {
@@ -453,6 +459,10 @@
 }
 .tma-shell .av-badge, .tma-sheet .av-badge, .tma-shell .av-btn, .tma-sheet .av-btn { overflow-wrap: anywhere; word-break: normal; }
 .tma-shell .av-btn, .tma-sheet .av-btn { hyphens: manual; }
+
+@media (max-width: 420px) {
+  .tma-hero .lk-hero__actions { grid-template-columns: minmax(0, 1fr); }
+}
 
 @media (max-width: 389px) {
   .tma-main { padding: 14px 12px; }
