@@ -41,6 +41,15 @@ for pair in alice:1 bob:2;do
  ip -n "$ns" route add 192.0.2.100/32 via "192.0.$n.1"
 done
 ip -n server addr add 192.0.2.100/32 dev lo
+persist=/root/avari-reboot
+resume=false
+if [[ -f /run/lab-seed/reboot && -d $persist ]]; then
+ resume=true
+ [[ $(cat "$persist/boot") != "$(cat /proc/sys/kernel/random/boot_id)" ]]
+ cp -a "$persist/state/." state/
+ cp "$persist"/{key,alice.conf,bob.conf,server.conf,server.key} .
+ pub=$(awg pubkey <server.key)
+else
 head -c 32 /dev/urandom >key
 awg genkey >server.key
 pub=$(awg pubkey <server.key)
@@ -58,6 +67,7 @@ H2 = 102
 H3 = 103
 H4 = 104'
 } >server.conf
+fi
 interface(){
  ip -n server link add avtest type amneziawg
  server awg setconf avtest server.conf
@@ -90,9 +100,11 @@ if action=="export": sys.stdout.buffer.write(base64.b64decode(json.load(r)))
 PY
 }
 for ns in alice bob;do
- call ensure "$ns" 1
- call ensure "$ns" 1
- call export "$ns" 1 >"$ns.conf"
+ if ! $resume; then
+  call ensure "$ns" 1
+  call ensure "$ns" 1
+  call export "$ns" 1 >"$ns.conf"
+ fi
  ip netns exec "$ns" awg-quick up "$base/$ns.conf"
 done
 mkdir /run/lab-seed-empty
@@ -102,6 +114,7 @@ fetch(){
  ip netns exec "$1" python3 -c 'import urllib.request;assert urllib.request.urlopen("http://10.77.0.1:8080/",timeout=3).status==200'
 }
 sleep 1
+if ! $resume; then
 fetch alice
 fetch bob
 kill "$pid"
@@ -117,9 +130,28 @@ ip -n bob link del bob
 for ns in alice bob; do ip netns exec "$ns" awg-quick up "$base/$ns.conf"; done
 fetch alice
 call ensure alice 2
+else
+ call export bob 1 >again
+ cmp bob.conf again
+fi
 call deny alice 1
 call deny alice 2
 if fetch alice;then false;fi
 fetch bob
 [[ $(server awg show avtest peers | wc -l) == 1 ]]
-printf '\nAVARI_DIRECT OK\n' >/dev/ttyAMA0
+if $resume; then
+ printf '\nAVARI_DIRECT RESTORED\n' >/dev/ttyAMA0
+elif [[ -f /run/lab-seed/reboot ]]; then
+ kill "$pid"
+ wait "$pid"
+ pid=
+ mkdir "$persist"
+ cp -a state key server.conf server.key alice.conf bob.conf "$persist/"
+ cat /proc/sys/kernel/random/boot_id >"$persist/boot"
+ install -m 700 "$0" /var/lib/cloud/scripts/per-boot/avari-direct
+ systemctl mask systemd-networkd-wait-online.service
+ sync
+ printf '\nAVARI_DIRECT SAVED\n' >/dev/ttyAMA0
+else
+ printf '\nAVARI_DIRECT OK\n' >/dev/ttyAMA0
+fi

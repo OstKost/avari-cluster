@@ -66,11 +66,13 @@ def run(args, work):
     if args.runtime:
         script = "direct.sh"
         shutil.copyfile(args.runtime, seed / "runtime")
+    if args.reboot:
+        (seed / "reboot").touch()
     shutil.copyfile(Path(__file__).with_name(script), seed / "user-data")
     subprocess.run(["hdiutil", "makehybrid", "-quiet", "-iso", "-joliet",
                     "-default-volume-name", "cidata", "-o", "seed.iso", "seed"],
                    cwd=work, check=True, timeout=30)
-    subprocess.run([
+    command = [
         qemu, "-machine", "virt", "-accel", "hvf", "-cpu", "host", "-smp", "2",
         "-m", "2048", "-display", "none", "-monitor", "none", "-nic", "none",
         "-serial", "file:serial.log", "-no-reboot",
@@ -78,21 +80,27 @@ def run(args, work):
         "-drive", "if=pflash,format=raw,file=vars.fd",
         "-drive", "if=virtio,format=qcow2,file=disk.qcow2",
         "-drive", "if=virtio,format=raw,readonly=on,file=seed.iso",
-    ], cwd=work, check=True, timeout=args.timeout)
+    ]
+    subprocess.run(command, cwd=work, check=True, timeout=args.timeout)
     serial = (work / "serial.log").read_bytes()
+    if args.reboot:
+        direct_report(serial, "SAVED")
+        (work / "serial.log").rename(work / "first.log")
+        subprocess.run(command, cwd=work, check=True, timeout=args.timeout)
+        return direct_report((work / "serial.log").read_bytes(), "RESTORED")
     if args.runtime:
         return direct_report(serial)
     return report(serial)
 
 
-def direct_report(serial):
+def direct_report(serial, expected="OK"):
     rows = [line for line in serial.splitlines() if line.startswith(b"AVARI_DIRECT ")]
-    if rows != [b"AVARI_DIRECT OK"]:
+    if rows != [b"AVARI_DIRECT " + expected.encode()]:
         for line in rows:
             if re.fullmatch(rb"AVARI_DIRECT FAILED [0-9]+", line):
                 print(line.decode())
         raise ValueError("AWG Direct scenario incomplete")
-    print("AWG Direct OK")
+    print("AWG Direct", expected, flush=True)
     return 0
 
 
@@ -102,7 +110,10 @@ def main():
     parser.add_argument("--sha512", required=True)
     parser.add_argument("--runtime", type=Path, help="test Linux arm64 runtime on disposable AWG guest")
     parser.add_argument("--timeout", type=int, default=240)
+    parser.add_argument("--reboot", action="store_true", help="cold boot the same disposable disk after revocation")
     args = parser.parse_args()
+    if args.reboot and not args.runtime:
+        parser.error("--reboot requires --runtime")
     if not re.fullmatch("[a-fA-F0-9]{128}", args.sha512) or args.timeout <= 0:
         parser.error("require 128 hex digits for SHA-512 and positive timeout")
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
