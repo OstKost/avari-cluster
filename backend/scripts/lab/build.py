@@ -34,14 +34,14 @@ PACKAGES = (
 )
 
 
-def download(seed, name, pin=None):
+def download(seed, name, pin=None, *, source=None):
     target = seed / name
     target.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["/usr/bin/curl", "-q", "--fail", "--silent", "--show-error",
-                    "--max-time", "90", "--max-filesize", "12000000",
-                    "-o", target, MIRROR + name], check=True)
+                    "--max-time", "90", "--max-filesize", "24000000",
+                    "-o", target, source or MIRROR + name], check=True)
     if pin and hashlib.sha256(target.read_bytes()).hexdigest() != pin:
-        raise ValueError(f"{name}: Debian metadata changed, review pins")
+        raise ValueError(f"{name}: metadata or artifact digest changed, review pins")
 
 
 def prepare(work, image, expected):
@@ -53,13 +53,17 @@ def prepare(work, image, expected):
     download(repo, INDEX, INDEX_SHA256)
     for package in PACKAGES:
         download(repo, f"pool/main/{package}_arm64.deb")
+    boot(work, repo, seed, "build.sh")
+
+
+def boot(work, repo, seed, script):
     # Keep case and long filenames even with ISO9660-only guest mounts.
     with tarfile.open(seed / "repo.tar", "w") as archive:
-        for directory in ("dists", "pool"):
+        for directory in sorted(p.name for p in repo.iterdir()):
             archive.add(repo / directory, arcname=directory)
     (seed / "meta-data").write_text("instance-id: avari-build-" + os.urandom(16).hex() +
                                     "\nlocal-hostname: avari-build\n")
-    shutil.copyfile(Path(__file__).with_name("build.sh"), seed / "user-data")
+    shutil.copyfile(Path(__file__).with_name(script), seed / "user-data")
     firmware = Path("/opt/homebrew/share/qemu")
     shutil.copyfile(firmware / "edk2-aarch64-vars.fd", work / "vars.fd")
     subprocess.run(["hdiutil", "makehybrid", "-quiet", "-iso", "-joliet",
@@ -78,12 +82,13 @@ def prepare(work, image, expected):
     markers = [line for line in serial.splitlines() if line.startswith(b"AVARI_BUILD ")]
     if markers != [b"AVARI_BUILD READY"]:
         for line in serial.splitlines():
-            if line.startswith((b"E:", b"W:", b"AVARI_BUILD ", b"mount:", b"/run/lab-repo", b"Err:", b"Ign:", b"  File")):
+            if line.startswith((b"E:", b"W:", b"AVARI_BUILD ", b"mount:", b"/run/lab-repo", b"Err:", b"Ign:", b"  File", b"make", b"modprobe:", b"tar:")):
                 print(ascii(line[:240]), file=sys.stderr)
         raise ValueError("offline install failed")
 
 
-def main():
+def main(builder=None, *, require_awg=False):
+    builder = builder or prepare
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("--sha512", required=True)
@@ -97,7 +102,7 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="avari-build-", dir=args.output.parent) as tmp:
             work = Path(tmp).resolve()
-            prepare(work, args.image, args.sha512)
+            builder(work, args.image, args.sha512)
             disk = work / "disk.qcow2"
             digest = hashlib.sha512()
             with disk.open("rb") as src:
@@ -107,9 +112,9 @@ def main():
             probe = subprocess.run([sys.executable, "-B", run.__file__, disk, "--sha512", sha],
                                    capture_output=True, text=True)
             print(probe.stdout, end="")
-            if probe.returncode not in (0, 2) or not all(
+            if probe.returncode not in ((0,) if require_awg else (0, 2)) or not all(
                     k + " OK" in probe.stdout.splitlines() for k in run.CHECKS
-                    if k not in ("amneziawg", "awg_tools")):
+                    if require_awg or k not in ("amneziawg", "awg_tools")):
                 raise ValueError("isolated probe failed: " + probe.stderr)
             disk.chmod(0o600)
             os.link(disk, args.output)
