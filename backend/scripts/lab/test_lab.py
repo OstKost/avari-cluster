@@ -42,6 +42,16 @@ class LabTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     run.direct_report(raw)
 
+    def test_reboot_report(self):
+        ready = b"AVARI_DIRECT SAVED\r\n"
+        resumed = b"AVARI_DIRECT RESTORED\r\n"
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run.direct_report(ready, "SAVED"), 0)
+            self.assertEqual(run.direct_report(resumed, "RESTORED"), 0)
+            for raw in (ready, ready+resumed, resumed+resumed, b"AVARI_DIRECT OK\n"):
+                with self.assertRaises(ValueError):
+                    run.direct_report(raw, "RESTORED")
+
     def test_serial(self):
         text = b"".join(f"AVARI_LAB {k} OK\r\n".encode() for k in run.CHECKS)
         end = b"AVARI_LAB END\r\n"
