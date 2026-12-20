@@ -66,6 +66,8 @@ def run(args, work):
     if args.runtime:
         script = "direct.sh"
         shutil.copyfile(args.runtime, seed / "runtime")
+    if args.mieru_cluster:
+        (seed / "mieru-cluster").touch()
     if args.combined:
         (seed / "combined").touch()
     if args.hy2_test or args.mieru_test:
@@ -98,6 +100,8 @@ def run(args, work):
         (work / "serial.log").rename(work / "first.log")
         subprocess.run(command, cwd=work, check=True, timeout=args.timeout)
         return direct_report((work / "serial.log").read_bytes(), "RESTORED")
+    if args.mieru_cluster:
+        return direct_report(serial, "MIERU_CLUSTER")
     if args.combined:
         return direct_report(serial, "COMBINED")
     if args.mieru_test:
@@ -131,7 +135,10 @@ def main():
     parser.add_argument("--hy2-test", type=Path, help="Linux arm64 Hy2 lifecycle test binary")
     parser.add_argument("--combined", action="store_true", help="use Hy2 through Node alongside active AWG")
     parser.add_argument("--mieru-test", type=Path, help="Linux arm64 Mieru lifecycle test binary")
+    parser.add_argument("--mieru-cluster", action="store_true", help="use Mieru through Node alongside active AWG")
     args = parser.parse_args()
+    if args.mieru_cluster and (not args.cluster or args.combined):
+        parser.error("--mieru-cluster requires --cluster without --combined")
     if args.combined and not args.cluster:
         parser.error("--combined requires --cluster")
     if args.mieru_test and (not args.runtime or args.reboot or args.cluster or args.hy2_test):
