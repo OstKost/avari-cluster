@@ -1,0 +1,50 @@
+# Avari Cluster — дизайн-система
+
+Статус: v1.0, зафиксировано 20.12.2026.
+
+## Быстрый вход
+
+- **Правила для дизайна и агентов:** [MASTER.md](MASTER.md)
+- **Продуктовый бриф и интервью:** [product-brief.md](product-brief.md)
+- **Формула оплаты:** [billing-model.md](billing-model.md)
+- **Визуальная проверка:** [style-tile.html](style-tile.html) — откройте в браузере, переключайте темы и ширины 1024 / 768 / 375 px.
+- **Критерии приёмки:** [acceptance.md](acceptance.md)
+
+## Структура
+
+```text
+design-system/
+├── MASTER.md                  # источник истины
+├── product-brief.md           # интервью и продуктовые решения
+├── billing-model.md           # формула, примеры, округление
+├── acceptance.md              # чек-лист приёмки
+├── foundations/               # цвет, типографика, сетка, отступы, движение, доступность
+├── tokens/
+│   ├── primitives.json
+│   ├── semantic.json
+│   ├── components.json
+│   └── tokens.css             # точка входа для приложения
+├── themes/
+│   ├── dark.css               # тема по умолчанию
+│   ├── light.css
+│   └── fantasy.css
+├── assets/
+│   └── traffic-currency.svg   # знак валюты «Траффик» (₮)
+└── style-tile.html            # визуальный стенд
+```
+
+## Подключение токенов
+
+```html
+<link rel="stylesheet" href="design-system/tokens/tokens.css">
+```
+
+```html
+<html data-theme="dark">  <!-- или light / fantasy -->
+```
+
+По умолчанию используется тёмная тема. Компоненты должны ссылаться на семантические переменные `--color-*`, `--space-*`, `--text-*`, `--radius-*`, `--duration-*`.
+
+## Superdesign
+
+Файл `.superdesign/design-system.md` — ссылка на `design-system/MASTER.md`. Перед генерацией макетов в Superdesign используйте его как контекст дизайн-системы.
