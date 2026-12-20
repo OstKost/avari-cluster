@@ -147,6 +147,20 @@ func TestOperationConflictAndRevokeRequest(t *testing.T) {
 	if err != nil || op.Command.Kind != profiles.Revoke || op.Command.ExpectedVersion != 1 || op.Status != storage.AcceptedLocally {
 		t.Fatalf("operation=%+v err=%v", op, err)
 	}
+	{
+		body := `{"operation_id":"op-3","owner_id":"node-b","expected_version":1,"envelope":"c2lnbmVkOm9wLTM="}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/profiles/p-1/rotate", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusAccepted {
+			t.Fatalf("rotate=%d %s", w.Code, w.Body.String())
+		}
+		op, err := store.Get(context.Background(), "op-3")
+		if err != nil || op.Command.Kind != "rotate" || op.Command.ExpectedVersion != 1 || op.Status != storage.AcceptedLocally {
+			t.Fatalf("operation=%+v err=%v", op, err)
+		}
+	}
 }
 
 func TestHandlerRequiresIndependentReadAuthorization(t *testing.T) {

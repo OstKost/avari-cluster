@@ -39,7 +39,8 @@ func New(submitter Submitter, reader StatusReader, readAuth ReadAuthorizer) (htt
 	h := &handler{submitter: submitter, reader: reader, readAuth: readAuth}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/profiles", h.create)
-	mux.HandleFunc("DELETE /api/v1/profiles/{id}", h.revoke)
+	mux.HandleFunc("DELETE /api/v1/profiles/{id}", h.change(profiles.Revoke))
+	mux.HandleFunc("POST /api/v1/profiles/{id}/rotate", h.change(profiles.Rotate))
 	mux.HandleFunc("GET /api/v1/operations/{id}", h.operation)
 	return mux, nil
 }
@@ -73,15 +74,17 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	h.submit(w, r, cmd, input.Envelope)
 }
 
-func (h *handler) revoke(w http.ResponseWriter, r *http.Request) {
-	var input revokeRequest
-	if !decode(w, r, &input) {
-		return
+func (h *handler) change(kind profiles.Kind) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var input revokeRequest
+		if !decode(w, r, &input) {
+			return
+		}
+		cmd := profiles.Command{OperationID: input.OperationID, ProfileID: r.PathValue("id"), OwnerID: input.OwnerID, ExpectedVersion: input.ExpectedVersion, Kind: kind}
+		h.submit(w, r, cmd, input.Envelope)
 	}
-	cmd := profiles.Command{OperationID: input.OperationID, ProfileID: r.PathValue("id"), OwnerID: input.OwnerID, ExpectedVersion: input.ExpectedVersion, Kind: profiles.Revoke}
-	h.submit(w, r, cmd, input.Envelope)
-}
 
+}
 func (h *handler) submit(w http.ResponseWriter, r *http.Request, cmd profiles.Command, envelope []byte) {
 	if !validID(cmd.OperationID) || !validID(cmd.ProfileID) || !validID(cmd.OwnerID) {
 		write(w, http.StatusBadRequest, response{Error: "invalid request"})

@@ -85,7 +85,7 @@ func (v *Verifier) verifyScoped(ctx context.Context, cmd profiles.Command, envel
 	}
 	cluster, grantID := grant.cluster, grant.id
 	kind, critical := strings.CutPrefix(grant.action, "critical:")
-	if cmd.Kind == "export" && !critical {
+	if (cmd.Kind == "export" || cmd.Kind == profiles.Rotate) && !critical {
 		return [32]byte{}, ErrUnauthorized
 	}
 	if cluster != v.cluster || grant.owner != cmd.OwnerID || grant.profile != cmd.ProfileID || kind != string(cmd.Kind) {

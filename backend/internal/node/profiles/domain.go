@@ -20,6 +20,7 @@ type Kind string
 const (
 	Create Kind = "create"
 	Revoke Kind = "revoke"
+	Rotate Kind = "rotate"
 )
 
 // Profile is desired state. Revoked does not indicate that the runtime has
@@ -85,7 +86,7 @@ func (cmd Command) Validate() error {
 		if cmd.Protocol == "" || cmd.ExpectedVersion != 0 {
 			return ErrInvalid
 		}
-	case Revoke:
+	case Revoke, Rotate:
 		if cmd.ExpectedVersion == 0 {
 			return ErrInvalid
 		}
@@ -118,9 +119,12 @@ func Decide(nodeID string, current *Profile, cmd Command) (Profile, error) {
 			return Profile{}, ErrConflict
 		}
 		return Profile{ID: cmd.ProfileID, OwnerID: cmd.OwnerID, Protocol: cmd.Protocol, Version: 1}, nil
-	case Revoke:
+	case Revoke, Rotate:
 		if current == nil || current.Version != cmd.ExpectedVersion || current.Revoked {
 			return Profile{}, ErrConflict
+		}
+		if cmd.Kind == Rotate {
+			return current.Rotate()
 		}
 		if current.Version == ^uint64(0) {
 			return Profile{}, fmt.Errorf("%w: profile version exhausted", ErrConflict)

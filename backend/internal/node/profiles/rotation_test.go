@@ -200,3 +200,24 @@ func TestProfileRotationFollows(t *testing.T) {
 		})
 	}
 }
+
+func TestDecideRotationLifecycle(t *testing.T) {
+	p := Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 1}
+	cmd := Command{OperationID: "rotate", ProfileID: p.ID, OwnerID: p.OwnerID, Kind: Rotate, ExpectedVersion: 1}
+	next, err := Decide("b", &p, cmd)
+	if err != nil || next.Version != 2 || next.RotatedAt != 2 || next.Revoked {
+		t.Fatalf("rotation: %+v %v", next, err)
+	}
+	if _, err = Decide("b", &next, cmd); err != ErrConflict {
+		t.Fatal("stale rotation", err)
+	}
+	cmd.Kind, cmd.ExpectedVersion, cmd.OperationID = Revoke, 2, "revoke"
+	last, err := Decide("b", &next, cmd)
+	if err != nil || last.Version != 3 || last.RotatedAt != 2 || !last.Revoked {
+		t.Fatalf("revoke: %+v %v", last, err)
+	}
+	cmd.Kind, cmd.ExpectedVersion, cmd.OperationID = Rotate, 3, "again"
+	if _, err = Decide("b", &last, cmd); err != ErrConflict {
+		t.Fatal("rotation after revoke", err)
+	}
+}
