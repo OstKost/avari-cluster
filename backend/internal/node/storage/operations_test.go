@@ -152,7 +152,7 @@ func TestOpenRejectsNewerSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.Exec("PRAGMA user_version = 6"); err != nil {
+	if _, err := store.db.Exec("PRAGMA user_version = 7"); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Close(); err != nil {
