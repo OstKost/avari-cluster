@@ -245,7 +245,7 @@ func TestSignedCommandDeliveryToAuthenticatedOwner(t *testing.T) {
 	}
 	defer regB.Close()
 	now := time.Now()
-	grant := signed(t, authority, "avari-grant-v1", []any{"avari-grant-v1", "cluster-a", "grant-1", []byte(subject), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 600})
+	grant := signed(t, authority, "avari-grant-v2", []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subject), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 600, "desktop-admin"})
 	issue := signed(t, authority, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(1), "issue", grant})
 	if err := regA.ApplySigned(ctx, issue); err != nil {
 		t.Fatal(err)
