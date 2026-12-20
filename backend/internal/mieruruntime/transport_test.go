@@ -209,8 +209,8 @@ func probeDNS(t *testing.T, cl client.Client) net.PacketConn {
 }
 
 func TestUDPRoutePolicy(t *testing.T) {
-	tr := transport{routes: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("fe80::/10"), netip.MustParsePrefix("224.0.0.0/4")}}
-	for _, dst := range []string{"127.0.0.2:53", "127.0.0.1:0", "224.0.0.1:53", "[fe80::1]:53", "[::ffff:127.0.0.2]:53"} {
+	tr := transport{routes: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("fe80::/10"), netip.MustParsePrefix("224.0.0.0/4"), netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("255.255.255.255/32")}}
+	for _, dst := range []string{"255.255.255.255:53", "192.0.2.255:53", "127.0.0.2:53", "127.0.0.1:0", "224.0.0.1:53", "[fe80::1]:53", "[::ffff:127.0.0.2]:53"} {
 		if tr.allowedUDP(netip.MustParseAddrPort(dst)) {
 			t.Fatal("unexpected route", dst)
 		}

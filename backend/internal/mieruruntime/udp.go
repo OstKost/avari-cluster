@@ -1,6 +1,8 @@
 package mieruruntime
 
 import (
+	"encoding/binary"
+	"golang.org/x/sys/unix"
 	"net"
 	"net/netip"
 	"sync"
@@ -15,12 +17,27 @@ func (tr *transport) allowedUDP(dst netip.AddrPort) bool {
 	if !dst.IsValid() || dst.Port() == 0 || ip.Zone() != "" || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() {
 		return false
 	}
+	allowed := false
 	for _, prefix := range tr.routes {
-		if prefix.Contains(ip) {
-			return true
+		if !prefix.Contains(ip) {
+			continue
 		}
+		if ip.Is4() {
+			raw := ip.As4()
+			value := binary.BigEndian.Uint32(raw[:])
+			if value == 0xffffffff {
+				return false
+			}
+			if prefix.Bits() <= 30 {
+				hosts := uint32(0xffffffff) >> prefix.Bits()
+				if value&hosts == hosts {
+					return false
+				}
+			}
+		}
+		allowed = true
 	}
-	return false
+	return allowed
 }
 
 // One socket per authenticated association. Every datagram carries its own
@@ -31,6 +48,15 @@ func (tr *transport) serveUDP(c net.Conn, id string) {
 		return
 	}
 	defer socket.Close()
+	// Kernel routes may be more specific than the configured allow list.
+	raw, err := socket.SyscallConn()
+	if err != nil {
+		return
+	}
+	var optionErr error
+	if err = raw.Control(func(fd uintptr) { optionErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_BROADCAST, 0) }); err != nil || optionErr != nil {
+		return
+	}
 	tr.mu.Lock()
 	_, ok := tr.users[id]
 	if ok {
