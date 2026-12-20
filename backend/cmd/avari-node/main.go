@@ -1,0 +1,511 @@
+// avari-node composes the experimental node contracts for an isolated local cluster.
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/OstKost/avari-cluster/backend/internal/node/commands"
+	"github.com/OstKost/avari-cluster/backend/internal/node/coordination"
+	"github.com/OstKost/avari-cluster/backend/internal/node/ownerresult"
+	"github.com/OstKost/avari-cluster/backend/internal/node/runtime"
+	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
+	"github.com/OstKost/avari-cluster/backend/internal/node/transport/httpapi"
+	"github.com/OstKost/avari-cluster/backend/internal/node/transport/trustgrpc"
+	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
+	"github.com/OstKost/avari-cluster/backend/internal/runtimeport"
+)
+
+type config struct {
+	TrustMaxAge                                                       string
+	Cluster, Node, DataDir, HTTPS, GRPC, Socket                       string
+	Certificate, TLSKey, PeerCA, OperatorCA, OperatorCert, SigningKey string
+	Root                                                              []byte
+	Membership, Grants                                                []string
+	Peers                                                             []struct{ ID, Address, ServerName string }
+}
+
+func main() {
+	path := flag.String("config", "", "path to local cluster JSON configuration")
+	flag.Parse()
+	if err := start(*path); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func start(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	var c config
+	d := json.NewDecoder(f)
+	d.DisallowUnknownFields()
+	if err := d.Decode(&c); err != nil {
+		return err
+	}
+	if d.Decode(new(any)) != io.EOF {
+		return errors.New("expected one configuration object")
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	return run(ctx, c)
+}
+
+func local(addr string) bool {
+	a, e := netip.ParseAddrPort(addr)
+	return e == nil && a.Addr().IsLoopback() && a.Addr().Zone() == "" && a.Port() != 0
+}
+
+func readPEM(path, typ string) ([]byte, error) {
+	b, e := os.ReadFile(path)
+	if e != nil {
+		return nil, e
+	}
+	block, rest := pem.Decode(b)
+	if block == nil || block.Type != typ || len(rest) != 0 {
+		return nil, fmt.Errorf("expected a single %s", typ)
+	}
+	return block.Bytes, nil
+}
+
+type operator struct{ cert *x509.Certificate }
+
+func (o operator) AuthorizeOperation(_ context.Context, r *http.Request, _ string) error {
+	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 || !o.cert.Equal(r.TLS.PeerCertificates[0]) || !time.Now().Before(o.cert.NotAfter) {
+		return trust.ErrUnauthorized
+	}
+	return nil
+}
+
+// The open descriptor holds the exclusive lock until both servers and the
+// coordinator have stopped. The persisted ID also prevents reusing another
+// member's pending operations after a configuration change.
+func lockNode(dir, id string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(dir, "node.id"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	fail := func(e error) (*os.File, error) { f.Close(); return nil, e }
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return fail(err)
+	}
+	previous, err := io.ReadAll(io.LimitReader(f, 129))
+	if err != nil {
+		return fail(err)
+	}
+	if len(previous) == 0 {
+		if _, err := f.WriteString(id); err != nil {
+			return fail(err)
+		}
+		if err := f.Sync(); err != nil {
+			return fail(err)
+		}
+	} else if string(previous) != id {
+		return fail(errors.New("data directory belongs to another node"))
+	}
+	return f, nil
+}
+
+func run(ctx context.Context, c config) error {
+	if !local(c.HTTPS) || !local(c.GRPC) || !filepath.IsAbs(c.Socket) || !filepath.IsAbs(c.DataDir) || c.Cluster == "" || c.Node == "" || len(c.Node) > 128 || len(c.Root) != ed25519.PublicKeySize {
+		return errors.New("invalid local node configuration")
+	}
+	for _, p := range c.Peers {
+		if !local(p.Address) {
+			return errors.New("expected loopback peer")
+		}
+	}
+	pair, err := tls.LoadX509KeyPair(c.Certificate, c.TLSKey)
+	if err != nil {
+		return err
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		return err
+	}
+	ca, err := os.ReadFile(c.PeerCA)
+	if err != nil {
+		return err
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(ca) {
+		return errors.New("invalid peer CA")
+	}
+	intermediate := x509.NewCertPool()
+	for _, der := range pair.Certificate[1:] {
+		cert, e := x509.ParseCertificate(der)
+		if e != nil {
+			return e
+		}
+		intermediate.AddCert(cert)
+	}
+	for _, usage := range []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth} {
+		if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediate, KeyUsages: []x509.ExtKeyUsage{usage}}); err != nil {
+			return err
+		}
+	}
+	der, err := readPEM(c.OperatorCert, "CERTIFICATE")
+	if err != nil {
+		return err
+	}
+	op, err := x509.ParseCertificate(der)
+	if err != nil {
+		return err
+	}
+	if op.IsCA || string(op.RawSubjectPublicKeyInfo) == string(leaf.RawSubjectPublicKeyInfo) {
+		return errors.New("expected independent operator leaf")
+	}
+	operators := x509.NewCertPool()
+	operatorCA, err := os.ReadFile(c.OperatorCA)
+	if err != nil {
+		return err
+	}
+	if !operators.AppendCertsFromPEM(operatorCA) {
+		return errors.New("invalid operator CA")
+	}
+	if _, err := op.Verify(x509.VerifyOptions{Roots: operators, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+		return err
+	}
+	keyDER, err := readPEM(c.SigningKey, "PRIVATE KEY")
+	if err != nil {
+		return err
+	}
+	k, err := x509.ParsePKCS8PrivateKey(keyDER)
+	if err != nil {
+		return err
+	}
+	key, ok := k.(ed25519.PrivateKey)
+	if !ok {
+		return errors.New("expected Ed25519 result key")
+	}
+	if err := os.MkdirAll(c.DataDir, 0700); err != nil {
+		return err
+	}
+	info, err := os.Lstat(c.DataDir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return errors.New("expected private node data directory")
+	}
+	lock, err := lockNode(c.DataDir, c.Node)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	reg, err := trust.OpenRegistry(filepath.Join(c.DataDir, "trust.db"), c.Cluster, c.Root)
+	if err != nil {
+		return err
+	}
+	defer reg.Close()
+	for _, t := range c.Membership {
+		if err := reg.ApplyMembership(ctx, t); err != nil {
+			return err
+		}
+	}
+	id, err := reg.PeerID(ctx, leaf)
+	if err != nil || id != c.Node {
+		return errors.New("local TLS identity not enrolled")
+	}
+	pub, err := reg.ResolveOwner(ctx, id)
+	if err != nil || !pub.Equal(key.Public()) {
+		return errors.New("unregistered result signing key")
+	}
+	for _, t := range c.Grants {
+		if err := reg.ApplyGrantEvent(ctx, t); err != nil {
+			return err
+		}
+	}
+	store, err := storage.Open(filepath.Join(c.DataDir, "operations.db"))
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	var age time.Duration
+	if c.TrustMaxAge != "" {
+		age, err = time.ParseDuration(c.TrustMaxAge)
+		if err != nil {
+			return err
+		}
+	}
+	freshness, err := trust.NewFreshness(reg, id, age, time.Now)
+	if err != nil {
+		return err
+	}
+	verifier, err := trust.New(c.Cluster, c.Root, freshness, time.Now)
+	if err != nil {
+		return err
+	}
+	service, err := commands.New(id, store, verifier)
+	if err != nil {
+		return err
+	}
+	publisher, err := ownerresult.NewPublisher(c.Cluster, id, key, store)
+	if err != nil {
+		return err
+	}
+	results, err := ownerresult.NewReceiver(c.Cluster, reg, store)
+	if err != nil {
+		return err
+	}
+	serverTLS := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}
+	rpc, err := trustgrpc.NewServer(serverTLS, reg, store, publisher, reg)
+	if err != nil {
+		return err
+	}
+	var peers []coordination.Peer
+	for _, p := range c.Peers {
+		client, err := trustgrpc.NewClient(p.Address, &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair}, ServerName: p.ServerName, RootCAs: roots}, p.ID, reg)
+		if err != nil {
+			return err
+		}
+		defer client.Close()
+		peers = append(peers, coordination.Peer{ID: p.ID, Client: client})
+	}
+	gate := runtimeport.NewClient(c.Socket)
+	worker := &runtime.Worker{Store: store, Reconciler: &runtime.Reconciler{Store: store, Gate: gate, Guard: service}}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	events := liveRegistry{reg, leaf, id, cancel}
+	coord, err := coordination.New(id, store, service, events, results, worker, peers, 16, 2*time.Second)
+	if err != nil {
+		return err
+	}
+	auth := operator{op}
+	api, err := httpapi.New(service, store, auth)
+	if err != nil {
+		return err
+	}
+	var failures atomic.Uint64
+	mux := http.NewServeMux()
+	mux.Handle("/", api)
+	httpapi.RegisterExport(mux, id, store, verifier, gate)
+	mux.HandleFunc("GET /admin/v1/confirmed/{owner}/{id}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		owner := r.PathValue("owner")
+		if _, err := reg.ResolveOwner(r.Context(), owner); err != nil {
+			w.WriteHeader(403)
+			return
+		}
+		profile, err := store.Confirmed(r.Context(), owner, r.PathValue("id"))
+		if errors.Is(err, storage.ErrNotFound) {
+			w.WriteHeader(404)
+			return
+		}
+		if err != nil {
+			w.WriteHeader(500)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(profile)
+	})
+	mux.HandleFunc("GET /admin/v1/audit/{id}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		id := r.PathValue("id")
+		if len(id) > 128 {
+			w.WriteHeader(400)
+			return
+		}
+		var after int64
+		if raw := r.URL.Query().Get("after"); raw != "" {
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || n < 0 {
+				w.WriteHeader(400)
+				return
+			}
+			after = n
+		}
+		entries, err := store.Audit(r.Context(), id, after, 100)
+		if err != nil {
+			w.WriteHeader(500)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(entries)
+	})
+	mux.HandleFunc("GET /admin/v1/trust/challenge", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprintln(w, freshness.Challenge())
+	})
+	mux.HandleFunc("GET /ready/trust", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if freshness.RequireFresh(r.Context()) != nil {
+			w.WriteHeader(503)
+			return
+		}
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("POST /admin/v1/trust/checkpoint", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Type") != "application/jose" {
+			w.WriteHeader(415)
+			return
+		}
+		token, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 65536))
+		if err != nil {
+			w.WriteHeader(400)
+			return
+		}
+		if err := freshness.Accept(r.Context(), strings.TrimSpace(string(token))); err != nil {
+			if errors.Is(err, trust.ErrStale) {
+				w.WriteHeader(409)
+			} else {
+				w.WriteHeader(403)
+			}
+			return
+		}
+		w.WriteHeader(204)
+	})
+	applyEvent := func(apply func(context.Context, string) error) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Content-Type") != "application/jose" {
+				w.WriteHeader(415)
+				return
+			}
+			token, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 65536))
+			if err != nil {
+				w.WriteHeader(400)
+				return
+			}
+			if err := apply(r.Context(), strings.TrimSpace(string(token))); err != nil {
+				switch {
+				case errors.Is(err, trust.ErrUnauthorized):
+					w.WriteHeader(403)
+				case errors.Is(err, trust.ErrMissingGrantEvent), errors.Is(err, trust.ErrGrantEventConflict), errors.Is(err, trust.ErrMissingNodeEvent), errors.Is(err, trust.ErrNodeEventConflict):
+					w.WriteHeader(409)
+				default:
+					w.WriteHeader(500)
+				}
+				return
+			}
+			events.checkLocal()
+			w.WriteHeader(204)
+		}
+	}
+	mux.HandleFunc("POST /admin/v1/membership", applyEvent(reg.ApplyMembership))
+	mux.HandleFunc("POST /admin/v1/grants", applyEvent(reg.ApplyGrantEvent))
+	mux.HandleFunc("GET /live", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
+	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		_, e := store.Get(ctx, "health-check")
+		if e != nil && !errors.Is(e, storage.ErrNotFound) {
+			w.WriteHeader(503)
+			return
+		}
+		if _, e := reg.PeerID(ctx, leaf); e != nil {
+			w.WriteHeader(503)
+			return
+		}
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("GET /ready/runtime", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		if _, err := gate.Capabilities(ctx); err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		if _, err := gate.Observe(ctx, "health-check"); err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, "avari_coordination_failed_cycles_total %d\n", failures.Load())
+	})
+	https := serverTLS.Clone()
+	https.ClientCAs = operators
+	// ServeTLS also uses ReadHeaderTimeout to bound new handshakes.
+	// Leave time for Shutdown to observe the connection closing.
+	web := &http.Server{TLSConfig: https, ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if auth.AuthorizeOperation(r.Context(), r, "") != nil {
+			w.WriteHeader(403)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})}
+	a, err := net.Listen("tcp", c.HTTPS)
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	b, err := net.Listen("tcp", c.GRPC)
+	if err != nil {
+		return err
+	}
+	defer b.Close()
+
+	done := make(chan error, 3)
+	go func() { done <- web.ServeTLS(a, "", "") }()
+	go func() { done <- rpc.Serve(b) }()
+	go func() { done <- coord.Run(ctx, time.Second, func(error) { failures.Add(1) }) }()
+	log.Printf("node started HTTPS=%s gRPC=%s", c.HTTPS, c.GRPC)
+	remaining := 3
+	select {
+	case <-ctx.Done():
+	case err = <-done:
+		remaining--
+		if ctx.Err() != nil {
+			err = nil
+		}
+	}
+	cancel()
+	rpc.Stop()
+	shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	if e := web.Shutdown(shutdown); e != nil {
+		web.Close()
+		err = errors.Join(err, e)
+	}
+	for range remaining {
+		<-done
+	}
+	return err
+}
+
+// Stop serving with superseded credentials whether the event arrived from
+// the offline operator or through peer replication.
+type liveRegistry struct {
+	registry *trust.SignedRegistry
+	leaf     *x509.Certificate
+	id       string
+	cancel   context.CancelFunc
+}
+
+func (r liveRegistry) checkLocal() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if id, err := r.registry.PeerID(ctx, r.leaf); err != nil || id != r.id {
+		r.cancel()
+	}
+}
+func (r liveRegistry) ApplySigned(ctx context.Context, token string) error {
+	if err := r.registry.ApplySigned(ctx, token); err != nil {
+		return err
+	}
+	r.checkLocal()
+	return nil
+}

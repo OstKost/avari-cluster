@@ -1,0 +1,94 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "meta": {
+    "name": "Avari Cluster component tokens",
+    "version": "1.0.0",
+    "status": "approved"
+  },
+  "control": {
+    "height": {
+      "sm": "32px",
+      "md": "44px",
+      "lg": "48px"
+    },
+    "paddingX": {
+      "sm": "12px",
+      "md": "16px",
+      "lg": "20px"
+    },
+    "radius": "{radius.md}",
+    "touchTargetMin": "44px"
+  },
+  "button": {
+    "fontWeight": "{fontWeight.semibold}",
+    "fontSize": "{fontSize.sm}",
+    "gap": "{space.2}",
+    "transition": "{motion.duration.fast} {motion.easing.out}"
+  },
+  "input": {
+    "background": "{themes.dark.color.surface.input}",
+    "border": "{themes.dark.color.border.default}",
+    "borderFocus": "{themes.dark.color.border.focus}",
+    "labelGap": "{space.2}",
+    "helpGap": "{space.1}",
+    "fieldGap": "{space.4}",
+    "placeholder": "{themes.dark.color.text.muted}"
+  },
+  "card": {
+    "background": "{themes.dark.color.surface.default}",
+    "border": "{themes.dark.color.border.default}",
+    "paddingCompact": "{space.4}",
+    "paddingDefault": "{space.6}",
+    "paddingSpacious": "{space.8}",
+    "radius": "{radius.lg}",
+    "gap": "{space.4}"
+  },
+  "badge": {
+    "height": "28px",
+    "paddingX": "{space.3}",
+    "radius": "{radius.full}",
+    "fontSize": "{fontSize.xs}",
+    "fontWeight": "{fontWeight.semibold}",
+    "gap": "{space.1}"
+  },
+  "table": {
+    "headerHeight": "44px",
+    "rowHeight": "52px",
+    "cellPaddingX": "{space.4}",
+    "cellPaddingY": "{space.3}",
+    "border": "{themes.dark.color.border.subtle}"
+  },
+  "shell": {
+    "sidebarWidth": "240px",
+    "sidebarCollapsedWidth": "72px",
+    "topbarHeight": "64px",
+    "lkSidebarWidth": "248px",
+    "lkFeedWidth": "640px",
+    "lkRailWidth": "320px",
+    "bottomTabHeight": "60px",
+    "safeAreaBottom": "env(safe-area-inset-bottom, 0px)"
+  },
+  "modal": {
+    "widthSm": "480px",
+    "widthMd": "560px",
+    "widthLg": "720px",
+    "radius": "{radius.lg}",
+    "padding": "{space.6}",
+    "backdrop": "{themes.dark.color.overlay.backdrop}"
+  },
+  "sheet": {
+    "radiusTop": "{radius.xl}",
+    "padding": "{space.5}",
+    "maxHeight": "88dvh"
+  },
+  "motionPattern": {
+    "pageEnter": "opacity 0 -> 1, translateY 8px -> 0; 320ms standard",
+    "cardHover": "border-color/background 200ms standard; translateY -2px only for clickable cards",
+    "accordion": "grid-template-rows 320ms standard plus opacity 200ms",
+    "modal": "opacity 200ms out, scale 0.98 -> 1; backdrop fade 200ms",
+    "sheet": "translateY 16px -> 0; 320ms standard",
+    "tabIndicator": "translateX/width 320ms standard",
+    "statusChange": "crossfade text/icon 200ms; no flashing loops",
+    "ambientBackground": "slow radial drift 12s alternate; static when reduced motion"
+  }
+}

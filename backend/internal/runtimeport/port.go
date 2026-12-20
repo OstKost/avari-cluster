@@ -39,6 +39,18 @@ func decode(w http.ResponseWriter, r *http.Request, target any) bool {
 // NewServer accepts requests only from Unix peers approved at connection time.
 func NewServer(gate runtime.Gate, allow func(*net.UnixConn) bool) *http.Server {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+prefix+"capabilities", func(w http.ResponseWriter, r *http.Request) {
+		provider, ok := gate.(interface{ Protocols() []string })
+		if !ok {
+			w.WriteHeader(503)
+			return
+		}
+		_, canExport := gate.(interface {
+			Export(context.Context, profiles.Profile) ([]byte, error)
+		})
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(Capabilities{Version: 1, Protocols: provider.Protocols(), Export: canExport})
+	})
 	mux.HandleFunc("POST "+prefix+"ensure", func(w http.ResponseWriter, r *http.Request) {
 		var m mutation
 		if !decode(w, r, &m) {
@@ -49,6 +61,11 @@ func NewServer(gate runtime.Gate, allow func(*net.UnixConn) bool) *http.Server {
 			return
 		}
 		if err := gate.Ensure(r.Context(), m.ID, m.Profile); err != nil {
+			if errors.Is(err, profiles.ErrOperationIDReuse) {
+				w.Header().Set("X-Avari-Error", "mutation_id_reuse")
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
@@ -70,6 +87,27 @@ func NewServer(gate runtime.Gate, allow func(*net.UnixConn) bool) *http.Server {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(actual)
+	})
+	mux.HandleFunc("POST "+prefix+"export", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var expected profiles.Profile
+		if !decode(w, r, &expected) {
+			return
+		}
+		exporter, ok := gate.(interface {
+			Export(context.Context, profiles.Profile) ([]byte, error)
+		})
+		if !ok || expected.ID == "" || expected.OwnerID == "" || expected.Version == 0 || expected.Revoked || expected.Blocked {
+			w.WriteHeader(503)
+			return
+		}
+		data, err := exporter.Export(r.Context(), expected)
+		if err != nil || len(data) == 0 || len(data) > 12000 {
+			w.WriteHeader(503)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(data)
 	})
 	type approved struct{}
 	return &http.Server{
@@ -113,8 +151,11 @@ func (c *Client) call(ctx context.Context, method string, body any, expected int
 		return err
 	}
 	defer resp.Body.Close()
+	if method == "ensure" && resp.StatusCode == http.StatusConflict && resp.Header.Get("X-Avari-Error") == "mutation_id_reuse" {
+		return profiles.ErrOperationIDReuse
+	}
 	if resp.StatusCode != expected {
-		return fmt.Errorf("runtime v1 %s: %s", method, resp.Status)
+		return fmt.Errorf("runtime v1 %s: %d %s", method, resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 	if out == nil {
 		return nil
@@ -136,4 +177,27 @@ func (c *Client) Observe(ctx context.Context, id string) (*profiles.Profile, err
 	var actual *profiles.Profile
 	err := c.call(ctx, "observe", query{id}, http.StatusOK, &actual)
 	return actual, err
+}
+
+func (c *Client) Export(ctx context.Context, p profiles.Profile) ([]byte, error) {
+	var data []byte
+	if err := c.call(ctx, "export", p, http.StatusOK, &data); err != nil || len(data) == 0 || len(data) > 12000 {
+		return nil, errors.New("runtime export unavailable")
+	}
+	return data, nil
+}
+
+// Capabilities describes the adapter contract, independently of live health.
+type Capabilities struct {
+	Version   int      `json:"version"`
+	Protocols []string `json:"protocols"`
+	Export    bool     `json:"export"`
+}
+
+func (c *Client) Capabilities(ctx context.Context) (Capabilities, error) {
+	var caps Capabilities
+	if err := c.call(ctx, "capabilities", struct{}{}, http.StatusOK, &caps); err != nil || caps.Version != 1 || len(caps.Protocols) == 0 {
+		return Capabilities{}, errors.New("incompatible runtime")
+	}
+	return caps, nil
 }

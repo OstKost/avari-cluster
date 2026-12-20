@@ -1,0 +1,26 @@
+{
+  "skills": {
+    "design-tokens": {
+      "commit": "c259656c76d9758d7ead46b0d2f125cbe84f8665",
+      "computedHash": "2ed4192ea7e273c57f80da63db0925ac4d1f4ce8c0ddec3f1ec1d199db080234",
+      "skillPath": "design-tokens/SKILL.md",
+      "source": "julianoczkowski/designer-skills",
+      "sourceType": "github"
+    },
+    "superdesign": {
+      "commit": "f9f05cd988c247dce6c072eaf9ac6b162f2ffc4b",
+      "computedHash": "1bbfd4289a83e3d866f39ce3e76b852db1ea57fa953f23e8e904cdfd1164d4d5",
+      "skillPath": "skills/superdesign/SKILL.md",
+      "source": "superdesigndev/superdesign-skill",
+      "sourceType": "github"
+    },
+    "ui-research": {
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "computedHash": "8e48f4168e89545e4ae8e392e6d50cb8f8add1dbb1d4a4b77ca54d2510776cc9",
+      "skillPath": "skills/ui-research/SKILL.md",
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

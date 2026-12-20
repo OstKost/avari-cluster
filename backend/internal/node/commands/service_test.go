@@ -2,8 +2,10 @@ package commands_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/commands"
@@ -154,5 +156,59 @@ func TestRevokedAuthorizationStopsPendingRuntimeMutation(t *testing.T) {
 	op, err = store.Get(ctx, cmd.OperationID)
 	if err != nil || op.Status != storage.Applied || gate.mutations != 1 {
 		t.Fatalf("operation=%+v mutations=%d err=%v", op, gate.mutations, err)
+	}
+}
+
+type sensitiveDenial struct{}
+
+func (sensitiveDenial) Verify(context.Context, profiles.Command, []byte) error {
+	return errors.New("canary-error")
+}
+func TestAuditDeniedRequests(t *testing.T) {
+	ctx := context.Background()
+	check := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	store, e := storage.Open(filepath.Join(t.TempDir(), "audit.db"))
+	check(e)
+	defer store.Close()
+	cmd := profiles.Command{OperationID: "canary-op", ProfileID: "canary-profile", OwnerID: "canary-owner", Protocol: "canary-protocol", Kind: profiles.Create}
+	svc, e := commands.New(cmd.OwnerID, store, sensitiveDenial{})
+	check(e)
+	envelope := []byte("canary-envelope")
+	if _, e := svc.Submit(ctx, cmd, envelope); !errors.Is(e, commands.ErrAuthorization) {
+		t.Fatal(e)
+	}
+	_, e = store.AcceptSigned(ctx, cmd, envelope)
+	check(e)
+	if _, e := svc.Decide(ctx, cmd.OperationID); e == nil {
+		t.Fatal("decision authorized")
+	}
+	if e := svc.AuthorizeExecution(ctx, cmd.OperationID); e == nil {
+		t.Fatal("runtime authorized")
+	}
+	other, e := commands.New("other", store, sensitiveDenial{})
+	check(e)
+	if _, e := other.Decide(ctx, cmd.OperationID); !errors.Is(e, profiles.ErrNotOwner) {
+		t.Fatal(e)
+	}
+	entries, e := store.Audit(ctx, cmd.OperationID, 0, 10)
+	check(e)
+	if len(entries) != 5 {
+		t.Fatalf("entries %+v", entries)
+	}
+	for i, want := range []string{"admission/Denied", "admission/AcceptedLocally", "decision/Denied", "runtime/Denied", "decision/NotOwner"} {
+		event := entries[i]
+		if event.Actor != "" || event.Stage+"/"+event.Outcome != want {
+			t.Fatalf("event %+v", event)
+		}
+	}
+	raw, e := json.Marshal(entries)
+	check(e)
+	if strings.Contains(string(raw), "canary") {
+		t.Fatal("sensitive content in denial journal")
 	}
 }

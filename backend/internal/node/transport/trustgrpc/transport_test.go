@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"net"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -126,7 +127,7 @@ func TestMutualTLSReplicationAndPeerAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	grant := signed(t, private, "avari-grant-v1", []any{"avari-grant-v1", "cluster-a", "grant-1", []byte(subject), "b", "p", "create", int64(1), int64(100)})
+	grant := signed(t, private, "avari-grant-v2", []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subject), "b", "p", "create", int64(1), int64(100), "desktop-admin"})
 	issue := signed(t, private, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(1), "issue", grant})
 	revoke := signed(t, private, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(2), "revoke", grant})
 	if err := a.ApplySigned(ctx, issue); err != nil {
@@ -245,7 +246,7 @@ func TestSignedCommandDeliveryToAuthenticatedOwner(t *testing.T) {
 	}
 	defer regB.Close()
 	now := time.Now()
-	grant := signed(t, authority, "avari-grant-v1", []any{"avari-grant-v1", "cluster-a", "grant-1", []byte(subject), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 600})
+	grant := signed(t, authority, "avari-grant-v2", []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subject), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 600, "desktop-admin"})
 	issue := signed(t, authority, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(1), "issue", grant})
 	if err := regA.ApplySigned(ctx, issue); err != nil {
 		t.Fatal(err)
@@ -437,5 +438,73 @@ func TestMembershipRevocationBlocksExistingTLSConnection(t *testing.T) {
 	}
 	if _, err := client.ListSignedEvents(ctx, 0, 1); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("revoked peer: %v", err)
+	}
+}
+
+func TestLiveMembershipChange(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	check := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	ca := newCA(t)
+	serverCert := ca.certificate(t, "node-a", true)
+	old, current := ca.certificate(t, "node-b", false), ca.certificate(t, "node-b", false)
+	root, key, e := ed25519.GenerateKey(rand.Reader)
+	check(e)
+	a, e := trust.OpenRegistry(filepath.Join(t.TempDir(), "a.db"), "cluster-a", root)
+	check(e)
+	defer a.Close()
+	b, e := trust.OpenRegistry(filepath.Join(t.TempDir(), "b.db"), "cluster-a", root)
+	check(e)
+	defer b.Close()
+	event := func(id string, cert tls.Certificate, result ed25519.PublicKey, version int, action string) {
+		leaf, e := x509.ParseCertificate(cert.Certificate[0])
+		check(e)
+		token := signed(t, key, "avari-node-event-v1", []any{"avari-node-event-v1", "cluster-a", id, version, action, leaf.RawSubjectPublicKeyInfo, result})
+		check(a.ApplyMembership(ctx, token))
+		check(b.ApplyMembership(ctx, token))
+	}
+	resultA, _, e := ed25519.GenerateKey(rand.Reader)
+	check(e)
+	oldB, _, e := ed25519.GenerateKey(rand.Reader)
+	check(e)
+	newB, _, e := ed25519.GenerateKey(rand.Reader)
+	check(e)
+	event("node-a", serverCert, resultA, 1, "enroll")
+	event("node-b", old, oldB, 1, "enroll")
+	var handshakes atomic.Int32
+	srv, e := trustgrpc.NewServer(&tls.Config{VerifyConnection: func(tls.ConnectionState) error { handshakes.Add(1); return nil }, MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: ca.pool, Certificates: []tls.Certificate{serverCert}}, a, emptySource{}, emptySource{}, a)
+	check(e)
+	l, e := net.Listen("tcp", "127.0.0.1:0")
+	check(e)
+	go srv.Serve(l)
+	defer srv.Stop()
+	connect := func(pair tls.Certificate) *trustgrpc.Client {
+		c, e := trustgrpc.NewClient(l.Addr().String(), &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: ca.pool, Certificates: []tls.Certificate{pair}}, "node-a", b)
+		check(e)
+		_, e = c.ListSignedEvents(ctx, 0, 10)
+		check(e)
+		return c
+	}
+	denied := func(c *trustgrpc.Client) {
+		_, e := c.ListSignedEvents(ctx, 0, 10)
+		if status.Code(e) != codes.PermissionDenied {
+			t.Fatalf("expected permission denied, got %v", e)
+		}
+	}
+	first := connect(old)
+	defer first.Close()
+	event("node-b", current, newB, 2, "rotate")
+	denied(first)
+	second := connect(current)
+	defer second.Close()
+	event("node-b", current, newB, 3, "revoke")
+	denied(second)
+	if n := handshakes.Load(); n != 2 {
+		t.Fatalf("expected exactly two TLS handshakes for four RPCs, got %d", n)
 	}
 }

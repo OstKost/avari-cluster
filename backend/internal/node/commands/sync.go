@@ -24,7 +24,7 @@ type PendingSource interface {
 }
 
 type PendingReceiver interface {
-	Submit(context.Context, profiles.Command, []byte) (bool, error)
+	DeliverPending(context.Context, profiles.Command, []byte) error
 	Decide(context.Context, string) (profiles.Decision, error)
 }
 
@@ -50,11 +50,8 @@ func SyncPending(ctx context.Context, source PendingSource, receiver PendingRece
 		if item.Cursor <= cursor || item.Command.OwnerID != owner || item.Command.Validate() != nil || len(item.Envelope) == 0 || len(item.Envelope) > 65536 {
 			return cursor, errors.New("invalid pending command page")
 		}
-		if _, err := receiver.Submit(ctx, item.Command, item.Envelope); err != nil {
-			return cursor, fmt.Errorf("accept pending command: %w", err)
-		}
-		if _, err := receiver.Decide(ctx, item.Command.OperationID); err != nil {
-			return cursor, fmt.Errorf("decide pending command: %w", err)
+		if err := receiver.DeliverPending(ctx, item.Command, item.Envelope); err != nil {
+			return cursor, fmt.Errorf("deliver pending command: %w", err)
 		}
 		cursor = item.Cursor
 	}

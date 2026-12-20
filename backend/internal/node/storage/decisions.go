@@ -82,6 +82,15 @@ func (s *Store) Decide(ctx context.Context, nodeID, operationID string) (Decisio
 	}
 
 	next, err := profiles.Decide(nodeID, current, cmd)
+	if err == nil && current != nil {
+		var failed bool
+		if e := conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runtime_jobs WHERE status='Failed' AND json_extract(profile_json,'$.ID')=?)`, cmd.ProfileID).Scan(&failed); e != nil {
+			return Decision{}, e
+		}
+		if failed {
+			err = profiles.ErrConflict
+		}
+	}
 	decision := Decision{Status: DecisionAccepted, Profile: &next}
 	operationStatus := Applying
 	if errors.Is(err, profiles.ErrConflict) {
@@ -115,6 +124,9 @@ func (s *Store) Decide(ctx context.Context, nodeID, operationID string) (Decisio
 	if _, err := conn.ExecContext(ctx, "UPDATE operations SET status = ? WHERE operation_id = ?", operationStatus, operationID); err != nil {
 		return Decision{}, fmt.Errorf("update operation: %w", err)
 	}
+	if err := transition(ctx, conn, operationID, "decision", operationStatus); err != nil {
+		return Decision{}, err
+	}
 	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
 		return Decision{}, fmt.Errorf("commit owner decision: %w", err)
 	}
@@ -139,6 +151,15 @@ func (s *Store) RuntimeJob(ctx context.Context, operationID string) (Job, error)
 
 // ConfirmRuntime atomically records an exact observation and the operation result.
 func (s *Store) ConfirmRuntime(ctx context.Context, operationID string, observed profiles.Profile) error {
+	return s.confirm(ctx, operationID, observed, "runtime", Applied)
+}
+func (s *Store) ConfirmRecovered(ctx context.Context, operationID string, observed profiles.Profile) error {
+	return s.confirm(ctx, operationID, observed, "recovery", Applied)
+}
+func (s *Store) FailRuntime(ctx context.Context, id string, p profiles.Profile) error {
+	return s.confirm(ctx, id, p, "runtime", Failed)
+}
+func (s *Store) confirm(ctx context.Context, operationID string, observed profiles.Profile, stage string, outcome Status) error {
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return fmt.Errorf("acquire connection: %w", err)
@@ -164,17 +185,41 @@ func (s *Store) ConfirmRuntime(ctx context.Context, operationID string, observed
 	if expected != observed {
 		return runtime.ErrObservationMismatch
 	}
-	if status == runtime.JobApplied {
+	if status == runtime.JobStatus(outcome) {
 		return nil
 	}
 	if status != runtime.JobPending {
 		return fmt.Errorf("unknown runtime job status %q", status)
 	}
-	if _, err := conn.ExecContext(ctx, "UPDATE runtime_jobs SET status = ? WHERE operation_id = ?", runtime.JobApplied, operationID); err != nil {
-		return fmt.Errorf("update runtime job: %w", err)
+	ids := []string{operationID}
+	// Later generations cannot be applied without the missing predecessor.
+	if outcome == Failed {
+		rows, e := conn.QueryContext(ctx, `SELECT operation_id FROM runtime_jobs WHERE status='Pending' AND json_extract(profile_json,'$.ID')=? AND rowid>(SELECT rowid FROM runtime_jobs WHERE operation_id=?) ORDER BY rowid`, expected.ID, operationID)
+		if e != nil {
+			return e
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if e := rows.Scan(&id); e != nil {
+				return e
+			}
+			ids = append(ids, id)
+		}
+		if e := rows.Err(); e != nil {
+			return e
+		}
 	}
-	if _, err := conn.ExecContext(ctx, "UPDATE operations SET status = ? WHERE operation_id = ?", Applied, operationID); err != nil {
-		return fmt.Errorf("update operation: %w", err)
+	for _, operationID := range ids {
+		if _, err := conn.ExecContext(ctx, "UPDATE runtime_jobs SET status = ? WHERE operation_id = ?", outcome, operationID); err != nil {
+			return fmt.Errorf("update runtime job: %w", err)
+		}
+		if _, err := conn.ExecContext(ctx, "UPDATE operations SET status = ? WHERE operation_id = ?", outcome, operationID); err != nil {
+			return fmt.Errorf("update operation: %w", err)
+		}
+		if err := transition(ctx, conn, operationID, stage, outcome); err != nil {
+			return err
+		}
 	}
 	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
 		return fmt.Errorf("commit runtime confirmation: %w", err)

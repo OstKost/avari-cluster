@@ -192,6 +192,10 @@ func TestConfirmationFailureDoesNotRepeatMutation(t *testing.T) {
 	if err := reconciler.Reconcile(ctx, cmd.OperationID); err != nil {
 		t.Fatal(err)
 	}
+	events, err := store.Audit(ctx, cmd.OperationID, 0, 10)
+	if err != nil || len(events) != 3 || events[2].Stage != "recovery" || events[2].Outcome != "Applied" {
+		t.Fatalf("recovery audit %+v %v", events, err)
+	}
 	if gate.mutations != 1 {
 		t.Fatalf("mutations=%d", gate.mutations)
 	}

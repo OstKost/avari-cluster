@@ -14,6 +14,7 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/lab/fakegate"
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	"github.com/OstKost/avari-cluster/backend/internal/node/runtime"
+	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
 )
 
 type dropFirstReply struct {
@@ -121,5 +122,68 @@ func TestDeniedPeerAndUnknownVersion(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != 404 || gate.mutations != 0 {
 		t.Fatalf("status %d mutations %d", resp.StatusCode, gate.mutations)
+	}
+}
+
+func TestRuntimeIDReuseIsTerminal(t *testing.T) {
+	ctx := t.Context()
+	g, e := fakegate.Open(filepath.Join(t.TempDir(), "gate.db"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer g.Close()
+	path := filepath.Join(t.TempDir(), "node.db")
+	db, cmd := prepare(t, path)
+	unrelated := profiles.Profile{ID: "other", OwnerID: cmd.OwnerID, Version: 1, Protocol: "awg"}
+	if e = g.Ensure(ctx, cmd.OperationID, unrelated); e != nil {
+		t.Fatal(e)
+	}
+	client := runtimeport.NewClient(serveGate(t, g, func(*net.UnixConn) bool { return true }))
+	r := runtime.Reconciler{Store: db, Gate: client, Guard: &executionGuard{}}
+	block := profiles.Command{OperationID: "block", ProfileID: cmd.ProfileID, OwnerID: cmd.OwnerID, Kind: profiles.Block, ExpectedVersion: 1}
+	if _, e = db.Accept(ctx, block); e != nil {
+		t.Fatal(e)
+	}
+	if d, e := db.Decide(ctx, cmd.OwnerID, block.OperationID); e != nil || d.Status != profiles.DecisionAccepted {
+		t.Fatal(d, e)
+	}
+	if e = r.Reconcile(ctx, cmd.OperationID); e != nil {
+		t.Fatal(e)
+	}
+	if status, e := db.OperationStatus(ctx, block.OperationID); e != nil || status != string(storage.Failed) {
+		t.Fatal(status, e)
+	}
+	block.OperationID = "unblock"
+	block.Kind = profiles.Unblock
+	block.ExpectedVersion = 2
+	if _, e = db.Accept(ctx, block); e != nil {
+		t.Fatal(e)
+	}
+	if d, e := db.Decide(ctx, cmd.OwnerID, block.OperationID); e != nil || d.Status != profiles.DecisionConflict {
+		t.Fatal(d, e)
+	}
+	if status, e := db.OperationStatus(ctx, cmd.OperationID); e != nil || status != "Failed" {
+		t.Fatalf("status %s, err %v", status, e)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, e = storage.Open(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	r.Store = db
+	if e = r.Reconcile(ctx, cmd.OperationID); e != nil {
+		t.Fatal(e)
+	}
+	if jobs, e := db.PendingRuntimeJobs(ctx, 0, 10); e != nil || len(jobs) != 0 {
+		t.Fatal(jobs, e)
+	}
+	if actual, e := g.Observe(ctx, cmd.ProfileID); e != nil || actual != nil {
+		t.Fatal(actual, e)
+	}
+	if actual, e := g.Observe(ctx, "other"); e != nil || actual == nil || *actual != unrelated {
+		t.Fatal(actual, e)
 	}
 }

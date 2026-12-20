@@ -23,8 +23,10 @@ type Status string
 
 // AcceptedLocally confirms persistence on this node only.
 const (
+	Rejected        Status = "Rejected"
 	AcceptedLocally Status = "AcceptedLocally"
 	Applying        Status = "Applying"
+	Failed          Status = "Failed"
 	Applied         Status = "Applied"
 	Conflict        Status = "Conflict"
 )
@@ -85,7 +87,7 @@ func Open(path string) (*Store, error) {
 	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return failTransaction(err)
 	}
-	if version > 4 {
+	if version > 9 {
 		return failTransaction(fmt.Errorf("unsupported database version %d", version))
 	}
 	if version == 0 {
@@ -147,6 +149,21 @@ func Open(path string) (*Store, error) {
 			return failTransaction(fmt.Errorf("migrate schema to version 4: %w", err))
 		}
 	}
+	if version < 5 {
+		if _, err := tx.Exec(auditSchema); err != nil {
+			return failTransaction(fmt.Errorf("migrate audit schema: %w", err))
+		}
+	}
+	if version < 6 {
+		if _, err := tx.Exec(snapshotSchema); err != nil {
+			return failTransaction(err)
+		}
+	}
+	if version < 9 {
+		if _, err := tx.Exec(auditV9); err != nil {
+			return failTransaction(fmt.Errorf("migrate profile actions: %w", err))
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return fail(fmt.Errorf("commit schema: %w", err))
 	}
@@ -159,33 +176,7 @@ func (s *Store) Close() error { return s.db.Close() }
 // command returns created=false. Local acceptance makes no claim about Owner
 // execution or replication. Callers must authorize every request, including retries.
 func (s *Store) Accept(ctx context.Context, cmd profiles.Command) (created bool, err error) {
-	if err := cmd.Validate(); err != nil {
-		return false, err
-	}
-	encoded, err := json.Marshal(cmd)
-	if err != nil {
-		return false, fmt.Errorf("encode command: %w", err)
-	}
-	result, err := s.db.ExecContext(ctx, `INSERT INTO operations (operation_id, command_json, status)
-		VALUES (?, ?, ?) ON CONFLICT(operation_id) DO NOTHING`, cmd.OperationID, string(encoded), AcceptedLocally)
-	if err != nil {
-		return false, fmt.Errorf("accept command: %w", err)
-	}
-	rows, err := result.RowsAffected()
-	if err != nil {
-		return false, fmt.Errorf("accept command result: %w", err)
-	}
-	if rows == 1 {
-		return true, nil
-	}
-	existing, err := s.Get(ctx, cmd.OperationID)
-	if err != nil {
-		return false, err
-	}
-	if existing.Command != cmd {
-		return false, ErrOperationIDReuse
-	}
-	return false, nil
+	return s.accept(ctx, cmd, nil, "")
 }
 
 func (s *Store) Get(ctx context.Context, operationID string) (Operation, error) {

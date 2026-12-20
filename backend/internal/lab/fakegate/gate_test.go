@@ -102,3 +102,69 @@ func TestConcurrentDuplicateMutation(t *testing.T) {
 		t.Fatalf("count=%d err=%v", count, err)
 	}
 }
+
+func TestRotationIsAtomicAndLocal(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "gate.db")
+	check := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	g, e := Open(path)
+	check(e)
+	token := func() string {
+		t.Helper()
+		var secret []byte
+		check(g.db.QueryRow("SELECT token FROM synthetic_credentials WHERE profile_id='p'").Scan(&secret))
+		if len(secret) != 32 {
+			t.Fatal("missing synthetic token")
+		}
+		return string(secret)
+	}
+	p := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 1}
+	check(g.Ensure(ctx, "create", p))
+	initial := token()
+	p.Version, p.RotatedAt = 2, 2
+	_, e = g.db.Exec("CREATE TRIGGER fail_rotation BEFORE INSERT ON mutations BEGIN SELECT RAISE(ABORT,'rollback'); END")
+	check(e)
+	if g.Ensure(ctx, "rotate", p) == nil || token() != initial {
+		t.Fatal("rotation did not roll back")
+	}
+	_, e = g.db.Exec("DROP TRIGGER fail_rotation")
+	check(e)
+	check(g.Ensure(ctx, "rotate", p))
+	rotated := token()
+	if rotated == initial {
+		t.Fatal("token unchanged")
+	}
+	check(g.Close())
+	g, e = Open(path)
+	check(e)
+	defer g.Close()
+	check(g.Ensure(ctx, "rotate", p))
+	if token() != rotated {
+		t.Fatal("duplicate rotation")
+	}
+	p.Version++
+	p.Blocked = true
+	check(g.Ensure(ctx, "block", p))
+	if token() != rotated {
+		t.Fatal("block changed token")
+	}
+	p.Version++
+	p.Blocked = false
+	p.RotatedAt = 4
+	if !errors.Is(g.Ensure(ctx, "blocked-rotate", p), ErrStaleGeneration) {
+		t.Fatal("rotated blocked credential")
+	}
+	p.RotatedAt = 2
+	p.Revoked = true
+	check(g.Ensure(ctx, "delete", p))
+	var n int
+	check(g.db.QueryRow("SELECT count(*) FROM synthetic_credentials").Scan(&n))
+	if n != 0 {
+		t.Fatal("retained revoked token")
+	}
+}

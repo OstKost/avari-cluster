@@ -39,7 +39,9 @@ func New(submitter Submitter, reader StatusReader, readAuth ReadAuthorizer) (htt
 	h := &handler{submitter: submitter, reader: reader, readAuth: readAuth}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/profiles", h.create)
-	mux.HandleFunc("DELETE /api/v1/profiles/{id}", h.revoke)
+	mux.HandleFunc("PATCH /api/v1/profiles/{id}", h.patch)
+	mux.HandleFunc("DELETE /api/v1/profiles/{id}", h.change(profiles.Revoke))
+	mux.HandleFunc("POST /api/v1/profiles/{id}/rotate", h.change(profiles.Rotate))
 	mux.HandleFunc("GET /api/v1/operations/{id}", h.operation)
 	return mux, nil
 }
@@ -51,7 +53,7 @@ type createRequest struct {
 	Protocol    string `json:"protocol"`
 	Envelope    []byte `json:"envelope"`
 }
-type revokeRequest struct {
+type versionedRequest struct {
 	OperationID     string `json:"operation_id"`
 	OwnerID         string `json:"owner_id"`
 	ExpectedVersion uint64 `json:"expected_version"`
@@ -73,13 +75,32 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	h.submit(w, r, cmd, input.Envelope)
 }
 
-func (h *handler) revoke(w http.ResponseWriter, r *http.Request) {
-	var input revokeRequest
+type patchRequest struct {
+	versionedRequest
+	Action profiles.Kind `json:"action"`
+}
+
+func (h *handler) patch(w http.ResponseWriter, r *http.Request) {
+	var input patchRequest
 	if !decode(w, r, &input) {
 		return
 	}
-	cmd := profiles.Command{OperationID: input.OperationID, ProfileID: r.PathValue("id"), OwnerID: input.OwnerID, ExpectedVersion: input.ExpectedVersion, Kind: profiles.Revoke}
-	h.submit(w, r, cmd, input.Envelope)
+	if input.Action != profiles.Block && input.Action != profiles.Unblock {
+		write(w, http.StatusBadRequest, response{Error: "invalid action"})
+		return
+	}
+	h.submit(w, r, profiles.Command{OperationID: input.OperationID, ProfileID: r.PathValue("id"), OwnerID: input.OwnerID, ExpectedVersion: input.ExpectedVersion, Kind: input.Action}, input.Envelope)
+}
+
+func (h *handler) change(kind profiles.Kind) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var input versionedRequest
+		if !decode(w, r, &input) {
+			return
+		}
+		cmd := profiles.Command{OperationID: input.OperationID, ProfileID: r.PathValue("id"), OwnerID: input.OwnerID, ExpectedVersion: input.ExpectedVersion, Kind: kind}
+		h.submit(w, r, cmd, input.Envelope)
+	}
 }
 
 func (h *handler) submit(w http.ResponseWriter, r *http.Request, cmd profiles.Command, envelope []byte) {
@@ -148,7 +169,10 @@ func validFields(body []byte, dst any) bool {
 	case *createRequest:
 		allowed["profile_id"] = true
 		allowed["protocol"] = true
-	case *revokeRequest:
+	case *patchRequest:
+		allowed["expected_version"] = true
+		allowed["action"] = true
+	case *versionedRequest:
 		allowed["expected_version"] = true
 	default:
 		return false

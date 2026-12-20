@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,11 +22,23 @@ var (
 // signed envelope. The envelope must contain no private keys or VPN credentials.
 // The caller must independently verify it on every request.
 func (s *Store) AcceptSigned(ctx context.Context, cmd profiles.Command, envelope []byte) (bool, error) {
-	if err := cmd.Validate(); err != nil {
-		return false, err
-	}
+	return s.AcceptVerified(ctx, cmd, envelope, [32]byte{})
+}
+
+func (s *Store) AcceptVerified(ctx context.Context, cmd profiles.Command, envelope []byte, actor [32]byte) (bool, error) {
 	if len(envelope) == 0 || len(envelope) > 65536 {
 		return false, profiles.ErrInvalid
+	}
+	fingerprint := ""
+	if actor != [32]byte{} {
+		fingerprint = hex.EncodeToString(actor[:])
+	}
+	return s.accept(ctx, cmd, envelope, fingerprint)
+}
+
+func (s *Store) accept(ctx context.Context, cmd profiles.Command, envelope []byte, actor string) (bool, error) {
+	if err := cmd.Validate(); err != nil {
+		return false, err
 	}
 	encoded, err := json.Marshal(cmd)
 	if err != nil {
@@ -64,6 +77,9 @@ func (s *Store) AcceptSigned(ctx context.Context, cmd profiles.Command, envelope
 		if existing != cmd {
 			return false, ErrOperationIDReuse
 		}
+		if envelope == nil {
+			return false, nil
+		}
 		if len(saved) == 0 {
 			return false, ErrMissingEnvelope
 		}
@@ -72,8 +88,13 @@ func (s *Store) AcceptSigned(ctx context.Context, cmd profiles.Command, envelope
 		}
 		return false, nil
 	}
-	if _, err := conn.ExecContext(ctx, "INSERT INTO signed_commands (operation_id, envelope) VALUES (?, ?)", cmd.OperationID, envelope); err != nil {
-		return false, fmt.Errorf("store signed envelope: %w", err)
+	if envelope != nil {
+		if _, err := conn.ExecContext(ctx, "INSERT INTO signed_commands (operation_id, envelope) VALUES (?, ?)", cmd.OperationID, envelope); err != nil {
+			return false, fmt.Errorf("store signed envelope: %w", err)
+		}
+	}
+	if err := record(ctx, conn, cmd, actor, "admission", string(AcceptedLocally)); err != nil {
+		return false, err
 	}
 	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
 		return false, fmt.Errorf("commit acceptance: %w", err)

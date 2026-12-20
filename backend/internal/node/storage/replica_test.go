@@ -287,3 +287,163 @@ func TestImportRuntimeConfirmationRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRevokeFromSnapshot(t *testing.T) {
+	ctx := context.Background()
+	for _, revoked := range []bool{false, true} {
+		db, err := Open(filepath.Join(t.TempDir(), "replica.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		cmd := profiles.Command{OperationID: "remove", ProfileID: "p", OwnerID: "b", Kind: profiles.Revoke, ExpectedVersion: 1}
+		if _, err = db.Accept(ctx, cmd); err != nil {
+			t.Fatal(err)
+		}
+		before := profiles.Profile{ID: "p", OwnerID: "b", Version: 1, Protocol: "awg"}
+		after := before
+		after.Version++
+		after.Revoked = true
+		snap := before
+		if revoked {
+			snap = after
+		}
+		page := profiles.Snapshot{Owner: "b", Head: 2, Rows: []profiles.SnapshotRow{{Sequence: 2, Profile: snap}}}
+		if err = db.ImportSnapshot(ctx, page, 1); err != nil {
+			t.Fatal(err)
+		}
+		wrong := after
+		wrong.Protocol = "other"
+		if err = db.ImportDecision(ctx, "b", "remove", Decision{Status: DecisionAccepted, Profile: &wrong}); err == nil {
+			t.Fatal("accepted protocol change")
+		}
+		if err = db.ImportDecision(ctx, "b", "remove", Decision{Status: DecisionAccepted, Profile: &after}); err != nil {
+			t.Fatalf("snapshot revoked=%v: %v", revoked, err)
+		}
+		if got, e := db.Confirmed(ctx, "b", "p"); e != nil || got != snap {
+			t.Fatal(got, e)
+		}
+		if _, e := db.RuntimeJob(ctx, "remove"); !errors.Is(e, ErrNotFound) {
+			t.Fatal(e)
+		}
+	}
+}
+
+func TestLateDecisionAfterCompactedDeletion(t *testing.T) {
+	ctx := context.Background()
+	for _, withDesired := range []bool{false, true} {
+		db, err := Open(filepath.Join(t.TempDir(), "r.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		v1 := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 1}
+		v2 := v1
+		v2.Version = 2
+		v2.Blocked = true
+		v3 := v1
+		v3.Version = 3
+		v3.Revoked = true
+		page := profiles.Snapshot{Owner: "b", Head: 3, Rows: []profiles.SnapshotRow{{Sequence: 3, Profile: v3}}}
+		if err = db.ImportSnapshot(ctx, page, 1); err != nil {
+			t.Fatal(err)
+		}
+		if withDesired {
+			cmd := profiles.Command{OperationID: "delete", ProfileID: "p", OwnerID: "b", ExpectedVersion: 2, Kind: profiles.Revoke}
+			if _, err = db.Accept(ctx, cmd); err != nil {
+				t.Fatal(err)
+			}
+			if err = db.ImportDecision(ctx, "b", "delete", Decision{Status: DecisionAccepted, Profile: &v3}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, p := range []profiles.Profile{v2, v1} {
+			cmd := profiles.Command{OperationID: "block", ProfileID: "p", OwnerID: "b", ExpectedVersion: 1, Kind: profiles.Block}
+			if p.Version == 1 {
+				cmd.OperationID = "create"
+				cmd.Kind = profiles.Create
+				cmd.Protocol = "awg"
+				cmd.ExpectedVersion = 0
+			}
+			if _, err = db.Accept(ctx, cmd); err != nil {
+				t.Fatal(err)
+			}
+			wrong := p
+			wrong.Protocol = "other"
+			if err = db.ImportDecision(ctx, "b", cmd.OperationID, Decision{Status: DecisionAccepted, Profile: &wrong}); !errors.Is(err, ErrDecisionMismatch) {
+				t.Fatalf("invalid history: %v", err)
+			}
+			if err = db.ImportDecision(ctx, "b", cmd.OperationID, Decision{Status: DecisionAccepted, Profile: &p}); err != nil {
+				t.Fatalf("late v%d: %v", p.Version, err)
+			}
+			if err = db.ImportRuntimeConfirmation(ctx, "b", cmd.OperationID, p); err != nil {
+				t.Fatal(err)
+			}
+			if op, e := db.Get(ctx, cmd.OperationID); e != nil || op.Status != Applied {
+				t.Fatal(op, e)
+			}
+			if got, e := db.Confirmed(ctx, "b", "p"); e != nil || got != v3 {
+				t.Fatal(got, e)
+			}
+			got, e := db.Profile(ctx, "p")
+			if withDesired && (e != nil || got != v3) || !withDesired && !errors.Is(e, ErrNotFound) {
+				t.Fatalf("historical state written: %+v %v", got, e)
+			}
+		}
+	}
+}
+
+func TestHistoryCannotReplaceRecordedVersionOrCrossRevocation(t *testing.T) {
+	cmd := profiles.Command{OperationID: "other", ProfileID: "p", OwnerID: "b", Kind: profiles.Block, ExpectedVersion: 1}
+	blocked := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 2, Blocked: true}
+	if _, err := validateTransition(cmd, &blocked, nil, blocked); !errors.Is(err, ErrDecisionMismatch) {
+		t.Fatal(err)
+	}
+	tombstone := blocked
+	tombstone.Blocked = false
+	tombstone.Revoked = true
+	if _, err := validateTransition(cmd, nil, &tombstone, blocked); !errors.Is(err, ErrDecisionMismatch) {
+		t.Fatal(err)
+	}
+	later := blocked
+	later.Version = 4
+	cmd.ExpectedVersion = 3
+	if _, err := validateTransition(cmd, nil, &tombstone, later); !errors.Is(err, ErrDecisionMismatch) {
+		t.Fatal(err)
+	}
+	cmd.ExpectedVersion = 1
+	cmd.Kind = profiles.Revoke
+	if _, err := validateTransition(cmd, nil, &later, tombstone); !errors.Is(err, ErrDecisionMismatch) {
+		t.Fatal(err)
+	}
+}
+
+func TestCompactedRotationSequence(t *testing.T) {
+	p := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 1}
+	var history []profiles.Profile
+	var cmds []profiles.Command
+	for _, kind := range []profiles.Kind{profiles.Rotate, profiles.Block, profiles.Unblock, profiles.Rotate, profiles.Revoke} {
+		cmd := profiles.Command{OperationID: string(kind), OwnerID: "b", ProfileID: "p", Kind: kind, ExpectedVersion: p.Version}
+		next, e := profiles.Decide("b", &p, cmd)
+		if e != nil {
+			t.Fatal(e)
+		}
+		history = append(history, next)
+		cmds = append(cmds, cmd)
+		p = next
+	}
+	for i, result := range history {
+		if _, e := validateTransition(cmds[i], nil, &result, result); e != nil {
+			t.Fatalf("same snapshot v%d: %v", result.Version, e)
+		}
+		historical, e := validateTransition(cmds[i], nil, &p, result)
+		if e != nil || historical != (i < len(history)-1) {
+			t.Fatalf("compacted v%d: %v", result.Version, e)
+		}
+	}
+	rollback := p
+	rollback.RotatedAt = 2
+	if _, e := validateTransition(cmds[4], &history[3], nil, rollback); !errors.Is(e, ErrDecisionMismatch) {
+		t.Fatal(e)
+	}
+}

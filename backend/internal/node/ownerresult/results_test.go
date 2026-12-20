@@ -27,6 +27,10 @@ func (k *ownerKeys) ResolveOwner(_ context.Context, id string) (ed25519.PublicKe
 }
 
 func TestSignedDecisionAndRuntimeConfirmation(t *testing.T) {
+	t.Run("applied", func(t *testing.T) { checkSignedResult(t, false) })
+	t.Run("failed", func(t *testing.T) { checkSignedResult(t, true) })
+}
+func checkSignedResult(t *testing.T, failed bool) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	a, err := storage.Open(filepath.Join(dir, "a.db"))
@@ -74,7 +78,12 @@ func TestSignedDecisionAndRuntimeConfirmation(t *testing.T) {
 	if err != nil || op.Status != storage.Applying {
 		t.Fatalf("op=%+v err=%v", op, err)
 	}
-	if err := b.ConfirmRuntime(ctx, "op", *decision.Profile); err != nil {
+	finish, want := b.ConfirmRuntime, storage.Applied
+	if failed {
+		finish, want = b.FailRuntime, storage.Failed
+	}
+	pending := token
+	if err := finish(ctx, "op", *decision.Profile); err != nil {
 		t.Fatal(err)
 	}
 	token, err = publisher.Get(ctx, "op")
@@ -87,8 +96,18 @@ func TestSignedDecisionAndRuntimeConfirmation(t *testing.T) {
 	if err := receiver.Import(ctx, "node-b", "op", token); err != nil {
 		t.Fatal(err)
 	}
+	if err := receiver.Import(ctx, "node-b", "op", pending); err != nil {
+		t.Fatal(err)
+	}
+	contradict := a.ImportRuntimeFailure
+	if failed {
+		contradict = a.ImportRuntimeConfirmation
+	}
+	if err := contradict(ctx, "node-b", "op", *decision.Profile); err == nil {
+		t.Fatal("contradictory terminal result accepted")
+	}
 	op, err = a.Get(ctx, "op")
-	if err != nil || op.Status != storage.Applied {
+	if err != nil || op.Status != want {
 		t.Fatalf("op=%+v err=%v", op, err)
 	}
 	keys.active = false

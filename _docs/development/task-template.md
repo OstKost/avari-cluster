@@ -35,4 +35,4 @@ TOTE — исходный Test, Operation, повторный Test и крите
 
 [Процесс](workflow.md) · [Пример задачи в §18.4](../v0.7/agent-model.md)
 
-[Правила декомпозиции и примеры SMART/TOTE](../../../avari-server-gate/docs/cluster-release/release/task-decomposition.md)
+[Правила декомпозиции и примеры SMART/TOTE](release/task-decomposition.md)

@@ -14,6 +14,7 @@ var ErrObservationMismatch = errors.New("runtime observation does not match desi
 type JobStatus string
 
 const (
+	JobFailed  JobStatus = "Failed"
 	JobPending JobStatus = "Pending"
 	JobApplied JobStatus = "Applied"
 )
@@ -33,7 +34,9 @@ type Gate interface {
 
 type Store interface {
 	RuntimeJob(context.Context, string) (Job, error)
+	FailRuntime(context.Context, string, profiles.Profile) error
 	ConfirmRuntime(context.Context, string, profiles.Profile) error
+	ConfirmRecovered(context.Context, string, profiles.Profile) error
 }
 
 type ExecutionGuard interface {
@@ -53,7 +56,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, operationID string) error {
 	if err != nil {
 		return fmt.Errorf("load runtime job: %w", err)
 	}
-	if job.Status == JobApplied {
+	if job.Status == JobApplied || job.Status == JobFailed {
 		return nil
 	}
 	if job.Status != JobPending {
@@ -70,7 +73,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, operationID string) error {
 		return fmt.Errorf("observe runtime: %w", err)
 	}
 	if actual != nil && *actual == job.Profile {
-		return r.Store.ConfirmRuntime(ctx, operationID, *actual)
+		return r.Store.ConfirmRecovered(ctx, operationID, *actual)
 	}
 	if actual != nil && (actual.Version >= job.Profile.Version || actual.OwnerID != job.Profile.OwnerID || actual.ID != job.Profile.ID || actual.Protocol != job.Profile.Protocol) {
 		return ErrObservationMismatch
@@ -79,6 +82,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, operationID string) error {
 		return fmt.Errorf("reauthorize runtime mutation: %w", err)
 	}
 	if err := r.Gate.Ensure(ctx, operationID, job.Profile); err != nil {
+		if errors.Is(err, profiles.ErrOperationIDReuse) {
+			return r.Store.FailRuntime(ctx, operationID, job.Profile)
+		}
 		return fmt.Errorf("ensure runtime: %w", err)
 	}
 	actual, err = r.Gate.Observe(ctx, job.Profile.ID)

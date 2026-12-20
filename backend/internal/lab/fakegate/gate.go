@@ -3,6 +3,7 @@ package fakegate
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -16,7 +17,7 @@ import (
 
 var (
 	ErrStaleGeneration = errors.New("invalid or stale runtime generation")
-	ErrMutationIDReuse = errors.New("mutation ID used for another profile state")
+	ErrMutationIDReuse = profiles.ErrOperationIDReuse
 )
 
 type Gate struct{ db *sql.DB }
@@ -44,7 +45,8 @@ func Open(path string) (*Gate, error) {
 		db.Close()
 		return nil, fmt.Errorf("enable WAL: mode=%q error=%v", mode, err)
 	}
-	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS actual (profile_id TEXT PRIMARY KEY NOT NULL, profile_json TEXT NOT NULL);
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS synthetic_credentials(profile_id TEXT PRIMARY KEY NOT NULL,token BLOB NOT NULL CHECK(length(token)=32));
+ CREATE TABLE IF NOT EXISTS actual (profile_id TEXT PRIMARY KEY NOT NULL, profile_json TEXT NOT NULL);
 		CREATE TABLE IF NOT EXISTS mutations (operation_id TEXT PRIMARY KEY NOT NULL, profile_json TEXT NOT NULL)`)
 	if err != nil {
 		db.Close()
@@ -55,10 +57,10 @@ func Open(path string) (*Gate, error) {
 
 func (g *Gate) Close() error { return g.db.Close() }
 
-// Ensure atomically records simulated state and mutation ID. No VPN resources
-// or credentials are created by this implementation.
+// Ensure commits the mutation, simulated state and disposable lab token
+// together. The token never leaves FakeGate and cannot grant network access.
 func (g *Gate) Ensure(ctx context.Context, operationID string, desired profiles.Profile) error {
-	if operationID == "" || desired.ID == "" || desired.OwnerID == "" || desired.Protocol == "" || desired.Version == 0 {
+	if !desired.ValidRotation() || operationID == "" || desired.ID == "" || desired.OwnerID == "" || desired.Protocol == "" || desired.Version == 0 {
 		return ErrStaleGeneration
 	}
 	conn, err := g.db.Conn(ctx)
@@ -87,7 +89,7 @@ func (g *Gate) Ensure(ctx context.Context, operationID string, desired profiles.
 	}
 	err = conn.QueryRowContext(ctx, "SELECT profile_json FROM actual WHERE profile_id = ?", desired.ID).Scan(&encoded)
 	if errors.Is(err, sql.ErrNoRows) {
-		if desired.Version != 1 || desired.Revoked {
+		if desired.Version != 1 || desired.Revoked || desired.Blocked {
 			return ErrStaleGeneration
 		}
 	} else if err != nil {
@@ -97,9 +99,25 @@ func (g *Gate) Ensure(ctx context.Context, operationID string, desired profiles.
 		if err := json.Unmarshal([]byte(encoded), &existing); err != nil {
 			return err
 		}
+		if !desired.RotationFollows(existing) || (desired.RotatedAt == desired.Version && existing.Blocked) {
+			return ErrStaleGeneration
+		}
 		if existing.Version == ^uint64(0) || desired.Version != existing.Version+1 || existing.OwnerID != desired.OwnerID || existing.Protocol != desired.Protocol || existing.Revoked {
 			return ErrStaleGeneration
 		}
+	}
+	switch {
+	case desired.Revoked:
+		_, err = conn.ExecContext(ctx, "DELETE FROM synthetic_credentials WHERE profile_id=?", desired.ID)
+	case desired.Version == 1 || desired.RotatedAt == desired.Version:
+		var token [32]byte
+		if _, e := rand.Read(token[:]); e != nil {
+			return e
+		}
+		_, err = conn.ExecContext(ctx, "INSERT OR REPLACE INTO synthetic_credentials(profile_id,token) VALUES(?,?)", desired.ID, token[:])
+	}
+	if err != nil {
+		return err
 	}
 	profileJSON, err := json.Marshal(desired)
 	if err != nil {
@@ -133,3 +151,24 @@ func (g *Gate) Observe(ctx context.Context, profileID string) (*profiles.Profile
 	}
 	return &profile, nil
 }
+
+// Export reads the token and the active runtime state in one SQLite snapshot.
+// The lab format is intentionally unusable as a VPN configuration.
+func (g *Gate) Export(ctx context.Context, expected profiles.Profile) ([]byte, error) {
+	if expected.Blocked || expected.Revoked {
+		return nil, ErrStaleGeneration
+	}
+	var encoded string
+	var token []byte
+	err := g.db.QueryRowContext(ctx, "SELECT profile_json,token FROM actual JOIN synthetic_credentials USING(profile_id) WHERE profile_id=?", expected.ID).Scan(&encoded, &token)
+	var actual profiles.Profile
+	if err != nil || json.Unmarshal([]byte(encoded), &actual) != nil || actual != expected || len(token) != 32 {
+		return nil, ErrStaleGeneration
+	}
+	return json.Marshal(struct {
+		Format string
+		Token  []byte
+	}{"avari-lab-v1", token})
+}
+
+func (*Gate) Protocols() []string { return []string{"awg"} }

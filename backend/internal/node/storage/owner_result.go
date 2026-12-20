@@ -38,10 +38,14 @@ func (s *Store) OwnerResult(ctx context.Context, ownerID, operationID string) (p
 		return profiles.OwnerResult{}, err
 	}
 	switch {
+	case decision.Status == profiles.DecisionRejected && decision.Profile == nil && operationStatus == Rejected && !jobStatus.Valid && decision.RejectionDigest != "":
+		return profiles.OwnerResult{Decision: decision}, nil
 	case decision.Status == profiles.DecisionConflict && decision.Profile == nil && operationStatus == Conflict && !jobStatus.Valid:
 		return profiles.OwnerResult{Decision: decision}, nil
 	case decision.Status == profiles.DecisionAccepted && decision.Profile != nil && jobStatus.Valid && operationStatus == Applying && jobStatus.String == "Pending":
 		return profiles.OwnerResult{Decision: decision}, nil
+	case decision.Status == profiles.DecisionAccepted && decision.Profile != nil && jobStatus.Valid && operationStatus == Failed && jobStatus.String == "Failed":
+		return profiles.OwnerResult{Decision: decision, Failed: true}, nil
 	case decision.Status == profiles.DecisionAccepted && decision.Profile != nil && jobStatus.Valid && operationStatus == Applied && jobStatus.String == "Applied":
 		return profiles.OwnerResult{Decision: decision, Applied: true}, nil
 	default:

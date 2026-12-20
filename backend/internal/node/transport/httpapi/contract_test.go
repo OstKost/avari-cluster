@@ -114,7 +114,7 @@ func TestOperationResponseStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	schema := doc.Paths.Find("/api/v1/operations/{id}").Get.Responses.Status(200).Value.Content.Get("application/json").Schema.Value
-	for _, status := range []storage.Status{storage.AcceptedLocally, storage.Applying, storage.Applied, storage.Conflict} {
+	for _, status := range []storage.Status{storage.AcceptedLocally, storage.Applying, storage.Applied, storage.Failed, storage.Conflict, storage.Rejected} {
 		response := map[string]any{"operation_id": "op-1", "status": string(status)}
 		if err := schema.VisitJSON(response); err != nil {
 			t.Fatal(err)

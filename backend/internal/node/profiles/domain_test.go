@@ -83,3 +83,45 @@ func TestDecideRejectsVersionOverflow(t *testing.T) {
 		t.Fatalf("expected overflow conflict, got %v", err)
 	}
 }
+
+func TestBlockRequiresExplicitLaterUnblock(t *testing.T) {
+	active := Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 1}
+	apply := func(p Profile, k Kind, version uint64, conflict bool) Profile {
+		t.Helper()
+		next, err := Decide("b", &p, Command{OperationID: "op", ProfileID: "p", OwnerID: "b", Kind: k, ExpectedVersion: version})
+		if conflict && !errors.Is(err, ErrConflict) || !conflict && err != nil {
+			t.Fatalf("%s on %+v: %v", k, p, err)
+		}
+		return next
+	}
+	apply(active, Unblock, 1, true)
+	blocked := apply(active, Block, 1, false)
+	if !blocked.Blocked || blocked.Version != 2 {
+		t.Fatal(blocked)
+	}
+	apply(blocked, Unblock, 1, true)
+	apply(blocked, Block, 2, true)
+	restored := apply(blocked, Unblock, 2, false)
+	if restored.Blocked || restored.Version != 3 || restored.Revoked {
+		t.Fatal(restored)
+	}
+	revoked := apply(blocked, Revoke, 2, false)
+	if !revoked.Revoked || revoked.Blocked {
+		t.Fatal(revoked)
+	}
+	apply(revoked, Unblock, 3, true)
+	apply(revoked, Block, 3, true)
+}
+
+func TestRotatePreservesAccessRestrictions(t *testing.T) {
+	cmd := Command{OperationID: "r", ProfileID: "p", OwnerID: "b", ExpectedVersion: 2, Kind: Rotate}
+	for _, p := range []Profile{
+		{ID: "p", OwnerID: "b", Protocol: "awg", Version: 2, Blocked: true},
+		{ID: "p", OwnerID: "b", Protocol: "awg", Version: 2, Revoked: true},
+		{ID: "p", OwnerID: "b", Protocol: "awg", Version: 3, RotatedAt: 3},
+	} {
+		if _, err := Decide("b", &p, cmd); !errors.Is(err, ErrConflict) {
+			t.Fatal(p, err)
+		}
+	}
+}

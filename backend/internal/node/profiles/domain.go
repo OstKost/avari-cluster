@@ -18,18 +18,34 @@ var (
 type Kind string
 
 const (
-	Create Kind = "create"
-	Revoke Kind = "revoke"
+	Create  Kind = "create"
+	Block   Kind = "block"
+	Unblock Kind = "unblock"
+	Revoke  Kind = "revoke"
+	Rotate  Kind = "rotate"
 )
 
 // Profile is desired state. Revoked does not indicate that the runtime has
 // applied a revocation. Runtime observations must be tracked separately.
 type Profile struct {
-	ID       string
-	OwnerID  string
-	Protocol string
-	Version  uint64
-	Revoked  bool
+	ID        string
+	OwnerID   string
+	Protocol  string
+	Version   uint64
+	Revoked   bool
+	Blocked   bool   `json:",omitempty"`
+	RotatedAt uint64 `json:",omitempty"`
+}
+
+// RotatedAt is a profile version. Zero denotes the initial credential.
+func (p Profile) ValidRotation() bool {
+	return p.RotatedAt == 0 || p.RotatedAt >= 2 && (p.RotatedAt < p.Version || p.RotatedAt == p.Version && !p.Blocked && !p.Revoked)
+}
+
+// RotationFollows checks that compacting intermediate versions cannot roll
+// back a credential or introduce a rotation in an already observed version.
+func (p Profile) RotationFollows(old Profile) bool {
+	return p.RotatedAt == old.RotatedAt || p.RotatedAt > old.Version
 }
 
 type Command struct {
@@ -50,14 +66,16 @@ const (
 
 // Decision is the Owner's result for a command, before runtime confirmation.
 type Decision struct {
-	Status  DecisionStatus
-	Profile *Profile
+	RejectionDigest string `json:",omitempty"`
+	Status          DecisionStatus
+	Profile         *Profile
 }
 
 // OwnerResult distinguishes an Owner decision from runtime confirmation.
 type OwnerResult struct {
 	Decision Decision
 	Applied  bool
+	Failed   bool
 }
 
 // Validate checks the command's shape independently of current profile state.
@@ -71,8 +89,8 @@ func (cmd Command) Validate() error {
 		if cmd.Protocol == "" || cmd.ExpectedVersion != 0 {
 			return ErrInvalid
 		}
-	case Revoke:
-		if cmd.ExpectedVersion == 0 {
+	case Block, Unblock, Revoke, Rotate:
+		if cmd.ExpectedVersion == 0 || (cmd.Kind == Rotate && cmd.Protocol != "") {
 			return ErrInvalid
 		}
 	default:
@@ -104,7 +122,7 @@ func Decide(nodeID string, current *Profile, cmd Command) (Profile, error) {
 			return Profile{}, ErrConflict
 		}
 		return Profile{ID: cmd.ProfileID, OwnerID: cmd.OwnerID, Protocol: cmd.Protocol, Version: 1}, nil
-	case Revoke:
+	case Block, Unblock, Revoke, Rotate:
 		if current == nil || current.Version != cmd.ExpectedVersion || current.Revoked {
 			return Profile{}, ErrConflict
 		}
@@ -113,9 +131,47 @@ func Decide(nodeID string, current *Profile, cmd Command) (Profile, error) {
 		}
 		next := *current
 		next.Version++
-		next.Revoked = true
+		if cmd.Kind == Rotate {
+			if current.Blocked {
+				return Profile{}, ErrConflict
+			}
+			next.RotatedAt = next.Version
+			return next, nil
+		}
+		if cmd.Kind != Revoke && current.Blocked == (cmd.Kind == Block) {
+			return Profile{}, ErrConflict
+		}
+		next.Revoked = cmd.Kind == Revoke
+		next.Blocked = cmd.Kind == Block
 		return next, nil
 	default:
 		return Profile{}, ErrInvalid
 	}
+}
+
+// ValidateTransition checks a serialized runtime mutation against the same
+// lifecycle rules as the Owner. The runtime receives no grants or credentials.
+func ValidateTransition(id string, previous *Profile, next Profile) error {
+	cmd := Command{OwnerID: next.OwnerID, OperationID: id, ProfileID: next.ID}
+	if previous == nil {
+		cmd.Kind = Create
+		cmd.Protocol = next.Protocol
+	} else {
+		cmd.ExpectedVersion = previous.Version
+		switch {
+		case next.Revoked:
+			cmd.Kind = Revoke
+		case next.Blocked:
+			cmd.Kind = Block
+		case next.RotatedAt == next.Version:
+			cmd.Kind = Rotate
+		default:
+			cmd.Kind = Unblock
+		}
+	}
+	expected, err := Decide(next.OwnerID, previous, cmd)
+	if err != nil || expected != next {
+		return ErrConflict
+	}
+	return nil
 }

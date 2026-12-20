@@ -68,7 +68,7 @@ func OpenRegistry(path, cluster string, root ed25519.PublicKey) (*SignedRegistry
 		if err := conn.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 			return err
 		}
-		if version > 3 {
+		if version > 4 {
 			return fmt.Errorf("unsupported trust database version %d", version)
 		}
 		if version == 0 {
@@ -110,6 +110,11 @@ func OpenRegistry(path, cluster string, root ed25519.PublicKey) (*SignedRegistry
 				return err
 			}
 		}
+		if version < 4 {
+			if err := migrateNodeKeys(ctx, conn, root); err != nil {
+				return err
+			}
+		}
 		var storedCluster string
 		var storedRoot []byte
 		if err := conn.QueryRowContext(ctx, "SELECT cluster_id,root FROM identity").Scan(&storedCluster, &storedRoot); err != nil {
@@ -142,6 +147,13 @@ func (r *SignedRegistry) ApplySigned(ctx context.Context, event string) error {
 	if parsed.Signatures[0].Protected.ExtraHeaders[jose.HeaderType] == "avari-node-event-v1" {
 		return r.ApplyMembership(ctx, event)
 	}
+	return r.ApplyGrantEvent(ctx, event)
+}
+
+func (r *SignedRegistry) ApplyGrantEvent(ctx context.Context, event string) error {
+	if len(event) == 0 || len(event) > 65536 {
+		return ErrUnauthorized
+	}
 	payload, err := verifyJWS(event, "avari-grant-event-v1", r.root)
 	if err != nil {
 		return ErrUnauthorized
@@ -158,21 +170,8 @@ func (r *SignedRegistry) ApplySigned(ctx context.Context, event string) error {
 	if typ != "avari-grant-event-v1" || cluster != r.cluster || grantID == "" || !((action == "issue" && version == 1) || (action == "revoke" && version == 2)) {
 		return ErrUnauthorized
 	}
-	grantPayload, err := verifyJWS(grant, "avari-grant-v1", r.root)
-	if err != nil {
-		return ErrUnauthorized
-	}
-	grantFields, ok := array(grantPayload, 9)
-	if !ok {
-		return ErrUnauthorized
-	}
-	var grantType, grantCluster, grantName, owner, profile, kind string
-	var subject []byte
-	var nbf, exp int64
-	if !decode(grantFields[0], &grantType) || !decode(grantFields[1], &grantCluster) || !decode(grantFields[2], &grantName) || !decode(grantFields[3], &subject) || !decode(grantFields[4], &owner) || !decode(grantFields[5], &profile) || !decode(grantFields[6], &kind) || !decode(grantFields[7], &nbf) || !decode(grantFields[8], &exp) {
-		return ErrUnauthorized
-	}
-	if grantType != "avari-grant-v1" || grantCluster != cluster || grantName != grantID || len(subject) != ed25519.PublicKeySize || owner == "" || profile == "" || (kind != "create" && kind != "revoke") || nbf <= 0 || exp <= nbf {
+	claims, err := parseGrant(grant, r.root, true)
+	if err != nil || claims.cluster != cluster || claims.id != grantID {
 		return ErrUnauthorized
 	}
 	conn, err := r.db.Conn(ctx)
@@ -243,4 +242,15 @@ func (r *SignedRegistry) GrantActive(ctx context.Context, cluster, grantID, sign
 		return false, err
 	}
 	return !revoked && grant == signedGrant, nil
+}
+
+// GrantRecord retrieves the original signed grant and its latest signed
+// event so the offline operator can recover output or revoke the exact grant.
+func (r *SignedRegistry) GrantRecord(ctx context.Context, id string) (string, string, bool, error) {
+	var grant, event string
+	var revoked bool
+	err := r.db.QueryRowContext(ctx, `SELECT g.grant_jws,e.event_jws,g.revoked
+ FROM grants g JOIN grant_events e ON g.grant_id=e.grant_id
+ WHERE g.grant_id=? ORDER BY e.version DESC LIMIT 1`, id).Scan(&grant, &event, &revoked)
+	return grant, event, revoked, err
 }

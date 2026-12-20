@@ -72,11 +72,11 @@ paths:
         '500':
           $ref: '#/components/responses/Unavailable'
   /api/v1/profiles/{id}:
-    delete:
-      operationId: revokeProfile
-      summary: Принять команду отзыва профиля
+    patch:
+      operationId: changeProfileAccess
+      summary: Принять команду блокировки или разблокировки профиля
       description: >-
-        Принятый запрос отзыва может оставаться в ожидании Owner и runtime.
+        Действие и ожидаемая версия входят в подпись команды.
         JSON-поля имеют точные имена и не могут повторяться.
       parameters:
         - $ref: '#/components/parameters/ProfileId'
@@ -85,7 +85,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RevokeProfile'
+              $ref: '#/components/schemas/ChangeAccess'
       responses:
         '202':
           $ref: '#/components/responses/Accepted'
@@ -99,6 +99,140 @@ paths:
           $ref: '#/components/responses/UnsupportedMedia'
         '500':
           $ref: '#/components/responses/Unavailable'
+    delete:
+      operationId: revokeProfile
+      summary: Принять команду отзыва профиля
+      description: >-
+        Принятый запрос отзыва может оставаться в ожидании Owner и runtime.
+        JSON-поля имеют точные имена и не могут повторяться.
+      parameters:
+        - $ref: '#/components/parameters/ProfileId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionedProfileCommand'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/profiles/{id}/rotate:
+    post:
+      operationId: rotateProfile
+      summary: Ротировать credentials на владельце профиля
+      description: >-
+        Требует critical:rotate и свежего подтверждения доверия. Повтор использует исходный ID операции.
+        JSON-поля имеют точные имена и не могут повторяться.
+      parameters:
+        - $ref: '#/components/parameters/ProfileId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionedProfileCommand'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/profiles/{id}/config/challenge:
+    post:
+      operationId: issueConfigChallenge
+      parameters:
+        - $ref: '#/components/parameters/ProfileId'
+        - name: X-Avari-Owner
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/Identifier'
+      responses:
+        '200':
+          description: Ответ владельца с Cache-Control no-store
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [Nonce, Version]
+                properties:
+                  Nonce:
+                    type: string
+                  Version:
+                    type: integer
+                    minimum: 1
+        '400':
+          description: Некорректный запрос
+        '403':
+          description: Выдача запрещена
+        '421':
+          description: Запрос направлен другому узлу
+        '503':
+          description: Владелец или runtime недоступен
+        '404':
+          description: Профиль отсутствует
+        '429':
+          description: Лимит одноразовых запросов исчерпан
+  /api/v1/profiles/{id}/config:
+    get:
+      operationId: exportProfileConfig
+      parameters:
+        - $ref: '#/components/parameters/ProfileId'
+        - name: X-Avari-Owner
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/Identifier'
+        - name: X-Avari-Challenge
+          in: header
+          required: true
+          schema:
+            type: string
+      security:
+        - ExportProof: []
+      responses:
+        '200':
+          description: Ответ владельца с Cache-Control no-store
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Некорректный запрос
+        '403':
+          description: Выдача запрещена
+        '421':
+          description: Запрос направлен другому узлу
+        '503':
+          description: Владелец или runtime недоступен
   /api/v1/operations/{id}:
     get:
       operationId: getOperation
@@ -124,6 +258,12 @@ paths:
         '500':
           $ref: '#/components/responses/Unavailable'
 components:
+  securitySchemes:
+    ExportProof:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: Avari и подписанный конверт в base64url без заполнения
   parameters:
     ProfileId:
       name: id
@@ -165,7 +305,25 @@ components:
           minLength: 1
         envelope:
           $ref: '#/components/schemas/Envelope'
-    RevokeProfile:
+    ChangeAccess:
+      type: object
+      additionalProperties: false
+      required: [operation_id, owner_id, expected_version, action, envelope]
+      properties:
+        action:
+          type: string
+          enum: [block, unblock]
+        operation_id:
+          $ref: '#/components/schemas/Identifier'
+        owner_id:
+          $ref: '#/components/schemas/Identifier'
+        expected_version:
+          type: integer
+          minimum: 1
+          maximum: 18446744073709551615
+        envelope:
+          $ref: '#/components/schemas/Envelope'
+    VersionedProfileCommand:
       type: object
       additionalProperties: false
       required: [operation_id, owner_id, expected_version, envelope]
@@ -194,7 +352,7 @@ components:
           $ref: '#/components/schemas/Identifier'
         status:
           type: string
-          enum: [AcceptedLocally, Applying, Applied, Conflict]
+          enum: [AcceptedLocally, Applying, Applied, Failed, Conflict, Rejected]
     Error:
       type: object
       required: [error]
