@@ -75,13 +75,27 @@ interface(){
  ip -n server link set avtest up
 }
 interface
+runtime_args=(-owner b -node-uid 65534 -vault-key "$base/key" -interface avtest -public-key "$pub"
+ -endpoint 192.0.2.100:51820 -pool 10.77.0.0/24 -awg "$(command -v awg)")
 start(){
- ip netns exec server "$bin" -owner b -node-uid 65534 -state "$base/state" -vault-key "$base/key" -socket "$base/runtime.sock" -interface avtest -public-key "$pub" -endpoint 192.0.2.100:51820 -pool 10.77.0.0/24 -awg "$(command -v awg)" &
+ ip netns exec server "$bin" "${runtime_args[@]}" -state "$base/state" -socket "$base/runtime.sock" &
  pid=$!
- for i in {1..100};do if [ -S runtime.sock ] && kill -0 "$pid";then sleep .15;return;fi;sleep .1;done
+ # SIGKILL leaves a stale socket. Require a live response as the Node UID.
+ for i in {1..100}; do
+  kill -0 "$pid" || return 1
+  if [[ -S runtime.sock ]] && call ready probe 1; then return; fi
+  sleep .1
+ done
  return 1
 }
-start
+fence(){
+ # The second writer shares only the interface and network namespace.
+ mkdir -p contender
+ local rc=0
+ timeout 5 ip netns exec server "$bin" "${runtime_args[@]}" -state "$base/contender" -socket "$base/second.sock" >contender.log 2>&1 || rc=$?
+ [[ $rc == 1 && ! -e second.sock && ! -e contender/runtime.db ]]
+ grep -q 'AWG interface writer unavailable$' contender.log
+}
 call(){
  setpriv --reuid=65534 --regid=65534 --clear-groups python3 - "$base/runtime.sock" "$@" <<'PY'
 import base64,http.client,json,socket,sys
@@ -92,6 +106,10 @@ c=http.client.HTTPConnection("localhost",timeout=8)
 c.sock=socket.socket(socket.AF_UNIX)
 c.sock.settimeout(8)
 c.sock.connect(path)
+if action=="ready":
+ c.request("POST","/runtime/v1/capabilities","{}",{"Content-Type":"application/json"})
+ r=c.getresponse()
+ sys.exit(0 if r.status==200 and "awg" in json.load(r)["protocols"] else 1)
 method="ensure" if action=="ensure" else "export"
 data=dict(operation_id=name+version,profile=p) if method=="ensure" else p
 c.request("POST","/runtime/v1/"+method,json.dumps(data),{"Content-Type":"application/json"})
@@ -100,6 +118,7 @@ if r.status!={"ensure":204,"export":200,"deny":503}[action]: raise RuntimeError(
 if action=="export": sys.stdout.buffer.write(base64.b64decode(json.load(r)))
 PY
 }
+start
 for ns in alice bob;do
  if ! $resume; then
   call ensure "$ns" 1
@@ -118,12 +137,18 @@ sleep 1
 if ! $resume; then
 fetch alice
 fetch bob
-kill "$pid"
-wait "$pid"
+fence
+fetch alice
+fetch bob
+kill -KILL "$pid"
+rc=0
+wait "$pid" || rc=$?
+[[ $rc == 137 ]]
 pid=
 ip -n server link del avtest
 interface
 start
+fence
 call export alice 1 >again
 cmp alice.conf again
 ip -n alice link del alice
