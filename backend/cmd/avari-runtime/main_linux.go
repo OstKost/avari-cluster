@@ -80,15 +80,11 @@ func run() error {
 			return errors.New("unsafe runtime directory")
 		}
 	}
-	info, e := os.Lstat(*keyPath)
-	if e != nil || !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Uid != 0 || info.Mode().Perm()&0077 != 0 || info.Size() != 32 || !outsideState(*state, *keyPath) || info.Sys().(*syscall.Stat_t).Nlink != 1 {
+	key, e := readIdentity(*keyPath, true)
+	defer clear(key)
+	if e != nil || len(key) != 32 || !outsideState(*state, *keyPath) {
 		return errors.New("unsafe vault key file")
 	}
-	key, e := os.ReadFile(*keyPath)
-	if e != nil {
-		return errors.New("read vault key")
-	}
-	defer clear(key)
 	gate := &managed.Group{Adapters: make(map[string]managed.Adapter)}
 	if cli.Interface != "" {
 		// Abstract Linux sockets are scoped by network namespace and released
@@ -112,14 +108,21 @@ func run() error {
 		if hc.Listen, e = netip.ParseAddrPort(*hyListen); e != nil || hc.Listen.Port() == 0 {
 			return errors.New("invalid Hy2 listen address")
 		}
-		if hc.Endpoint, e = netip.ParseAddrPort(*hyEndpoint); e != nil {
+		if hc.Endpoint, e = netip.ParseAddrPort(*hyEndpoint); e != nil || hc.Endpoint.Port() == 0 {
 			return errors.New("invalid Hy2 endpoint")
 		}
-		info, err := os.Lstat(*hyKey)
-		if err != nil || !filepath.IsAbs(*hyKey) || !filepath.IsAbs(*hyCert) || !outsideState(*state, *hyKey) || info.Sys().(*syscall.Stat_t).Nlink != 1 || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != 0 {
+		cert, err := readIdentity(*hyCert, false)
+		if err != nil {
+			return errors.New("unsafe Hy2 certificate file")
+		}
+		private, err := readIdentity(*hyKey, true)
+		defer clear(private)
+		if err != nil || !outsideState(*state, *hyKey) {
 			return errors.New("unsafe Hy2 key file")
 		}
-		if hc.Certificate, e = tls.LoadX509KeyPair(*hyCert, *hyKey); e != nil {
+		hc.Certificate, e = tls.X509KeyPair(cert, private)
+		clear(private)
+		if e != nil {
 			return errors.New("cannot load Hy2 identity")
 		}
 		for _, raw := range strings.Split(*hyRoutes, ",") {
