@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -199,5 +201,75 @@ func TestSignedCommandRecheckedAgainstRegistryAfterRestart(t *testing.T) {
 	decision, err := service.Decide(ctx, cmd.OperationID)
 	if err != nil || decision.Status != profiles.DecisionAccepted {
 		t.Fatalf("decision=%+v err=%v", decision, err)
+	}
+}
+
+func TestAdmissionAuditBindsVerifiedSubjectHash(t *testing.T) {
+	ctx := context.Background()
+	rootPub, rootPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subjectPub, subjectPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1700000000, 0)
+	cmd := profiles.Command{OperationID: "op", ProfileID: "p", OwnerID: "node-b", Protocol: "awg", Kind: profiles.Create}
+	grant := sign(t, rootPriv, "avari-grant-v2", []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 60, "desktop-admin"})
+	issue := sign(t, rootPriv, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(1), "issue", grant})
+	revoke := sign(t, rootPriv, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(2), "revoke", grant})
+	command := sign(t, subjectPriv, "avari-command-v1", []any{"avari-command-v1", "cluster-a", "grant-1", "op", "p", "node-b", "awg", uint64(0), "create"})
+	envelope, err := json.Marshal([]string{grant, command})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	reg, err := OpenRegistry(filepath.Join(dir, "trust.db"), "cluster-a", rootPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reg.Close()
+	if err := reg.ApplySigned(ctx, issue); err != nil {
+		t.Fatal(err)
+	}
+	verifier, err := New("cluster-a", rootPub, reg, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := sha256.Sum256([]byte(subjectPub))
+	actor, err := verifier.VerifyActor(ctx, cmd, envelope)
+	if err != nil || actor != want {
+		t.Fatalf("actor=%x want=%x err=%v", actor, want, err)
+	}
+	foreign := cmd
+	foreign.ProfileID = "other"
+	if actor, err := verifier.VerifyActor(ctx, foreign, envelope); err == nil || actor != ([32]byte{}) {
+		t.Fatalf("unverified actor=%x err=%v", actor, err)
+	}
+	store, err := storage.Open(filepath.Join(dir, "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	service, err := commands.New("node-b", store, verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created, err := service.Submit(ctx, cmd, envelope); err != nil || !created {
+		t.Fatalf("created=%v err=%v", created, err)
+	}
+	events, err := store.Audit(ctx, cmd.OperationID, 0, 10)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("events=%+v err=%v", events, err)
+	}
+	if events[0].Stage != "admission" || events[0].Outcome != string(storage.AcceptedLocally) || events[0].Actor != hex.EncodeToString(want[:]) {
+		t.Fatalf("admission audit=%+v", events[0])
+	}
+	if err := reg.ApplySigned(ctx, revoke); err != nil {
+		t.Fatal(err)
+	}
+	if actor, err := verifier.VerifyActor(ctx, cmd, envelope); err == nil || !errors.Is(err, profiles.ErrGrantRevoked) || actor != ([32]byte{}) {
+		t.Fatalf("revoked actor=%x err=%v", actor, err)
 	}
 }
