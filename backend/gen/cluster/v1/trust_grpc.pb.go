@@ -125,6 +125,7 @@ var TrustReplication_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
+	CommandReplication_GetSnapshot_FullMethodName         = "/avari.cluster.v1.CommandReplication/GetSnapshot"
 	CommandReplication_ListPendingCommands_FullMethodName = "/avari.cluster.v1.CommandReplication/ListPendingCommands"
 	CommandReplication_GetOwnerResult_FullMethodName      = "/avari.cluster.v1.CommandReplication/GetOwnerResult"
 )
@@ -133,6 +134,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type CommandReplicationClient interface {
+	GetSnapshot(ctx context.Context, in *SnapshotRequest, opts ...grpc.CallOption) (*SnapshotResponse, error)
 	ListPendingCommands(ctx context.Context, in *ListPendingCommandsRequest, opts ...grpc.CallOption) (*ListPendingCommandsResponse, error)
 	GetOwnerResult(ctx context.Context, in *GetOwnerResultRequest, opts ...grpc.CallOption) (*GetOwnerResultResponse, error)
 }
@@ -143,6 +145,16 @@ type commandReplicationClient struct {
 
 func NewCommandReplicationClient(cc grpc.ClientConnInterface) CommandReplicationClient {
 	return &commandReplicationClient{cc}
+}
+
+func (c *commandReplicationClient) GetSnapshot(ctx context.Context, in *SnapshotRequest, opts ...grpc.CallOption) (*SnapshotResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SnapshotResponse)
+	err := c.cc.Invoke(ctx, CommandReplication_GetSnapshot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *commandReplicationClient) ListPendingCommands(ctx context.Context, in *ListPendingCommandsRequest, opts ...grpc.CallOption) (*ListPendingCommandsResponse, error) {
@@ -169,6 +181,7 @@ func (c *commandReplicationClient) GetOwnerResult(ctx context.Context, in *GetOw
 // All implementations must embed UnimplementedCommandReplicationServer
 // for forward compatibility.
 type CommandReplicationServer interface {
+	GetSnapshot(context.Context, *SnapshotRequest) (*SnapshotResponse, error)
 	ListPendingCommands(context.Context, *ListPendingCommandsRequest) (*ListPendingCommandsResponse, error)
 	GetOwnerResult(context.Context, *GetOwnerResultRequest) (*GetOwnerResultResponse, error)
 	mustEmbedUnimplementedCommandReplicationServer()
@@ -181,6 +194,9 @@ type CommandReplicationServer interface {
 // pointer dereference when methods are called.
 type UnimplementedCommandReplicationServer struct{}
 
+func (UnimplementedCommandReplicationServer) GetSnapshot(context.Context, *SnapshotRequest) (*SnapshotResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetSnapshot not implemented")
+}
 func (UnimplementedCommandReplicationServer) ListPendingCommands(context.Context, *ListPendingCommandsRequest) (*ListPendingCommandsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListPendingCommands not implemented")
 }
@@ -206,6 +222,24 @@ func RegisterCommandReplicationServer(s grpc.ServiceRegistrar, srv CommandReplic
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&CommandReplication_ServiceDesc, srv)
+}
+
+func _CommandReplication_GetSnapshot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CommandReplicationServer).GetSnapshot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CommandReplication_GetSnapshot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CommandReplicationServer).GetSnapshot(ctx, req.(*SnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _CommandReplication_ListPendingCommands_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -251,6 +285,10 @@ var CommandReplication_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "avari.cluster.v1.CommandReplication",
 	HandlerType: (*CommandReplicationServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetSnapshot",
+			Handler:    _CommandReplication_GetSnapshot_Handler,
+		},
 		{
 			MethodName: "ListPendingCommands",
 			Handler:    _CommandReplication_ListPendingCommands_Handler,

@@ -179,7 +179,10 @@ func TestCoordinatorsCompleteSignedResultAfterOutage(t *testing.T) {
 	workerB := &runtime.Worker{Store: b, Reconciler: &runtime.Reconciler{Store: b, Gate: gateB, Guard: serviceB}}
 	remoteA := &peer{store: a}
 	remoteB := &peer{store: b, publisher: publisher, offline: true}
-	coordinatorA, err := coordination.New("a", a, serviceA, trustSink{}, receiverA, workerA, []coordination.Peer{{ID: "b", Client: remoteB}}, 10, time.Second)
+	coordinatorA, err := coordination.New("a", a, serviceA, trustSink{}, receiverA, workerA, []coordination.Peer{{ID: "b", Client: struct {
+		*peer
+		ownerresult.SnapshotClient
+	}{remoteB, publisher}}}, 10, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,6 +207,9 @@ func TestCoordinatorsCompleteSignedResultAfterOutage(t *testing.T) {
 	}
 	if err := coordinatorA.RunOnce(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if v, err := a.Confirmed(ctx, "b", cmd.ProfileID); err != nil || v.Version != 1 {
+		t.Fatal(v, err)
 	}
 	op, err = a.Get(ctx, "op")
 	if err != nil || op.Status != storage.Applied {
