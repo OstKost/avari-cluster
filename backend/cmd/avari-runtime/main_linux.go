@@ -20,6 +20,7 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/awgruntime"
 	"github.com/OstKost/avari-cluster/backend/internal/hy2runtime"
 	"github.com/OstKost/avari-cluster/backend/internal/managed"
+	"github.com/OstKost/avari-cluster/backend/internal/mieruruntime"
 	"github.com/OstKost/avari-cluster/backend/internal/runtimeport"
 )
 
@@ -48,6 +49,9 @@ func run() error {
 	hyCert := flag.String("hy2-cert", "", "Hy2 certificate chain")
 	hyKey := flag.String("hy2-key", "", "Hy2 TLS key")
 	hyRoutes := flag.String("hy2-allow", "", "comma-separated allowed destination prefixes")
+	miListen := flag.String("mieru-listen", "", "Mieru TCP bind IP:port")
+	miEndpoint := flag.String("mieru-endpoint", "", "Mieru advertised IP:port")
+	miRoutes := flag.String("mieru-allow", "", "comma-separated allowed destination prefixes")
 	flag.Parse()
 	if os.Geteuid() != 0 || *uid <= 0 || *uid >= 1<<31 || !filepath.IsAbs(*socket) || !filepath.IsAbs(*state) || !filepath.IsAbs(*keyPath) {
 		return errors.New("need root, a distinct node UID and absolute paths")
@@ -57,7 +61,10 @@ func run() error {
 	if *hyListen == "" && (*hyName != "" || *hyCert != "" || *hyKey != "" || *hyEndpoint != "" || *hyRoutes != "") {
 		return errors.New("missing Hy2 listen address")
 	}
-	if cli.Interface == "" && *hyListen == "" {
+	if *miListen == "" && (*miEndpoint != "" || *miRoutes != "") {
+		return errors.New("missing Mieru listen address")
+	}
+	if cli.Interface == "" && *hyListen == "" && *miListen == "" {
 		return errors.New("no runtime protocol configured")
 	}
 	if cli.Interface != "" {
@@ -102,6 +109,27 @@ func run() error {
 		gate.Adapters["awg"] = awg
 	} else {
 		defer gate.Close()
+	}
+	if *miListen != "" {
+		mc := mieruruntime.Config{Owner: c.Owner}
+		if mc.Listen, e = netip.ParseAddrPort(*miListen); e != nil {
+			return errors.New("invalid Mieru listen address")
+		}
+		if mc.Endpoint, e = netip.ParseAddrPort(*miEndpoint); e != nil {
+			return errors.New("invalid Mieru endpoint")
+		}
+		for _, raw := range strings.Split(*miRoutes, ",") {
+			r, e := netip.ParsePrefix(raw)
+			if e != nil {
+				return errors.New("invalid Mieru destination prefix")
+			}
+			mc.Routes = append(mc.Routes, r)
+		}
+		mi, e := mieruruntime.Open(filepath.Join(*state, "mieru.db"), key, mc)
+		if e != nil {
+			return e
+		}
+		gate.Adapters["mieru"] = mi
 	}
 	if *hyListen != "" {
 		hc := hy2runtime.Config{Owner: c.Owner, ServerName: *hyName}
