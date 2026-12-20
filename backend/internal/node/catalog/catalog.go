@@ -1,0 +1,106 @@
+// Package catalog stores identity metadata at the Catalog Owner. Callers must
+// check the active epoch and authorize commands before entering this layer.
+package catalog
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+)
+
+type Catalog struct{ db *sql.DB }
+type Import struct{ Source, LegacyID, Name string }
+type User struct {
+	ID, Name string
+	Version  int64
+}
+
+var (
+	ErrConflict = errors.New("catalog conflict")
+	ErrInvalid  = errors.New("invalid catalog input")
+)
+
+func Open(ctx context.Context, db *sql.DB) (*Catalog, error) {
+	_, err := db.ExecContext(ctx, `
+ CREATE TABLE IF NOT EXISTS catalog_users(
+ id TEXT PRIMARY KEY NOT NULL, source TEXT NOT NULL, legacy TEXT NOT NULL,
+ imported_name TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL,
+ UNIQUE(source,legacy));
+ CREATE TABLE IF NOT EXISTS catalog_edits(
+ operation TEXT PRIMARY KEY NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL);`)
+	if err != nil {
+		return nil, err
+	}
+	return &Catalog{db}, nil
+}
+
+func valid(s string) bool {
+	return s != "" && strings.TrimSpace(s) == s && utf8.ValidString(s) && !strings.ContainsRune(s, 0)
+}
+
+// Import returns the current record on exact replay without reverting later edits.
+func (c *Catalog) Import(ctx context.Context, in Import) (User, error) {
+	if !valid(in.Source) || !valid(in.LegacyID) || !valid(in.Name) {
+		return User{}, ErrInvalid
+	}
+	id, err := uuid.NewRandom()
+	if err != nil {
+		return User{}, err
+	}
+	var u User
+	err = c.db.QueryRowContext(ctx, `INSERT INTO catalog_users(id,source,legacy,imported_name,name,version)
+ VALUES(?,?,?,?,?,1) ON CONFLICT(source,legacy) DO UPDATE SET id=catalog_users.id
+ WHERE imported_name=excluded.imported_name RETURNING id,name,version`,
+		id.String(), in.Source, in.LegacyID, in.Name, in.Name).Scan(&u.ID, &u.Name, &u.Version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrConflict
+	}
+	return u, err
+}
+
+// Rename records the operation and conditional update in the same transaction.
+func (c *Catalog) Rename(ctx context.Context, op, id string, expected int64, name string) (User, error) {
+	if !valid(op) || !valid(id) || !valid(name) || expected < 1 || expected == 1<<63-1 {
+		return User{}, ErrInvalid
+	}
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
+	u := User{id, name, expected + 1}
+	result, err := tx.ExecContext(ctx, `INSERT INTO catalog_edits(operation,id,name,version) VALUES(?,?,?,?) ON CONFLICT(operation) DO NOTHING`, op, id, name, u.Version)
+	if err != nil {
+		return User{}, err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return User{}, err
+	}
+	if count == 0 {
+		var previous User
+		if err = tx.QueryRowContext(ctx, "SELECT id,name,version FROM catalog_edits WHERE operation=?", op).Scan(&previous.ID, &previous.Name, &previous.Version); err != nil {
+			return User{}, err
+		}
+		if previous != u {
+			return User{}, ErrConflict
+		}
+		return previous, nil
+	}
+	var version int64
+	err = tx.QueryRowContext(ctx, `UPDATE catalog_users SET name=?,version=version+1 WHERE id=? AND version=? RETURNING version`, name, id, expected).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrConflict
+	}
+	if err != nil {
+		return User{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return User{}, err
+	}
+	return u, nil
+}
