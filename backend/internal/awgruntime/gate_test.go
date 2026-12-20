@@ -205,3 +205,72 @@ func TestForeignPeerCannotDelayManagedRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRotateInterruptedAfterRemoval(t *testing.T) {
+	ctx := t.Context()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "runtime.db")
+	key := make([]byte, 32)
+	_, err := rand.Read(key)
+	check(err)
+	cfg := Config{Owner: "b", ServerPublic: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)), Endpoint: netip.MustParseAddrPort("192.0.2.1:51820"), Pool: netip.MustParsePrefix("10.77.0.0/24")}
+	d := &testDevice{peers: map[string]string{}}
+	g, err := Open(path, key, cfg, d)
+	check(err)
+	a := profiles.Profile{ID: "a", OwnerID: "b", Protocol: "awg", Version: 1}
+	b := a
+	b.ID = "bob"
+	check(g.Ensure(ctx, "a", a))
+	old, err := g.load(ctx, a.ID)
+	check(err)
+	check(g.Ensure(ctx, "bob", b))
+	bob, err := g.load(ctx, b.ID)
+	check(err)
+	next := a
+	next.Version, next.RotatedAt = 2, 2
+	d.loseReply = true
+	if err = g.Ensure(ctx, "rotate", next); !errors.Is(err, ErrDevice) {
+		t.Fatalf("expected interrupted removal: %v", err)
+	}
+	if len(d.peers) != 1 || d.peers[bob.Public] != bob.Addr {
+		t.Fatal("old peer remained or Bob affected")
+	}
+	if _, err = g.Export(ctx, a); err == nil {
+		t.Fatal("exported previous key")
+	}
+	check(g.Close())
+	g, err = Open(path, key, cfg, d)
+	check(err)
+	defer g.Close()
+	check(g.Recover(ctx))
+	fresh, err := g.load(ctx, a.ID)
+	check(err)
+	if fresh.Public == old.Public || fresh.Addr != old.Addr || d.peers[fresh.Public] != old.Addr {
+		t.Fatal("incorrect replacement")
+	}
+	conf, err := g.Export(ctx, next)
+	check(err)
+	writes := d.writes
+	check(g.Ensure(ctx, "rotate", next))
+	retry, err := g.Export(ctx, next)
+	check(err)
+	if !bytes.Equal(conf, retry) || d.writes != writes {
+		t.Fatal("non-idempotent rotation")
+	}
+	d.peers[old.Public] = old.Addr
+	check(g.Recover(ctx))
+	if len(d.peers) != 2 || d.peers[bob.Public] != bob.Addr || d.peers[fresh.Public] != old.Addr {
+		t.Fatal("retired key restored")
+	}
+	revoked := next
+	revoked.Version, revoked.Revoked = 3, true
+	check(g.Ensure(ctx, "revoke", revoked))
+	if len(d.peers) != 1 || d.peers[bob.Public] != bob.Addr {
+		t.Fatal("failed selective revocation")
+	}
+}

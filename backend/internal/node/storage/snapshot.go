@@ -107,7 +107,7 @@ func (s *Store) ImportSnapshot(ctx context.Context, p profiles.Snapshot, limit i
 		e = tx.QueryRowContext(ctx, "SELECT data FROM confirmed_remote WHERE owner=? AND id=?", p.Owner, v.ID).Scan(&data)
 		if e == nil {
 			var old profiles.Profile
-			if json.Unmarshal([]byte(data), &old) != nil || old.ID != v.ID || old.OwnerID != p.Owner || !old.ValidConfirmed() || old.Version >= v.Version || old.Revoked || old.Protocol != v.Protocol {
+			if json.Unmarshal([]byte(data), &old) != nil || old.ID != v.ID || old.OwnerID != p.Owner || !old.ValidConfirmed() || old.Version >= v.Version || !v.RotationFollows(old) || old.Revoked || old.Protocol != v.Protocol {
 				return ErrDecisionMismatch
 			}
 		} else if !errors.Is(e, sql.ErrNoRows) {

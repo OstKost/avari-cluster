@@ -86,7 +86,8 @@ call(){
  setpriv --reuid=65534 --regid=65534 --clear-groups python3 - "$base/runtime.sock" "$@" <<'PY'
 import base64,http.client,json,socket,sys
 path,action,name,version=sys.argv[1:]
-p=dict(ID=name,OwnerID="b",Protocol="awg",Version=int(version),Revoked=version=="2")
+p=dict(ID=name,OwnerID="b",Protocol="awg",Version=int(version),Revoked=version=="3")
+if version in ("2","3"): p["RotatedAt"]=2
 c=http.client.HTTPConnection("localhost",timeout=8)
 c.sock=socket.socket(socket.AF_UNIX)
 c.sock.settimeout(8)
@@ -130,12 +131,27 @@ ip -n bob link del bob
 for ns in alice bob; do ip netns exec "$ns" awg-quick up "$base/$ns.conf"; done
 fetch alice
 call ensure alice 2
+call deny alice 1
+if fetch alice;then false;fi
+fetch bob
+call export alice 2 >rotated
+if cmp -s alice.conf rotated;then false;fi
+call ensure alice 2
+call export alice 2 >again
+cmp rotated again
+ip -n alice link del alice
+mv rotated alice.conf
+ip netns exec alice awg-quick up "$base/alice.conf"
+fetch alice
+[[ $(server awg show avtest peers | wc -l) == 2 ]]
+call ensure alice 3
 else
  call export bob 1 >again
  cmp bob.conf again
 fi
 call deny alice 1
 call deny alice 2
+call deny alice 3
 if fetch alice;then false;fi
 fetch bob
 [[ $(server awg show avtest peers | wc -l) == 1 ]]
