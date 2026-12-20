@@ -42,6 +42,8 @@ func TestDistributedReplay(t *testing.T) {
 	protocol := "awg"
 	if vm != "" && os.Getenv("AVARI_COMBINED") == "yes" {
 		protocol = "hy2"
+	} else if vm != "" && os.Getenv("AVARI_COMBINED") == "mieru" {
+		protocol = "mieru"
 	}
 	if vm != "" && (os.Getuid() != 65534 || !strings.HasPrefix(vm, "/run/avari-test.")) {
 		t.Fatal("requires disposable guest")
@@ -349,6 +351,16 @@ func TestDistributedReplay(t *testing.T) {
 	direct := ownerclient.Client{Cluster: "lab", Owner: "b", Address: nodes[0].HTTPS, ServerName: "localhost", Registry: registry, Roots: pool, Identity: op}
 	generation := 0
 	var credential []byte
+	var session net.Conn
+	var control []byte
+	if protocol == "mieru" {
+		adapter := runtimeport.NewClient(filepath.Join(vm, "runtime.sock"))
+		other := profiles.Profile{ID: "control", OwnerID: "b", Protocol: protocol, Version: 1}
+		check(adapter.Ensure(t.Context(), "control", other))
+		control, e = adapter.Export(t.Context(), other)
+		check(e)
+		checkMieruSession(t, dialMieru(t, control, other.ID, true), true)
+	}
 	export := func(want error) {
 		t.Helper()
 		data, err := direct.Export(t.Context(), "p", "export", g.Grant, user)
@@ -357,6 +369,20 @@ func TestDistributedReplay(t *testing.T) {
 		}
 		if vm != "" && want == nil {
 			generation++
+			if protocol == "mieru" {
+				if session != nil {
+					checkMieruSession(t, session, false)
+					dialMieru(t, credential, "p", false)
+					checkMieruSession(t, dialMieru(t, control, "control", true), true)
+					if bytes.Equal(credential, data) {
+						t.Fatal("credential unchanged")
+					}
+				}
+				credential = data
+				session = dialMieru(t, data, "p", true)
+				checkMieruSession(t, session, true)
+				data = []byte("mieru")
+			}
 			if protocol == "hy2" {
 				if credential != nil {
 					probeHy2(t, vm, credential, false)
@@ -433,12 +459,20 @@ func TestDistributedReplay(t *testing.T) {
 	if protocol == "hy2" {
 		probeHy2(t, vm, credential, true)
 	}
+	if protocol == "mieru" {
+		checkMieruSession(t, session, true)
+	}
 	stopB = launch(1)
 	for i := range nodes {
 		request(i, "/api/v1/operations/del", 200, "Applied")
 	}
 	if protocol == "hy2" {
 		probeHy2(t, vm, credential, false)
+	}
+	if protocol == "mieru" {
+		checkMieruSession(t, session, false)
+		dialMieru(t, credential, "p", false)
+		checkMieruSession(t, dialMieru(t, control, "control", true), true)
 	}
 	stopC(true)
 	stopA(true)

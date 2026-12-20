@@ -21,8 +21,9 @@ cd "$base"
 mkdir state
 pid=
 http_pid=
+echo_pid=
 cleanup(){
- for child in "$http_pid";do if [ -n "$child" ];then kill "$child" 2>/dev/null || true;wait "$child" || true;fi;done
+ for child in "$http_pid" "$echo_pid";do if [ -n "$child" ];then kill "$child" 2>/dev/null || true;wait "$child" || true;fi;done
  if [ -n "$pid" ];then kill "$pid" 2>/dev/null || true; wait "$pid" || true;fi
  for ns in alice bob server;do ip netns del "$ns" 2>/dev/null||true;done
  rm -rf "$base"
@@ -79,7 +80,11 @@ runtime_args=(-owner b -node-uid 65534 -vault-key "$base/key" -interface avtest 
  -endpoint 192.0.2.100:51820 -pool 10.77.0.0/24 -awg "$(command -v awg)")
 combined=no
 replay_prefix=()
-if [[ -f /run/lab-seed/combined ]]; then
+if [[ -f /run/lab-seed/mieru-cluster ]]; then
+ combined=mieru
+ replay_prefix=(ip netns exec alice)
+ runtime_args+=(-mieru-listen 192.0.2.100:24444 -mieru-endpoint 192.0.2.100:24444 -mieru-allow 10.77.0.1/32)
+elif [[ -f /run/lab-seed/combined ]]; then
  combined=yes
  replay_prefix=(ip netns exec alice)
  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
@@ -192,6 +197,16 @@ if fetch alice;then false;fi
 fetch bob
 [[ $(server awg show avtest peers | wc -l) == 1 ]]
 if [[ -f /run/lab-seed/replay ]]; then
+ if [[ $combined == mieru ]]; then
+  ip netns exec server setpriv --reuid=65534 --regid=65534 --clear-groups python3 -I -c '
+import socketserver
+class Echo(socketserver.BaseRequestHandler):
+    def handle(self):
+        while data := self.request.recv(1024):
+            self.request.sendall(data)
+socketserver.ThreadingTCPServer(("10.77.0.1",8081), Echo).serve_forever()' &
+  echo_pid=$!
+ fi
  labbin=/usr/local/libexec/avari-lab
  install -d -m 755 "$labbin"
  for exe in replay avari-node avari-membership; do install -m 755 "/run/lab-seed/$exe" "$labbin/$exe"; done
@@ -211,7 +226,10 @@ if [[ -f /run/lab-seed/replay ]]; then
    sleep .1
   done
   [[ -f exchange/$n ]]
-  if [[ $combined == yes ]]; then
+  if [[ $combined != no ]]; then
+   if [[ $combined == mieru ]]; then
+    setpriv --reuid=65534 --regid=65534 --clear-groups grep -qx mieru "exchange/$n"
+   fi
    fetch bob
    [[ $(server awg show avtest peers | wc -l) == 1 ]]
    setpriv --reuid=65534 --regid=65534 --clear-groups touch "exchange/$n.ok"
@@ -239,7 +257,9 @@ print("\n".join(template))' >alice.conf
  if fetch alice; then false; fi
  fetch bob
  [[ $(server awg show avtest peers | wc -l) == 1 ]]
- if [[ $combined == yes ]]; then
+ if [[ $combined == mieru ]]; then
+  printf '\nAVARI_DIRECT MIERU_CLUSTER\n' >/dev/ttyAMA0
+ elif [[ $combined == yes ]]; then
   printf '\nAVARI_DIRECT COMBINED\n' >/dev/ttyAMA0
  else
   printf '\nAVARI_DIRECT CLUSTER\n' >/dev/ttyAMA0
