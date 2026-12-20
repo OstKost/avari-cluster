@@ -147,6 +147,12 @@ func Open(path string) (*Store, error) {
 			return failTransaction(fmt.Errorf("migrate schema to version 4: %w", err))
 		}
 	}
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS discovery_head(
+ cluster TEXT PRIMARY KEY NOT NULL,
+ version BLOB NOT NULL CHECK(typeof(version)='blob' AND length(version)=8),
+ digest BLOB NOT NULL CHECK(typeof(digest)='blob' AND length(digest)=32))`); err != nil {
+		return failTransaction(fmt.Errorf("initialize discovery: %w", err))
+	}
 	if err := tx.Commit(); err != nil {
 		return fail(fmt.Errorf("commit schema: %w", err))
 	}
