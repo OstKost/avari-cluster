@@ -38,6 +38,11 @@ import (
 )
 
 func TestDistributedReplay(t *testing.T) {
+	vm := os.Getenv("AVARI_AWG_VM")
+	if vm != "" && (os.Getuid() != 65534 || !strings.HasPrefix(vm, "/run/avari-test.")) {
+		t.Fatal("requires disposable guest")
+	}
+
 	check := func(e error) {
 		t.Helper()
 		if e != nil {
@@ -69,7 +74,9 @@ func TestDistributedReplay(t *testing.T) {
 		return v
 	}
 	binary := filepath.Join(dir, "avari-node")
-	if out, e := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); e != nil {
+	if vm != "" {
+		binary = filepath.Join("/usr/local/libexec/avari-lab", filepath.Base(binary))
+	} else if out, e := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); e != nil {
 		t.Fatalf("%v %s", e, out)
 	}
 	now := time.Now()
@@ -103,7 +110,9 @@ func TestDistributedReplay(t *testing.T) {
 		return l.Addr().String()
 	}
 	tool := filepath.Join(dir, "avari-membership")
-	if out, e := exec.Command("go", "build", "-o", tool, "../avari-membership").CombinedOutput(); e != nil {
+	if vm != "" {
+		tool = filepath.Join("/usr/local/libexec/avari-lab", filepath.Base(tool))
+	} else if out, e := exec.Command("go", "build", "-o", tool, "../avari-membership").CombinedOutput(); e != nil {
 		t.Fatalf("%v %s", e, out)
 	}
 	authority := saveKey("authority.pem", root)
@@ -126,7 +135,7 @@ func TestDistributedReplay(t *testing.T) {
 	var members []string
 	ids := []string{"a", "b", "c"}
 	nodes := make([]config, len(ids))
-	gates := make([]*fakegate.Gate, len(ids))
+	gates := make([]runtime.Gate, len(ids))
 	token := []byte(rand.Text())
 	lost := &heldReply{committed: make(chan struct{}), rotated: make(chan struct{}), release: make(chan struct{})}
 	for i, id := range ids {
@@ -142,12 +151,19 @@ func TestDistributedReplay(t *testing.T) {
 		check(e)
 		var port runtime.Gate = gate
 		if id == "b" {
-			lost.Gate = gate
+			if vm != "" {
+				gates[i] = runtimeport.NewClient(filepath.Join(vm, "runtime.sock"))
+			}
+			lost.Gate = gates[i]
 			port = lost
 		}
 		var adapter runtime.Gate = labPort{port}
 		if id == "b" {
-			adapter = exportPort{labPort{port}, token}
+			if vm != "" {
+				adapter = vmPort{labPort{port}, gates[i].(*runtimeport.Client)}
+			} else {
+				adapter = exportPort{labPort{port}, token}
+			}
 		}
 		srv := runtimeport.NewServer(adapter, func(*net.UnixConn) bool { return true })
 		go srv.Serve(l)
@@ -324,12 +340,28 @@ func TestDistributedReplay(t *testing.T) {
 		check(registry.ApplyMembership(t.Context(), event))
 	}
 	direct := ownerclient.Client{Cluster: "lab", Owner: "b", Address: nodes[0].HTTPS, ServerName: "localhost", Registry: registry, Roots: pool, Identity: op}
+	generation := 0
 	export := func(want error) {
 		t.Helper()
 		data, err := direct.Export(t.Context(), "p", "export", g.Grant, user)
-		if !errors.Is(err, want) || want != nil && len(data) != 0 || want == nil && !bytes.Equal(data, token) {
+		if !errors.Is(err, want) || want != nil && len(data) != 0 || want == nil && vm == "" && !bytes.Equal(data, token) {
 			t.Fatalf("export error %v, want %v, size %d", err, want, len(data))
 		}
+		if vm != "" && want == nil {
+			generation++
+			base := filepath.Join(vm, "exchange", fmt.Sprint(generation))
+			check(os.WriteFile(base+".tmp", data, 0600))
+			check(os.Rename(base+".tmp", base))
+			for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+				if _, err := os.Stat(base + ".ok"); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("guest traffic timeout")
+				}
+			}
+		}
+
 	}
 	export(ownerclient.ErrWrongOwner)
 	direct.Address = nodes[1].HTTPS
@@ -428,7 +460,7 @@ func TestDistributedReplay(t *testing.T) {
 // Hold the first successful Ensure after commit. The test kills only the
 // owner process, leaving the independent runtime intact and no response sent.
 type heldReply struct {
-	*fakegate.Gate
+	runtime.Gate
 	committed        chan struct{}
 	rotated, release chan struct{}
 	calls            atomic.Int32
@@ -470,4 +502,14 @@ func (p exportPort) Export(ctx context.Context, want profiles.Profile) ([]byte, 
 		return nil, errors.New("unavailable")
 	}
 	return p.token, nil
+}
+
+// vmPort delays Ensure acknowledgements but forwards exports to the actual adapter.
+type vmPort struct {
+	labPort
+	client *runtimeport.Client
+}
+
+func (v vmPort) Export(ctx context.Context, p profiles.Profile) ([]byte, error) {
+	return v.client.Export(ctx, p)
 }
