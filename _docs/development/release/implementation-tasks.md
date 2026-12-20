@@ -45,7 +45,7 @@
 
 | ID | Задача и проверяемый результат | Владелец · вход |
 |---|---|---|
-| E05-S01-T01 | Зафиксировать Data Plane ADR: служебные credentials пары Entry→Exit, типы и приоритеты split rules, сопоставление профиля, DNS/UDP, пороги здоровья, cooldown, sticky failover и ручное переключение. Подготовить стенд с Entry и двумя Exit | Node + Runtime · OQ-05/07/12 |
+| E05-S01-T01 | Зафиксировать Data Plane ADR: служебные credentials пары Entry→Exit, типы и приоритеты split rules, сопоставление профиля, DNS/UDP, пороги здоровья, cooldown, sticky failover и ручное переключение. Подготовить стенд с Entry и двумя Exit | Node + Runtime · [ADR-036 и OQ-12 A1 утверждены 20.12.2026](../data-plane-adr.md); стенд и POC-001/004/005 требуются отдельно |
 | E05-S02-T01 | Добавить управление версиями каскада в Node и ApplyCascade/ObserveCascade в runtime. Проверить версионирование, применение согласованного Exit и восстановление после сбоя | Node + Runtime · E05-S01-T01 |
 | E05-S02-T02 | Поднять AWG Entry→Exit со служебным профилем. Штатный клиент проходит подключение, фактический egress соответствует активному Exit | Runtime + QA · E04-S02, E05-S02-T01 |
 | E05-S03-T01 | Проверить отдельные Direct и Cascade классы для профиля, включая TCP/UDP/DNS и поведение при неподдерживаемой или невалидной политике. POC-001 | Runtime + QA · E05-S02 |
