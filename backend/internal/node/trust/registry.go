@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/x509"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ var (
 // SignedRegistry stores a single cluster's authority-signed grant history.
 // Event format and bootstrap policy are experimental pending the Security ADR.
 type SignedRegistry struct {
+	issuer  bool
 	db      *sql.DB
 	cluster string
 	root    ed25519.PublicKey
@@ -136,6 +138,21 @@ func openRegistry(path, cluster string, root ed25519.PublicKey, role registryMod
 				return err
 			}
 		}
+		if role == existingIssuer {
+			var unsafeUpgrade bool
+			if err := conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM grants)
+ AND NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='issuer_subjects' AND type='table')`).Scan(&unsafeUpgrade); err != nil {
+				return err
+			}
+			if unsafeUpgrade {
+				return errors.New("issuer has grants without subject reservations")
+			}
+		}
+		if role != nodeRegistry {
+			if _, err := conn.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS issuer_subjects(spki BLOB PRIMARY KEY NOT NULL)"); err != nil {
+				return err
+			}
+		}
 		if version > 4 {
 			return fmt.Errorf("unsupported trust database version %d", version)
 		}
@@ -197,7 +214,7 @@ func openRegistry(path, cluster string, root ed25519.PublicKey, role registryMod
 	if initErr != nil {
 		return fail(fmt.Errorf("initialize trust database: %w", initErr))
 	}
-	return &SignedRegistry{db: db, cluster: cluster, root: append(ed25519.PublicKey(nil), root...)}, nil
+	return &SignedRegistry{issuer: role != nodeRegistry, db: db, cluster: cluster, root: append(ed25519.PublicKey(nil), root...)}, nil
 }
 
 func (r *SignedRegistry) Close() error { return r.db.Close() }
@@ -214,6 +231,14 @@ func (r *SignedRegistry) ApplySigned(ctx context.Context, event string) error {
 	}
 	if parsed.Signatures[0].Protected.ExtraHeaders[jose.HeaderType] == "avari-node-event-v1" {
 		return r.ApplyMembership(ctx, event)
+	}
+	return r.ApplyGrantEvent(ctx, event)
+}
+
+// ApplyGrantEvent only accepts signed grant events, never membership changes.
+func (r *SignedRegistry) ApplyGrantEvent(ctx context.Context, event string) error {
+	if len(event) == 0 || len(event) > 65536 {
+		return ErrUnauthorized
 	}
 	payload, err := verifyJWS(event, "avari-grant-event-v1", r.root)
 	if err != nil {
@@ -256,6 +281,22 @@ func (r *SignedRegistry) ApplySigned(ctx context.Context, event string) error {
 		return err
 	}
 	if version == 1 {
+		if r.issuer {
+			spki, err := x509.MarshalPKIXPublicKey(claims.subject)
+			if err != nil {
+				return err
+			}
+			var reserved bool
+			if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM used_node_keys WHERE spki=?)", spki).Scan(&reserved); err != nil {
+				return err
+			}
+			if reserved {
+				return ErrUnauthorized
+			}
+			if _, err := conn.ExecContext(ctx, "INSERT OR IGNORE INTO issuer_subjects VALUES (?)", spki); err != nil {
+				return err
+			}
+		}
 		_, err = conn.ExecContext(ctx, "INSERT INTO grants (grant_id, grant_jws, revoked) VALUES (?, ?, 0)", grantID, grant)
 		if err != nil {
 			return fmt.Errorf("record grant: %w", err)
@@ -303,4 +344,13 @@ func (r *SignedRegistry) GrantActive(ctx context.Context, cluster, grantID, sign
 		return false, err
 	}
 	return !revoked && grant == signedGrant, nil
+}
+
+func (r *SignedRegistry) GrantRecord(ctx context.Context, id string) (string, string, bool, error) {
+	var grant, event string
+	var revoked bool
+	err := r.db.QueryRowContext(ctx, `SELECT g.grant_jws,e.event_jws,g.revoked
+ FROM grants g JOIN grant_events e ON g.grant_id=e.grant_id
+ WHERE g.grant_id=? ORDER BY e.version DESC LIMIT 1`, id).Scan(&grant, &event, &revoked)
+	return grant, event, revoked, err
 }

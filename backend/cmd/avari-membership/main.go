@@ -14,6 +14,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
@@ -54,8 +55,11 @@ func read(path, kind string) ([]byte, error) {
 
 func run(args []string, out io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected init, enroll, rotate, revoke, or export")
+		return errors.New("expected init, enroll, rotate, revoke, export, export-trust, issue-grant, show-grant, revoke-grant, record-grant or checkpoint")
 	}
+	return runAt(args, out, time.Now())
+}
+func runAt(args []string, out io.Writer, now time.Time) error {
 	action := args[0]
 	f := flag.NewFlagSet("avari-membership "+action, flag.ContinueOnError)
 	cluster := f.String("cluster", "", "cluster ID")
@@ -65,6 +69,15 @@ func run(args []string, out io.Writer) error {
 	root := f.String("authority", "", "Ed25519 PKCS#8 private PEM")
 	cert := f.String("cert", "", "node TLS leaf PEM")
 	result := f.String("result", "", "owner Ed25519 public key PEM")
+	challenge := f.String("challenge", "", "node challenge")
+	ttl := f.Duration("ttl", 0, "checkpoint or grant validity")
+	event := f.String("event", "", "signed grant event file")
+	var grant grantOptions
+	f.StringVar(&grant.id, "grant", "", "grant ID")
+	f.StringVar(&grant.role, "role", "", "authority-assigned role")
+	f.StringVar(&grant.profile, "profile", "", "profile ID")
+	f.StringVar(&grant.scope, "scope", "", "create, critical:create, revoke, block, unblock, critical:rotate or critical:export")
+	f.StringVar(&grant.subject, "subject", "", "subject Ed25519 public key PEM")
 	if err := f.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -76,7 +89,7 @@ func run(args []string, out io.Writer) error {
 		if *node == "" || *version == 0 {
 			return errors.New("expected node and version")
 		}
-	case "init", "export":
+	case "init", "export", "export-trust", "issue-grant", "show-grant", "revoke-grant", "record-grant", "checkpoint":
 	default:
 		return errors.New("unknown action")
 	}
@@ -102,12 +115,46 @@ func run(args []string, out io.Writer) error {
 		return err
 	}
 	defer reg.Close()
-	if action == "export" {
+	switch action {
+	case "issue-grant", "show-grant", "revoke-grant":
+		return grant.run(ctx, reg, key, action, *cluster, *node, *ttl, now, out)
+	case "export-trust":
+		history, err := reg.TrustHistory(ctx)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(history)
+	case "export":
 		history, err := reg.MembershipHistory(ctx)
 		if err != nil {
 			return err
 		}
 		return json.NewEncoder(out).Encode(history)
+	case "record-grant":
+		file, err := os.Open(*event)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		raw, err := io.ReadAll(io.LimitReader(file, 65538))
+		if err != nil {
+			return err
+		}
+		if len(raw) > 65537 {
+			return trust.ErrUnauthorized
+		}
+		return reg.ApplyGrantEvent(ctx, strings.TrimSpace(string(raw)))
+	case "checkpoint":
+		data, err := reg.CheckpointPayload(ctx, *node, *challenge, now, *ttl)
+		if err != nil {
+			return err
+		}
+		token, err := sign(key, trust.CheckpointType, data)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(out, token)
+		return err
 	}
 	var spki []byte
 	var signing ed25519.PublicKey
