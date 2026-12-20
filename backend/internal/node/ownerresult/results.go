@@ -64,7 +64,7 @@ func (p *Publisher) Get(ctx context.Context, operationID string) (string, error)
 	revoked := false
 	if result.Decision.Status == profiles.DecisionAccepted && result.Decision.Profile != nil {
 		profile := result.Decision.Profile
-		if profile.OwnerID != p.owner || profile.ID == "" || profile.Protocol == "" || profile.Version == 0 {
+		if profile.OwnerID != p.owner || profile.ID == "" || profile.Protocol == "" || profile.Version == 0 || !profile.ValidRotation() {
 			return "", ErrInvalidResult
 		}
 		profileID, protocol, version, revoked = profile.ID, profile.Protocol, profile.Version, profile.Revoked
@@ -85,6 +85,9 @@ func (p *Publisher) Get(ctx context.Context, operationID string) (string, error)
 		fields = append(fields, result.Decision.RejectionDigest)
 	} else if result.Decision.RejectionDigest != "" {
 		return "", ErrInvalidResult
+	}
+	if profile := result.Decision.Profile; profile != nil && profile.RotatedAt != 0 {
+		fields = append(fields, profile.RotatedAt)
 	}
 	payload, err := json.Marshal(fields)
 	if err != nil {
@@ -162,12 +165,9 @@ func (v *Verifier) Verify(ctx context.Context, owner, operationID, token string)
 		}
 		return profiles.OwnerResult{Decision: profiles.Decision{Status: profiles.DecisionRejected, RejectionDigest: digest}}, nil
 	}
-	if len(fields) != 9 {
-		return profiles.OwnerResult{}, ErrInvalidResult
-	}
 	switch state {
 	case "Conflict":
-		if profileID != "" || protocol != "" || version != 0 || revoked {
+		if len(fields) != 9 || profileID != "" || protocol != "" || version != 0 || revoked {
 			return profiles.OwnerResult{}, ErrInvalidResult
 		}
 		return profiles.OwnerResult{Decision: profiles.Decision{Status: profiles.DecisionConflict}}, nil
@@ -175,7 +175,11 @@ func (v *Verifier) Verify(ctx context.Context, owner, operationID, token string)
 		if profileID == "" || protocol == "" || version == 0 {
 			return profiles.OwnerResult{}, ErrInvalidResult
 		}
-		return profiles.OwnerResult{Decision: profiles.Decision{Status: profiles.DecisionAccepted, Profile: &profiles.Profile{ID: profileID, OwnerID: owner, Protocol: protocol, Version: version, Revoked: revoked}}, Applied: state == "Applied"}, nil
+		profile := profiles.Profile{ID: profileID, OwnerID: owner, Protocol: protocol, Version: version, Revoked: revoked}
+		if len(fields) == 10 && (json.Unmarshal(fields[9], &profile.RotatedAt) != nil || profile.RotatedAt == 0 || !profile.ValidRotation()) {
+			return profiles.OwnerResult{}, ErrInvalidResult
+		}
+		return profiles.OwnerResult{Decision: profiles.Decision{Status: profiles.DecisionAccepted, Profile: &profile}, Applied: state == "Applied"}, nil
 	default:
 		return profiles.OwnerResult{}, ErrInvalidResult
 	}

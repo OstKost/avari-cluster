@@ -149,3 +149,33 @@ func TestRejectsWrongSignatureOrContext(t *testing.T) {
 		t.Fatal("wrong operation accepted")
 	}
 }
+
+func TestSignedRotation(t *testing.T) {
+	ctx := context.Background()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 3, Revoked: true, RotatedAt: 2}
+	f := &rejectionFixture{decision: profiles.Decision{Status: profiles.DecisionAccepted, Profile: &profile}}
+	p, err := ownerresult.NewPublisher("c", "b", priv, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := ownerresult.NewVerifier("c", &ownerKeys{id: "b", key: pub, active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := p.Get(ctx, "op")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := v.Verify(ctx, "b", "op", token)
+	if err != nil || got.Decision.Profile == nil || *got.Decision.Profile != profile {
+		t.Fatalf("rotation lost: %+v %v", got, err)
+	}
+	profile.RotatedAt = 3
+	if _, err = p.Get(ctx, "op"); !errors.Is(err, ownerresult.ErrInvalidResult) {
+		t.Fatalf("invalid rotation: %v", err)
+	}
+}
