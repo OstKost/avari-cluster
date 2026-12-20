@@ -34,6 +34,10 @@ jobs:
           baseline=$(mktemp -d)
           git archive "$BASE_SHA" api | tar -x -C "$baseline"
           sh scripts/check-compatibility.sh "$baseline/api"
+      - name: Test disposable VM harness without booting a guest
+        run: |
+          bash -n scripts/lab/probe.sh
+          python3 -B scripts/lab/test_lab.py
       - name: Check Node imports
         run: sh scripts/check-boundaries.sh
       - name: Test, including OpenAPI contract

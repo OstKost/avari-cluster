@@ -1,0 +1,93 @@
+"""E01-S04-T04.a — disposable Debian 13 ARM64 capability probe on macOS."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+
+CHECKS = ("linux debian13 systemd capabilities netns tun nftables wireguard "
+          "amneziawg wg_tools awg_tools").split()
+
+
+def copy_image(image, destination, expected):
+    if not image.is_file():
+        raise ValueError("expected a local regular qcow2 file")
+    digest = hashlib.sha512()
+    with image.open("rb") as src, destination.open("xb") as dst:
+        while chunk := src.read(1024 * 1024):
+            digest.update(chunk)
+            dst.write(chunk)
+    if digest.hexdigest() != expected.lower():
+        raise ValueError("SHA-512 mismatch")
+    with destination.open("rb") as disk:
+        header = disk.read(104)
+    version = int.from_bytes(header[4:8], "big")
+    if len(header) < 104 or header[:4] != b"QFI\xfb" or version not in (2, 3):
+        raise ValueError("expected qcow2 v2 or v3")
+    if any(header[8:20]) or (version == 3 and header[79] & 4):
+        raise ValueError("backing files and external data files are forbidden")
+
+
+def report(serial):
+    records = re.findall(rb"^AVARI_LAB (\w+) (OK|UNAVAILABLE)\r*$", serial, re.M)
+    rows = [(k.decode(), v.decode()) for k, v in records]
+    if ([key for key, _ in rows] != CHECKS or
+            not re.search(rb"^AVARI_LAB END\r*$", serial, re.M)):
+        raise ValueError("incomplete or unexpected serial probe output")
+    for key, value in rows:
+        print(key, value)
+    return 0 if all(value == "OK" for _, value in rows) else 2
+
+
+def run(args, work):
+    copy_image(args.image, work / "disk.qcow2", args.sha512)
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
+        raise ValueError("requires Apple Silicon macOS with HVF")
+    qemu = Path("/opt/homebrew/bin/qemu-system-aarch64")
+    firmware = Path("/opt/homebrew/share/qemu")
+    shutil.copyfile(firmware / "edk2-aarch64-vars.fd", work / "vars.fd")
+    seed = work / "seed"
+    seed.mkdir()
+    (seed / "meta-data").write_text("instance-id: avari-" + os.urandom(16).hex() +
+                                    "\nlocal-hostname: avari-probe\n")
+    shutil.copyfile(Path(__file__).with_name("probe.sh"), seed / "user-data")
+    subprocess.run(["hdiutil", "makehybrid", "-quiet", "-iso", "-joliet",
+                    "-default-volume-name", "cidata", "-o", "seed.iso", "seed"],
+                   cwd=work, check=True, timeout=30)
+    subprocess.run([
+        qemu, "-machine", "virt", "-accel", "hvf", "-cpu", "host", "-smp", "2",
+        "-m", "2048", "-display", "none", "-monitor", "none", "-nic", "none",
+        "-serial", "file:serial.log", "-no-reboot",
+        "-drive", f"if=pflash,format=raw,readonly=on,file={firmware}/edk2-aarch64-code.fd",
+        "-drive", "if=pflash,format=raw,file=vars.fd",
+        "-drive", "if=virtio,format=qcow2,file=disk.qcow2",
+        "-drive", "if=virtio,format=raw,readonly=on,file=seed.iso",
+    ], cwd=work, check=True, timeout=args.timeout)
+    return report((work / "serial.log").read_bytes())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image", type=Path)
+    parser.add_argument("--sha512", required=True)
+    parser.add_argument("--timeout", type=int, default=240)
+    args = parser.parse_args()
+    if not re.fullmatch("[a-fA-F0-9]{128}", args.sha512) or args.timeout <= 0:
+        parser.error("require 128 hex digits for SHA-512 and positive timeout")
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    try:
+        with tempfile.TemporaryDirectory(prefix="avari-lab-") as tmp:
+            return run(args, Path(tmp))
+    except (OSError, ValueError, subprocess.SubprocessError) as err:
+        print(f"lab: {err}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
