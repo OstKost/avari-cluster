@@ -34,8 +34,8 @@
   --color-action-secondary-soft: rgba(95, 208, 196, 0.14);
 
   --color-fx-hover: #5FD0C4;
-  --color-fx-loading: #D6A44A;
-  --color-fx-attention: #FF7A86;
+  --color-fx-loading: #5FD0C4;
+  --color-fx-attention: #D6A44A;
   --color-on-fx: #0A0C12;
   --color-chart-profile: #5B6BA8;
 
@@ -65,9 +65,9 @@
   --color-overlay-backdrop: rgba(4, 2, 9, 0.72);
   --color-glass-bg: rgba(19, 13, 30, 0.78);
   --color-glass-border: rgba(246, 240, 228, 0.10);
-  --color-ambient-a: rgba(139, 108, 255, 0.22);
-  --color-ambient-b: rgba(214, 164, 74, 0.16);
-  --color-ambient-c: rgba(95, 208, 196, 0.12);
+  --color-ambient-a: rgba(95, 208, 196, 0.16);
+  --color-ambient-b: rgba(214, 164, 74, 0.12);
+  --color-ambient-c: rgba(2, 54, 97, 0.28);
 
   --shadow-sm: 0 1px 2px rgba(2, 1, 6, 0.40);
   --shadow-md: 0 12px 32px -16px rgba(2, 1, 6, 0.60);

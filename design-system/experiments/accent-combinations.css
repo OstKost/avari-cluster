@@ -1,9 +1,39 @@
-/* Accent combinations for Avari Cluster.
-   Primary action is always fleet navy #023661. The selected accent only changes
-   hover/focus effect, loading/progress effect, attention badge and ambient glow.
-   Fleet is the default and is defined in dark.css / light.css / fantasy.css. */
+/* Archived accent alternatives — NOT imported by tokens.css.
+   Tide is the fixed production accent and lives in themes/dark.css, light.css, fantasy.css.
+   Primary action is always #023661 in every combination.
+   To preview one of these later, add a data-accent rule set manually or import this file
+   and set data-accent="fleet" | "ember" | "amber" on <html>. */
 
-/* Ember: warm hover response, amber loading, cyan attention */
+/* Fleet: cyan hover, amber loading, ember attention */
+[data-accent="fleet"] {
+  --color-fx-hover: #0DC6FF;
+  --color-fx-loading: #FF9300;
+  --color-fx-attention: #FC5315;
+  --color-on-fx: #0A0C12;
+  --color-ambient-a: rgba(2, 54, 97, 0.62);
+  --color-ambient-b: rgba(13, 198, 255, 0.14);
+  --color-ambient-c: rgba(6, 27, 51, 0.70);
+}
+[data-theme="light"][data-accent="fleet"] {
+  --color-fx-hover: #0A8FB8;
+  --color-fx-loading: #C56C00;
+  --color-fx-attention: #C0451D;
+  --color-on-fx: #FFFFFF;
+  --color-ambient-a: rgba(2, 54, 97, 0.10);
+  --color-ambient-b: rgba(13, 198, 255, 0.10);
+  --color-ambient-c: rgba(2, 54, 97, 0.06);
+}
+[data-theme="fantasy"][data-accent="fleet"] {
+  --color-fx-hover: #5FD0C4;
+  --color-fx-loading: #D6A44A;
+  --color-fx-attention: #FF7A86;
+  --color-on-fx: #0A0C12;
+  --color-ambient-a: rgba(139, 108, 255, 0.22);
+  --color-ambient-b: rgba(214, 164, 74, 0.16);
+  --color-ambient-c: rgba(95, 208, 196, 0.12);
+}
+
+/* Ember: ember hover, amber loading, cyan attention */
 [data-accent="ember"] {
   --color-fx-hover: #FC5315;
   --color-fx-loading: #FF9300;
@@ -58,34 +88,5 @@
   --color-on-fx: #0A0C12;
   --color-ambient-a: rgba(214, 164, 74, 0.16);
   --color-ambient-b: rgba(125, 220, 240, 0.10);
-  --color-ambient-c: rgba(2, 54, 97, 0.28);
-}
-
-/* Tide (own proposal): no ember in the working interface — calm cyan and amber only */
-[data-accent="tide"] {
-  --color-fx-hover: #0DC6FF;
-  --color-fx-loading: #0DC6FF;
-  --color-fx-attention: #FF9300;
-  --color-on-fx: #0A0C12;
-  --color-ambient-a: rgba(2, 54, 97, 0.62);
-  --color-ambient-b: rgba(13, 198, 255, 0.18);
-  --color-ambient-c: rgba(6, 27, 51, 0.70);
-}
-[data-theme="light"][data-accent="tide"] {
-  --color-fx-hover: #066B8A;
-  --color-fx-loading: #066B8A;
-  --color-fx-attention: #8A5600;
-  --color-on-fx: #FFFFFF;
-  --color-ambient-a: rgba(2, 54, 97, 0.10);
-  --color-ambient-b: rgba(13, 198, 255, 0.10);
-  --color-ambient-c: rgba(2, 54, 97, 0.06);
-}
-[data-theme="fantasy"][data-accent="tide"] {
-  --color-fx-hover: #5FD0C4;
-  --color-fx-loading: #5FD0C4;
-  --color-fx-attention: #D6A44A;
-  --color-on-fx: #0A0C12;
-  --color-ambient-a: rgba(95, 208, 196, 0.16);
-  --color-ambient-b: rgba(214, 164, 74, 0.12);
   --color-ambient-c: rgba(2, 54, 97, 0.28);
 }

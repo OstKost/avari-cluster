@@ -91,8 +91,8 @@
         },
         "fx": {
           "hover": "#0DC6FF",
-          "loading": "#FF9300",
-          "attention": "#FC5315",
+          "loading": "#0DC6FF",
+          "attention": "#FF9300",
           "onFx": "#0A0C12"
         },
         "chart": {
@@ -184,9 +184,9 @@
           "c": "rgba(2, 54, 97, 0.06)"
         },
         "fx": {
-          "hover": "#0A8FB8",
-          "loading": "#C56C00",
-          "attention": "#C0451D",
+          "hover": "#066B8A",
+          "loading": "#066B8A",
+          "attention": "#8A5600",
           "onFx": "#FFFFFF"
         },
         "chart": {
@@ -273,14 +273,14 @@
           "glassBorder": "rgba(246, 240, 228, 0.10)"
         },
         "ambient": {
-          "a": "rgba(139, 108, 255, 0.22)",
-          "b": "rgba(214, 164, 74, 0.16)",
-          "c": "rgba(95, 208, 196, 0.12)"
+          "a": "rgba(95, 208, 196, 0.16)",
+          "b": "rgba(214, 164, 74, 0.12)",
+          "c": "rgba(2, 54, 97, 0.28)"
         },
         "fx": {
           "hover": "#5FD0C4",
-          "loading": "#D6A44A",
-          "attention": "#FF7A86",
+          "loading": "#5FD0C4",
+          "attention": "#D6A44A",
           "onFx": "#0A0C12"
         },
         "chart": {
@@ -295,32 +295,10 @@
       }
     }
   },
-  "accents": {
-    "status": "experimental — выбрать одну комбинацию",
+  "accent": {
+    "fixed": "tide",
     "primary": "#023661",
-    "fleet": {
-      "description": "Рекомендуемый баланс: ховер — циан, лоадинг — янтарь, внимание — алый.",
-      "hover": "#0DC6FF",
-      "loading": "#FF9300",
-      "attention": "#FC5315"
-    },
-    "ember": {
-      "description": "Тёплый отклик: ховер — алый, лоадинг — янтарь, внимание — циан.",
-      "hover": "#FC5315",
-      "loading": "#FF9300",
-      "attention": "#0DC6FF"
-    },
-    "amber": {
-      "description": "Тёплый сигнал: ховер — янтарь, лоадинг — циан, внимание — алый.",
-      "hover": "#FF9300",
-      "loading": "#0DC6FF",
-      "attention": "#FC5315"
-    },
-    "tide": {
-      "description": "Своё предложение: без алого в рабочем интерфейсе, циан + янтарь.",
-      "hover": "#0DC6FF",
-      "loading": "#0DC6FF",
-      "attention": "#FF9300"
-    }
+    "experiments": "../experiments/accent-combinations.css",
+    "status": "Tide зафиксирован как основной; остальные комбинации сохранены отдельно и не подключены"
   }
 }

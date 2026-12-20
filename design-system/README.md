@@ -8,7 +8,7 @@
 - **Продуктовый бриф и интервью:** [product-brief.md](product-brief.md)
 - **Формула оплаты:** [billing-model.md](billing-model.md)
 - **Визуальная проверка:** [style-tile.html](style-tile.html) — откройте в браузере, переключайте темы и ширины 1024 / 768 / 375 px.
-- **UI Kit личного кабинета:** [ui-kit.html](ui-kit.html) — компоненты, состояния, переключатель акцентных комбинаций Fleet / Ember / Amber / Tide.
+- **UI Kit личного кабинета:** [ui-kit.html](ui-kit.html) — компоненты, состояния и примеры с зафиксированной палитрой Tide.
 - **Собранный личный кабинет:** [personal-cabinet.html](personal-cabinet.html) — адаптивный экран с фильтрами, шторками, биллингом и базовым мониторингом.
 - **Критерии приёмки:** [acceptance.md](acceptance.md)
 
