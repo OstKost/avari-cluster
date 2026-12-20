@@ -1,0 +1,1349 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Мониторинг — Админка Avari Cluster</title>
+  <link rel="stylesheet" href="components/admin.css">
+  <script defer src="components/ui-kit.js"></script>
+  <script defer src="components/admin.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="av-sr-only" aria-hidden="true" focusable="false">
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13 6.5 5h11L20 13v6H4z"/><path d="M4 13h5l2 3h2l2-3h5"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 5 2 7H4c0-2 2-2 2-7ZM10 20a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 7.5 7 10 4-2.5 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3 20h18zM12 9v5M12 17h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><path d="M5 4h14v6H5zM5 14h14v6H5zM8 7h.01M8 17h.01M16 7h.01M16 17h.01"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5" cy="18" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="m6.8 16.2 3.8-8.2M13.4 8l3.8 8.2"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="14" cy="10" r="4"/><path d="M10.5 13.5 4 20v2h3v-2h2v-2h2l1-1"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12v4M4 7v10a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1-2-2Z"/><path d="M15.5 13.5h2.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><path d="M4 7h16v4H4zM6 11v9h12v-9M9 15h6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-card" viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 10h18"/></symbol>
+  </svg>
+
+  <div class="ad-shell" data-admin-shell>
+    <div class="ad-sidebar-backdrop" id="sidebar-backdrop" data-sidebar-backdrop aria-hidden="true"></div>
+
+    <aside class="ad-sidebar" id="admin-sidebar" aria-label="Админка Avari Cluster">
+      <a class="av-brand ad-sidebar__brand" href="#monitoring" aria-label="Avari, админка">
+        <span class="av-brand__mark" aria-hidden="true">A</span>
+        <span>AVARI<small>Админка</small></span>
+      </a>
+
+      <div class="ad-sidebar__group">
+        <p class="ad-nav-group__label">Разделы</p>
+        <nav class="av-nav ad-nav" aria-label="Разделы админки">
+          <a class="av-nav__item" href="#monitoring" data-admin-nav aria-current="page" aria-label="Мониторинг" title="Мониторинг">
+            <span class="av-nav-icon" data-nav-icon="monitor" aria-hidden="true"></span><span class="ad-nav__label">Мониторинг</span>
+          </a>
+          <a class="av-nav__item" href="#requests" data-admin-nav aria-label="Заявки" title="Заявки">
+            <span class="av-nav-icon" data-nav-icon="inbox" aria-hidden="true"></span><span class="ad-nav__label">Заявки</span><span class="av-nav__badge" data-requests-count>3</span>
+          </a>
+          <a class="av-nav__item" href="#users" data-admin-nav aria-label="Пользователи" title="Пользователи">
+            <span class="av-nav-icon" data-nav-icon="users" aria-hidden="true"></span><span class="ad-nav__label">Пользователи</span>
+          </a>
+          <a class="av-nav__item" href="#roles" data-admin-nav aria-label="Роли" title="Роли">
+            <span class="av-nav-icon" data-nav-icon="roles" aria-hidden="true"></span><span class="ad-nav__label">Роли</span>
+          </a>
+          <a class="av-nav__item" href="#keys" data-admin-nav aria-label="Ключи и профили" title="Ключи и профили">
+            <span class="av-nav-icon" data-nav-icon="key" aria-hidden="true"></span><span class="ad-nav__label">Ключи и профили</span>
+          </a>
+          <a class="av-nav__item" href="#nodes" data-admin-nav aria-label="Узлы" title="Узлы">
+            <span class="av-nav-icon" data-nav-icon="nodes" aria-hidden="true"></span><span class="ad-nav__label">Узлы</span>
+          </a>
+          <a class="av-nav__item" href="#cascades" data-admin-nav aria-label="Каскады" title="Каскады">
+            <span class="av-nav-icon" data-nav-icon="route" aria-hidden="true"></span><span class="ad-nav__label">Каскады</span>
+          </a>
+          <a class="av-nav__item" href="#billing" data-admin-nav aria-label="Биллинг" title="Биллинг">
+            <span class="av-nav-icon" data-nav-icon="wallet" aria-hidden="true"></span><span class="ad-nav__label">Биллинг</span>
+          </a>
+          <a class="av-nav__item" href="#settings" data-admin-nav aria-label="Настройки" title="Настройки">
+            <span class="av-nav-icon" data-nav-icon="sliders" aria-hidden="true"></span><span class="ad-nav__label">Настройки</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="ad-sidebar__spacer"></div>
+
+      <div class="ad-sidebar__footer">
+        <div class="av-theme-switch" role="group" aria-label="Тема оформления">
+          <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
+          <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+          <button type="button" data-set-theme="fantasy" aria-pressed="false">Fantasy</button>
+        </div>
+        <p class="ad-sidebar__meta">Avari Admin · v1.0</p>
+      </div>
+    </aside>
+
+    <div class="ad-main">
+      <header class="ad-topbar">
+        <div class="ad-topbar__inner">
+          <button class="av-btn av-btn--icon ad-menu-btn" type="button" data-admin-menu aria-label="Открыть меню" aria-controls="admin-sidebar" aria-expanded="false">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-menu"></use></svg>
+          </button>
+
+          <div class="ad-topbar__title">Админка <span class="av-muted">/</span> <strong data-admin-title>Мониторинг</strong></div>
+          <div class="ad-topbar__spacer"></div>
+
+          <div class="ad-topbar__actions">
+            <span class="ad-api" title="Выбранный API-узел и статус связи">
+              <span class="ad-api__dot" aria-hidden="true"></span>
+              <select class="ad-api__select" data-api-select aria-label="Выбранный API-узел">
+                <option value="a">API · Узел A</option>
+                <option value="b">API · Узел B (резерв)</option>
+              </select>
+              <span class="ad-api__short" aria-hidden="true" data-api-short>A</span>
+              <span class="ad-api__status" data-api-status>Связь стабильна</span>
+            </span>
+
+            <form class="ad-search" role="search" data-search-form>
+              <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-search"></use></svg>
+              <label class="av-sr-only" for="admin-search">Поиск по кластеру</label>
+              <input class="av-input" id="admin-search" type="search" placeholder="Поиск по кластеру" data-search-input autocomplete="off">
+              <button class="ad-search__clear" type="button" aria-label="Очистить поиск" data-search-clear hidden>
+                <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-close"></use></svg>
+              </button>
+            </form>
+
+            <button class="av-btn av-btn--icon ad-mobile-search" type="button" aria-label="Поиск по кластеру" data-sheet-open="search-sheet" data-search-open>
+              <svg class="av-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+            </button>
+
+            <a class="av-btn av-btn--icon ad-icon-btn" href="#requests" aria-label="Новые заявки" title="Новые заявки">
+              <svg class="av-icon" aria-hidden="true"><use href="#i-inbox"></use></svg>
+              <span class="ad-count" data-requests-count>3</span>
+            </a>
+
+            <button class="av-btn av-btn--icon ad-icon-btn" type="button" aria-label="Уведомления" title="Уведомления" data-sheet-open="notifications-sheet">
+              <svg class="av-icon" aria-hidden="true"><use href="#i-bell"></use></svg>
+              <span class="ad-count" data-unread-count>2</span>
+            </button>
+
+            <button class="ad-admin" type="button" data-sheet-open="profile-sheet" aria-label="Профиль администратора">
+              <span class="av-avatar av-avatar--sm" aria-hidden="true">А</span>
+              <span class="ad-admin__name">Админ</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="ad-content">
+        <div class="ad-content__inner">
+
+          <section class="ad-panel" id="monitoring" data-admin-panel data-title="Мониторинг" aria-labelledby="monitoring-title">
+            <div class="ad-page-head">
+              <div>
+                <p class="av-eyebrow">Админка / Мониторинг</p>
+                <h1 id="monitoring-title">Мониторинг кластера</h1>
+                <p>Сначала аварии и проблемы, затем потенциальные блокировки и рабочие объекты. Проверки выполняются с выбранного API-узла.</p>
+              </div>
+              <div class="ad-page-head__actions">
+                <span class="ad-sync" title="Последняя синхронизация"><span class="ad-sync__dot" aria-hidden="true"></span><span>Данные свежие · <span data-sync-time>14:32:08</span></span></span>
+                <button class="av-btn av-btn--secondary" type="button" data-refresh-monitoring>
+                  <span class="av-btn__spinner" data-btn-spinner hidden aria-hidden="true"></span>
+                  <span data-btn-label data-loading="Обновляем…">Обновить</span>
+                </button>
+                <button class="av-btn av-btn--primary" type="button" data-check-all>
+                  <span class="av-btn__spinner" data-btn-spinner hidden aria-hidden="true"></span>
+                  <span data-btn-label data-loading="Проверяем…">Проверить все</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="av-notice av-notice--success ad-result-notice" data-result-notice role="status" tabindex="-1" hidden>
+              <svg class="av-icon" aria-hidden="true"><use href="#i-check"></use></svg>
+              <div><strong data-result-title></strong><span data-result-text></span></div>
+            </div>
+
+            <details class="av-zone av-zone--critical" open>
+              <summary>
+                <span class="av-zone__title"><span class="av-badge av-badge--danger"><span class="av-badge__dot" aria-hidden="true"></span>1</span>Проблемы и аварии</span>
+                <span class="av-zone__head-right"><span class="av-zone__meta">Требуют действия</span><span class="av-zone__chevron" aria-hidden="true"></span></span>
+              </summary>
+              <div class="av-zone__body">
+                <article class="ad-issue" data-issue-key="exit-b" data-issue-name="Каскад Entry A → Exit B" data-issue-profiles="14">
+                  <div class="ad-issue__head">
+                    <div class="ad-issue__identity">
+                      <span class="ad-issue__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-alert"></use></svg></span>
+                      <div>
+                        <h2 class="ad-issue__title">Exit B · Финляндия недоступен</h2>
+                        <p class="ad-issue__consequence">Каскад Entry A → Exit B не отвечает: 14 профилей не могут подключиться. Узел доступен только с Exit A — вероятна блокировка маршрута или сбой узла.</p>
+                      </div>
+                    </div>
+                    <span class="av-badge av-badge--danger" data-issue-badge><span class="av-badge__dot" aria-hidden="true"></span>Недоступен</span>
+                  </div>
+
+                  <dl class="ad-issue__meta">
+                    <div><dt>Источник проверки</dt><dd>API · Узел A</dd></div>
+                    <div><dt>Время проверки</dt><dd><time datetime="2026-12-20T14:32:08">14:32:08</time> · последний успех 14:27:41</dd></div>
+                    <div><dt>Затронутые сервисы</dt><dd>Каскад Entry A → Exit B · 14 профилей</dd></div>
+                  </dl>
+
+                  <div class="av-notice av-notice--warning ad-issue__confirmed" data-issue-confirmed hidden>
+                    <svg class="av-icon" aria-hidden="true"><use href="#i-check"></use></svg>
+                    <div><strong>Переключение выполнено</strong><span data-issue-confirmed-text></span></div>
+                  </div>
+
+                  <div class="ad-issue__actions">
+                    <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="check-sheet" data-check-open data-check-key="exit-b">Детальная проверка</button>
+                    <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="switch-exit-sheet" data-switch-exit data-switch-key="exit-b" data-switch-target="Entry A → Exit B" data-switch-profiles="14" data-switch-new-exit="Exit A">
+                      <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-route"></use></svg><span data-switch-label>Переключить Exit</span>
+                    </button>
+                    <span class="ad-issue__note">Рекомендация: переключить Exit каскада на Exit A, затем повторить проверку.</span>
+                  </div>
+                </article>
+              </div>
+            </details>
+
+            <details class="av-zone av-zone--warning" open>
+              <summary>
+                <span class="av-zone__title"><span class="av-badge av-badge--warning"><span class="av-badge__dot" aria-hidden="true"></span>1</span>Потенциальные проблемы и блокировки</span>
+                <span class="av-zone__head-right"><span class="av-zone__meta">Наблюдать</span><span class="av-zone__chevron" aria-hidden="true"></span></span>
+              </summary>
+              <div class="av-zone__body">
+                <article class="ad-issue" data-issue-key="exit-c" data-issue-name="Каскад Entry A → Exit C" data-issue-profiles="4">
+                  <div class="ad-issue__head">
+                    <div class="ad-issue__identity">
+                      <span class="ad-issue__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-clock"></use></svg></span>
+                      <div>
+                        <h2 class="ad-issue__title">Exit C · Германия — возможна фильтрация UDP</h2>
+                        <p class="ad-issue__consequence">Сервер отвечает по TCP, но 2 из 4 проверок не прошли: потеря пакетов 4,8% на UDP-проверках. Каскад Entry A → Exit C работает нестабильно — 4 профиля.</p>
+                      </div>
+                    </div>
+                    <span class="av-badge av-badge--warning" data-issue-badge><span class="av-badge__dot" aria-hidden="true"></span>Возможна блокировка</span>
+                  </div>
+
+                  <dl class="ad-issue__meta">
+                    <div><dt>Источник проверки</dt><dd>API · Узел A</dd></div>
+                    <div><dt>Время проверки</dt><dd><time datetime="2026-12-20T14:31:46">14:31:46</time> · данные свежие</dd></div>
+                    <div><dt>Затронутые сервисы</dt><dd>Каскад Entry A → Exit C · 4 профиля</dd></div>
+                  </dl>
+
+                  <div class="av-notice av-notice--warning ad-issue__confirmed" data-issue-confirmed hidden>
+                    <svg class="av-icon" aria-hidden="true"><use href="#i-check"></use></svg>
+                    <div><strong>Переключение выполнено</strong><span data-issue-confirmed-text></span></div>
+                  </div>
+
+                  <div class="ad-issue__actions">
+                    <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="check-sheet" data-check-open data-check-key="exit-c">Детальная проверка</button>
+                    <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-sheet-open="switch-exit-sheet" data-switch-exit data-switch-key="exit-c" data-switch-target="Entry A → Exit C" data-switch-profiles="4" data-switch-new-exit="Exit A">
+                      <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-route"></use></svg><span data-switch-label>Переключить Exit</span>
+                    </button>
+                    <span class="ad-issue__note">Наблюдать. При ухудшении переключите Exit на Exit A.</span>
+                  </div>
+                </article>
+              </div>
+            </details>
+
+            <details class="av-zone av-zone--healthy">
+              <summary>
+                <span class="av-zone__title"><span class="av-badge av-badge--success"><span class="av-badge__dot" aria-hidden="true"></span>4</span>Работоспособные каскады и серверы</span>
+                <span class="av-zone__head-right"><span class="av-zone__meta">Данные свежие</span><span class="av-zone__chevron" aria-hidden="true"></span></span>
+              </summary>
+              <div class="av-zone__body">
+                <div class="ad-health-list">
+                  <div class="ad-health-row">
+                    <div class="ad-health-row__main">
+                      <span class="lk-dot lk-dot--healthy" aria-hidden="true"></span>
+                      <div class="ad-health-row__text"><span class="ad-health-row__name">Exit A · Нидерланды</span><span class="ad-health-row__meta">Доступен · 31 мс · нагрузка 34% · проверено 14:31:58</span></div>
+                    </div>
+                    <div class="ad-health-row__side"><span class="av-badge av-badge--success"><span class="av-badge__dot" aria-hidden="true"></span>Работает</span></div>
+                  </div>
+                  <div class="ad-health-row">
+                    <div class="ad-health-row__main">
+                      <span class="lk-dot lk-dot--healthy" aria-hidden="true"></span>
+                      <div class="ad-health-row__text"><span class="ad-health-row__name">Entry A · Нидерланды</span><span class="ad-health-row__meta">Доступен · 18 мс · нагрузка 27% · проверено 14:32:04</span></div>
+                    </div>
+                    <div class="ad-health-row__side"><span class="av-badge av-badge--success"><span class="av-badge__dot" aria-hidden="true"></span>Работает</span></div>
+                  </div>
+                  <div class="ad-health-row">
+                    <div class="ad-health-row__main">
+                      <span class="lk-dot lk-dot--healthy" aria-hidden="true"></span>
+                      <div class="ad-health-row__text"><span class="ad-health-row__name">Private S · Швеция</span><span class="ad-health-row__meta">Эксклюзивный сервер · бесплатно · 0 ₮ в расчёте · нагрузка 12%</span></div>
+                    </div>
+                    <div class="ad-health-row__side"><span class="av-badge av-badge--neutral">Эксклюзив</span><span class="av-badge av-badge--success"><span class="av-badge__dot" aria-hidden="true"></span>Работает</span></div>
+                  </div>
+                  <div class="ad-health-row">
+                    <div class="ad-health-row__main">
+                      <span class="lk-dot lk-dot--healthy" aria-hidden="true"></span>
+                      <div class="ad-health-row__text"><span class="ad-health-row__name">Каскад Entry A → Exit A</span><span class="ad-health-row__meta">6 профилей · AmneziaWG · Direct · проверено 14:31:58</span></div>
+                    </div>
+                    <div class="ad-health-row__side"><span class="av-badge av-badge--success"><span class="av-badge__dot" aria-hidden="true"></span>Работает</span></div>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </section>
+
+          <section class="ad-panel" id="requests" data-admin-panel data-title="Заявки" aria-labelledby="requests-title" hidden>
+            <div class="ad-page-head">
+              <div>
+                <p class="av-eyebrow">Админка / Заявки</p>
+                <h1 id="requests-title">Заявки на доступ</h1>
+                <p>Новые заявки с @username и опциональным пригласившим. При одобрении роль выбирается вручную, по умолчанию — «Стандарт».</p>
+              </div>
+            </div>
+
+            <div class="av-notice av-notice--success ad-result-notice" data-result-notice role="status" tabindex="-1" hidden>
+              <svg class="av-icon" aria-hidden="true"><use href="#i-check"></use></svg>
+              <div><strong data-result-title></strong><span data-result-text></span></div>
+            </div>
+
+            <div class="av-notice" style="margin-bottom:20px;">
+              <svg class="av-icon" aria-hidden="true"><use href="#i-info"></use></svg>
+              <div><strong>После одобрения</strong>Пользователь получает роль и уведомление в Telegram, затем создаёт ключи самостоятельно в пределах лимита роли. Доступ к серверам определяется матрицей ролей.</div>
+            </div>
+
+            <div class="ad-section-head" style="margin-top:0;">
+              <div><h2>Новые заявки</h2><p>Счётчик новых заявок в шапке и меню обновляется после каждого решения.</p></div>
+            </div>
+
+            <div class="ad-card-grid" data-request-list>
+              <article class="ad-request" data-request data-request-username="marina" data-request-inviter="admin">
+                <div class="ad-request__head">
+                  <div class="ad-request__user">
+                    <span class="av-avatar av-avatar--sm" aria-hidden="true">М</span>
+                    <div><h2 class="ad-request__name">@marina</h2><p class="ad-request__meta">Заявка на доступ · 20 дек, 14:21</p></div>
+                  </div>
+                  <span class="av-badge av-badge--warning"><span class="av-badge__dot" aria-hidden="true"></span>Новая</span>
+                </div>
+                <dl class="ad-request__info">
+                  <div><dt>Пригласил:</dt><dd>@admin</dd></div>
+                  <div><dt>Источник:</dt><dd>Telegram-бот</dd></div>
+                </dl>
+                <div class="ad-request__actions">
+                  <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="approve-request-sheet" data-request-approve>Одобрить</button>
+                  <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="reject-request-sheet" data-request-reject>Отклонить</button>
+                </div>
+              </article>
+
+              <article class="ad-request" data-request data-request-username="ilya" data-request-inviter="alexey">
+                <div class="ad-request__head">
+                  <div class="ad-request__user">
+                    <span class="av-avatar av-avatar--sm" aria-hidden="true">И</span>
+                    <div><h2 class="ad-request__name">@ilya</h2><p class="ad-request__meta">Заявка на доступ · 20 дек, 13:58</p></div>
+                  </div>
+                  <span class="av-badge av-badge--warning"><span class="av-badge__dot" aria-hidden="true"></span>Новая</span>
+                </div>
+                <dl class="ad-request__info">
+                  <div><dt>Пригласил:</dt><dd>@alexey</dd></div>
+                  <div><dt>Источник:</dt><dd>Telegram-бот</dd></div>
+                </dl>
+                <div class="ad-request__actions">
+                  <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="approve-request-sheet" data-request-approve>Одобрить</button>
+                  <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="reject-request-sheet" data-request-reject>Отклонить</button>
+                </div>
+              </article>
+
+              <article class="ad-request" data-request data-request-username="nikita" data-request-inviter="">
+                <div class="ad-request__head">
+                  <div class="ad-request__user">
+                    <span class="av-avatar av-avatar--sm" aria-hidden="true">Н</span>
+                    <div><h2 class="ad-request__name">@nikita</h2><p class="ad-request__meta">Заявка на доступ · 20 дек, 12:40</p></div>
+                  </div>
+                  <span class="av-badge av-badge--warning"><span class="av-badge__dot" aria-hidden="true"></span>Новая</span>
+                </div>
+                <dl class="ad-request__info">
+                  <div><dt>Пригласил:</dt><dd>Без приглашения</dd></div>
+                  <div><dt>Источник:</dt><dd>Telegram-бот</dd></div>
+                </dl>
+                <div class="ad-request__actions">
+                  <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="approve-request-sheet" data-request-approve>Одобрить</button>
+                  <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="reject-request-sheet" data-request-reject>Отклонить</button>
+                </div>
+              </article>
+            </div>
+
+            <div class="av-state-card" data-requests-empty hidden style="margin-top:4px;">
+              <svg class="av-icon" aria-hidden="true"><use href="#i-inbox"></use></svg>
+              <strong>Новых заявок нет</strong>
+              <p>Когда появятся новые заявки, они отобразятся здесь, а счётчик в шапке и меню обновится.</p>
+            </div>
+
+            <div class="ad-section-head">
+              <div><h2>Обработанные сегодня</h2><p>История решений с ролью или причиной отказа.</p></div>
+            </div>
+            <div class="av-card">
+              <div class="ad-history-list" data-request-processed>
+                <div class="ad-history-row">
+                  <div class="ad-history-row__main">
+                    <span class="ad-history-row__dot ad-history-row__dot--success" aria-hidden="true"></span>
+                    <div><strong>@alexey</strong> · Одобрена · Роль «Стандарт» · уведомление в Telegram</div>
+                  </div>
+                  <span class="ad-history-row__meta">20 дек, 12:04</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="ad-panel" id="users" data-admin-panel data-title="Пользователи" aria-labelledby="users-title" hidden>
+            <div class="ad-page-head">
+              <div>
+                <p class="av-eyebrow">Админка / Пользователи</p>
+                <h1 id="users-title">Пользователи</h1>
+                <p>Роли, лимиты, ключи и баланс. Смена роли пересматривает доступ к серверам и отключает несовместимые ключи без восстановления.</p>
+              </div>
+            </div>
+
+            <div class="av-notice av-notice--success ad-result-notice" data-result-notice role="status" tabindex="-1" hidden>
+              <svg class="av-icon" aria-hidden="true"><use href="#i-check"></use></svg>
+              <div><strong data-result-title></strong><span data-result-text></span></div>
+            </div>
+
+            <div class="ad-table-wrap">
+              <table class="ad-table ad-table--stack">
+                <thead>
+                  <tr>
+                    <th scope="col">Пользователь</th>
+                    <th scope="col">Роль</th>
+                    <th scope="col">Лимит и доступ</th>
+                    <th scope="col">Ключи</th>
+                    <th scope="col" class="ad-num">Баланс</th>
+                    <th scope="col">Действие</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr data-user data-user-username="alexey" data-user-name="Алексей" data-user-role="standard">
+                    <td data-label="Пользователь"><div class="ad-table__user"><strong>Алексей</strong><span class="ad-mono">@alexey</span></div></td>
+                    <td data-label="Роль"><span class="av-badge av-badge--info" data-user-role-badge><span class="av-badge__dot" aria-hidden="true"></span>Стандарт</span></td>
+                    <td data-label="Лимит и доступ"><span data-user-limit>6 ключей · серверы из матрицы</span></td>
+                    <td data-label="Ключи">2 активных · 1 архивный</td>
+                    <td data-label="Баланс" class="ad-num">−100 ₮</td>
+                    <td data-label="Действие" class="ad-cell-actions"><button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="role-change-sheet" data-role-change>Сменить роль</button></td>
+                  </tr>
+                  <tr data-user data-user-username="marina" data-user-name="Марина" data-user-role="premium">
+                    <td data-label="Пользователь"><div class="ad-table__user"><strong>Марина</strong><span class="ad-mono">@marina</span></div></td>
+                    <td data-label="Роль"><span class="av-badge av-badge--success" data-user-role-badge><span class="av-badge__dot" aria-hidden="true"></span>Премиум</span></td>
+                    <td data-label="Лимит и доступ"><span data-user-limit>20 ключей · все общие серверы</span></td>
+                    <td data-label="Ключи">4 активных · 0 архивных</td>
+                    <td data-label="Баланс" class="ad-num">+250 ₮</td>
+                    <td data-label="Действие" class="ad-cell-actions"><button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="role-change-sheet" data-role-change>Сменить роль</button></td>
+                  </tr>
+                  <tr data-user data-user-username="ilya" data-user-name="Илья" data-user-role="exclusive">
+                    <td data-label="Пользователь"><div class="ad-table__user"><strong>Илья</strong><span class="ad-mono">@ilya</span></div></td>
+                    <td data-label="Роль"><span class="av-badge av-badge--warning" data-user-role-badge><span class="av-badge__dot" aria-hidden="true"></span>Эксклюзив</span></td>
+                    <td data-label="Лимит и доступ"><span data-user-limit>Без ограничений на Private S · бесплатно</span></td>
+                    <td data-label="Ключи">2 активных · 0 архивных</td>
+                    <td data-label="Баланс" class="ad-num">0 ₮ · не платит</td>
+                    <td data-label="Действие" class="ad-cell-actions"><button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="role-change-sheet" data-role-change>Сменить роль</button></td>
+                  </tr>
+                  <tr data-user data-user-username="test_user" data-user-name="Тестовый доступ" data-user-role="test">
+                    <td data-label="Пользователь"><div class="ad-table__user"><strong>Тестовый доступ</strong><span class="ad-mono">@test_user</span></div></td>
+                    <td data-label="Роль"><span class="av-badge av-badge--neutral" data-user-role-badge><span class="av-badge__dot" aria-hidden="true"></span>Тест</span></td>
+                    <td data-label="Лимит и доступ"><span data-user-limit>1 профиль в каскаде · 7 дней</span></td>
+                    <td data-label="Ключи">1 активный · 0 архивных</td>
+                    <td data-label="Баланс" class="ad-num">0 ₮</td>
+                    <td data-label="Действие" class="ad-cell-actions"><button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="role-change-sheet" data-role-change>Сменить роль</button></td>
+                  </tr>
+                  <tr data-user data-user-username="admin" data-user-name="Администратор" data-user-role="admin">
+                    <td data-label="Пользователь"><div class="ad-table__user"><strong>Администратор</strong><span class="ad-mono">@admin</span></div></td>
+                    <td data-label="Роль"><span class="av-badge av-badge--neutral" data-user-role-badge><span class="av-badge__dot" aria-hidden="true"></span>Админ</span></td>
+                    <td data-label="Лимит и доступ"><span data-user-limit>Без ограничений · все серверы</span></td>
+                    <td data-label="Ключи">1 активный · 0 архивных</td>
+                    <td data-label="Баланс" class="ad-num">Не плательщик</td>
+                    <td data-label="Действие" class="ad-cell-actions"><button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="role-change-sheet" data-role-change>Сменить роль</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="av-help" style="margin-top:10px;">На мобильном таблица превращается в подписанные записи. Смена роли требует подтверждения и предупреждает о пересмотре ключей.</p>
+          </section>
+
+          <section class="ad-panel" id="roles" data-admin-panel data-title="Роли" aria-labelledby="roles-title" hidden>
+            <div class="ad-page-head">
+              <div>
+                <p class="av-eyebrow">Админка / Роли</p>
+                <h1 id="roles-title">Роли и доступ к серверам</h1>
+                <p>Матрица доступа ролей к серверам. Сервер, отмеченный у «Эксклюзива», становится недоступен другим ролям, кроме администратора, и считается бесплатным.</p>
+              </div>
+            </div>
+
+            <div class="av-notice av-notice--success ad-result-notice" data-result-notice role="status" tabindex="-1" hidden>
+              <svg class="av-icon" aria-hidden="true"><use href="#i-check"></use></svg>
+              <div><strong data-result-title></strong><span data-result-text></span></div>
+            </div>
+
+            <div class="av-card">
+              <div class="ad-matrix-panel" data-matrix data-matrix-confirm-sheet="matrix-confirm-sheet" data-users-standard="4" data-users-premium="2" data-users-exclusive="2" data-users-test="1" data-users-admin="1">
+                <div class="ad-matrix__toolbar">
+                  <div class="ad-matrix__legend">
+                    <span><b>✓</b> доступ открыт</span>
+                    <span><i>—</i> доступа нет</span>
+                  </div>
+                  <div class="ad-matrix__actions">
+                    <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-matrix-edit aria-pressed="false">Редактировать</button>
+                    <button class="av-btn av-btn--primary av-btn--sm" type="button" data-matrix-save hidden>Сохранить</button>
+                    <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-matrix-cancel hidden>Отмена</button>
+                  </div>
+                </div>
+                <p class="ad-matrix__status" data-matrix-status role="status" aria-live="polite">Просмотр матрицы. Нажмите «Редактировать», чтобы изменить доступ ролей к серверам.</p>
+                <div class="ad-matrix__scroll" tabindex="0" role="region" aria-label="Матрица доступа ролей к серверам — прокрутите по горизонтали">
+                  <table class="ad-matrix">
+                    <thead>
+                      <tr>
+                        <th scope="col">Роль</th>
+                        <th scope="col"><span class="ad-matrix__server">Entry A<small>Нидерланды · 700 ₮</small></span></th>
+                        <th scope="col"><span class="ad-matrix__server">Exit A<small>Нидерланды · 500 ₮</small></span></th>
+                        <th scope="col"><span class="ad-matrix__server">Exit B<small>Финляндия · 800 ₮</small></span></th>
+                        <th scope="col"><span class="ad-matrix__server">Exit C<small>Германия · 500 ₮</small></span></th>
+                        <th scope="col"><span class="ad-matrix__server">Private S<small class="is-free">Эксклюзив · 0 ₮</small></span></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <th scope="row"><span class="ad-matrix__role">Админ<small>Все серверы · без лимита</small></span></th>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="admin" data-server="entry-a" checked disabled aria-label="Админ — Entry A · Нидерланды"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="admin" data-server="exit-a" checked disabled aria-label="Админ — Exit A · Нидерланды"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="admin" data-server="exit-b" checked disabled aria-label="Админ — Exit B · Финляндия"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="admin" data-server="exit-c" checked disabled aria-label="Админ — Exit C · Германия"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="admin" data-server="private-s" checked disabled aria-label="Админ — Private S · Швеция"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                      </tr>
+                      <tr>
+                        <th scope="row"><span class="ad-matrix__role">Стандарт<small>6 ключей · сверх лимита черновик</small></span></th>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="standard" data-server="entry-a" checked disabled aria-label="Стандарт — Entry A · Нидерланды"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="standard" data-server="exit-a" checked disabled aria-label="Стандарт — Exit A · Нидерланды"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="standard" data-server="exit-b" checked disabled aria-label="Стандарт — Exit B · Финляндия"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="standard" data-server="exit-c" checked disabled aria-label="Стандарт — Exit C · Германия"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="standard" data-server="private-s" disabled aria-label="Стандарт — Private S · Швеция"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                      </tr>
+                      <tr>
+                        <th scope="row"><span class="ad-matrix__role">Премиум<small>20 ключей · все общие серверы</small></span></th>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="premium" data-server="entry-a" checked disabled aria-label="Премиум — Entry A · Нидерланды"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="premium" data-server="exit-a" checked disabled aria-label="Премиум — Exit A · Нидерланды"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="premium" data-server="exit-b" checked disabled aria-label="Премиум — Exit B · Финляндия"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="premium" data-server="exit-c" checked disabled aria-label="Премиум — Exit C · Германия"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="premium" data-server="private-s" disabled aria-label="Премиум — Private S · Швеция"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                      </tr>
+                      <tr>
+                        <th scope="row"><span class="ad-matrix__role">Эксклюзив<small>Только назначенные серверы · без лимита</small></span></th>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="exclusive" data-server="entry-a" disabled aria-label="Эксклюзив — Entry A · Нидерланды"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="exclusive" data-server="exit-a" disabled aria-label="Эксклюзив — Exit A · Нидерланды"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="exclusive" data-server="exit-b" disabled aria-label="Эксклюзив — Exit B · Финляндия"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="exclusive" data-server="exit-c" disabled aria-label="Эксклюзив — Exit C · Германия"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="exclusive" data-server="private-s" checked disabled aria-label="Эксклюзив — Private S · Швеция"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                      </tr>
+                      <tr>
+                        <th scope="row"><span class="ad-matrix__role">Тест<small>1 профиль в каскаде · 7 дней</small></span></th>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="test" data-server="entry-a" checked disabled aria-label="Тест — Entry A · Нидерланды"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="test" data-server="exit-a" checked disabled aria-label="Тест — Exit A · Нидерланды"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="test" data-server="exit-b" disabled aria-label="Тест — Exit B · Финляндия"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="test" data-server="exit-c" disabled aria-label="Тест — Exit C · Германия"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                        <td><label class="ad-matrix__cell"><input class="ad-matrix__check" type="checkbox" data-role="test" data-server="private-s" disabled aria-label="Тест — Private S · Швеция"><span class="ad-matrix__ui" aria-hidden="true"></span></label></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p class="av-help">В просмотре ячейки заблокированы и показывают ✓ или —. В режиме редактирования доступны чекбоксы, а сохранение требует подтверждения со списком изменений. На мобильном таблица прокручивается внутри этой области.</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="ad-panel" id="keys" data-admin-panel data-title="Ключи и профили" aria-labelledby="keys-title" hidden>
+            <div class="ad-page-head">
+              <div>
+                <p class="av-eyebrow">Админка / Ключи и профили</p>
+                <h1 id="keys-title">Ключи и профили</h1>
+                <p>Черновики сверх лимита, ожидающие узел-владелец и архивные после смены роли. Отключённые ключи не восстанавливаются и остаются только для истории.</p>
+              </div>
+            </div>
+
+            <div class="ad-table-wrap">
+              <table class="ad-table ad-table--stack">
+                <thead>
+                  <tr>
+                    <th scope="col">Профиль</th>
+                    <th scope="col">Пользователь</th>
+                    <th scope="col">Маршрут</th>
+                    <th scope="col">Статус</th>
+                    <th scope="col">Лимит роли</th>
+                    <th scope="col">Последняя активность</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td data-label="Профиль"><strong>Ноутбук</strong><div class="ad-table__hint">AmneziaWG · Direct</div></td>
+                    <td data-label="Пользователь"><span class="ad-mono">@alexey</span></td>
+                    <td data-label="Маршрут">Exit B · Финляндия</td>
+                    <td data-label="Статус"><span class="av-badge av-badge--success"><span class="av-badge__dot" aria-hidden="true"></span>Активен</span></td>
+                    <td data-label="Лимит роли">1 из 6</td>
+                    <td data-label="Последняя активность">сегодня, 14:32</td>
+                  </tr>
+                  <tr>
+                    <td data-label="Профиль"><strong>iPhone</strong><div class="ad-table__hint">AmneziaWG · Direct</div></td>
+                    <td data-label="Пользователь"><span class="ad-mono">@alexey</span></td>
+                    <td data-label="Маршрут">Exit B · Финляндия</td>
+                    <td data-label="Статус"><span class="av-badge av-badge--warning"><span class="av-badge__dot" aria-hidden="true"></span>Ожидает узел-владелец</span></td>
+                    <td data-label="Лимит роли">2 из 6</td>
+                    <td data-label="Последняя активность">сегодня, 14:20</td>
+                  </tr>
+                  <tr>
+                    <td data-label="Профиль"><strong>Рабочий планшет</strong><div class="ad-table__hint">AmneziaWG · Direct</div></td>
+                    <td data-label="Пользователь"><span class="ad-mono">@alexey</span></td>
+                    <td data-label="Маршрут">Exit C · Германия</td>
+                    <td data-label="Статус"><span class="av-badge av-badge--info"><span class="av-badge__dot" aria-hidden="true"></span>Черновик · сверх лимита</span></td>
+                    <td data-label="Лимит роли">7 из 6 · нужно одобрение</td>
+                    <td data-label="Последняя активность">сегодня, 14:40</td>
+                  </tr>
+                  <tr>
+                    <td data-label="Профиль"><strong>Старый планшет</strong><div class="ad-table__hint">AmneziaWG · Direct</div></td>
+                    <td data-label="Пользователь"><span class="ad-mono">@alexey</span></td>
+                    <td data-label="Маршрут">Exit A · Нидерланды</td>
+                    <td data-label="Статус"><span class="av-badge av-badge--neutral"><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-archive"></use></svg>Архив · смена роли</span></td>
+                    <td data-label="Лимит роли">Не учитывается</td>
+                    <td data-label="Последняя активность">18 дек, 09:12</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="av-help" style="margin-top:10px;">Черновик сверх лимита не выдаёт конфигурацию до одобрения. Архивные ключи после смены роли не имеют действия восстановления.</p>
+          </section>
+
+          <section class="ad-panel" id="nodes" data-admin-panel data-title="Узлы" aria-labelledby="nodes-title" hidden>
+            <div class="ad-page-head">
+              <div>
+                <p class="av-eyebrow">Админка / Узлы</p>
+                <h1 id="nodes-title">Узлы и серверы</h1>
+                <p>API-узлы, Entry, Exit и эксклюзивные серверы. Нагрузка, стоимость и последняя проверка видны в одной таблице.</p>
+              </div>
+              <div class="ad-page-head__actions">
+                <button class="av-btn av-btn--primary" type="button" data-sheet-open="add-node-sheet"><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-plus"></use></svg>Добавить узел</button>
+              </div>
+            </div>
+
+            <div class="av-notice av-notice--success ad-result-notice" data-result-notice role="status" tabindex="-1" hidden>
+              <svg class="av-icon" aria-hidden="true"><use href="#i-check"></use></svg>
+              <div><strong data-result-title></strong><span data-result-text></span></div>
+            </div>
+
+            <div class="ad-table-wrap">
+              <table class="ad-table ad-table--stack">
+                <thead>
+                  <tr>
+                    <th scope="col">Узел</th>
+                    <th scope="col">Роль</th>
+                    <th scope="col">Регион</th>
+                    <th scope="col">Статус</th>
+                    <th scope="col">Нагрузка</th>
+                    <th scope="col">Стоимость</th>
+                    <th scope="col">Проверка</th>
+                  </tr>
+                </thead>
+                <tbody data-nodes-list>
+                  <tr>
+                    <td data-label="Узел"><div class="ad-table__user"><strong>API · Узел A</strong><span class="ad-mono">api-a.avari.internal</span></div></td>
+                    <td data-label="Роль">API</td>
+                    <td data-label="Регион">Нидерланды</td>
+                    <td data-label="Статус"><span class="av-badge av-badge--success"><span class="av-badge__dot" aria-hidden="true"></span>Связь есть</span></td>
+                    <td data-label="Нагрузка">—</td>
+                    <td data-label="Стоимость">Не входит в C_sh</td>
+                    <td data-label="Проверка">14:32:08</td>
+                  </tr>
+                  <tr>
+                    <td data-label="Узел"><div class="ad-table__user"><strong>Entry A</strong><span class="ad-mono">entry-a.avari.internal</span></div></td>
+                    <td data-label="Роль">Entry</td>
+                    <td data-label="Регион">Нидерланды</td>
+                    <td data-label="Статус"><span class="av-badge av-badge--success"><span class="av-badge__dot" aria-hidden="true"></span>Работает</span></td>
+                    <td data-label="Нагрузка">27%</td>
+                    <td data-label="Стоимость">700 ₮/мес</td>
+                    <td data-label="Проверка">14:32:04</td>
+                  </tr>
+                  <tr>
+                    <td data-label="Узел"><div class="ad-table__user"><strong>Exit A</strong><span class="ad-mono">exit-a.avari.internal</span></div></td>
+                    <td data-label="Роль">Exit</td>
+                    <td data-label="Регион">Нидерланды</td>
+                    <td data-label="Статус"><span class="av-badge av-badge--success"><span class="av-badge__dot" aria-hidden="true"></span>Работает</span></td>
+                    <td data-label="Нагрузка">34%</td>
+                    <td data-label="Стоимость">500 ₮/мес</td>
+                    <td data-label="Проверка">14:31:58</td>
+                  </tr>
+                  <tr>
+                    <td data-label="Узел"><div class="ad-table__user"><strong>Exit B</strong><span class="ad-mono">exit-b.avari.internal</span></div></td>
+                    <td data-label="Роль">Exit</td>
+                    <td data-label="Регион">Финляндия</td>
+                    <td data-label="Статус"><span class="av-badge av-badge--danger"><span class="av-badge__dot" aria-hidden="true"></span>Недоступен</span></td>
+                    <td data-label="Нагрузка">—</td>
+                    <td data-label="Стоимость">800 ₮/мес</td>
+                    <td data-label="Проверка">14:32:08</td>
+                  </tr>
+                  <tr>
+                    <td data-label="Узел"><div class="ad-table__user"><strong>Exit C</strong><span class="ad-mono">exit-c.avari.internal</span></div></td>
+                    <td data-label="Роль">Exit</td>
+                    <td data-label="Регион">Германия</td>
+                    <td data-label="Статус"><span class="av-badge av-badge--warning"><span class="av-badge__dot" aria-hidden="true"></span>Нестабилен</span></td>
+                    <td data-label="Нагрузка">51%</td>
+                    <td data-label="Стоимость">500 ₮/мес</td>
+                    <td data-label="Проверка">14:31:46</td>
+                  </tr>
+                  <tr>
+                    <td data-label="Узел"><div class="ad-table__user"><strong>Private S</strong><span class="ad-mono">private-s.avari.internal</span></div></td>
+                    <td data-label="Роль">Эксклюзив</td>
+                    <td data-label="Регион">Швеция</td>
+                    <td data-label="Статус"><span class="av-badge av-badge--success"><span class="av-badge__dot" aria-hidden="true"></span>Работает</span></td>
+                    <td data-label="Нагрузка">12%</td>
+                    <td data-label="Стоимость">0 ₮ · бесплатно</td>
+                    <td data-label="Проверка">14:32:01</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="av-help" style="margin-top:10px;">Общие серверы: 700 + 500 + 800 + 500 = 2500 ₮. Эксклюзивный Private S бесплатен и не входит в C_sh и бюджет.</p>
+          </section>
+
+          <section class="ad-panel" id="cascades" data-admin-panel data-title="Каскады" aria-labelledby="cascades-title" hidden>
+            <div class="ad-page-head">
+              <div>
+                <p class="av-eyebrow">Админка / Каскады</p>
+                <h1 id="cascades-title">Каскады</h1>
+                <p>Маршруты Entry → Exit, затронутые профили и переключение Exit. Переключение влияет на доступ и требует подтверждения.</p>
+              </div>
+            </div>
+
+            <div class="av-notice av-notice--success ad-result-notice" data-result-notice role="status" tabindex="-1" hidden>
+              <svg class="av-icon" aria-hidden="true"><use href="#i-check"></use></svg>
+              <div><strong data-result-title></strong><span data-result-text></span></div>
+            </div>
+
+            <div class="ad-card-grid">
+              <article class="av-card av-stack" data-cascade data-cascade-key="exit-b" data-cascade-name="Entry A → Exit B" data-cascade-profiles="14">
+                <div class="av-card__head" style="margin-bottom:0;">
+                  <div><h2 class="av-card__title">Entry A → Exit B</h2><p class="av-card__sub">AmneziaWG · Double Hop · 14 профилей</p></div>
+                  <span class="av-badge av-badge--danger" data-cascade-badge><span class="av-badge__dot" aria-hidden="true"></span>Exit недоступен</span>
+                </div>
+                <div class="av-detail-grid" style="margin:0;">
+                  <div><span>Entry</span><strong>Entry A · Нидерланды</strong></div>
+                  <div><span>Exit</span><strong data-cascade-exit>Exit B · Финляндия</strong></div>
+                  <div><span>Профили</span><strong>14 активных</strong></div>
+                  <div><span>Последняя проверка</span><strong>14:32:08</strong></div>
+                </div>
+                <div class="av-notice av-notice--warning" data-cascade-confirmed hidden>
+                  <svg class="av-icon" aria-hidden="true"><use href="#i-check"></use></svg>
+                  <div><strong>Переключение выполнено</strong><span data-cascade-confirmed-text></span></div>
+                </div>
+                <div class="ad-issue__actions">
+                  <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="check-sheet" data-check-open data-check-key="exit-b">Детальная проверка</button>
+                  <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="switch-exit-sheet" data-switch-exit data-switch-key="exit-b" data-switch-target="Entry A → Exit B" data-switch-profiles="14" data-switch-new-exit="Exit A">
+                    <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-route"></use></svg><span data-switch-label>Переключить Exit</span>
+                  </button>
+                </div>
+              </article>
+
+              <article class="av-card av-stack" data-cascade data-cascade-key="exit-c" data-cascade-name="Entry A → Exit C" data-cascade-profiles="4">
+                <div class="av-card__head" style="margin-bottom:0;">
+                  <div><h2 class="av-card__title">Entry A → Exit C</h2><p class="av-card__sub">AmneziaWG · Double Hop · 4 профиля</p></div>
+                  <span class="av-badge av-badge--warning" data-cascade-badge><span class="av-badge__dot" aria-hidden="true"></span>Возможна блокировка</span>
+                </div>
+                <div class="av-detail-grid" style="margin:0;">
+                  <div><span>Entry</span><strong>Entry A · Нидерланды</strong></div>
+                  <div><span>Exit</span><strong data-cascade-exit>Exit C · Германия</strong></div>
+                  <div><span>Профили</span><strong>4 активных</strong></div>
+                  <div><span>Последняя проверка</span><strong>14:31:46</strong></div>
+                </div>
+                <div class="av-notice av-notice--warning" data-cascade-confirmed hidden>
+                  <svg class="av-icon" aria-hidden="true"><use href="#i-check"></use></svg>
+                  <div><strong>Переключение выполнено</strong><span data-cascade-confirmed-text></span></div>
+                </div>
+                <div class="ad-issue__actions">
+                  <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="check-sheet" data-check-open data-check-key="exit-c">Детальная проверка</button>
+                  <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-sheet-open="switch-exit-sheet" data-switch-exit data-switch-key="exit-c" data-switch-target="Entry A → Exit C" data-switch-profiles="4" data-switch-new-exit="Exit A">
+                    <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-route"></use></svg><span data-switch-label>Переключить Exit</span>
+                  </button>
+                </div>
+              </article>
+
+              <article class="av-card av-stack">
+                <div class="av-card__head" style="margin-bottom:0;">
+                  <div><h2 class="av-card__title">Entry A → Exit A</h2><p class="av-card__sub">AmneziaWG · Double Hop · 6 профилей</p></div>
+                  <span class="av-badge av-badge--success"><span class="av-badge__dot" aria-hidden="true"></span>Работает</span>
+                </div>
+                <div class="av-detail-grid" style="margin:0;">
+                  <div><span>Entry</span><strong>Entry A · Нидерланды</strong></div>
+                  <div><span>Exit</span><strong>Exit A · Нидерланды</strong></div>
+                  <div><span>Профили</span><strong>6 активных</strong></div>
+                  <div><span>Последняя проверка</span><strong>14:31:58</strong></div>
+                </div>
+                <p class="av-help">Маршрут стабилен, действий не требуется.</p>
+              </article>
+            </div>
+          </section>
+
+          <section class="ad-panel" id="billing" data-admin-panel data-title="Биллинг" aria-labelledby="billing-title" hidden>
+            <div class="ad-page-head">
+              <div>
+                <p class="av-eyebrow">Админка / Биллинг</p>
+                <h1 id="billing-title">Биллинг и пополнения</h1>
+                <p>Бюджет общего контура, структура начисления и ручная проверка пополнений. Валюта — «Траффик» (₮).</p>
+              </div>
+            </div>
+
+            <div class="av-notice av-notice--success ad-result-notice" data-result-notice role="status" tabindex="-1" hidden>
+              <svg class="av-icon" aria-hidden="true"><use href="#i-check"></use></svg>
+              <div><strong data-result-title></strong><span data-result-text></span></div>
+            </div>
+
+            <div class="ad-grid-3">
+              <div class="av-card ad-stat">
+                <span class="ad-stat__label">Бюджет общего контура</span>
+                <span class="ad-stat__value">3750 ₮</span>
+                <span class="ad-billing-formula">B = 1,50 × 2500 ₮ · фонд 50%</span>
+                <span class="ad-stat__meta">Только общие серверы. Эксклюзивный Private S бесплатен и не входит в расходы.</span>
+              </div>
+              <div class="av-card ad-stat">
+                <span class="ad-stat__label">Структура бюджета</span>
+                <div class="ad-billing-stack">
+                  <div class="av-progress-stack" role="img" aria-label="Структура бюджета: профили 37,5%, серверы 37,5%, трафик 25%"><span></span><span></span><span></span></div>
+                  <div class="av-legend">
+                    <span><i style="background:var(--color-chart-profile)"></i>Профили 37,5% · 1406,25 ₮</span>
+                    <span><i style="background:var(--color-action-secondary)"></i>Серверы 37,5% · 1406,25 ₮</span>
+                    <span><i style="background:var(--color-text-muted)"></i>Трафик 25% · 937,50 ₮</span>
+                  </div>
+                </div>
+                <span class="ad-stat__meta">Компоненты не округляются; итог каждого платежа округляется до 10 ₮ с корректировкой шагами по 10 ₮.</span>
+              </div>
+              <div class="av-card ad-stat">
+                <span class="ad-stat__label">Плательщики</span>
+                <span class="ad-stat__value">N = 4</span>
+                <span class="ad-stat__meta">P = 10 активных профилей · T = 200 ГБ трафика за месяц. Пользователи только с ролью «Эксклюзив» и администратор не входят в N.</span>
+                <span class="av-badge av-badge--info">Округление до 10 ₮</span>
+              </div>
+            </div>
+
+            <div class="av-notice" style="margin-top:16px;">
+              <svg class="av-icon" aria-hidden="true"><use href="#i-info"></use></svg>
+              <div><strong>Эксклюзивные серверы бесплатны</strong>Private S не входит в C_sh, бюджет и начисления. При совмещении ролей пользователь участвует только в общем контуре; доступ к эксклюзивному серверу дополнительно не оплачивается.</div>
+            </div>
+
+            <div class="ad-grid-2" style="margin-top:20px;">
+              <div class="av-card av-stack">
+                <div class="av-card__head" style="margin-bottom:0;">
+                  <div><h2 class="av-card__title">Пополнения на проверке</h2><p class="av-card__sub">Ручное подтверждение платежей</p></div>
+                  <span class="av-badge av-badge--warning" data-topups-count>2</span>
+                </div>
+                <p class="av-small av-muted">Пользователь отмечает оплату, администратор проверяет поступление и зачисляет сумму на виртуальный баланс.</p>
+                <div class="ad-payment-list">
+                  <div class="ad-payment" data-topup data-topup-pending="true" data-topup-username="marina" data-topup-amount="500">
+                    <div class="ad-payment__main">
+                      <span class="av-avatar av-avatar--sm" aria-hidden="true">М</span>
+                      <div class="ad-payment__text"><span class="ad-payment__name">@marina</span><span class="ad-payment__meta">500 ₮ · перевод · 20 дек, 14:10</span></div>
+                    </div>
+                    <div class="ad-payment__side">
+                      <span class="av-badge av-badge--info" data-topup-status><span class="av-badge__dot" aria-hidden="true"></span>В обработке</span>
+                      <div class="ad-request__actions" data-topup-actions>
+                        <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="topup-approve-sheet" data-topup-approve>Подтвердить</button>
+                        <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="topup-reject-sheet" data-topup-reject>Отклонить</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="ad-payment" data-topup data-topup-pending="true" data-topup-username="ilya" data-topup-amount="1000">
+                    <div class="ad-payment__main">
+                      <span class="av-avatar av-avatar--sm" aria-hidden="true">И</span>
+                      <div class="ad-payment__text"><span class="ad-payment__name">@ilya</span><span class="ad-payment__meta">1000 ₮ · перевод · 20 дек, 13:52</span></div>
+                    </div>
+                    <div class="ad-payment__side">
+                      <span class="av-badge av-badge--info" data-topup-status><span class="av-badge__dot" aria-hidden="true"></span>В обработке</span>
+                      <div class="ad-request__actions" data-topup-actions>
+                        <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="topup-approve-sheet" data-topup-approve>Подтвердить</button>
+                        <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="topup-reject-sheet" data-topup-reject>Отклонить</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="ad-empty-inline" data-topups-empty hidden>Все заявки на пополнение обработаны.</div>
+              </div>
+
+              <div class="av-card av-stack">
+                <div class="av-card__head" style="margin-bottom:0;">
+                  <div><h2 class="av-card__title">История начислений</h2><p class="av-card__sub">Последние операции общего контура</p></div>
+                </div>
+                <div class="ad-history-list" data-billing-history>
+                  <div class="ad-history-row">
+                    <div class="ad-history-row__main"><span class="ad-history-row__dot ad-history-row__dot--warning" aria-hidden="true"></span><span>Списание за декабрь · 4 плательщика · 3750 ₮</span></div>
+                    <span class="ad-history-row__meta">1 дек, 00:00</span>
+                  </div>
+                  <div class="ad-history-row">
+                    <div class="ad-history-row__main"><span class="ad-history-row__dot ad-history-row__dot--success" aria-hidden="true"></span><span>Зачисление · @sergey · 1000 ₮</span></div>
+                    <span class="ad-history-row__meta">18 дек, 19:20</span>
+                  </div>
+                  <div class="ad-history-row">
+                    <div class="ad-history-row__main"><span class="ad-history-row__dot ad-history-row__dot--neutral" aria-hidden="true"></span><span>Отклонение платежа · @oleg · 500 ₮</span></div>
+                    <span class="ad-history-row__meta">17 дек, 11:05</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="ad-panel" id="settings" data-admin-panel data-title="Настройки" aria-labelledby="settings-title" hidden>
+            <div class="ad-page-head">
+              <div>
+                <p class="av-eyebrow">Админка / Настройки</p>
+                <h1 id="settings-title">Настройки админки</h1>
+                <p>Оформление, уведомления и параметры отображения. Тема не меняет структуру и семантику статусов.</p>
+              </div>
+            </div>
+
+            <div class="ad-settings-grid">
+              <div class="av-card av-stack">
+                <div>
+                  <h2 class="av-card__title">Оформление</h2>
+                  <p class="av-card__sub">Основная тема — тёмная. Акцентная палитра зафиксирована: Tide.</p>
+                </div>
+                <div class="av-field">
+                  <span class="av-field__label">Тема оформления</span>
+                  <div class="av-theme-switch" role="group" aria-label="Тема оформления">
+                    <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
+                    <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+                    <button type="button" data-set-theme="fantasy" aria-pressed="false">Fantasy</button>
+                  </div>
+                  <span class="av-help">Выбор сохраняется в браузере и применяется ко всем страницам прототипа.</span>
+                </div>
+              </div>
+
+              <div class="av-card av-stack">
+                <div>
+                  <h2 class="av-card__title">Уведомления администратора</h2>
+                  <p class="av-card__sub">Telegram и счётчики в интерфейсе</p>
+                </div>
+                <div class="av-row av-between">
+                  <span class="av-small">Telegram-уведомления о новых заявках</span>
+                  <label class="av-switch"><input type="checkbox" checked><span class="av-switch__track"></span><span class="av-sr-only">Telegram-уведомления о новых заявках</span></label>
+                </div>
+                <div class="av-row av-between">
+                  <span class="av-small">Уведомления о критических сбоях</span>
+                  <label class="av-switch"><input type="checkbox" checked><span class="av-switch__track"></span><span class="av-sr-only">Уведомления о критических сбоях</span></label>
+                </div>
+                <div class="av-row av-between">
+                  <span class="av-small">Ежедневная сводка по биллингу</span>
+                  <label class="av-switch"><input type="checkbox"><span class="av-switch__track"></span><span class="av-sr-only">Ежедневная сводка по биллингу</span></label>
+                </div>
+                <p class="av-help">Счётчик новых заявок в шапке и меню ведётся отдельно от счётчика непрочитанных событий.</p>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="av-overlay" id="sheet-overlay" aria-hidden="true"></div>
+
+  <!-- Detailed check -->
+  <section class="av-sheet av-sheet--desktop av-sheet--wide" id="check-sheet" role="dialog" aria-modal="true" aria-labelledby="check-sheet-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="check-sheet-title" data-check-title>Детальная проверка</h2>
+        <p class="av-sheet__sub" data-check-meta>Источник и время проверки</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="av-notice av-notice--warning" style="margin-bottom:14px;">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+      <div><strong>Итог проверки</strong><span data-check-summary></span></div>
+    </div>
+    <div class="ad-table-wrap" style="margin-bottom:14px;">
+      <table class="ad-table ad-table--stack">
+        <thead>
+          <tr><th scope="col">Откуда</th><th scope="col">Проверка</th><th scope="col">Протокол · порт</th><th scope="col">Транспорт</th><th scope="col">Результат</th></tr>
+        </thead>
+        <tbody data-check-rows></tbody>
+      </table>
+    </div>
+    <div class="av-notice" style="margin-bottom:14px;">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-info"></use></svg>
+      <div><strong>Что делать</strong><span data-check-verdict></span></div>
+    </div>
+    <div class="av-sheet__actions" style="margin-top:4px;">
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close data-autofocus>Закрыть</button>
+    </div>
+  </section>
+
+  <!-- Switch Exit confirmation -->
+  <section class="av-sheet av-sheet--desktop" id="switch-exit-sheet" role="dialog" aria-modal="true" aria-labelledby="switch-exit-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="switch-exit-title">Переключить Exit каскада?</h2>
+        <p class="av-sheet__sub">Действие влияет на доступ пользователей</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="ad-confirm-target" style="margin-bottom:12px;"><span>Объект</span><strong data-switch-target>Entry A → Exit B</strong></div>
+    <div class="av-detail-grid" style="margin-top:0;">
+      <div><span>Новый Exit</span><strong data-switch-newexit>Exit A</strong></div>
+      <div><span>Затронуто профилей</span><strong data-switch-profiles>14</strong></div>
+    </div>
+    <div class="av-notice av-notice--warning">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+      <div><strong>Подключения прервутся</strong><span data-switch-consequence>Каскад будет переведён на новый Exit. Текущие подключения прервутся на несколько секунд.</span></div>
+    </div>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--primary" type="button" data-confirm-switch-exit>Переключить Exit</button>
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close data-autofocus>Отмена</button>
+    </div>
+  </section>
+
+  <!-- Approve request -->
+  <section class="av-sheet av-sheet--desktop" id="approve-request-sheet" role="dialog" aria-modal="true" aria-labelledby="approve-request-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="approve-request-title">Одобрить заявку?</h2>
+        <p class="av-sheet__sub">Пользователь получит роль и уведомление в Telegram</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="ad-confirm-target" style="margin-bottom:14px;">
+      <span>Заявитель</span><strong data-approve-username>@marina</strong><span data-approve-inviter>Пригласил: @admin</span>
+    </div>
+    <div class="av-stack">
+      <div class="av-field">
+        <label for="approve-role">Роль при одобрении</label>
+        <select class="av-select" id="approve-role" data-approve-role data-autofocus>
+          <option value="standard" selected>Стандарт</option>
+          <option value="premium">Премиум</option>
+          <option value="exclusive">Эксклюзив</option>
+          <option value="test">Тест</option>
+        </select>
+        <span class="av-help" data-approve-role-help>Стандарт · 6 ключей, серверы из матрицы; сверх лимита — черновик и одобрение администратора.</span>
+      </div>
+      <div class="av-notice">
+        <svg class="av-icon" aria-hidden="true"><use href="#i-key"></use></svg>
+        <div><strong>После одобрения</strong>Пользователь создаёт ключи самостоятельно в пределах лимита роли. Доступ к серверам определяется матрицей ролей.</div>
+      </div>
+      <div class="av-sheet__actions" style="margin-top:4px;">
+        <button class="av-btn av-btn--primary" type="button" data-confirm-approve>Одобрить и установить роль</button>
+        <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Отмена</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Reject request -->
+  <section class="av-sheet av-sheet--desktop" id="reject-request-sheet" role="dialog" aria-modal="true" aria-labelledby="reject-request-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="reject-request-title">Отклонить заявку?</h2>
+        <p class="av-sheet__sub">Пользователь получит уведомление в Telegram</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="ad-confirm-target" style="margin-bottom:14px;">
+      <span>Заявитель</span><strong data-reject-username>@nikita</strong><span data-reject-inviter>Приглашение не указано</span>
+    </div>
+    <div class="av-stack">
+      <div class="av-field">
+        <label for="reject-reason">Причина отказа (необязательно)</label>
+        <textarea class="av-textarea" id="reject-reason" data-reject-reason rows="3" placeholder="Например, заявка создана повторно"></textarea>
+        <span class="av-help">Причина уйдёт пользователю в Telegram. Если оставить поле пустым, будет указано «Причина не указана».</span>
+      </div>
+      <div class="av-notice av-notice--warning">
+        <svg class="av-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+        <div><strong>Доступ не будет открыт</strong>Заявка получит статус «Отклонена». Пользователь сможет обратиться к администратору повторно.</div>
+      </div>
+      <div class="av-sheet__actions" style="margin-top:4px;">
+        <button class="av-btn av-btn--danger" type="button" data-confirm-reject>Отклонить заявку</button>
+        <button class="av-btn av-btn--ghost" type="button" data-sheet-close data-autofocus>Отмена</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Change user role -->
+  <section class="av-sheet av-sheet--desktop" id="role-change-sheet" role="dialog" aria-modal="true" aria-labelledby="role-change-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="role-change-title">Сменить роль пользователя</h2>
+        <p class="av-sheet__sub">Доступ и ключи будут пересмотрены</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="ad-confirm-target" style="margin-bottom:14px;">
+      <span>Пользователь</span><strong data-role-change-user>Алексей · @alexey</strong><span>Текущая роль: <span data-role-change-current>Стандарт</span></span>
+    </div>
+    <div class="av-stack">
+      <div class="av-field">
+        <label for="role-change-select">Новая роль</label>
+        <select class="av-select" id="role-change-select" data-role-change-select data-autofocus>
+          <option value="standard">Стандарт</option>
+          <option value="premium">Премиум</option>
+          <option value="exclusive">Эксклюзив</option>
+          <option value="test">Тест</option>
+          <option value="admin">Админ</option>
+        </select>
+        <span class="av-help ad-role-help" data-role-change-help></span>
+      </div>
+      <div class="av-notice av-notice--warning">
+        <svg class="av-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+        <div><strong>Ключи могут быть отключены</strong>Ключи и профили, несовместимые с новой ролью, будут отключены и станут архивными без возможности восстановления. Пользователь получит уведомление в Telegram.</div>
+      </div>
+      <div class="av-sheet__actions" style="margin-top:4px;">
+        <button class="av-btn av-btn--primary" type="button" data-confirm-role-change>Сменить роль</button>
+        <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Отмена</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Matrix save confirmation -->
+  <section class="av-sheet av-sheet--desktop" id="matrix-confirm-sheet" role="dialog" aria-modal="true" aria-labelledby="matrix-confirm-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="matrix-confirm-title">Сохранить матрицу ролей?</h2>
+        <p class="av-sheet__sub">Изменения доступа к серверам</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="av-notice av-notice--warning" style="margin-bottom:14px;">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+      <div><strong>Доступ пользователей будет пересмотрен</strong>Несовместимые ключи и профили на отключённых серверах станут архивными без возможности восстановления. Пользователи получат уведомление в Telegram.</div>
+    </div>
+    <div class="ad-confirm-target" style="margin-bottom:10px;">
+      <span>Изменения</span>
+      <ul class="ad-confirm-list" data-matrix-changes></ul>
+    </div>
+    <p class="av-help" data-matrix-affected>Затронуто пользователей: 0</p>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--primary" type="button" data-matrix-confirm>Сохранить изменения</button>
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close data-autofocus>Вернуться к редактированию</button>
+    </div>
+  </section>
+
+  <!-- Approve top-up -->
+  <section class="av-sheet av-sheet--desktop" id="topup-approve-sheet" role="dialog" aria-modal="true" aria-labelledby="topup-approve-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="topup-approve-title">Подтвердить пополнение?</h2>
+        <p class="av-sheet__sub">Сумма будет зачислена на виртуальный баланс</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="ad-confirm-target" style="margin-bottom:12px;">
+      <span>Пользователь</span><strong data-topup-username>@marina</strong>
+    </div>
+    <div class="av-detail-grid" style="margin-top:0;">
+      <div><span>Сумма пополнения</span><strong data-topup-amount>500 ₮</strong></div>
+      <div><span>Куда зачислить</span><strong>Виртуальный баланс</strong></div>
+    </div>
+    <div class="av-notice">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-card"></use></svg>
+      <div><strong>Ручная проверка</strong>Убедитесь, что перевод действительно поступил. После подтверждения сумма сразу появится на балансе пользователя, а он получит уведомление в Telegram.</div>
+    </div>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--primary" type="button" data-confirm-topup-approve><span data-topup-confirm-label>Зачислить 500 ₮</span></button>
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close data-autofocus>Отмена</button>
+    </div>
+  </section>
+
+  <!-- Reject top-up -->
+  <section class="av-sheet av-sheet--desktop" id="topup-reject-sheet" role="dialog" aria-modal="true" aria-labelledby="topup-reject-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="topup-reject-title">Отклонить пополнение?</h2>
+        <p class="av-sheet__sub">Сумма не будет зачислена на баланс</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="ad-confirm-target" style="margin-bottom:12px;">
+      <span>Пользователь</span><strong data-topup-reject-username>@marina</strong>
+      <span>Сумма: <span data-topup-reject-amount>500 ₮</span></span>
+    </div>
+    <div class="av-stack">
+      <div class="av-field">
+        <label for="topup-reject-reason">Причина отклонения (необязательно)</label>
+        <textarea class="av-textarea" id="topup-reject-reason" data-topup-reject-reason rows="3" placeholder="Например, перевод не найден"></textarea>
+        <span class="av-help">Причина уйдёт пользователю в Telegram. Если оставить поле пустым, будет указано «Причина не указана».</span>
+      </div>
+      <div class="av-notice av-notice--warning">
+        <svg class="av-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+        <div><strong>Баланс не изменится</strong>Заявка получит статус «Отклонено». Пользователь сможет создать новую заявку на пополнение.</div>
+      </div>
+      <div class="av-sheet__actions" style="margin-top:4px;">
+        <button class="av-btn av-btn--danger" type="button" data-confirm-topup-reject>Отклонить платёж</button>
+        <button class="av-btn av-btn--ghost" type="button" data-sheet-close data-autofocus>Отмена</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Add node -->
+  <section class="av-sheet av-sheet--desktop" id="add-node-sheet" role="dialog" aria-modal="true" aria-labelledby="add-node-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="add-node-title">Добавить узел</h2>
+        <p class="av-sheet__sub">Новый узел начнёт с проверки доступности</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <form class="av-stack" data-add-node-form>
+      <div class="av-field">
+        <label for="node-name">Название узла</label>
+        <input class="av-input" id="node-name" name="node-name" type="text" required placeholder="Например, Exit D" data-autofocus>
+      </div>
+      <div class="ad-grid-2">
+        <div class="av-field">
+          <label for="node-role">Роль</label>
+          <select class="av-select" id="node-role" name="node-role">
+            <option value="exit">Exit</option>
+            <option value="entry">Entry</option>
+            <option value="exclusive">Эксклюзив</option>
+            <option value="api">API</option>
+          </select>
+        </div>
+        <div class="av-field">
+          <label for="node-region">Регион</label>
+          <input class="av-input" id="node-region" name="node-region" type="text" required placeholder="Например, Финляндия">
+        </div>
+      </div>
+      <div class="av-field">
+        <label for="node-host">Адрес или ID</label>
+        <input class="av-input av-mono" id="node-host" name="node-host" type="text" required placeholder="exit-d.avari.internal" autocapitalize="none" spellcheck="false">
+        <span class="av-help">Техническое имя для проверок и журнала событий.</span>
+      </div>
+      <div class="av-field">
+        <label for="node-cost">Стоимость, ₮/мес</label>
+        <input class="av-input av-nums" id="node-cost" name="node-cost" type="number" min="0" step="10" inputmode="numeric" placeholder="500">
+        <span class="av-help">Для роли «Эксклюзив» стоимость не входит в общий бюджет и отображается как бесплатная.</span>
+      </div>
+      <div class="av-notice">
+        <svg class="av-icon" aria-hidden="true"><use href="#i-server"></use></svg>
+        <div><strong>Проверка после добавления</strong>Узел получит статус «Проверка». Доступность станет известна после первых проверок с выбранного API-узла.</div>
+      </div>
+      <div class="av-sheet__actions" style="margin-top:4px;">
+        <button class="av-btn av-btn--primary" type="submit">Добавить узел</button>
+        <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Отмена</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Search sheet -->
+  <section class="av-sheet av-sheet--desktop" id="search-sheet" role="dialog" aria-modal="true" aria-labelledby="search-sheet-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="search-sheet-title">Поиск по кластеру</h2>
+        <p class="av-sheet__sub">Пользователи, серверы, заявки и платежи</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="av-field ad-search-sheet__input">
+      <label for="search-sheet-input">Что найти</label>
+      <div class="av-search">
+        <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-search"></use></svg>
+        <input class="av-input" id="search-sheet-input" type="search" placeholder="Например, @marina или Exit B" data-search-sheet-input data-autofocus autocomplete="off">
+      </div>
+    </div>
+    <p class="av-small av-muted" data-search-count aria-live="polite" style="margin-bottom:10px;">Быстрые переходы</p>
+    <div class="ad-search-results" data-search-results>
+      <a class="ad-search-result" href="#monitoring" data-search-item data-search-keywords="мониторинг сбой авария exit b финляндия недоступен проверка" data-sheet-close>
+        <span><strong>Мониторинг · Exit B недоступен</strong><span>Критическая зона · каскад Entry A → Exit B · 14 профилей</span></span><small>Мониторинг</small>
+      </a>
+      <a class="ad-search-result" href="#requests" data-search-item data-search-keywords="заявка marina новая доступ одобрить" data-sheet-close>
+        <span><strong>@marina · новая заявка</strong><span>Заявки на доступ · пригласил @admin · 20 дек, 14:21</span></span><small>Заявки</small>
+      </a>
+      <a class="ad-search-result" href="#users" data-search-item data-search-keywords="пользователь alexey алексей стандарт роль баланс" data-sheet-close>
+        <span><strong>Алексей · @alexey</strong><span>Пользователи · роль «Стандарт» · баланс −100 ₮</span></span><small>Пользователи</small>
+      </a>
+      <a class="ad-search-result" href="#roles" data-search-item data-search-keywords="роли матрица эксклюзив private s швеция сервер" data-sheet-close>
+        <span><strong>Роль «Эксклюзив» · Private S</strong><span>Матрица ролей · эксклюзивный сервер · 0 ₮</span></span><small>Роли</small>
+      </a>
+      <a class="ad-search-result" href="#billing" data-search-item data-search-keywords="биллинг платёж marina 500 пополнение баланс" data-sheet-close>
+        <span><strong>Пополнение @marina · 500 ₮</strong><span>Биллинг · в обработке · 20 дек, 14:10</span></span><small>Биллинг</small>
+      </a>
+      <a class="ad-search-result" href="#nodes" data-search-item data-search-keywords="узел exit b финляндия сервер узел" data-sheet-close>
+        <span><strong>Exit B · Финляндия</strong><span>Узлы · статус «Недоступен» · 800 ₮/мес</span></span><small>Узлы</small>
+      </a>
+    </div>
+    <div class="av-state-card ad-search-empty" data-search-empty hidden>
+      <svg class="av-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+      <strong>Ничего не найдено</strong>
+      <p>Попробуйте изменить запрос: например, @username, Exit B или «биллинг».</p>
+    </div>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Закрыть</button>
+    </div>
+  </section>
+
+  <!-- Notifications sheet -->
+  <section class="av-sheet av-sheet--desktop" id="notifications-sheet" role="dialog" aria-modal="true" aria-labelledby="notifications-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="notifications-title">Уведомления</h2>
+        <p class="av-sheet__sub">2 непрочитанных события · счётчик заявок ведётся отдельно</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="ad-history-list" style="margin-bottom:16px;">
+      <div class="ad-history-row">
+        <div class="ad-history-row__main"><span class="ad-history-row__dot ad-history-row__dot--warning" aria-hidden="true"></span><span><strong>Новая заявка @nikita</strong> · ожидает решения</span></div>
+        <span class="ad-history-row__meta">12:40</span>
+      </div>
+      <div class="ad-history-row">
+        <div class="ad-history-row__main"><span class="ad-history-row__dot ad-history-row__dot--warning" aria-hidden="true"></span><span><strong>Exit B · Финляндия недоступен</strong> · критическая зона</span></div>
+        <span class="ad-history-row__meta">14:28</span>
+      </div>
+      <div class="ad-history-row">
+        <div class="ad-history-row__main"><span class="ad-history-row__dot ad-history-row__dot--success" aria-hidden="true"></span><span>Пользователь @alexey подтвердил подключение после смены роли</span></div>
+        <span class="ad-history-row__meta">12:15</span>
+      </div>
+    </div>
+    <div class="av-notice">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-info"></use></svg>
+      <div><strong>Новые заявки</strong>Счётчик новых заявок в шапке и пункте «Заявки» обновляется отдельно от непрочитанных событий.</div>
+    </div>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close data-autofocus>Закрыть</button>
+    </div>
+  </section>
+
+  <!-- Admin profile sheet -->
+  <section class="av-sheet av-sheet--desktop" id="profile-sheet" role="dialog" aria-modal="true" aria-labelledby="profile-sheet-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="profile-sheet-title">Профиль администратора</h2>
+        <p class="av-sheet__sub">Админ · роль «Админ»</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="lk-profile" style="margin-bottom:16px; background:color-mix(in srgb, var(--color-surface-raised) 65%, transparent);">
+      <span class="av-avatar" aria-hidden="true">А</span>
+      <div class="lk-profile__info">
+        <div class="lk-profile__name" title="Администратор">Администратор</div>
+        <div class="lk-profile__meta">
+          <span class="lk-profile__handle" title="@admin">@admin</span>
+          <span class="av-badge av-badge--neutral" title="Роль: Админ">Админ</span>
+        </div>
+      </div>
+    </div>
+    <div class="av-notice" style="margin-bottom:16px;">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+      <div><strong>Права администратора</strong>Доступ ко всем серверам и разделам. Администратор не является плательщиком по умолчанию.</div>
+    </div>
+    <div class="av-field" style="margin-bottom:16px;">
+      <span class="av-field__label">Тема оформления</span>
+      <div class="av-theme-switch" role="group" aria-label="Тема оформления">
+        <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
+        <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+        <button type="button" data-set-theme="fantasy" aria-pressed="false">Fantasy</button>
+      </div>
+      <span class="av-help">Основная тема — тёмная. Акцентная палитра зафиксирована: Tide.</span>
+    </div>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close data-autofocus>Закрыть</button>
+    </div>
+  </section>
+</body>
+</html>

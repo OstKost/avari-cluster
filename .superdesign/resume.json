@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "targets": {
+    "admin-monitoring": {
+      "targetKind": "new-ui",
+      "projectId": "4d912aa2-b25c-4613-ac56-d4580a760b5e",
+      "activeDraftId": "431f15a8-a8db-46e0-950c-7b23ad55ee54",
+      "designSystemPath": ".superdesign/design-system.md",
+      "referenceIds": [
+        "f305abfd-4b84-4d42-aa6b-556ee3bef50f"
+      ],
+      "contextFiles": [
+        ".superdesign/design-system.md",
+        "design-system/tokens/tokens.css",
+        "design-system/themes/dark.css",
+        "design-system/themes/light.css",
+        "design-system/themes/fantasy.css",
+        "design-system/components/ui-kit.css"
+      ],
+      "fingerprints": {
+        ".superdesign/design-system.md": "a312f10334b88d998c82fe2088318ba9655274130a86640b6114f9a96ad311f3",
+        "design-system/tokens/tokens.css": "e2a78c6b70d9b65408949d78725456d51c6bbe093461874b2dd0f8f8ffd2eeed",
+        "design-system/themes/dark.css": "eb78723a59ebb1cc884dbaf4936d7c3a34e317aecd1e656747ffb47b8027ba26",
+        "design-system/themes/light.css": "89f8d61baefca25fdfc3c46f9cef8379171f4a429ac27894b5982303cce91d50",
+        "design-system/themes/fantasy.css": "a3b355d52cf8a2e737b1ed571fbfb0e05aa8bdc72befeb15d231b1348d259740",
+        "design-system/components/ui-kit.css": "52e7d3dd0ec05903276ed81cd88d8d970911f4882c1276b59fa11debb599224a"
+      },
+      "components": [],
+      "drafts": {
+        "431f15a8-a8db-46e0-950c-7b23ad55ee54": {
+          "title": "Мониторинг — Admin Desktop",
+          "visualDirection": "dark calm minimalism · Avari admin shell · monitoring zones",
+          "currentVersion": 1
+        }
+      },
+      "updatedAt": "2026-12-20T19:57:46.425195Z"
+    }
+  }
+}

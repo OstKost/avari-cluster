@@ -8,7 +8,7 @@
 - [PRD v0.7](../_docs/avari-v2-prd-architecture-v0.7.md)
 - [Критерии приёмки](acceptance.md)
 
-Superdesign читает этот файл через `.superdesign/design-system.md`. Токены лежат в [tokens/](tokens/), темы — в [themes/](themes/), визуальная проверка — в [style-tile.html](style-tile.html). UI Kit личного кабинета — [ui-kit.html](ui-kit.html), собранный экран — [personal-cabinet.html](personal-cabinet.html).
+Superdesign читает этот файл через `.superdesign/design-system.md`. Токены лежат в [tokens/](tokens/), темы — в [themes/](themes/), визуальная проверка — в [style-tile.html](style-tile.html). UI Kit личного кабинета — [ui-kit.html](ui-kit.html), собранный экран — [personal-cabinet.html](personal-cabinet.html). UI Kit админки — [admin-ui-kit.html](admin-ui-kit.html), собранный экран админки — [admin.html](admin.html).
 
 ---
 
@@ -165,6 +165,8 @@ Desktop-каркас вдохновлён социальной лентой:
 | **Currency amount** | Символ `₮` из [assets/traffic-currency.svg](assets/traffic-currency.svg) или текстовый `₮`; сумма и символ не разрываются. |
 | **Avatar** | Круглый или squircle; fallback с инициалами; не используется как единственный идентификатор. |
 | **Theme switch** | Переключает `data-theme` на `<html>`; сохраняет выбор; не вызывает layout shift. |
+| **Admin monitoring zone** | Сворачиваемая секция `details.av-zone` с цветной левой линией, счётчиком, короткой сводкой, вращающимся шевроном и плавным раскрытием. Внутри — карточка проблемы с источником, временем, затронутыми сервисами и действиями; детали проверки показывают узел, протокол, порт и TCP/UDP. |
+| **Admin role matrix** | Строки — роли, столбцы — серверы. В просмотре заблокированные ✓/—, в редактировании чекбоксы, «Сохранить» с подтверждением и списком изменений, «Отмена» возвращает снимок. Сервер, отмеченный у «Эксклюзива», блокируется для остальных ролей, кроме админа, и помечается бесплатным. |
 
 ---
 

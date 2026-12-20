@@ -219,7 +219,9 @@
     var overlay = document.getElementById(sheet.dataset.overlay || 'sheet-overlay');
     if (overlay) overlay.classList.add('is-open');
     lockScroll();
-    var focusable = sheet.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    var preferred = sheet.querySelector('[data-autofocus]');
+    var fallback = sheet.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    var focusable = preferred || fallback;
     if (focusable) window.setTimeout(function () { focusable.focus(); }, 80);
   }
 
@@ -269,6 +271,24 @@
   var TRACE_DURATION = 750;
   var TRACE_STAGGER = 90;
   var navIconUid = 0;
+
+  function traceLayer(markup) {
+    return markup.replace(/^<(\w+)/, '<$1 class="ni-stroke ni-cut" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"');
+  }
+
+  function shapeIconSpec(shapes, strokes) {
+    return function (id) {
+      var mask = '<mask id="' + id + '-m" maskUnits="userSpaceOnUse" x="-2" y="-2" width="28" height="28">'
+        + '<g fill="#fff" stroke="none">' + shapes.join('') + '</g>'
+        + '<g fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4">' + strokes.join('') + '</g>'
+        + '</mask>';
+      var filter = '<filter id="' + id + '-g" x="-2" y="-2" width="5" height="5" filterUnits="objectBoundingBox"><feGaussianBlur stdDeviation="1.1" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>';
+      return '<defs>' + mask + filter + '</defs>'
+        + '<g class="ni-fill" mask="url(#' + id + '-m)"><g fill="currentColor" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round">' + shapes.join('') + '</g></g>'
+        + shapes.concat(strokes).map(traceLayer).join('')
+        + '<circle class="ni-tip" r="1.35" cx="0" cy="0" filter="url(#' + id + '-g)"/>';
+    };
+  }
 
   var NAV_ICON_SPECS = {
     home: function (id) {
@@ -343,7 +363,31 @@
         + '<circle class="ni-stroke" cx="15" cy="12" r="2.2" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9"/>'
         + '<circle class="ni-stroke" cx="7" cy="18" r="2.2" pathLength="1" fill="none" stroke="currentColor" stroke-width="1.9"/>'
         + '<circle class="ni-tip" r="1.35" cx="0" cy="0" filter="url(#' + id + '-g)"/>';
-    }
+    },
+    monitor: shapeIconSpec(
+      ['<rect x="3.5" y="4.5" width="17" height="11.5" rx="2.2"/>'],
+      ['<path d="M6.5 10.5h3l1.5-3 2.5 6 1.5-3h2.5"/>', '<path d="M9 20h6"/>', '<path d="M12 16v4"/>']
+    ),
+    inbox: shapeIconSpec(
+      ['<path d="M5.2 5.5h13.6A1.7 1.7 0 0 1 20.5 7.2v9.6a1.7 1.7 0 0 1-1.7 1.7H5.2a1.7 1.7 0 0 1-1.7-1.7V7.2a1.7 1.7 0 0 1 1.7-1.7z"/>'],
+      ['<path d="M3.5 12.6h4.7l1.3 2.3h5l1.3-2.3h4.7"/>']
+    ),
+    users: shapeIconSpec(
+      ['<circle cx="9" cy="8" r="3.2"/>', '<path d="M3.5 19.5c.7-3.2 2.8-5 5.5-5s4.8 1.8 5.5 5z"/>', '<circle cx="17" cy="9" r="2.4"/>'],
+      ['<path d="M16.2 14.7c2.3.2 3.8 1.7 4.3 4.2"/>']
+    ),
+    roles: shapeIconSpec(
+      ['<path d="M12 3 5 6v5.2c0 4.4 2.9 7.3 7 9.8 4.1-2.5 7-5.4 7-9.8V6z"/>'],
+      ['<path d="m9 12 2 2 4-4"/>']
+    ),
+    nodes: shapeIconSpec(
+      ['<rect x="4" y="4" width="16" height="6" rx="1.6"/>', '<rect x="4" y="14" width="16" height="6" rx="1.6"/>'],
+      ['<path d="M7.2 7h.01"/>', '<path d="M11 7h5"/>', '<path d="M7.2 17h.01"/>', '<path d="M11 17h5"/>']
+    ),
+    route: shapeIconSpec(
+      ['<circle cx="5.5" cy="18" r="2.6"/>', '<circle cx="12" cy="6" r="2.6"/>', '<circle cx="18.5" cy="18" r="2.6"/>'],
+      ['<path d="M7.4 16 10.2 8.2"/>', '<path d="M13.8 8.2 16.6 16"/>']
+    )
   };
 
   function traceEase(t) {
@@ -551,4 +595,10 @@
       }
     });
   });
+
+  window.AvariUI = {
+    openSheet: openSheet,
+    closeSheet: closeSheet,
+    syncActiveIcons: syncActiveIcons
+  };
 })();
