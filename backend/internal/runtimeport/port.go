@@ -36,6 +36,10 @@ func decode(w http.ResponseWriter, r *http.Request, target any) bool {
 	return true
 }
 
+type exporter interface {
+	Export(context.Context, profiles.Profile) ([]byte, error)
+}
+
 // NewServer accepts requests only from Unix peers approved at connection time.
 func NewServer(gate runtime.Gate, allow func(*net.UnixConn) bool) *http.Server {
 	mux := http.NewServeMux()
@@ -49,7 +53,8 @@ func NewServer(gate runtime.Gate, allow func(*net.UnixConn) bool) *http.Server {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(Capabilities{Version: 1, Protocols: provider.Protocols()})
+		_, canExport := gate.(exporter)
+		json.NewEncoder(w).Encode(Capabilities{Version: 1, Protocols: provider.Protocols(), Export: canExport})
 	})
 	mux.HandleFunc("POST "+prefix+"ensure", func(w http.ResponseWriter, r *http.Request) {
 		var m mutation
@@ -87,6 +92,25 @@ func NewServer(gate runtime.Gate, allow func(*net.UnixConn) bool) *http.Server {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(actual)
+	})
+	mux.HandleFunc("POST "+prefix+"export", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var expected profiles.Profile
+		if !decode(w, r, &expected) {
+			return
+		}
+		exporter, ok := gate.(exporter)
+		if !ok || !expected.ValidConfirmed() || expected.Revoked {
+			w.WriteHeader(503)
+			return
+		}
+		data, err := exporter.Export(r.Context(), expected)
+		if err != nil || len(data) == 0 || len(data) > 12000 {
+			w.WriteHeader(503)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(data)
 	})
 	type approved struct{}
 	return &http.Server{
@@ -180,4 +204,12 @@ func (c *Client) Capabilities(ctx context.Context) (Capabilities, error) {
 		}
 	}
 	return caps, nil
+}
+
+func (c *Client) Export(ctx context.Context, p profiles.Profile) ([]byte, error) {
+	var data []byte
+	if err := c.call(ctx, "export", p, http.StatusOK, &data); err != nil || len(data) == 0 || len(data) > 12000 {
+		return nil, errors.New("runtime export unavailable")
+	}
+	return data, nil
 }
