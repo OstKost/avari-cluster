@@ -69,7 +69,7 @@ func TestOpenAPIContract(t *testing.T) {
 		{"operation", http.MethodGet, "/api/v1/operations/op-1", "", http.StatusOK, true},
 		{"conflict", http.MethodPost, "/api/v1/profiles", strings.Replace(create, `"p-1"`, `"p-2"`, 1), http.StatusConflict, true},
 		{"revoke", http.MethodDelete, "/api/v1/profiles/p-1", revoke, http.StatusAccepted, true},
-		{"rejected", http.MethodGet, "/api/v1/operations/op-3", "", http.StatusOK, true},
+		{"rejected", http.MethodGet, "/api/v1/operations/op-3", "", http.StatusUnprocessableEntity, true},
 		{"missing", http.MethodGet, "/api/v1/operations/absent", "", http.StatusNotFound, true},
 		{"bad payload", http.MethodPost, "/api/v1/profiles", `{}`, http.StatusBadRequest, false},
 	}
@@ -131,7 +131,10 @@ func TestOperationResponseStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	schema := doc.Paths.Find("/api/v1/operations/{id}").Get.Responses.Status(200).Value.Content.Get("application/json").Schema.Value
-	for _, status := range []storage.Status{storage.AcceptedLocally, storage.Applying, storage.Applied, storage.Conflict, storage.Rejected} {
+	if schema.VisitJSON(map[string]any{"operation_id": "op-3", "status": string(storage.Rejected)}) == nil {
+		t.Fatal("Rejected must not expand the v1 success enum")
+	}
+	for _, status := range []storage.Status{storage.AcceptedLocally, storage.Applying, storage.Applied, storage.Conflict} {
 		response := map[string]any{"operation_id": "op-1", "status": string(status)}
 		if err := schema.VisitJSON(response); err != nil {
 			t.Fatal(err)
