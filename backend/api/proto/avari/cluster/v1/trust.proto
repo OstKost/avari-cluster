@@ -9,6 +9,7 @@ service TrustReplication {
 }
 
 service CommandReplication {
+  rpc GetSnapshot(SnapshotRequest) returns (SnapshotResponse);
   rpc ListPendingCommands(ListPendingCommandsRequest) returns (ListPendingCommandsResponse);
   rpc GetOwnerResult(GetOwnerResultRequest) returns (GetOwnerResultResponse);
 }
@@ -53,4 +54,13 @@ message GetOwnerResultRequest {
 
 message GetOwnerResultResponse {
   string signed_result = 1;
+}
+
+message SnapshotRequest {
+  int64 after = 1;
+  uint32 limit = 2;
+}
+
+message SnapshotResponse {
+  string signed_page = 1;
 }

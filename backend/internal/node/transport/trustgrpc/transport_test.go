@@ -369,6 +369,14 @@ func TestSignedCommandDeliveryToAuthenticatedOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for range 2 {
+		if err := receiver.PullSnapshot(ctx, "node-b", reader, 16); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v, err := storeA.Confirmed(ctx, "node-b", cmd.ProfileID); err != nil || v.Version != 1 {
+		t.Fatal(v, err)
+	}
 	op, err = storeA.Get(ctx, "op")
 	if err != nil || op.Status != storage.Applied {
 		t.Fatalf("replica after runtime=%+v err=%v", op, err)

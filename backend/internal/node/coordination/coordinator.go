@@ -201,6 +201,16 @@ func (c *Coordinator) runOnce(ctx context.Context, scheduled bool) error {
 		if err := resultErr; err != nil {
 			failures = append(failures, fmt.Errorf("peer %s results: %w", p.peer.ID, err))
 		}
+		// Snapshot failures must not back off commands or urgent trust updates.
+		if client, ok := p.peer.Client.(ownerresult.SnapshotClient); ok && peerCtx.Err() == nil {
+			if receiver, ok := c.results.(interface {
+				PullSnapshot(context.Context, string, ownerresult.SnapshotClient, int) error
+			}); ok {
+				if err := receiver.PullSnapshot(peerCtx, p.peer.ID, client, c.limit); err != nil {
+					failures = append(failures, fmt.Errorf("peer %s confirmed snapshot: %w", p.peer.ID, err))
+				}
+			}
+		}
 		cancel()
 		if ctx.Err() == nil {
 			var remote peerFailure

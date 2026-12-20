@@ -29,7 +29,7 @@ type Sink interface {
 
 type Publisher struct {
 	cluster, owner string
-	signer         jose.Signer
+	signer, pages  jose.Signer
 	source         Source
 }
 
@@ -41,7 +41,11 @@ func NewPublisher(cluster, owner string, private ed25519.PrivateKey, source Sour
 	if err != nil {
 		return nil, err
 	}
-	return &Publisher{cluster: cluster, owner: owner, signer: signer, source: source}, nil
+	pages, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: append(ed25519.PrivateKey(nil), private...)}, (&jose.SignerOptions{}).WithType(snapshotType))
+	if err != nil {
+		return nil, err
+	}
+	return &Publisher{pages: pages, cluster: cluster, owner: owner, signer: signer, source: source}, nil
 }
 
 // Get signs only decisions read from local Owner storage. Applied represents a

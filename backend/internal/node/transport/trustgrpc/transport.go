@@ -263,3 +263,38 @@ func (c *Client) GetOwnerResult(ctx context.Context, owner, operationID string) 
 	}
 	return response.SignedResult, nil
 }
+func (s *server) GetSnapshot(ctx context.Context, req *clusterv1.SnapshotRequest) (*clusterv1.SnapshotResponse, error) {
+	if _, e := s.authorizedPeer(ctx); e != nil {
+		return nil, e
+	}
+	if req == nil || req.After < 0 || req.Limit < 1 || req.Limit > MaxPageSize {
+		return nil, status.Error(codes.InvalidArgument, "invalid page")
+	}
+	publisher, ok := s.results.(ownerresult.SnapshotClient)
+	if !ok {
+		return nil, status.Error(codes.Unimplemented, "snapshot unavailable")
+	}
+	token, e := publisher.GetSnapshot(ctx, req.After, int(req.Limit))
+	if e != nil || len(token) == 0 || len(token) > 65536 {
+		return nil, status.Error(codes.Internal, "snapshot unavailable")
+	}
+	return &clusterv1.SnapshotResponse{SignedPage: token}, nil
+}
+
+func (c *Client) GetSnapshot(ctx context.Context, after int64, limit int) (string, error) {
+	if after < 0 || limit < 1 || limit > MaxPageSize {
+		return "", ownerresult.ErrInvalidResult
+	}
+	var remote peer.Peer
+	res, e := c.commands.GetSnapshot(ctx, &clusterv1.SnapshotRequest{After: after, Limit: uint32(limit)}, grpc.Peer(&remote))
+	if e != nil {
+		return "", e
+	}
+	if e = c.checkPeer(ctx, &remote); e != nil {
+		return "", e
+	}
+	if res == nil || len(res.SignedPage) == 0 || len(res.SignedPage) > 65536 {
+		return "", ownerresult.ErrInvalidResult
+	}
+	return res.SignedPage, nil
+}

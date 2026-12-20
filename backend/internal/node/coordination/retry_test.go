@@ -185,3 +185,30 @@ func TestTrustCursorAndLocalRetry(t *testing.T) {
 		t.Fatal("missed source rewind")
 	}
 }
+
+type brokenPages struct{ *retryFixture }
+
+var errPage = errors.New("page unavailable")
+
+func (brokenPages) GetSnapshot(context.Context, int64, int) (string, error) { return "", errPage }
+func (brokenPages) PullSnapshot(ctx context.Context, _ string, client ownerresult.SnapshotClient, limit int) error {
+	_, err := client.GetSnapshot(ctx, 0, limit)
+	return err
+}
+
+func TestSnapshotFailureDoesNotBackOffTrust(t *testing.T) {
+	local, remote := brokenPages{&retryFixture{}}, brokenPages{&retryFixture{}}
+	c, err := New("a", local, local, local, local, local, []Peer{{"b", remote}}, 10, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.now = func() time.Time { return time.Unix(100, 0) }
+	for range 2 {
+		if err := c.runOnce(t.Context(), true); !errors.Is(err, errPage) {
+			t.Fatal(err)
+		}
+	}
+	if remote.calls != 2 || local.local != 2 {
+		t.Fatalf("trust calls=%d runtime calls=%d", remote.calls, local.local)
+	}
+}
