@@ -64,6 +64,17 @@ class LabTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     run.direct_report(b"AVARI_DIRECT " + marker, "CLUSTER")
 
+    def test_hy2_mode(self):
+        for args in ([], ["--runtime", "rt", "--cluster", "bin"], ["--runtime", "rt", "--reboot"]):
+            result = subprocess.run([sys.executable, "-B", run.__file__, "missing",
+                                     "--sha512", "a"*128, "--hy2-test", "test", *args], capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"--hy2-test requires", result.stderr)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run.direct_report(b"AVARI_DIRECT HY2\n", "HY2"), 0)
+            with self.assertRaises(ValueError):
+                run.direct_report(b"AVARI_DIRECT OK\n", "HY2")
+
     def test_serial(self):
         text = b"".join(f"AVARI_LAB {k} OK\r\n".encode() for k in run.CHECKS)
         end = b"AVARI_LAB END\r\n"

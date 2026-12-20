@@ -66,6 +66,9 @@ def run(args, work):
     if args.runtime:
         script = "direct.sh"
         shutil.copyfile(args.runtime, seed / "runtime")
+    if args.hy2_test:
+        script = "hy2.sh"
+        shutil.copyfile(args.hy2_test, seed / "hytest")
     if args.cluster:
         for name in ("avari-node", "avari-membership", "replay"):
             shutil.copyfile(args.cluster / name, seed / name)
@@ -91,6 +94,8 @@ def run(args, work):
         (work / "serial.log").rename(work / "first.log")
         subprocess.run(command, cwd=work, check=True, timeout=args.timeout)
         return direct_report((work / "serial.log").read_bytes(), "RESTORED")
+    if args.hy2_test:
+        return direct_report(serial, "HY2")
     if args.runtime:
         return direct_report(serial, "CLUSTER" if args.cluster else "OK")
     return report(serial)
@@ -102,8 +107,8 @@ def direct_report(serial, expected="OK"):
         for line in rows:
             if re.fullmatch(rb"AVARI_DIRECT FAILED [0-9]+", line):
                 print(line.decode())
-        raise ValueError("AWG Direct scenario incomplete")
-    print("AWG Direct", expected, flush=True)
+        raise ValueError("Direct scenario incomplete")
+    print("Hy2 Direct OK" if expected == "HY2" else f"AWG Direct {expected}", flush=True)
     return 0
 
 
@@ -115,7 +120,10 @@ def main():
     parser.add_argument("--timeout", type=int, default=240)
     parser.add_argument("--reboot", action="store_true", help="cold boot the same disposable disk after revocation")
     parser.add_argument("--cluster", type=Path, help="directory with Linux arm64 Node, membership CLI and replay test")
+    parser.add_argument("--hy2-test", type=Path, help="Linux arm64 Hy2 lifecycle test binary")
     args = parser.parse_args()
+    if args.hy2_test and (not args.runtime or args.reboot or args.cluster):
+        parser.error("--hy2-test requires --runtime without --cluster or --reboot")
     if args.cluster and (not args.runtime or args.reboot):
         parser.error("--cluster requires --runtime and a single boot")
     if args.reboot and not args.runtime:

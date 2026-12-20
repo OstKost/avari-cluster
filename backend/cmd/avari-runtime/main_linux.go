@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"log"
@@ -12,10 +13,12 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/OstKost/avari-cluster/backend/internal/awgruntime"
+	"github.com/OstKost/avari-cluster/backend/internal/hy2runtime"
 	"github.com/OstKost/avari-cluster/backend/internal/managed"
 	"github.com/OstKost/avari-cluster/backend/internal/runtimeport"
 )
@@ -39,13 +42,22 @@ func run() error {
 	state := flag.String("state", "/var/lib/avari-runtime", "private runtime directory")
 	keyPath := flag.String("vault-key", "/etc/avari-runtime/key", "separate binary 32-byte key")
 	socket := flag.String("socket", "/run/avari-runtime/runtime.sock", "Unix socket")
+	hyListen := flag.String("hy2-listen", "", "Hy2 bind IP:port")
+	hyEndpoint := flag.String("hy2-endpoint", "", "Hy2 advertised IP:port")
+	hyName := flag.String("hy2-name", "", "Hy2 TLS server name")
+	hyCert := flag.String("hy2-cert", "", "Hy2 certificate chain")
+	hyKey := flag.String("hy2-key", "", "Hy2 TLS key")
+	hyRoutes := flag.String("hy2-allow", "", "comma-separated allowed destination prefixes")
 	flag.Parse()
 	if os.Geteuid() != 0 || *uid <= 0 || *uid >= 1<<31 || !filepath.IsAbs(*socket) || !filepath.IsAbs(*state) || !filepath.IsAbs(*keyPath) {
 		return errors.New("need root, a distinct node UID and absolute paths")
 	}
 	syscall.Umask(0077)
 	var err error
-	if cli.Interface == "" {
+	if *hyListen == "" && (*hyName != "" || *hyCert != "" || *hyKey != "" || *hyEndpoint != "" || *hyRoutes != "") {
+		return errors.New("missing Hy2 listen address")
+	}
+	if cli.Interface == "" && *hyListen == "" {
 		return errors.New("no runtime protocol configured")
 	}
 	if cli.Interface != "" {
@@ -68,15 +80,11 @@ func run() error {
 			return errors.New("unsafe runtime directory")
 		}
 	}
-	info, e := os.Lstat(*keyPath)
-	if e != nil || !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Uid != 0 || info.Mode().Perm()&0077 != 0 || info.Size() != 32 || !outsideState(*state, *keyPath) || info.Sys().(*syscall.Stat_t).Nlink != 1 {
+	key, e := readIdentity(*keyPath, true)
+	defer clear(key)
+	if e != nil || len(key) != 32 || !outsideState(*state, *keyPath) {
 		return errors.New("unsafe vault key file")
 	}
-	key, e := os.ReadFile(*keyPath)
-	if e != nil {
-		return errors.New("read vault key")
-	}
-	defer clear(key)
 	gate := &managed.Group{Adapters: make(map[string]managed.Adapter)}
 	if cli.Interface != "" {
 		// Abstract Linux sockets are scoped by network namespace and released
@@ -92,6 +100,43 @@ func run() error {
 			return e
 		}
 		gate.Adapters["awg"] = awg
+	} else {
+		defer gate.Close()
+	}
+	if *hyListen != "" {
+		hc := hy2runtime.Config{Owner: c.Owner, ServerName: *hyName}
+		if hc.Listen, e = netip.ParseAddrPort(*hyListen); e != nil || hc.Listen.Port() == 0 {
+			return errors.New("invalid Hy2 listen address")
+		}
+		if hc.Endpoint, e = netip.ParseAddrPort(*hyEndpoint); e != nil || hc.Endpoint.Port() == 0 {
+			return errors.New("invalid Hy2 endpoint")
+		}
+		cert, err := readIdentity(*hyCert, false)
+		if err != nil {
+			return errors.New("unsafe Hy2 certificate file")
+		}
+		private, err := readIdentity(*hyKey, true)
+		defer clear(private)
+		if err != nil || !outsideState(*state, *hyKey) {
+			return errors.New("unsafe Hy2 key file")
+		}
+		hc.Certificate, e = tls.X509KeyPair(cert, private)
+		clear(private)
+		if e != nil {
+			return errors.New("cannot load Hy2 identity")
+		}
+		for _, raw := range strings.Split(*hyRoutes, ",") {
+			r, e := netip.ParsePrefix(raw)
+			if e != nil {
+				return errors.New("invalid Hy2 destination prefix")
+			}
+			hc.Routes = append(hc.Routes, r)
+		}
+		hy, e := hy2runtime.Open(filepath.Join(*state, "hy2.db"), key, hc)
+		if e != nil {
+			return e
+		}
+		gate.Adapters["hy2"] = hy
 	}
 	clear(key)
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
