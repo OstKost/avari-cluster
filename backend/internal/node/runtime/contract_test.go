@@ -3,7 +3,12 @@ package runtime_test
 import (
 	"context"
 	"errors"
+	"github.com/OstKost/avari-cluster/backend/internal/runtimeport"
+	"net"
+	"net/http"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/OstKost/avari-cluster/backend/internal/lab/fakegate"
@@ -29,7 +34,37 @@ func (g *dropFirstReply) Ensure(ctx context.Context, id string, desired profiles
 	return nil
 }
 
-func TestRuntimePortV1Draft(t *testing.T) {
+func TestRuntimePortV1(t *testing.T) {
+	for _, mode := range []string{"direct", "unix"} {
+		t.Run(mode, func(t *testing.T) { checkRecovery(t, mode) })
+	}
+}
+
+func serveGate(t *testing.T, gate runtime.Gate, allow func(*net.UnixConn) bool) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "avari-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	path := filepath.Join(dir, "gate.sock")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := runtimeport.NewServer(gate, allow)
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(listener) }()
+	t.Cleanup(func() {
+		server.Close()
+		if err := <-done; !errors.Is(err, http.ErrServerClosed) {
+			t.Error(err)
+		}
+	})
+	return path
+}
+
+func checkRecovery(t *testing.T, mode string) {
 	dir := t.TempDir()
 	store, cmd := prepare(t, filepath.Join(dir, "owner.db"))
 	defer store.Close()
@@ -37,8 +72,12 @@ func TestRuntimePortV1Draft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer gate.Close()
-	transport := &dropFirstReply{Gate: gate}
+	t.Cleanup(func() { gate.Close() })
+	var port runtime.Gate = gate
+	if mode == "unix" {
+		port = runtimeport.NewClient(serveGate(t, gate, func(*net.UnixConn) bool { return true }))
+	}
+	transport := &dropFirstReply{Gate: port}
 	r := runtime.Reconciler{Store: store, Gate: transport, Guard: &executionGuard{}}
 	ctx := t.Context()
 	if err := r.Reconcile(ctx, cmd.OperationID); !errors.Is(err, errReplyLost) {
@@ -59,5 +98,28 @@ func TestRuntimePortV1Draft(t *testing.T) {
 		if err := r.Reconcile(ctx, cmd.OperationID); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestDeniedPeerAndUnknownVersion(t *testing.T) {
+	gate := &fakeGate{actual: map[string]profiles.Profile{}}
+	cmd := profiles.Profile{ID: "demo", OwnerID: "b", Protocol: "awg", Version: 1}
+	denied := runtimeport.NewClient(serveGate(t, gate, nil))
+	if err := denied.Ensure(t.Context(), "op", cmd); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("expected denial: %v", err)
+	}
+	path := serveGate(t, gate, func(*net.UnixConn) bool { return true })
+	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", path)
+	}}
+	defer tr.CloseIdleConnections()
+	client := http.Client{Transport: tr}
+	resp, err := client.Post("http://runtime/runtime/v2/ensure", "application/json", strings.NewReader(`{"operation_id":"op","profile":{"ID":"demo","OwnerID":"b","Protocol":"awg","Version":1}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 404 || gate.mutations != 0 {
+		t.Fatalf("status %d mutations %d", resp.StatusCode, gate.mutations)
 	}
 }

@@ -34,4 +34,13 @@ sh scripts/check-compatibility.sh "$BASE_API"
 gitleaks dir --verbose --redact --no-banner ..
 ```
 
-Проект RuntimePort v1-draft проверяется командой `go test ./internal/node/runtime -run TestRuntimePortV1Draft`. Ensure принимает ID операции и целевое состояние. Observe возвращает фактическую версию профиля. При потере ответа после записи задание остаётся Pending. Повторное наблюдение подтверждает Applied без второй записи. Границы хранения credentials зависят от OQ-11.
+RuntimePort v1 для Ensure и Observe проверяется командой `go test ./internal/node/runtime -run TestRuntimePortV1`. Ensure принимает ID операции и целевое состояние. Observe возвращает фактическую версию профиля. При потере ответа после записи задание остаётся Pending. Повторное наблюдение подтверждает Applied без второй записи. Тест выполняется напрямую и через Unix-сокет с FakeGate. На Linux AllowUID проверяет UID процесса на другом конце сокета. При отсутствии проверки сервер отклоняет запрос.
+
+| Метод | Запрос | Результат |
+|---|---|---|
+| POST /runtime/v1/ensure | JSON с operation_id и profile (ID, OwnerID, Protocol, Version, Revoked) | 204 после Ensure. Фактическое состояние проверяется отдельно |
+| POST /runtime/v1/observe | JSON с profile_id | 200 и JSON профиля или null при отсутствии |
+
+Лимит тела запроса — 16 КиБ. При потере ответа или ошибке следует проверить состояние через Observe. Операции с экспортируемыми секретами относятся к локальному Vault на Owner по OQ-11B и будут проверяться в E04.
+
+Для E01-S02 выполните из backend `go test -race ./internal/node/transport/trustgrpc -run TestSignedCommandDeliveryToAuthenticatedOwner`. Тест поднимает gRPC-сервер Node A в дочернем процессе с отдельным соединением к базе A. В основном процессе Owner B получает команду по mTLS и применяет её через FakeGate. Проверяющий клиент читает подписанный результат Owner по сети и сверяет состояния Applying и Applied в базе A. Сертификаты и команды синтетические.
