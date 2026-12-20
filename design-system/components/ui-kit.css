@@ -100,8 +100,20 @@ h3 { font-size: 20px; line-height: 1.25; letter-spacing: -0.015em; }
 .av-btn--danger { border-color: var(--color-status-danger); background: var(--color-status-danger-soft); color: var(--color-status-danger); }
 .av-btn--danger:hover { background: color-mix(in srgb, var(--color-status-danger-soft) 70%, var(--color-status-danger) 10%); box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-status-danger) 30%, transparent), 0 0 24px -14px var(--color-status-danger); }
 .av-btn--full { width: 100%; }
-.av-btn--icon { width: 44px; height: 44px; padding: 0; border-radius: var(--radius-full); border-color: var(--color-border-default); background: var(--color-surface-raised); color: var(--color-text-secondary); flex: none; }
-.av-btn--icon:hover { background: var(--color-surface-hover); color: var(--color-text-primary); }
+.av-btn--icon { --icon-hover-color: var(--color-fx-hover); width: 44px; height: 44px; padding: 0; border-radius: var(--radius-full); border-color: var(--color-border-default); background: var(--color-surface-raised); color: var(--color-text-secondary); flex: none; }
+.av-btn--icon:hover {
+  background: color-mix(in srgb, var(--icon-hover-color) 13%, var(--color-surface-raised));
+  border-color: color-mix(in srgb, var(--icon-hover-color) 55%, var(--color-border-default));
+  color: var(--icon-hover-color);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--icon-hover-color) 16%, transparent), 0 0 24px -12px var(--icon-hover-color);
+}
+.av-btn--icon:active { background: color-mix(in srgb, var(--icon-hover-color) 18%, var(--color-surface-raised)); }
+.av-btn--icon:focus-visible { color: var(--icon-hover-color); border-color: color-mix(in srgb, var(--icon-hover-color) 55%, var(--color-border-default)); }
+.av-btn--icon-info { --icon-hover-color: var(--color-fx-hover); }
+.av-btn--icon-attention { --icon-hover-color: var(--color-fx-attention); }
+.av-btn--icon-success { --icon-hover-color: var(--color-status-success); }
+.av-btn--icon-danger { --icon-hover-color: var(--color-status-danger); }
+.av-btn--icon-neutral { --icon-hover-color: var(--color-text-primary); }
 .av-btn__spinner {
   width: 16px; height: 16px; border-radius: 50%;
   border: 2px solid var(--color-fx-loading); border-right-color: transparent;

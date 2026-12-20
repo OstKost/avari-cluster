@@ -149,12 +149,13 @@
               <label class="av-sr-only" for="kit-search">Поиск по кластеру в примере</label>
               <input class="av-input" id="kit-search" type="search" placeholder="Поиск по кластеру">
             </div>
-            <a class="av-btn av-btn--icon ad-icon-btn" href="#requests" aria-label="Новые заявки"><svg class="av-icon" aria-hidden="true"><use href="#i-inbox"></use></svg><span class="ad-count">3</span></a>
-            <button class="av-btn av-btn--icon ad-icon-btn" type="button" aria-label="Уведомления"><svg class="av-icon" aria-hidden="true"><use href="#i-bell"></use></svg><span class="ad-count">2</span></button>
+            <a class="av-btn av-btn--icon av-btn--icon-info ad-icon-btn" href="#requests" aria-label="Новые заявки"><svg class="av-icon" aria-hidden="true"><use href="#i-inbox"></use></svg><span class="ad-count">3</span></a>
+            <button class="av-btn av-btn--icon av-btn--icon-attention ad-icon-btn" type="button" aria-label="Уведомления"><svg class="av-icon" aria-hidden="true"><use href="#i-bell"></use></svg><span class="ad-count">2</span></button>
             <button class="ad-admin" type="button" aria-label="Профиль администратора в примере"><span class="av-avatar av-avatar--sm" aria-hidden="true">А</span><span class="ad-admin__name">Админ</span></button>
           </div>
           <ul class="ak-list">
             <li>Счётчик новых заявок и счётчик непрочитанных событий ведутся отдельно.</li>
+            <li>Иконочные кнопки при наведении получают цвет ситуации: заявки — Tide, уведомления — внимание (янтарь), пополнение — успех (зелёный), опасные действия — danger.</li>
             <li>На мобильном поле поиска заменяется иконкой и открывает шторку поиска; API-чип сжимается до короткой метки.</li>
             <li>Выбранный API-узел и статус связи всегда видны в верхней панели; при потере связи показывается постоянное уведомление.</li>
             <li>На 1024–1279 px сайдбар сворачивается в 72 px и сохраняет доступные имена пунктов и подсказки.</li>
