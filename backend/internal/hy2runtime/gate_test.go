@@ -229,9 +229,22 @@ func TestHy2Lifecycle(t *testing.T) {
 	if !echo(active) {
 		t.Fatal("rotated credential failed")
 	}
+	var old record
+	if local != nil {
+		old, e = local.load(ctx, a.ID)
+		check(e)
+	}
 	a.Version++
 	a.Revoked = true
 	apply("revoke", a)
+	if local != nil {
+		// Simulate a durable commit with the previous generation still active.
+		local.apply(old)
+		check(local.Ensure(ctx, "lifecycle-revoke", a))
+		if ok, _ := local.access.Authenticate(nil, old.Token, 0); ok {
+			t.Fatal("replayed revoke left live credential")
+		}
+	}
 	if _, err := g.Export(ctx, a); err == nil {
 		t.Fatal("revoked export")
 	}

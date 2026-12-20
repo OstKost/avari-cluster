@@ -243,6 +243,15 @@ func (g *Gate) Ensure(ctx context.Context, id string, p profiles.Profile) error 
 		if old != p {
 			return profiles.ErrOperationIDReuse
 		}
+		// A previous commit may have completed before transport publication.
+		// Reconcile the latest durable generation, never the replayed payload.
+		current, err := g.load(ctx, p.ID)
+		if err != nil {
+			return err
+		}
+		if !g.matches(current) {
+			g.apply(current)
+		}
 		return nil
 	}
 	if !errors.Is(e, sql.ErrNoRows) {
