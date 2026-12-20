@@ -36,3 +36,5 @@ python3 -B scripts/lab/run.py "$IMAGE" --sha512 "$SHA512" --timeout 240
 ```
 
 Без сети systemd ожидает интерфейс при загрузке. Лимит 100 секунд оказался недостаточным. При лимите 240 секунд получен полный отчёт с кодом 2. Прошли linux, debian13, systemd, capabilities, netns, tun и wireguard. Недоступны nftables, amneziawg, wg_tools и awg_tools. Проверка wireguard подтверждает создание интерфейса. Для проверки VPN-подключений потребуется подготовленный образ.
+
+[Подготовка отдельной копии с nftables и инструментами WireGuard](build.md) выполняется в гостевой системе.
