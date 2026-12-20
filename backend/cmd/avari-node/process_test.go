@@ -128,7 +128,7 @@ func TestDistributedReplay(t *testing.T) {
 	nodes := make([]config, len(ids))
 	gates := make([]*fakegate.Gate, len(ids))
 	token := []byte(rand.Text())
-	lost := &heldReply{committed: make(chan struct{})}
+	lost := &heldReply{committed: make(chan struct{}), rotated: make(chan struct{}), release: make(chan struct{})}
 	for i, id := range ids {
 		tlsKey, result := key(), key()
 		c := config{TrustMaxAge: "1m", Cluster: "lab", Node: id, Root: root.Public().(ed25519.PublicKey), DataDir: filepath.Join(dir, id), HTTPS: address(), GRPC: address(), Socket: filepath.Join(dir, id+".sock"), PeerCA: caPath, OperatorCA: caPath, OperatorCert: opPath, Certificate: issue(int64(i+3), tlsKey), TLSKey: saveKey(id+".key", tlsKey), SigningKey: saveKey(id+".sign", result)}
@@ -175,14 +175,17 @@ func TestDistributedReplay(t *testing.T) {
 	regular := issueGrant("g", "p", "web-admin", "create")
 	grant := regular.Grant
 	g := issueGrant("export", "p", "desktop-admin", "critical:export")
-	nodes[0].Grants = []string{regular.Event, g.Event}
+	rotation := issueGrant("rotate", "p", "desktop-admin", "critical:rotate")
+	nodes[0].Grants = []string{regular.Event, g.Event, rotation.Event}
 	for _, event := range nodes[0].Grants {
 		invoke("record-grant", "-event", write("event.jws", []byte(event)))
 	}
 	signature := sign(user, "avari-command-v1", "g", "op", "p", "b", "awg", 0, "create")
 	body := marshal(map[string]any{"operation_id": "op", "profile_id": "p", "owner_id": "b", "protocol": "awg", "envelope": marshal([]string{grant, signature})})
 	encodedToken := []byte(base64.StdEncoding.EncodeToString(token))
-	sensitive := [][]byte{encodedToken, []byte(grant), []byte(signature), token, []byte(g.Grant)}
+	rotateSig := sign(user, "avari-command-v1", "rotate", "rot", "p", "b", "", 1, "rotate")
+	rotate := marshal(map[string]any{"operation_id": "rot", "owner_id": "b", "expected_version": 1, "envelope": marshal([]string{rotation.Grant, rotateSig})})
+	sensitive := [][]byte{[]byte(rotation.Grant), []byte(rotateSig), encodedToken, []byte(grant), []byte(signature), token, []byte(g.Grant)}
 	assertClean := func(raw []byte) {
 		t.Helper()
 		for _, secret := range sensitive {
@@ -331,13 +334,31 @@ func TestDistributedReplay(t *testing.T) {
 	export(ownerclient.ErrWrongOwner)
 	direct.Address = nodes[1].HTTPS
 	export(ownerclient.ErrDenied)
-	res, e := client.Get("https://" + direct.Address + "/admin/v1/trust/challenge")
-	check(e)
-	challenge, e := io.ReadAll(res.Body)
-	res.Body.Close()
-	check(e)
-	proof := invoke("checkpoint", "-node", "b", "-challenge", strings.TrimSpace(string(challenge)), "-ttl", "1m")
-	post(1, "/admin/v1/trust/checkpoint", "application/jose", []byte(proof), 204)
+	const rotatePath = api + "/p/rotate"
+	post(0, rotatePath, "application/json", rotate, 403)
+	for i, id := range ids {
+		res, e := client.Get("https://" + nodes[i].HTTPS + "/admin/v1/trust/challenge")
+		check(e)
+		challenge, e := io.ReadAll(res.Body)
+		res.Body.Close()
+		check(e)
+		proof := invoke("checkpoint", "-node", id, "-challenge", strings.TrimSpace(string(challenge)), "-ttl", "1m")
+		post(i, "/admin/v1/trust/checkpoint", "application/jose", []byte(proof), 204)
+	}
+	export(nil)
+	for _, i := range []int{0, 2, 0} {
+		post(i, rotatePath, "application/json", rotate, 202)
+	}
+	select {
+	case <-lost.rotated:
+	case <-time.After(15 * time.Second):
+		t.Fatal("rotation not committed")
+	}
+	request(1, "/api/v1/operations/rot", 200, "Applying")
+	close(lost.release)
+	for i := range nodes {
+		request(i, "/api/v1/operations/rot", 200, "Applied")
+	}
 	export(nil)
 	var revoked issued
 	check(json.Unmarshal([]byte(invoke("revoke-grant", "-grant", "export")), &revoked))
@@ -347,10 +368,10 @@ func TestDistributedReplay(t *testing.T) {
 	stopA(true)
 	stopB(true)
 	export(ownerclient.ErrUnavailable)
-	if got := lost.calls.Load(); got != 1 {
+	if got := lost.calls.Load(); got != 2 {
 		t.Fatalf("Ensure called %d times", got)
 	}
-	want := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 1}
+	want := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 2, RotatedAt: 2}
 	for i, c := range nodes {
 		files, err := os.ReadDir(c.DataDir)
 		check(err)
@@ -408,14 +429,23 @@ func TestDistributedReplay(t *testing.T) {
 // owner process, leaving the independent runtime intact and no response sent.
 type heldReply struct {
 	*fakegate.Gate
-	committed chan struct{}
-	calls     atomic.Int32
+	committed        chan struct{}
+	rotated, release chan struct{}
+	calls            atomic.Int32
 }
 
 func (g *heldReply) Ensure(ctx context.Context, id string, p profiles.Profile) error {
 	n := g.calls.Add(1)
 	if err := g.Gate.Ensure(ctx, id, p); err != nil {
 		return err
+	}
+	if n == 2 {
+		close(g.rotated)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-g.release:
+		}
 	}
 	if n == 1 {
 		close(g.committed)
