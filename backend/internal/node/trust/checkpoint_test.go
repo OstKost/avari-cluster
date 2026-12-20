@@ -287,3 +287,69 @@ type criticalFailure struct {
 }
 
 func (g criticalFailure) CheckCritical(context.Context, string, string, string) error { return g.err }
+
+func TestExportProofRequiresCurrentScopedGrant(t *testing.T) {
+	ctx := t.Context()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	pub, root, err := ed25519.GenerateKey(rand.Reader)
+	check(err)
+	subject, actor, err := ed25519.GenerateKey(rand.Reader)
+	check(err)
+	node, err := OpenRegistry(filepath.Join(t.TempDir(), "trust.db"), "lab", pub)
+	check(err)
+	defer node.Close()
+	now := time.Unix(100, 0)
+	clock := func() time.Time { return now }
+	gate, err := NewFreshness(node, "a", time.Minute, clock)
+	check(err)
+	v, err := New("lab", pub, gate, clock)
+	check(err)
+	tlsKey, _, err := ed25519.GenerateKey(rand.Reader)
+	check(err)
+	spki, err := x509.MarshalPKIXPublicKey(tlsKey)
+	check(err)
+	result, _, err := ed25519.GenerateKey(rand.Reader)
+	check(err)
+	check(node.ApplySigned(ctx, sign(t, root, "avari-node-event-v1", []any{"avari-node-event-v1", "lab", "a", 1, "enroll", spki, result})))
+	grant := sign(t, root, "avari-grant-v2", []any{"avari-grant-v2", "lab", "g", subject, "a", "p", "critical:export", 1, 1000, "desktop-admin"})
+	event := func(seq int, kind string) {
+		check(node.ApplySigned(ctx, sign(t, root, "avari-grant-event-v1", []any{"avari-grant-event-v1", "lab", "g", seq, kind, grant})))
+	}
+	event(1, "issue")
+	sig := sign(t, actor, "avari-command-v1", []any{"avari-command-v1", "lab", "g", "nonce", "p", "a", "", 1, "export"})
+	proof, err := json.Marshal([]string{grant, sig})
+	check(err)
+	verify := func() error { return v.VerifyExport(ctx, "a", "p", "nonce", 1, proof) }
+	refresh := func() {
+		data, err := node.CheckpointPayload(ctx, "a", gate.Challenge(), now, time.Minute)
+		check(err)
+		check(gate.Accept(ctx, sign(t, root, CheckpointType, data)))
+	}
+	if verify() == nil {
+		t.Fatal("missing checkpoint")
+	}
+	refresh()
+	check(verify())
+	if v.VerifyExport(ctx, "a", "p", "other", 1, proof) == nil || v.VerifyExport(ctx, "a", "p", "nonce", 2, proof) == nil || v.VerifyExport(ctx, "b", "p", "nonce", 1, proof) == nil || v.VerifyExport(ctx, "a", "other", "nonce", 1, proof) == nil {
+		t.Fatal("wrong binding")
+	}
+	if v.Verify(ctx, profiles.Command{OwnerID: "a", ProfileID: "p", Kind: "export", ExpectedVersion: 1, OperationID: "nonce"}, proof) == nil {
+		t.Fatal("export accepted as mutation")
+	}
+	now = now.Add(time.Minute)
+	if verify() == nil {
+		t.Fatal("stale checkpoint")
+	}
+	refresh()
+	check(verify())
+	event(2, "revoke")
+	refresh()
+	if verify() == nil {
+		t.Fatal("revoked export")
+	}
+}
