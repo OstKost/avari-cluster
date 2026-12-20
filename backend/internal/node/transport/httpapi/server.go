@@ -124,7 +124,12 @@ func (h *handler) operation(w http.ResponseWriter, r *http.Request) {
 		write(w, http.StatusInternalServerError, response{Error: "operation unavailable"})
 		return
 	}
-	write(w, http.StatusOK, response{OperationID: id, Status: status})
+	// Preserve the closed v1 success enum for existing readers.
+	code := http.StatusOK
+	if status == string(profiles.DecisionRejected) {
+		code = http.StatusUnprocessableEntity
+	}
+	write(w, code, response{OperationID: id, Status: status})
 }
 
 func decode(w http.ResponseWriter, r *http.Request, dst any) bool {

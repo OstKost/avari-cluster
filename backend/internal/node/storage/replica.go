@@ -15,6 +15,17 @@ var (
 	ErrMissingPredecessor = errors.New("profile predecessor is not available")
 )
 
+// Rejected is a terminal Owner refusal, distinct from a version conflict.
+const Rejected Status = "Rejected"
+
+func validBinding(cmd profiles.Command, envelope []byte, decision Decision) bool {
+	if decision.Status != profiles.DecisionRejected {
+		return decision.RejectionDigest == ""
+	}
+	digest, err := profiles.RejectionDigest(cmd, envelope)
+	return err == nil && decision.Profile == nil && decision.RejectionDigest == digest
+}
+
 // ImportDecision persists a decision previously authenticated as originating
 // from ownerID. The caller must verify the decision's signature and trust
 // before calling this method. The method does not create local runtime jobs.
@@ -29,7 +40,11 @@ func (s *Store) ImportDecision(ctx context.Context, ownerID, operationID string,
 	}
 	defer conn.ExecContext(context.Background(), "ROLLBACK")
 	var commandJSON string
-	err = conn.QueryRowContext(ctx, "SELECT command_json FROM operations WHERE operation_id = ?", operationID).Scan(&commandJSON)
+	var envelope []byte
+	var previous Status
+	err = conn.QueryRowContext(ctx, `SELECT o.command_json, o.status, s.envelope
+		FROM operations o LEFT JOIN signed_commands s ON s.operation_id = o.operation_id
+		WHERE o.operation_id = ?`, operationID).Scan(&commandJSON, &previous, &envelope)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -43,6 +58,9 @@ func (s *Store) ImportDecision(ctx context.Context, ownerID, operationID string,
 	if ownerID == "" || ownerID != cmd.OwnerID {
 		return profiles.ErrNotOwner
 	}
+	if cmd.OperationID != operationID || !validBinding(cmd, envelope, decision) {
+		return ErrDecisionMismatch
+	}
 	var saved string
 	err = conn.QueryRowContext(ctx, "SELECT decision_json FROM decisions WHERE operation_id = ?", operationID).Scan(&saved)
 	if err == nil {
@@ -50,7 +68,7 @@ func (s *Store) ImportDecision(ctx context.Context, ownerID, operationID string,
 		if err := json.Unmarshal([]byte(saved), &existing); err != nil {
 			return fmt.Errorf("decode decision: %w", err)
 		}
-		if !equalDecisions(existing, decision) {
+		if !equalDecisions(existing, decision) || (decision.Status == profiles.DecisionRejected && previous != Rejected) {
 			return ErrDecisionMismatch
 		}
 		return nil
@@ -61,6 +79,11 @@ func (s *Store) ImportDecision(ctx context.Context, ownerID, operationID string,
 
 	status := Conflict
 	switch decision.Status {
+	case profiles.DecisionRejected:
+		if previous != AcceptedLocally {
+			return ErrDecisionMismatch
+		}
+		status = Rejected
 	case DecisionConflict:
 		if decision.Profile != nil {
 			return ErrDecisionMismatch
@@ -120,7 +143,7 @@ func (s *Store) ImportDecision(ctx context.Context, ownerID, operationID string,
 }
 
 func equalDecisions(a, b Decision) bool {
-	if a.Status != b.Status || (a.Profile == nil) != (b.Profile == nil) {
+	if a.RejectionDigest != b.RejectionDigest || a.Status != b.Status || (a.Profile == nil) != (b.Profile == nil) {
 		return false
 	}
 	return a.Profile == nil || *a.Profile == *b.Profile

@@ -121,6 +121,19 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          description: Терминальный отказ Owner после подтверждённого отзыва grant. Повторный опрос не требуется.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operation_id, status]
+                properties:
+                  operation_id:
+                    $ref: '#/components/schemas/Identifier'
+                  status:
+                    type: string
+                    enum: [Rejected]
         '500':
           $ref: '#/components/responses/Unavailable'
 components:

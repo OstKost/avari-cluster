@@ -16,10 +16,12 @@ func (s *Store) OwnerResult(ctx context.Context, ownerID, operationID string) (p
 	var cmdJSON, decisionJSON string
 	var operationStatus Status
 	var jobStatus sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT o.command_json, o.status, d.decision_json, j.status
+	var envelope []byte
+	err := s.db.QueryRowContext(ctx, `SELECT o.command_json, o.status, d.decision_json, j.status, s.envelope
 		FROM operations o JOIN decisions d ON d.operation_id = o.operation_id
+		LEFT JOIN signed_commands s ON s.operation_id = o.operation_id
 		LEFT JOIN runtime_jobs j ON j.operation_id = o.operation_id
-		WHERE o.operation_id = ?`, operationID).Scan(&cmdJSON, &operationStatus, &decisionJSON, &jobStatus)
+		WHERE o.operation_id = ?`, operationID).Scan(&cmdJSON, &operationStatus, &decisionJSON, &jobStatus, &envelope)
 	if errors.Is(err, sql.ErrNoRows) {
 		return profiles.OwnerResult{}, ErrNotFound
 	}
@@ -37,7 +39,12 @@ func (s *Store) OwnerResult(ctx context.Context, ownerID, operationID string) (p
 	if err := json.Unmarshal([]byte(decisionJSON), &decision); err != nil {
 		return profiles.OwnerResult{}, err
 	}
+	if cmd.OperationID != operationID || !validBinding(cmd, envelope, decision) {
+		return profiles.OwnerResult{}, ErrDecisionMismatch
+	}
 	switch {
+	case decision.Status == profiles.DecisionRejected && operationStatus == Rejected && !jobStatus.Valid:
+		return profiles.OwnerResult{Decision: decision}, nil
 	case decision.Status == profiles.DecisionConflict && decision.Profile == nil && operationStatus == Conflict && !jobStatus.Valid:
 		return profiles.OwnerResult{Decision: decision}, nil
 	case decision.Status == profiles.DecisionAccepted && decision.Profile != nil && jobStatus.Valid && operationStatus == Applying && jobStatus.String == "Pending":
