@@ -35,10 +35,16 @@ def copy_image(image, destination, expected):
 
 
 def report(serial):
-    records = re.findall(rb"^AVARI_LAB (\w+) (OK|UNAVAILABLE)\r*$", serial, re.M)
-    rows = [(k.decode(), v.decode()) for k, v in records]
-    if ([key for key, _ in rows] != CHECKS or
-            not re.search(rb"^AVARI_LAB END\r*$", serial, re.M)):
+    records = [line for line in serial.splitlines() if line.startswith(b"AVARI_LAB ")]
+    if not records or records[-1] != b"AVARI_LAB END":
+        raise ValueError("missing final serial marker")
+    rows = []
+    for line in records[:-1]:
+        match = re.fullmatch(rb"AVARI_LAB (\w+) (OK|UNAVAILABLE)", line)
+        if not match:
+            raise ValueError("unexpected serial record")
+        rows.append(tuple(value.decode() for value in match.groups()))
+    if [key for key, _ in rows] != CHECKS:
         raise ValueError("incomplete or unexpected serial probe output")
     for key, value in rows:
         print(key, value)

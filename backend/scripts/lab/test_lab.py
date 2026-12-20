@@ -39,7 +39,7 @@ class LabTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(run.report(text + end), 0)
             self.assertEqual(run.report(text.replace(b"OK", b"UNAVAILABLE", 1) + end), 2)
-        for malformed in (text, end, text + text + end):
+        for malformed in (text, end, text + text + end, end + text, text + end + end):
             with self.assertRaises(ValueError):
                 run.report(malformed)
 
