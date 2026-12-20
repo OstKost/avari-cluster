@@ -5,7 +5,10 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +19,7 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	"github.com/OstKost/avari-cluster/backend/internal/node/runtime"
 	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
+	"github.com/OstKost/avari-cluster/backend/internal/node/transport/httpapi"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 )
 
@@ -294,7 +298,7 @@ func TestLocalOwnerProcessesCommandWithoutPeers(t *testing.T) {
 	}
 	defer gate.Close()
 	worker := &runtime.Worker{Store: store, Reconciler: &runtime.Reconciler{Store: store, Gate: gate, Guard: service}}
-	c, err := coordination.New("b", store, service, trustSink{}, resultSink{}, worker, nil, 10, time.Second)
+	c, err := coordination.New("b", store, localOnlyReceiver{service}, trustSink{}, resultSink{}, worker, nil, 10, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,4 +313,227 @@ func TestLocalOwnerProcessesCommandWithoutPeers(t *testing.T) {
 	if err != nil || op.Status != storage.Applied {
 		t.Fatalf("op=%+v err=%v", op, err)
 	}
+}
+
+type localOnlyReceiver struct{ *commands.Service }
+
+func (localOnlyReceiver) Submit(context.Context, profiles.Command, []byte) (bool, error) {
+	return false, errors.New("unexpected second submission of a durable local command")
+}
+
+type localAuth struct{ blocked bool }
+
+func (a *localAuth) Verify(ctx context.Context, cmd profiles.Command, envelope []byte) error {
+	if a.blocked && cmd.OperationID == "op" {
+		return errors.New("grant unavailable")
+	}
+	return allow{}.Verify(ctx, cmd, envelope)
+}
+func (*localAuth) AuthorizeOperation(context.Context, *http.Request, string) error { return nil }
+
+func TestLocalOwnerHTTPRecoveryWithOfflinePeer(t *testing.T) {
+	dir := t.TempDir()
+	auth := &localAuth{}
+	open := func() (*storage.Store, *commands.Service, http.Handler) {
+		t.Helper()
+		store, err := storage.Open(filepath.Join(dir, "node.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		service, err := commands.New("b", store, auth)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := httpapi.New(service, store, auth)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store, service, h
+	}
+	initial, _, api := open()
+	for _, body := range []string{
+		`{"operation_id":"op","profile_id":"p","owner_id":"b","protocol":"awg","envelope":"c2lnbmVkOm9w"}`,
+		`{"operation_id":"ok","profile_id":"q","owner_id":"b","protocol":"awg","envelope":"c2lnbmVkOm9r"}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/profiles", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, req)
+		if w.Code != http.StatusAccepted {
+			t.Fatalf("post=%d %s", w.Code, w.Body.String())
+		}
+	}
+	if err := initial.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, service, api := open()
+	defer store.Close()
+	gate, err := fakegate.Open(filepath.Join(dir, "gate.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Close()
+	worker := &runtime.Worker{Store: store, Reconciler: &runtime.Reconciler{Store: store, Gate: gate, Guard: service}}
+	c, err := coordination.New("b", store, service, trustSink{}, resultSink{}, worker, []coordination.Peer{{ID: "a", Client: &peer{offline: true}}}, 10, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(id, status string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/operations/"+id, nil))
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"`+status+`"`) {
+			t.Fatalf("%s: %d %s", id, w.Code, w.Body.String())
+		}
+	}
+	auth.blocked = true
+	tick := func() {
+		t.Helper()
+		err := c.RunOnce(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "offline") {
+			t.Fatalf("expected offline peer, got %v", err)
+		}
+		if auth.blocked != strings.Contains(err.Error(), "grant unavailable") {
+			t.Fatalf("unexpected authorization result: %v", err)
+		}
+	}
+	tick()
+	check("op", "AcceptedLocally")
+	check("ok", "Applied")
+	auth.blocked = false
+	tick() // Finish the first scan.
+	tick()
+	check("op", "Applied")
+}
+
+type backlogPeer struct {
+	*peer
+	total int64
+}
+
+func (p backlogPeer) ListSignedEvents(ctx context.Context, after int64, limit int) ([]trust.SignedEvent, error) {
+	if after >= p.total {
+		return nil, nil
+	}
+	token := "issue"
+	if after+1 == p.total {
+		token = "revoke"
+	}
+	return []trust.SignedEvent{{Cursor: after + 1, Envelope: token}}, nil
+}
+
+type revocations struct{ revoked bool }
+
+func (r *revocations) ApplySigned(_ context.Context, token string) error {
+	if token == "revoke" {
+		r.revoked = true
+	}
+	return nil
+}
+func (r *revocations) Verify(ctx context.Context, cmd profiles.Command, envelope []byte) error {
+	if r.revoked {
+		return errors.New("revoked")
+	}
+	return allow{}.Verify(ctx, cmd, envelope)
+}
+
+func TestTrustBacklogBeforeCommandDelivery(t *testing.T) {
+	for _, pages := range []int64{2, 9} {
+		ctx := context.Background()
+		check := func(e error) {
+			t.Helper()
+			if e != nil {
+				t.Fatal(e)
+			}
+		}
+		dir := t.TempDir()
+		a, e := storage.Open(filepath.Join(dir, "a.db"))
+		check(e)
+		t.Cleanup(func() { a.Close() })
+		b, e := storage.Open(filepath.Join(dir, "b.db"))
+		check(e)
+		t.Cleanup(func() { b.Close() })
+		cmd := profiles.Command{OperationID: "op", ProfileID: "p", OwnerID: "b", Protocol: "awg", Kind: profiles.Create}
+		_, e = a.AcceptSigned(ctx, cmd, []byte("signed:op"))
+		check(e)
+		state := &revocations{}
+		svc, e := commands.New("b", b, state)
+		check(e)
+		c, e := coordination.New("b", b, svc, state, resultSink{}, &runner{}, []coordination.Peer{{ID: "a", Client: backlogPeer{&peer{store: a}, pages}}}, 1, time.Second)
+		check(e)
+		for i := int64(0); i <= pages; i++ {
+			e = c.RunOnce(ctx)
+			if e != nil && !errors.Is(e, commands.ErrAuthorization) {
+				t.Fatal(e)
+			}
+			if _, e = b.Get(ctx, "op"); !errors.Is(e, storage.ErrNotFound) {
+				t.Fatalf("command admitted before revocation on page %d", pages)
+			}
+			if state.revoked {
+				break
+			}
+		}
+		if !state.revoked {
+			t.Fatal("did not reach revocation")
+		}
+	}
+}
+
+// An ordinary command may run while a remote revocation is unknown. As soon
+// as it arrives it must precede local decisions, other peers and runtime work.
+func TestFifthPageRevocationBeforeLocalAndOtherPeer(t *testing.T) {
+	ctx := context.Background()
+	open := func() *storage.Store {
+		db, err := storage.Open(filepath.Join(t.TempDir(), "node.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		return db
+	}
+	local, other, source := open(), open(), open()
+	state := &revocations{}
+	svc, err := commands.New("b", local, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := &recordRuntimeTrust{state: state}
+	c, err := coordination.New("b", local, svc, state, resultSink{}, worker, []coordination.Peer{{ID: "c", Client: &peer{store: other}}, {ID: "a", Client: backlogPeer{&peer{store: source}, 5}}}, 1, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if state.revoked || len(worker.observed) != 1 || worker.observed[0] {
+		t.Fatal("unexpected revocation or stalled local runtime on partial scan")
+	}
+	for id, db := range map[string]*storage.Store{"local": local, "forwarded": other} {
+		cmd := profiles.Command{OperationID: id, ProfileID: id, OwnerID: "b", Protocol: "awg", Kind: profiles.Create}
+		if _, err := db.AcceptSigned(ctx, cmd, []byte("signed:"+id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.RunOnce(ctx); !errors.Is(err, commands.ErrAuthorization) {
+		t.Fatalf("expected denial: %v", err)
+	}
+	if len(worker.observed) != 2 || !worker.observed[1] {
+		t.Fatal("runtime preceded received revocation")
+	}
+	if op, err := local.Get(ctx, "local"); err != nil || op.Status != storage.AcceptedLocally {
+		t.Fatalf("local decision before revoke: %v %v", op.Status, err)
+	}
+	if _, err := local.Get(ctx, "forwarded"); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("forwarded command admitted: %v", err)
+	}
+}
+
+type recordRuntimeTrust struct {
+	state    *revocations
+	observed []bool
+}
+
+func (r *recordRuntimeTrust) RunBatch(context.Context, int64, int) (int64, error) {
+	r.observed = append(r.observed, r.state.revoked)
+	return 0, nil
 }
