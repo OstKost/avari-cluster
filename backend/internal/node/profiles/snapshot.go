@@ -27,7 +27,24 @@ func (p Snapshot) Valid(limit int) bool {
 	return cursor == p.Head || len(p.Rows) == limit
 }
 
-// ValidConfirmed covers the currently supported create/revoke lifecycle.
+// ValidConfirmed covers create, consecutive rotations and terminal revocation.
 func (v Profile) ValidConfirmed() bool {
-	return v.RotatedAt == 0 && v.ID != "" && v.OwnerID != "" && v.Protocol != "" && ((v.Version == 1 && !v.Revoked) || (v.Version == 2 && v.Revoked))
+	if v.ID == "" || v.OwnerID == "" || v.Protocol == "" || v.Version == 0 || !v.ValidRotation() {
+		return false
+	}
+	active := v.Version
+	if v.Revoked {
+		active--
+	}
+	return active == 1 && v.RotatedAt == 0 || active >= 2 && v.RotatedAt == active
+}
+
+// Rotate computes one credential change without admitting a network command.
+func (v Profile) Rotate() (Profile, error) {
+	if !v.ValidConfirmed() || v.Revoked || v.Version == ^uint64(0) {
+		return Profile{}, ErrConflict
+	}
+	v.Version++
+	v.RotatedAt = v.Version
+	return v, nil
 }

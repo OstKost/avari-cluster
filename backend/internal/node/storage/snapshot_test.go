@@ -177,3 +177,34 @@ func TestLiveFeedAdvancesBetweenPages(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestSnapshotCompactedRotation(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "rotation.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p := profiles.Profile{ID: "a", OwnerID: "b", Protocol: "awg", Version: 1}
+	apply := func(after int64) error {
+		return db.ImportSnapshot(t.Context(), profiles.Snapshot{Owner: "b", After: after, Head: after + 1, Rows: []profiles.SnapshotRow{{Sequence: after + 1, Profile: p}}}, 1)
+	}
+	if err = apply(0); err != nil {
+		t.Fatal(err)
+	}
+	p.Version, p.RotatedAt = 4, 4
+	if err = apply(1); err != nil {
+		t.Fatal(err)
+	}
+	p.Version, p.Revoked, p.RotatedAt = 5, true, 3
+	if apply(2) == nil {
+		t.Fatal("accepted credential rollback")
+	}
+	p.RotatedAt = 4
+	if err = apply(2); err != nil {
+		t.Fatal(err)
+	}
+	p.Version, p.Revoked, p.RotatedAt = 6, false, 6
+	if apply(3) == nil {
+		t.Fatal("rotation resurrected revoked profile")
+	}
+}

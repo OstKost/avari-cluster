@@ -43,6 +43,7 @@ type record struct {
 	Profile      profiles.Profile
 	Addr, Public string
 	Secret       []byte
+	Retired      []string `json:",omitempty"`
 }
 
 func Open(path string, key []byte, c Config, device Device) (*Gate, error) {
@@ -160,7 +161,13 @@ func (g *Gate) Ensure(ctx context.Context, id string, p profiles.Profile) error 
 			return ErrState
 		}
 	}
-	if next, e := profiles.Decide(g.cfg.Owner, prev, cmd); e != nil || next != p {
+	if !create && !p.Revoked {
+		next, e := prev.Rotate()
+		if e != nil || next != p {
+			return ErrState
+		}
+		r.Retired = append(r.Retired, r.Public)
+	} else if next, e := profiles.Decide(g.cfg.Owner, prev, cmd); e != nil || next != p {
 		return ErrState
 	}
 	var slot int
@@ -245,6 +252,13 @@ func (g *Gate) sync(ctx context.Context, repair bool) error {
 		clear(secret)
 		if err != nil || r.Profile.Revoked && length != 0 || !r.Profile.Revoked && length != 32 {
 			return ErrState
+		}
+		// Retired keys are authenticated as part of the sealed record's AAD.
+		for _, key := range r.Retired {
+			if managed[key] || !validKey(key) {
+				return ErrState
+			}
+			managed[key] = true
 		}
 		if !r.Profile.Revoked {
 			wanted[r.Public] = r.Addr
