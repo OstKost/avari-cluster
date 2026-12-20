@@ -99,6 +99,34 @@ paths:
           $ref: '#/components/responses/UnsupportedMedia'
         '500':
           $ref: '#/components/responses/Unavailable'
+  /api/v1/profiles/{id}/rotate:
+    post:
+      operationId: rotateProfile
+      summary: Принять команду ротации ключа профиля
+      description: >-
+        Требуется grant critical:rotate для Desktop Admin. Запрос может оставаться в ожидании Owner и runtime.
+        JSON-поля имеют точные имена и не могут повторяться.
+      parameters:
+        - $ref: '#/components/parameters/ProfileId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RotateProfile'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/Unavailable'
   /api/v1/profiles/{id}/config/challenge:
     post:
       operationId: issueConfigChallenge
@@ -265,6 +293,8 @@ components:
           minLength: 1
         envelope:
           $ref: '#/components/schemas/Envelope'
+    RotateProfile:
+      $ref: '#/components/schemas/RevokeProfile'
     RevokeProfile:
       type: object
       additionalProperties: false
