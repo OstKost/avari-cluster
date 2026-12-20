@@ -245,7 +245,7 @@
 
 /* ---------- Issue card ---------- */
 .ad-issue {
-  min-width: 0; display: grid; gap: 14px; padding: 18px;
+  min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 18px;
   border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
   background: var(--color-surface-raised);
   transition: background-color var(--duration-normal) var(--ease-out),
@@ -325,8 +325,10 @@
   padding: 12px 14px; vertical-align: top;
   color: var(--color-text-secondary); line-height: 1.4;
   border-bottom: 1px solid var(--color-border-subtle);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; word-break: normal; hyphens: manual;
 }
+.ad-table .av-badge { overflow-wrap: normal; word-break: normal; hyphens: manual; }
+.ad-table .av-btn { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
 .ad-table tbody tr { transition: background-color var(--duration-normal) var(--ease-out); }
 .ad-table tbody tr:hover { background: var(--color-surface-hover); }
 .ad-table tbody tr:last-child td { border-bottom: 0; }
@@ -335,13 +337,14 @@
 .ad-table .ad-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ad-table .ad-cell-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ad-table td .av-badge + .av-badge { margin-left: 4px; }
-.ad-table__hint { color: var(--color-text-muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.ad-table__hint { color: var(--color-text-muted); font-size: 12px; line-height: 1.4; overflow-wrap: break-word; word-break: normal; }
 .ad-table__user { display: grid; gap: 2px; min-width: 0; }
-.ad-table__user strong { overflow-wrap: anywhere; }
-.ad-table__user span { color: var(--color-text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.ad-table__user strong { overflow-wrap: break-word; word-break: normal; }
+.ad-table__user span { color: var(--color-text-muted); font-size: 12px; overflow-wrap: break-word; word-break: normal; }
 
 /* ---------- Role matrix ---------- */
-.ad-matrix-panel { display: grid; gap: 14px; min-width: 0; }
+.ad-matrix-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
+.ad-matrix-panel > * { min-width: 0; }
 .ad-matrix__toolbar {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
   gap: 12px; min-width: 0;
@@ -401,7 +404,7 @@
 /* ---------- Requests / payments / history ---------- */
 .ad-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: var(--space-3); }
 .ad-request {
-  min-width: 0; display: grid; gap: 14px; padding: 18px;
+  min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 18px;
   border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
   background: var(--color-surface-default);
   transition: background-color var(--duration-normal) var(--ease-out),
@@ -419,7 +422,7 @@
 .ad-request__info div { display: flex; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
 .ad-request__info dt { color: var(--color-text-muted); }
 .ad-request__info dd { margin: 0; color: var(--color-text-secondary); overflow-wrap: anywhere; }
-.ad-request__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ad-request__actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
 
 .ad-history-list { display: grid; gap: 2px; min-width: 0; }
 .ad-history-row {
@@ -450,7 +453,8 @@
 .ad-empty-inline { padding: 16px; border: 1px dashed var(--color-border-strong); border-radius: var(--radius-md); color: var(--color-text-muted); font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; }
 
 /* ---------- Billing / stats ---------- */
-.ad-stat { padding: 18px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.ad-stat { padding: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; min-width: 0; }
+.ad-stat > * { min-width: 0; }
 .ad-stat__label {
   color: var(--color-text-muted); font: 500 10px/1.35 var(--font-mono);
   letter-spacing: .05em; text-transform: uppercase; overflow-wrap: anywhere;
@@ -473,7 +477,7 @@
 
 /* ---------- Confirmation content / settings ---------- */
 .ad-confirm-target {
-  display: grid; gap: 4px; padding: 12px 14px; min-width: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 12px 14px; min-width: 0;
   border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md);
   background: var(--color-surface-raised);
 }

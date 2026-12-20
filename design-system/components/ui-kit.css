@@ -65,7 +65,7 @@ h3 { font-size: 20px; line-height: 1.25; letter-spacing: -0.015em; }
   border: 1px solid transparent; border-radius: var(--radius-md);
   background: transparent; color: var(--color-text-primary);
   font-size: var(--text-sm); font-weight: 600; line-height: 1.2;
-  text-decoration: none; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; max-width: 100%;
+  text-decoration: none; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; word-break: normal; min-width: 0; max-width: 100%;
   cursor: pointer;
   transition: background-color var(--duration-normal) var(--ease-out),
     border-color var(--duration-normal) var(--ease-out),
@@ -73,6 +73,7 @@ h3 { font-size: 20px; line-height: 1.25; letter-spacing: -0.015em; }
     box-shadow var(--duration-normal) var(--ease-out),
     transform var(--duration-fast) var(--ease-out);
 }
+.av-btn > * { min-width: 0; }
 .av-btn:hover { text-decoration: none; }
 .av-btn:active { transform: translateY(1px); }
 .av-btn:disabled, .av-btn[aria-disabled="true"] { opacity: .48; cursor: not-allowed; pointer-events: none; transform: none; }
@@ -109,7 +110,8 @@ h3 { font-size: 20px; line-height: 1.25; letter-spacing: -0.015em; }
 @keyframes av-spin { to { transform: rotate(360deg); } }
 
 /* ---------- Fields ---------- */
-.av-field { display: grid; gap: var(--space-2); min-width: 0; }
+.av-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; }
+.av-field > * { min-width: 0; }
 .av-field > label, .av-field__label { font-size: var(--text-sm); font-weight: 500; color: var(--color-text-primary); overflow-wrap: anywhere; }
 .av-input, .av-select, .av-textarea {
   width: 100%; min-height: var(--control-height-md); padding: 10px 14px;
@@ -171,7 +173,7 @@ h3 { font-size: 20px; line-height: 1.25; letter-spacing: -0.015em; }
 /* ---------- Badge / avatar / notice ---------- */
 .av-badge {
   display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 4px 12px; max-width: 100%;
-  border-radius: var(--radius-full); font-size: 12px; font-weight: 600; line-height: 1.2; white-space: normal; text-wrap: balance; overflow-wrap: anywhere;
+  border-radius: var(--radius-full); font-size: 12px; font-weight: 600; line-height: 1.2; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; word-break: normal; hyphens: manual; min-width: 0;
 }
 .av-badge__dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
 .av-badge--success { background: var(--color-status-success-soft); color: var(--color-status-success); }
@@ -323,7 +325,7 @@ h3 { font-size: 20px; line-height: 1.25; letter-spacing: -0.015em; }
 .lk-bottom-nav__primary:hover .av-nav-svg { color: var(--color-fx-hover); }
 
 .av-theme-switch { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 4px; gap: 4px; border: 1px solid var(--color-border-default); border-radius: var(--radius-full); background: var(--color-surface-raised); }
-.av-theme-switch button { min-height: 32px; min-width: 0; max-width: 100%; padding: 4px 10px; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--color-text-muted); font-size: 12px; font-weight: 500; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+.av-theme-switch button { min-height: 32px; min-width: 0; max-width: 100%; padding: 4px 10px; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--color-text-muted); font-size: 12px; font-weight: 500; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; word-break: normal; hyphens: manual; cursor: pointer; }
 .av-theme-switch button:hover { color: var(--color-text-primary); }
 .av-theme-switch button[aria-pressed="true"] { background: var(--color-surface-selected); color: var(--color-text-primary); }
 
