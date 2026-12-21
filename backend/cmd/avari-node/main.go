@@ -290,6 +290,7 @@ func run(ctx context.Context, c config) error {
 	trustgrpc.RegisterCatalogReplication(rpc, reg, users, key)
 	var catalogPeers []catalog.IntentSource
 	catalogReceiptPeers := map[string]catalog.ReceiptSource{}
+	catalogPagePeers := map[string]catalog.PageSource{}
 	var peers []coordination.Peer
 	for _, p := range c.Peers {
 		client, err := trustgrpc.NewClient(p.Address, &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair}, ServerName: p.ServerName, RootCAs: roots}, p.ID, reg)
@@ -299,6 +300,7 @@ func run(ctx context.Context, c config) error {
 		defer client.Close()
 		catalogPeers = append(catalogPeers, client)
 		catalogReceiptPeers[p.ID] = client
+		catalogPagePeers[p.ID] = client
 		peers = append(peers, coordination.Peer{ID: p.ID, Client: client})
 	}
 	gate := runtimeport.NewClient(c.Socket)
@@ -492,7 +494,7 @@ func run(ctx context.Context, c config) error {
 	}
 	defer b.Close()
 
-	done := make(chan error, 6)
+	done := make(chan error, 7)
 	go func() { done <- web.ServeTLS(a, "", "") }()
 	go func() { done <- rpc.Serve(b) }()
 	go func() { done <- coord.Run(ctx, time.Second, func(error) { failures.Add(1) }) }()
@@ -501,8 +503,11 @@ func run(ctx context.Context, c config) error {
 	go func() {
 		done <- users.PullReceipts(ctx, time.Second, catalogReceiptPeers, func(error) { failures.Add(1) })
 	}()
+	go func() {
+		done <- users.PullPages(ctx, time.Second, catalogPagePeers, func(error) { failures.Add(1) })
+	}()
 	log.Printf("node started HTTPS=%s gRPC=%s", c.HTTPS, c.GRPC)
-	remaining := 6
+	remaining := 7
 	select {
 	case <-ctx.Done():
 	case err = <-done:

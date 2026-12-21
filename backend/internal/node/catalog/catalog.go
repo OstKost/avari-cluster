@@ -57,7 +57,28 @@ func openState(ctx context.Context, db *sql.DB, cluster, node string, operator e
  operation TEXT PRIMARY KEY NOT NULL, owner TEXT NOT NULL, epoch INTEGER NOT NULL,
  envelope BLOB NOT NULL, status TEXT NOT NULL, user_id TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS catalog_edits(
- operation TEXT PRIMARY KEY NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL);`)
+ operation TEXT PRIMARY KEY NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS catalog_feed(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+ name TEXT NOT NULL, version INTEGER NOT NULL, deleted INTEGER NOT NULL CHECK(deleted IN(0,1)));
+ CREATE TABLE IF NOT EXISTS catalog_replica(
+ owner TEXT NOT NULL, epoch INTEGER NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
+ version INTEGER NOT NULL, deleted INTEGER NOT NULL CHECK(deleted IN(0,1)),
+ PRIMARY KEY(owner,epoch,id));
+ CREATE TABLE IF NOT EXISTS catalog_replica_state(
+ owner TEXT NOT NULL, epoch INTEGER NOT NULL, cursor INTEGER NOT NULL,
+ scan_head INTEGER NOT NULL, floor INTEGER NOT NULL DEFAULT 0, synced INTEGER NOT NULL,
+ PRIMARY KEY(owner,epoch));`)
+	if err != nil {
+		return nil, err
+	}
+	// Backfill projection sequence for catalogs created before projection replication.
+	_, err = db.ExecContext(ctx, `INSERT OR IGNORE INTO catalog_feed(id,name,version,deleted)
+ SELECT u.id,
+ CASE WHEN u.name='' OR EXISTS(SELECT 1 FROM catalog_tombstones t WHERE t.id=u.id) THEN '' ELSE u.name END,
+ u.version,
+ CASE WHEN u.name='' OR EXISTS(SELECT 1 FROM catalog_tombstones t WHERE t.id=u.id) THEN 1 ELSE 0 END
+ FROM catalog_users u`)
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +114,9 @@ func (c *Catalog) Import(ctx context.Context, epoch int64, in Import) (User, err
 		return User{}, ErrConflict
 	}
 	if err != nil {
+		return User{}, err
+	}
+	if err = recordFeed(ctx, tx, u.ID, u.Name, u.Version, false); err != nil {
 		return User{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -197,5 +221,20 @@ func mutateTx(ctx context.Context, tx *sql.Tx, op string, u User) (User, error) 
 	if _, err := tx.ExecContext(ctx, "INSERT INTO catalog_edits(operation,id,name,version) VALUES(?,?,?,?)", op, u.ID, u.Name, u.Version); err != nil {
 		return User{}, err
 	}
+	if err := recordFeed(ctx, tx, u.ID, u.Name, u.Version, u.Name == ""); err != nil {
+		return User{}, err
+	}
 	return u, nil
+}
+
+// recordFeed advances the Owner's projection feed only when the visible state changes.
+func recordFeed(ctx context.Context, tx *sql.Tx, id, name string, version int64, deleted bool) error {
+	flag := 0
+	if deleted {
+		flag = 1
+	}
+	_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO catalog_feed(id,name,version,deleted)
+ SELECT ?,?,?,? WHERE NOT EXISTS(
+ SELECT 1 FROM catalog_feed WHERE id=? AND name=? AND version=? AND deleted=?)`, id, name, version, flag, id, name, version, flag)
+	return err
 }

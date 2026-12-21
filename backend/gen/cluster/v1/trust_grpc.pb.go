@@ -303,8 +303,9 @@ var CommandReplication_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	CatalogReplication_ListIntents_FullMethodName = "/avari.cluster.v1.CatalogReplication/ListIntents"
-	CatalogReplication_GetReceipt_FullMethodName  = "/avari.cluster.v1.CatalogReplication/GetReceipt"
+	CatalogReplication_ListIntents_FullMethodName    = "/avari.cluster.v1.CatalogReplication/ListIntents"
+	CatalogReplication_GetReceipt_FullMethodName     = "/avari.cluster.v1.CatalogReplication/GetReceipt"
+	CatalogReplication_GetCatalogPage_FullMethodName = "/avari.cluster.v1.CatalogReplication/GetCatalogPage"
 )
 
 // CatalogReplicationClient is the client API for CatalogReplication service.
@@ -315,6 +316,7 @@ const (
 type CatalogReplicationClient interface {
 	ListIntents(ctx context.Context, in *ListCatalogIntentsRequest, opts ...grpc.CallOption) (*ListCatalogIntentsResponse, error)
 	GetReceipt(ctx context.Context, in *GetOwnerResultRequest, opts ...grpc.CallOption) (*GetOwnerResultResponse, error)
+	GetCatalogPage(ctx context.Context, in *GetCatalogPageRequest, opts ...grpc.CallOption) (*GetCatalogPageResponse, error)
 }
 
 type catalogReplicationClient struct {
@@ -345,6 +347,16 @@ func (c *catalogReplicationClient) GetReceipt(ctx context.Context, in *GetOwnerR
 	return out, nil
 }
 
+func (c *catalogReplicationClient) GetCatalogPage(ctx context.Context, in *GetCatalogPageRequest, opts ...grpc.CallOption) (*GetCatalogPageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetCatalogPageResponse)
+	err := c.cc.Invoke(ctx, CatalogReplication_GetCatalogPage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // CatalogReplicationServer is the server API for CatalogReplication service.
 // All implementations must embed UnimplementedCatalogReplicationServer
 // for forward compatibility.
@@ -353,6 +365,7 @@ func (c *catalogReplicationClient) GetReceipt(ctx context.Context, in *GetOwnerR
 type CatalogReplicationServer interface {
 	ListIntents(context.Context, *ListCatalogIntentsRequest) (*ListCatalogIntentsResponse, error)
 	GetReceipt(context.Context, *GetOwnerResultRequest) (*GetOwnerResultResponse, error)
+	GetCatalogPage(context.Context, *GetCatalogPageRequest) (*GetCatalogPageResponse, error)
 	mustEmbedUnimplementedCatalogReplicationServer()
 }
 
@@ -368,6 +381,9 @@ func (UnimplementedCatalogReplicationServer) ListIntents(context.Context, *ListC
 }
 func (UnimplementedCatalogReplicationServer) GetReceipt(context.Context, *GetOwnerResultRequest) (*GetOwnerResultResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetReceipt not implemented")
+}
+func (UnimplementedCatalogReplicationServer) GetCatalogPage(context.Context, *GetCatalogPageRequest) (*GetCatalogPageResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetCatalogPage not implemented")
 }
 func (UnimplementedCatalogReplicationServer) mustEmbedUnimplementedCatalogReplicationServer() {}
 func (UnimplementedCatalogReplicationServer) testEmbeddedByValue()                            {}
@@ -426,6 +442,24 @@ func _CatalogReplication_GetReceipt_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CatalogReplication_GetCatalogPage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetCatalogPageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CatalogReplicationServer).GetCatalogPage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CatalogReplication_GetCatalogPage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CatalogReplicationServer).GetCatalogPage(ctx, req.(*GetCatalogPageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // CatalogReplication_ServiceDesc is the grpc.ServiceDesc for CatalogReplication service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -440,6 +474,10 @@ var CatalogReplication_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetReceipt",
 			Handler:    _CatalogReplication_GetReceipt_Handler,
+		},
+		{
+			MethodName: "GetCatalogPage",
+			Handler:    _CatalogReplication_GetCatalogPage_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
