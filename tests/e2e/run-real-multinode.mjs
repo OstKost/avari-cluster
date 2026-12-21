@@ -22,13 +22,16 @@ const BOT_ID = 424242;
 const ADMIN = { actorId: 'admin-main', login: 'admin@lab.invalid', password: 'admin-synthetic-pass', role: 'web-admin' };
 const USER = { actorId: 'user-main', login: 'user@lab.invalid', password: 'user-synthetic-pass', role: 'user' };
 const NODES = [
-  { id: 'node-a', port: 28643, grpc: 28644, proxyPort: 29643, probeDelayMs: 0 },
-  { id: 'node-b', port: 28743, grpc: 28744, proxyPort: 29644, probeDelayMs: 220 },
+  { id: 'node-a', port: 28643, grpc: 28644 },
+  { id: 'node-b', port: 28743, grpc: 28744 },
 ];
 const ORIGINS = {
-  'node-a': `https://localhost:${NODES[0].proxyPort}`,
-  'node-b': `https://localhost:${NODES[1].proxyPort}`,
+  'node-a': `https://localhost:${NODES[0].port}`,
+  'node-b': `https://localhost:${NODES[1].port}`,
 };
+const FRONTEND_PORT = 29643;
+const FRONTEND_ORIGIN = `https://localhost:${FRONTEND_PORT}`;
+const PROBE_DELAY_MS = 220;
 
 const ADMIN_ACTIONS = [
   'profile:read', 'create', 'revoke', 'rotate', 'critical:rotate',
@@ -150,7 +153,7 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function startProxyServer({ certDir, config, node, origin }) {
+async function startFrontendServer({ certDir, config }) {
   const appDirs = [
     ['/admin/', path.join(repoRoot, 'apps/web-admin/dist')],
     ['/lk/', path.join(repoRoot, 'apps/web-lk/dist')],
@@ -161,75 +164,48 @@ async function startProxyServer({ certDir, config, node, origin }) {
   const cert = await readFile(path.join(certDir, 'proxy.crt'));
   const server = https.createServer({ key, cert }, async (req, res) => {
     try {
-      const requestOrigin = req.headers.origin;
-      const cors = requestOrigin ? {
-        'Access-Control-Allow-Origin': requestOrigin,
-        'Access-Control-Allow-Credentials': 'true',
-        'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-        'Access-Control-Allow-Headers': req.headers['access-control-request-headers'] ?? 'Content-Type, X-Avari-CSRF, X-Avari-Request, X-Avari-Owner, X-Avari-Challenge, Authorization, Cache-Control, Accept',
-        'Access-Control-Expose-Headers': 'Location, Cache-Control, Content-Type',
-        'Access-Control-Max-Age': '600',
-        Vary: 'Origin',
-      } : {};
-      if (req.method === 'OPTIONS') {
-        res.writeHead(204, cors);
-        res.end();
-        return;
-      }
-      const url = new URL(req.url ?? '/', origin);
+      const url = new URL(req.url ?? '/', FRONTEND_ORIGIN);
       if (url.pathname === '/avari-config.json') {
-        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors });
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify(config));
         return;
       }
       for (const [prefix, dir] of appDirs) {
         if (url.pathname === prefix.slice(0, -1)) {
-          res.writeHead(302, { Location: prefix, ...cors });
+          res.writeHead(302, { Location: prefix });
           res.end();
           return;
         }
         if (url.pathname.startsWith(prefix)) {
           const relative = url.pathname.slice(prefix.length) || 'index.html';
-          if (relative.includes('..')) { res.writeHead(403, cors); res.end(); return; }
+          if (relative.includes('..')) { res.writeHead(403); res.end(); return; }
           const file = path.join(dir, relative);
-          if (!existsSync(file)) { res.writeHead(404, cors); res.end('not found'); return; }
+          if (!existsSync(file)) { res.writeHead(404); res.end('not found'); return; }
           const data = await readFile(file);
-          res.writeHead(200, { 'Content-Type': mime[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store', ...cors });
+          res.writeHead(200, { 'Content-Type': mime[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
           res.end(data);
           return;
         }
       }
-      if (url.pathname === '/api/v1/node' && node.probeDelayMs > 0) {
-        await sleep(node.probeDelayMs);
-      }
-      const headers = { ...req.headers, host: `127.0.0.1:${node.port}` };
-      const upstream = https.request({
-        host: '127.0.0.1',
-        port: node.port,
-        path: req.url,
-        method: req.method,
-        headers,
-        rejectUnauthorized: false,
-        servername: 'localhost',
-      }, (up) => {
-        res.writeHead(up.statusCode ?? 502, { ...up.headers, ...cors });
-        up.pipe(res);
-      });
-      upstream.on('error', (error) => {
-        if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'application/json', ...cors });
-        res.end(JSON.stringify({ error: `proxy ${node.id}: ${error.message}` }));
-      });
-      req.pipe(upstream);
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('not found');
     } catch (error) {
-      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain', ...cors });
+      res.writeHead(500, { 'Content-Type': 'text/plain' });
       res.end(String(error));
     }
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(node.proxyPort, '127.0.0.1', resolve);
+    server.listen(FRONTEND_PORT, '127.0.0.1', resolve);
   });
   return { server };
+}
+
+async function installProbeDelay(context) {
+  await context.route(`${ORIGINS['node-b']}/api/v1/node`, async (route) => {
+    await sleep(PROBE_DELAY_MS);
+    await route.continue();
+  });
 }
 
 async function startMultiNodeStack() {
@@ -326,7 +302,7 @@ async function startMultiNodeStack() {
           { ActorID: ADMIN.actorId, Login: ADMIN.login, PasswordHash: adminHash, Role: ADMIN.role },
           { ActorID: USER.actorId, Login: USER.login, PasswordHash: userHash, Role: USER.role, TelegramUserID: BOT_ID },
         ],
-        TrustedOrigins: NODES.map((item) => ORIGINS[item.id]),
+        TrustedOrigins: [FRONTEND_ORIGIN],
       },
     };
     const configPath = path.join(tmpRoot, `${node.id}.json`);
@@ -359,10 +335,7 @@ async function startMultiNodeStack() {
     seedUrls: NODES.map((node) => ORIGINS[node.id]),
     passkeyEnabled: false,
   };
-  const proxies = {};
-  for (const node of NODES) {
-    proxies[node.id] = await startProxyServer({ certDir, config, node, origin: ORIGINS[node.id] });
-  }
+  const frontend = await startFrontendServer({ certDir, config });
 
   return {
     certDir,
@@ -371,8 +344,9 @@ async function startMultiNodeStack() {
     discoverySignature,
     nodes,
     runtimes,
-    proxies,
+    frontend,
     origins: ORIGINS,
+    frontendOrigin: FRONTEND_ORIGIN,
     async killNode(id, signal = 'SIGKILL') {
       const node = nodes[id];
       if (node.stopped) return;
@@ -386,8 +360,8 @@ async function startMultiNodeStack() {
       }
     },
     async stop() {
+      try { frontend.server.close(); } catch { /* ignore */ }
       for (const node of NODES) {
-        try { proxies[node.id].server.close(); } catch { /* ignore */ }
         try { runtimes[node.id].server.close(); } catch { /* ignore */ }
         if (!nodes[node.id].stopped) {
           nodes[node.id].stopped = true;
@@ -495,6 +469,7 @@ async function main() {
   try {
     browser = await launchBrowser();
     const adminContext = await browser.newContext({ viewport: { width: 1440, height: 960 }, ignoreHTTPSErrors: true });
+    await installProbeDelay(adminContext);
     const adminPage = await adminContext.newPage();
     const adminApi = attachApiLog(adminPage);
     const adminErrors = attachPageDiagnostics(adminPage, { evidence: [] }, 'multinode-admin');
@@ -502,6 +477,7 @@ async function main() {
       adminProfileId: '',
       peerProfileId: '',
       peerOperationId: '',
+      peerStatusBeforeFailover: '',
       adminOperationId: '',
       adminProfileBId: '',
       adminProfileBOperationId: '',
@@ -533,12 +509,37 @@ async function main() {
         assert.match(nodeId.body, new RegExp(`"node_id":"${node.id}"`));
         const ready = await httpsRequest({ port: node.port, path: '/ready', certDir: stack.certDir });
         assert.equal(ready.status, 204, `${node.id} ready status ${ready.status}`);
+        const preflight = await httpsRequest({
+          port: node.port,
+          path: '/api/v1/session/commands',
+          method: 'OPTIONS',
+          certDir: stack.certDir,
+          withClientCert: false,
+          headers: {
+            Origin: FRONTEND_ORIGIN,
+            'Access-Control-Request-Method': 'POST',
+            'Access-Control-Request-Headers': 'content-type, x-avari-csrf, x-avari-request',
+          },
+        });
+        assert.equal(preflight.status, 204, `${node.id} trusted CORS preflight status ${preflight.status}`);
+        assert.equal(preflight.headers['access-control-allow-origin'], FRONTEND_ORIGIN);
+        assert.equal(preflight.headers['access-control-allow-credentials'], 'true');
+        const untrusted = await httpsRequest({
+          port: node.port,
+          path: '/api/v1/session/commands',
+          method: 'OPTIONS',
+          certDir: stack.certDir,
+          withClientCert: false,
+          headers: { Origin: 'https://evil.invalid', 'Access-Control-Request-Method': 'POST' },
+        });
+        assert.equal(untrusted.status, 403, `${node.id} untrusted CORS preflight status ${untrusted.status}`);
+        assert.equal(untrusted.headers['access-control-allow-origin'], undefined);
       }
       const probeRequests = [];
       adminPage.on('request', (request) => {
         if (request.url().endsWith('/api/v1/node')) probeRequests.push(request.url());
       });
-      await adminPage.goto(`${ORIGINS['node-a']}/admin/`);
+      await adminPage.goto(`${FRONTEND_ORIGIN}/admin/`);
       await adminPage.waitForSelector('[data-testid="login-screen"]');
       const loginStatus = await adminPage.locator('[data-testid="login-screen"]').innerText();
       assert.match(loginStatus, /API Node:\s*node-a/);
@@ -573,10 +574,12 @@ async function main() {
         selectedNode: 'node-a',
         discoverySignedFor: ['node-a', 'node-b'],
         peersConfigured: true,
+        cors: { frontendOrigin: FRONTEND_ORIGIN, trustedPreflight: 204, untrustedPreflight: 403 },
+        rttDelayMethod: 'Playwright route delay for node-b /api/v1/node only; browser requests go directly to real node origins (no CORS proxy)',
       });
     });
 
-    await runner.run('P10-MULTI-REAL-02', 'Web Admin на node-a: профиль owner node-a → Applied и Owner export; межузловая команда owner node-b остаётся AcceptedLocally (backend gap PendingCommand)', async (entry) => {
+    await runner.run('P10-MULTI-REAL-02', 'Web Admin на node-a: межузловая команда owner node-b автоматически доставлена через Peers → Applied; профиль node-a и Owner export', async (entry) => {
       await adminPage.locator('.ad-nav a[href="#profiles"]').click();
       await adminPage.waitForSelector('#profiles-title');
       await adminPage.getByRole('button', { name: 'Создать профиль' }).click();
@@ -588,19 +591,28 @@ async function main() {
       const peerCard = adminPage.locator('.operation-card', { hasText: 'Peer Coordinated Profile' }).first();
       state.peerOperationId = (await peerCard.getAttribute('data-testid'))?.replace('operation-', '') ?? '';
       assert.ok(state.peerOperationId.length > 8, 'peer operation id');
-      const peerStatus = await peerCard.getAttribute('data-status');
-      assert.ok(['AcceptedLocally', 'Applying'].includes(peerStatus ?? ''), `peer operation should be accepted locally on node-a, got ${peerStatus}`);
+      // v4: owner node-b receives Name/Route/UserID/ServerID in gRPC PendingCommand and applies
+      // the command automatically; client must not resend it to the Owner.
+      const peerStatus = await pollOperationUi(adminPage, peerCard, 30000);
+      assert.equal(peerStatus, 'Applied', `peer operation should be Applied automatically via Peers, got ${peerStatus}`);
       const peerRecord = (await readStoredOperations(adminPage)).find((item) => item.operationId === state.peerOperationId);
       assert.ok(peerRecord?.targetId, 'peer operation target profile id');
+      assert.equal(peerRecord?.lastNodeId, 'node-a', 'operation submitted to node-a only');
       state.peerProfileId = peerRecord.targetId;
-      await adminPage.waitForTimeout(2500);
-      const peerStatusAfter = await peerCard.getAttribute('data-status');
-      assert.equal(peerStatusAfter, 'AcceptedLocally', `peer operation expected to stay AcceptedLocally until owner re-submit (backend gap), got ${peerStatusAfter}`);
+      state.peerStatusBeforeFailover = peerStatus;
+      const confirmed = await httpsRequest({ port: NODES[1].port, path: `/admin/v1/confirmed/node-b/${state.peerProfileId}`, certDir: stack.certDir });
+      assert.equal(confirmed.status, 200, `confirmed profile on owner node-b status ${confirmed.status} ${confirmed.body}`);
+      const confirmedProfile = JSON.parse(confirmed.body);
+      assert.equal(confirmedProfile.ID, state.peerProfileId);
+      assert.equal(confirmedProfile.OwnerID, 'node-b');
+      assert.equal(confirmedProfile.Protocol, 'AmneziaWG');
       const ownerAudit = await httpsRequest({ port: NODES[1].port, path: `/admin/v1/audit/${state.peerOperationId}`, certDir: stack.certDir });
       assert.equal(ownerAudit.status, 200, `node-b audit status ${ownerAudit.status} ${ownerAudit.body}`);
       const auditEntries = JSON.parse(ownerAudit.body);
       const denied = Array.isArray(auditEntries) ? auditEntries.filter((item) => item.stage === 'admission' && item.outcome === 'Denied') : [];
-      assert.ok(denied.length > 0, `expected admission denials on node-b for peer-replicated session command, got ${ownerAudit.body.slice(0, 400)}`);
+      assert.equal(denied.length, 0, `owner node-b must not deny peer-replicated command: ${ownerAudit.body.slice(0, 600)}`);
+      const appliedOnOwner = Array.isArray(auditEntries) && auditEntries.some((item) => item.outcome === 'Applied');
+      assert.ok(appliedOnOwner, `owner node-b audit must show Applied: ${ownerAudit.body.slice(0, 600)}`);
 
       await adminPage.getByRole('button', { name: 'Создать профиль' }).click();
       dialog = adminPage.getByRole('dialog');
@@ -629,9 +641,9 @@ async function main() {
         peerOperationId: state.peerOperationId,
         peerProfileId: state.peerProfileId,
         peerStatus,
-        peerStatusAfter,
+        peerAutoDeliveredViaPeers: true,
         peerAdmissionDeniedOnOwnerB: denied.length,
-        backendGap: 'trustgrpc PendingCommand carries OperationID/ProfileID/OwnerID/Protocol/ExpectedVersion/Kind only; Name/Route/UserID/ServerID are omitted, so owner-node verification of a create session command admitted on another node fails with admission Denied',
+        peerConfirmedOnOwner: 'node-b',
         adminOperationId: state.adminOperationId,
         adminProfileId: state.adminProfileId,
         adminStatus,
@@ -641,10 +653,11 @@ async function main() {
 
     await runner.run('P10-MULTI-REAL-03', 'Web ЛК на node-a: профиль → Applied, Owner export и сохранённый черновик формы', async (entry) => {
       state.lkContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, ignoreHTTPSErrors: true });
+      await installProbeDelay(state.lkContext);
       state.lkPage = await state.lkContext.newPage();
       state.lkApi = attachApiLog(state.lkPage);
       state.lkErrors = attachPageDiagnostics(state.lkPage, { evidence: [] }, 'multinode-lk');
-      await state.lkPage.goto(`${ORIGINS['node-a']}/lk/`);
+      await state.lkPage.goto(`${FRONTEND_ORIGIN}/lk/`);
       await login(state.lkPage, USER.login, USER.password);
       await state.lkPage.waitForSelector('[data-lk-shell]', { timeout: 15000 });
       assert.match(await state.lkPage.locator('.lk-api').innerText(), /node-a/);
@@ -705,12 +718,10 @@ async function main() {
       const adminOp = storedAfterLogin.find((item) => item.operationId === state.adminOperationId);
       assert.equal(adminOp?.status, 'Applied', 'admin operation status retained after failover');
       assert.equal(peerOp?.operationId, state.peerOperationId);
-      assert.ok(['AcceptedLocally', 'Applying', 'Applied', 'NotFound'].includes(peerOp?.status ?? ''), `peer operation retained with same id, status=${peerOp?.status}`);
+      assert.equal(peerOp?.status, 'Applied', 'peer operation was already Applied via Peers and retained after failover');
       await adminPage.locator('.ad-nav a[href="#operations"]').click();
       await adminPage.waitForSelector(`[data-testid="operation-${state.peerOperationId}"]`);
       await adminPage.waitForSelector(`[data-testid="operation-${state.adminOperationId}"]`);
-      const peerResumedStatus = await pollOperationUi(adminPage, adminPage.locator(`[data-testid="operation-${state.peerOperationId}"]`), 30000);
-      assert.equal(peerResumedStatus, 'Applied', `peer operation same OperationID resumed on owner node-b status ${peerResumedStatus}`);
       assert.match(await adminPage.locator(`[data-testid="operation-${state.peerOperationId}"]`).innerText(), /Applied|Применено/);
       assert.match(await adminPage.locator(`[data-testid="operation-${state.adminOperationId}"]`).innerText(), /Applied|Применено/);
       const storedAfterResume = await readStoredOperations(adminPage);
@@ -761,7 +772,8 @@ async function main() {
         sessionProbe401: probe401,
         selectedNode: 'node-b',
         retainedOperationIds: [state.peerOperationId, state.adminOperationId],
-        peerOperationResumedOnNodeB: peerResumedStatus,
+        peerOperationAutoAppliedBeforeFailover: state.peerStatusBeforeFailover,
+        peerOperationStatusAfterFailover: 'Applied',
         exportPeerProfileOwner: 'node-b',
         newProfileOperationId: state.adminProfileBOperationId,
         newProfileId: state.adminProfileBId,
@@ -851,11 +863,12 @@ async function main() {
   const report = await runner.writeReport({
     build: {
       commit: (() => { try { return run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
-      contract_tag: 'contracts/e06-v2',
-      environment: 'local macOS isolated two real avari-node processes (shared synthetic PKI, mutual TLS peers, signed discovery for two origins, per-node fake Unix runtime, same-origin HTTPS proxies with test-only CORS for cross-origin browser API calls; synthetic accounts, grant v3, profiles/config only)',
+      contract_tag: 'contracts/e06-v4',
+      contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v4'], { cwd: repoRoot }); } catch { return '656a306'; } })(),
+      environment: 'local macOS isolated two real avari-node processes (shared synthetic PKI, mTLS Peers, signed discovery for two real node HTTPS origins, per-node fake Unix runtime, separate HTTPS static frontend origin; browser calls real node origins cross-origin via Node credentialed CORS, no CORS/API proxy; RTT determinism via Playwright route delay on node-b /api/v1/node only; synthetic accounts, grant v3/v4, profiles/config only)',
       backend_dir: process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend'),
     },
-    note: 'Real two-node failover E2E: signed discovery/registry for two nodes, RTT selection, peer coordination for owner node-b command admitted on node-a, confirmable switch after node-a SIGKILL, 401 session probe on node-b, password reauthentication, preserved OperationID/status/draft, Owner export and VPN profile state, cross-origin CORS expected to be provided by ingress/test proxy because backend has no CORS headers.',
+    note: 'Real two-node failover E2E on contracts/e06-v4: signed discovery for two real node origins with Node CORS (trusted origin 204 preflight, untrusted 403), RTT selection, automatic cross-node create delivery via Peers metadata (no manual Owner resend), confirmable switch after node-a SIGKILL, 401 session probe on node-b, password reauthentication, preserved OperationID/status/draft, Owner export and VPN profile state. No test-only CORS proxy; browser talks directly to real node origins.',
   });
   if (report.summary.fail > 0) process.exitCode = 1;
 }

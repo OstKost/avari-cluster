@@ -21,6 +21,7 @@ import {
 } from '@avari/ui-react';
 import type { AvariClient, OperationRecord } from '@avari/client-sdk';
 import { describeError } from './hooks';
+import { BACKEND_LIMITATION_BY_SECTION, type BackendLimitation } from './backend-limits';
 import {
   BillingPage,
   CascadesPage,
@@ -320,6 +321,8 @@ function AdminWorkspace({
 
   const renderSection = () => {
     if (!session) return null;
+    const limitation = fixtureMode ? undefined : BACKEND_LIMITATION_BY_SECTION[section];
+    if (limitation) return <BackendUnavailableSection limitation={limitation} />;
     switch (section) {
       case 'monitoring': return <MonitoringPage {...pageProps} />;
       case 'requests': return <RequestsPage {...pageProps} />;
@@ -357,17 +360,25 @@ function AdminWorkspace({
           <nav className="av-nav ad-nav" aria-label="Разделы админки">
             {visibleNav.map((item) => {
               const allowed = semanticsFor(item);
+              const limitation = !fixtureMode ? BACKEND_LIMITATION_BY_SECTION[item.id] : undefined;
+              const disabled = !allowed || !!limitation;
               return (
                 <a
                   key={item.id}
                   className="av-nav__item"
                   href={`#${item.id}`}
                   aria-current={section === item.id ? 'page' : undefined}
-                  aria-disabled={!allowed || undefined}
+                  aria-disabled={disabled || undefined}
+                  title={limitation ? `${item.label}: ${limitation.detail}` : !allowed ? `Нет выданного grant для ${item.label}` : undefined}
                   onClick={(event) => {
                     if (!allowed) {
                       event.preventDefault();
                       setResult({ variant: 'warning', title: 'Раздел недоступен', text: `Нет выданного grant для ${item.label}.` });
+                      return;
+                    }
+                    if (limitation) {
+                      event.preventDefault();
+                      setResult({ variant: 'warning', title: 'Раздел недоступен', text: `${item.label}: ${limitation.detail}` });
                       return;
                     }
                     event.preventDefault();
@@ -376,6 +387,7 @@ function AdminWorkspace({
                 >
                   <span className="av-nav-icon" aria-hidden="true"><Icon name={item.icon} /></span>
                   <span className="ad-nav__label">{item.label}</span>
+                  {limitation ? <span className="av-badge av-badge--warning" style={{ marginLeft: 'auto', fontSize: 10 }}>Недоступно</span> : null}
                 </a>
               );
             })}
@@ -471,6 +483,23 @@ function AdminWorkspace({
         onCancel={() => { if (!confirmBusy) { setConfirm(null); setConfirmError(null); } }}
       />
     </div>
+  );
+}
+
+function BackendUnavailableSection({ limitation }: { limitation: BackendLimitation }) {
+  return (
+    <section className="ad-panel" aria-labelledby="backend-unavailable-title" data-testid="backend-unavailable-section">
+      <div className="ad-page-head">
+        <div>
+          <p className="av-eyebrow">Админка / {limitation.title}</p>
+          <h1 id="backend-unavailable-title">{limitation.title}: раздел недоступен</h1>
+          <p className="av-secondary">{limitation.detail}</p>
+        </div>
+      </div>
+      <Notice variant="warning" title="Backend-срез ещё не реализован" testId="backend-unavailable-notice">
+        Раздел отключён, чтобы не показывать заглушку или пустые данные как рабочие. Доступ откроется после реализации среза в backend contracts/e06-v4+. Сводка ограничений также доступна в «Настройках». Текущий запрос: _docs/development/release/e06-contract-v3-request.md.
+      </Notice>
+    </section>
   );
 }
 

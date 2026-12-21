@@ -63,7 +63,6 @@ export class HttpTransport {
     const url = this.resolveUrl(path, baseUrl);
     const upper = method.toUpperCase();
     const headers: Record<string, string> = { Accept: 'application/json', ...(options.headers ?? {}) };
-    if (!headers['Cache-Control']) headers['Cache-Control'] = 'no-store';
     let body: BodyInit | undefined;
     if (options.body !== undefined) {
       headers['Content-Type'] = headers['Content-Type'] ?? 'application/json';

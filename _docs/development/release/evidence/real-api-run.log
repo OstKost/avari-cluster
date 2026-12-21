@@ -1,15 +1,16 @@
 
-> avari-cluster-clients@0.1.0 e2e:real
-> npm run e2e:real -w @avari/e2e
+> avari-cluster-clients@0.1.0 e2e:real:single
+> npm run e2e:real:single -w @avari/e2e
 
 
-> @avari/e2e@0.1.0 e2e:real
-> node run-real.mjs && node run-real-multinode.mjs
+> @avari/e2e@0.1.0 e2e:real:single
+> node run-real.mjs
 
 [PASS] P10-REAL-01 — Реальный avari-node + discovery + auth-маршруты + session-probe
 [PASS] P10-REAL-02 — Web Admin через реальный API: вход, профиль Pending → Applied, Owner export, аудит
 [PASS] P10-REAL-03 — Web Admin через реальный API: Conflict и отказ 403 без автоповтора
 [PASS] P10-REAL-04 — Web Admin через реальный API: каталог пользователей session-командой
+[PASS] P10-REAL-09 — Web Admin реальный API: незавершённые backend-срезы отключены/помечены и не показывают заглушки
 [PASS] P10-A11Y-REAL-ADMIN — Web Admin реальный API: доступность/консоль
 [PASS] P10-REAL-05 — Web ЛК через реальный API: вход, только свои профили, создание → Applied, Owner export, чужой профиль 403
 [PASS] P10-A11Y-REAL-LK — Web ЛК реальный API: доступность/консоль
@@ -17,8 +18,3 @@
 [PASS] P10-REAL-07 — TMA через реальный API: неверная подпись initData → 403 без downgrade, recovery-экран
 [PASS] P10-REAL-08 — Passkey WebAdmin/WebЛК: регистрация, вход и step-up критического действия (Chromium CDP virtual authenticator)
 [PASS] P10-A11Y-REAL-TMA — TMA реальный API: доступность/консоль/ширина
-[PASS] P10-MULTI-REAL-01 — Два реальных avari-node: подписанный discovery/registry на два узла, Peers, выбор API Node по RTT
-[PASS] P10-MULTI-REAL-02 — Web Admin на node-a: профиль owner node-a → Applied и Owner export; межузловая команда owner node-b остаётся AcceptedLocally (backend gap PendingCommand)
-[PASS] P10-MULTI-REAL-03 — Web ЛК на node-a: профиль → Applied, Owner export и сохранённый черновик формы
-[PASS] P10-MULTI-REAL-04 — Failover Web Admin: остановка node-a → подтверждаемое переключение на node-b → 401/повторный вход → OperationID/статус, Owner export и VPN-профиль
-[PASS] P10-MULTI-REAL-05 — Failover Web ЛК: 401/повторный вход с сохранением OperationID, черновика и статуса; новый профиль node-b и Owner export

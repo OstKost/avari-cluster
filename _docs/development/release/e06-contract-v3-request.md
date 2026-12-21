@@ -7,9 +7,43 @@
 двух реальных `avari-node`. Поток B не редактирует `backend/api/openapi.yaml`,
 Proto, auth-схемы и backend-код. Ниже — что именно ожидают клиенты (SDK, Web
 Admin, Web ЛК, TMA), какие запросы/ответы наблюдаются сейчас и какой контракт
-нужен в v3. Формат и имена полей можно уточнить в PR потока A; важно сохранить
+нужен в v3/v4. Формат и имена полей можно уточнить в PR потока A; важно сохранить
 стабильные `operation_id`, `pending → Applying → Applied`, `409/403/422/503` и
 аудит.
+
+## Статус после `contracts/e06-v4` (656a306, merge в B `ca5d848`)
+
+Поток B перепроверил реальные E2E на `contracts/e06-v4`: одноузловой
+`run-real.mjs` — **12/12 pass**, двухузловой `run-real-multinode.mjs` —
+**5/5 pass**, браузер ходит на реальные origin узлов через Node credentialed
+CORS (test-only CORS proxy удалён); межузловой `create` доставляется на Owner
+автоматически через gRPC `PendingCommand` с metadata (без ручного повтора).
+
+**Исправлено в v4 и подтверждено B:**
+
+- 5.1 metadata `name/route/user_id/server_id` после `rotate`/`revoke`
+  (`ProfileView`, `self/profiles`, Owner export) — проверено rotate admin- и
+  user-профиля, self-list и Owner export после rotate.
+- 5.2 gRPC `PendingCommand` metadata — межузловой `create` через не-владельца
+  становится `Applied` на Owner автоматически; в аудите Owner нет `Denied`.
+- 5.3 CORS/Origin для `Auth.TrustedOrigins` — trusted preflight `204` +
+  `Access-Control-Allow-Origin/Credentials`, untrusted preflight `403` без
+  CORS-заголовков; браузер работает с реальным origin узла без proxy. Клиент
+  перестал отправлять request-header `Cache-Control` (использует fetch
+  `cache: "no-store"` и полагается на `Cache-Control: no-store` ответа):
+  статический allowlist v4 его не содержит.
+- Grant/критические действия v4: `billing:read/adjust`, `limit:read/write`,
+  `self:balance:read`, `critical:revoke` выпускаются через
+  `avari-membership` (проверено issuance в E2E), `block/unblock/billing:adjust/
+  limit:write` помечены критическими.
+
+**Остаётся открытым (backend/RC, не реализовано в v4):** handler
+`block`/`unblock` (`400 unsupported_action`), session-мутации и полные
+read-формы membership/trust/grants/roles/nodes/cascades/requests/billing/
+limits, прокси Collector для `/api/v1/monitoring/overview`, решение по Owner
+export при смене API Node. В реальном API Web Admin эти разделы/действие
+отключены/помечены `Недоступно` с пояснением, чтобы не показывать заглушки
+(`P10-REAL-09`); в `fixtures`-режиме они остаются только для демонстрации UI.
 
 ## Общие требования к v3
 
@@ -51,19 +85,14 @@ Admin, Web ЛК, TMA), какие запросы/ответы наблюдают
 
 Требования к grant-действиям и правам:
 
-- Добавить в `trust.validGrantActions` (сейчас их нет там, хотя они есть в
-  `session.validActions` и клиентском API): `billing:read`, `billing:adjust`,
-  `limit:read`, `limit:write`. Без этого `avari-membership issue-session-grant`
-  не может выпустить такой grant (`SignGrantV3` → `ErrUnauthorized`).
-- Согласовать критические действия: клиент уже требует UI-подтверждение и
-  passkey step-up для `block/unblock` профиля, `billing:adjust`, `limit:write`,
-  `membership:write`, `trust:checkpoint`, `grant:issue/revoke`, `role:assign`,
-  `node:write`, `cascade:write`, `request:decide`. В backend
-  `trust.IsCriticalGrantAction` и `session.IsCritical` сейчас перечисляют
-  `billing:adjust`, `limit:write` только в `session.IsCritical`, а в
-  `trust.grantv3.go` их нет; `block/unblock` не помечены критическими. Нужно
-  единое правило: критические действия требуют свежий trust checkpoint и дают
-  `403 stale_trust` без изменения состояния.
+- ~~Добавить в `trust.validGrantActions`~~ **исправлено в v4**: добавлены
+  `billing:read`, `billing:adjust`, `limit:read`, `limit:write`,
+  `self:balance:read`, `critical:revoke`.
+- ~~Согласовать критические действия~~ **исправлено в v4**:
+  `block`/`unblock`/`billing:adjust`/`limit:write` добавлены в
+  `trust.IsCriticalGrantAction` и `session.IsCritical`; критические действия
+  требуют свежий trust checkpoint и дают `403 stale_trust` без изменения
+  состояния. Handler `block`/`unblock` при этом остаётся не реализован.
 - Read-маршруты должны проверять grant action (`membership:read`, `trust:read`,
   `grant:read`, `node:read`, `cascade:read`, `request:read`, `billing:read`,
   `audit:read`, `operation:read`, профильные/каталожные как в v2): без grant —
@@ -74,8 +103,9 @@ Admin, Web ЛК, TMA), какие запросы/ответы наблюдают
 
 ## 1. Профили: block / unblock
 
-**Сейчас:** `POST /api/v1/session/commands` с `action:"block"` или `"unblock"`
-возвращает:
+**Сейчас (v4):** grant `block`/`unblock` и критический freshness уже
+поддержаны, но `POST /api/v1/session/commands` с `action:"block"` или
+`"unblock"` по-прежнему возвращает:
 
 ```http
 HTTP/1.1 400 Bad Request
@@ -233,15 +263,15 @@ Content-Type: application/json
 
 ## 3. Биллинг и лимиты: billing:read/adjust, limit:read/write
 
-**Сейчас:**
+**Сейчас (v4):**
 
-- в `trust.validGrantActions` отсутствуют `billing:read`, `billing:adjust`,
-  `limit:read`, `limit:write` — grant нельзя выпустить через
-  `avari-membership`;
-- `GET /api/v1/billing` возвращает пустую заглушку
+- grant actions `billing:read/adjust`, `limit:read/write`, `self:balance:read`
+  добавлены и выпускаются (issuance проверен в E2E);
+- `GET /api/v1/billing` всё ещё возвращает пустую заглушку
   `{"summary":{"balance":0,"currency":"RUB","breakdown":[]},"topups":[]}`;
-- `POST /api/v1/session/commands` с `billing:adjust`/`limit:write` не
-  обрабатывает домен (unsupported/invalid action).
+- `POST /api/v1/session/commands` с `billing:adjust`/`limit:write` всё ещё не
+  обрабатывает домен (unsupported/invalid action); read-форма и handlers — в
+  следующих срезах.
 
 **Что использует клиент:**
 
@@ -338,7 +368,9 @@ ingest `POST /api/v1/monitoring/observations|heartbeat`), Node его не
 
 ## 5. Дефекты/пробелы, найденные на реальном E2E (запрос к A)
 
-### 5.1 Потеря metadata профиля после rotate (`ProfileView` / `ProfileUserID`)
+### 5.1 Потеря metadata профиля после rotate (`ProfileView` / `ProfileUserID`) — **исправлено в v4**
+
+**Статус:** исправлено в `contracts/e06-v4` (`profile_metadata`, БД v8 + backfill); подтверждено `P10-REAL-08` (rotate admin/user, self-list/export). Ниже — исходное наблюдение.
 
 **Наблюдение:** после успешной ротации профиля (`critical:rotate`, операция
 `Applied`) `GET /api/v1/profiles` возвращает для этого профиля
@@ -358,7 +390,9 @@ ingest `POST /api/v1/monitoring/observations|heartbeat`), Node его не
 после `rotate/revoke/block/unblock`; покрыть тестом `create → rotate →
 list/self/export` для admin и user.
 
-### 5.2 Межузловая репликация session-команд через Peers (`PendingCommand`)
+### 5.2 Межузловая репликация session-команд через Peers (`PendingCommand`) — **исправлено в v4**
+
+**Статус:** исправлено в `contracts/e06-v4` (proto `PendingCommand` поля 9–12 + trustgrpc); подтверждено `P10-MULTI-REAL-02` (автодоставка `create` → Owner `Applied`, audit без `Denied`). Ниже — исходное наблюдение.
 
 **Наблюдение на двух реальных `avari-node` (`node-a` API → owner `node-b`):**
 - `POST /api/v1/session/commands` на `node-a` с grant owner `node-b` и
@@ -387,20 +421,19 @@ list/self/export` для admin и user.
 становиться `Applied` на владельце через Peers без ручного перенаправления
 клиента.
 
-### 5.3 CORS для браузерных запросов к другому origin/Node
+### 5.3 CORS для браузерных запросов к другому origin/Node — **исправлено в v4**
 
-Backend не отдаёт CORS-заголовки и не обрабатывает `OPTIONS`. В реальном
+**Статус:** исправлено в `contracts/e06-v4` (`cors.go`: credentialed CORS и
+`OPTIONS` для `Auth.TrustedOrigins`; недоверенный origin `403` без CORS).
+Подтверждено `P10-REAL-01` и `P10-MULTI-REAL-01` без test-only proxy;
+клиент перестал отправлять request-header `Cache-Control` (fetch
+`cache: "no-store"` + `Cache-Control: no-store` ответа), чтобы проходить
+allowlist v4. Ниже — исходное наблюдение.
+
+Backend v2 не отдавал CORS-заголовки и не обрабатывал `OPTIONS`. В реальном
 браузере `fetch` с `credentials:"include"` на другой trusted origin
-(`https://node-b...`) блокируется, если frontend и API Node — разные origins
-(в нашем E2E это решал только тестовый same-origin/CORS proxy). Нужно либо
-контрактно разрешить CORS для origin из `Auth.TrustedOrigins`
-(`Access-Control-Allow-Origin: <origin>`, `Access-Control-Allow-Credentials:
-true`, `Vary: Origin`, preflight `OPTIONS` для `Content-Type`, `X-Avari-CSRF`,
-`X-Avari-Request`, `X-Avari-Owner`, `X-Avari-Challenge`, `Authorization`), либо
-явно зафиксировать, что frontend и API Node всегда same-origin и frontend не
-ходит к другому Node напрямую (кроме Owner export — который тоже требует
-session на owner origin). Сейчас в multi-node E2E подтверждён только вариант
-с тестовым proxy; это ограничение стенда/развёртывания, не клиентской логики.
+(`https://node-b...`) блокировался, если frontend и API Node — разные origins
+(в E2E v2 это решал только тестовый same-origin/CORS proxy).
 
 ### 5.4 Owner export при смене API Node и Node-локальной сессии
 
@@ -417,7 +450,7 @@ proof от выбранного Node/`critical:export` grant (без прокс�
 cookie и корректно показывает `owner-unavailable/401` — до решения A это не
 блокирует сценарий «профиль владельца доступен после входа на его Node».
 
-### 5.5 Прочие read-формы v2 (для полноты v3)
+### 5.5 Прочие read-формы v2/v4 — **остаются открытыми**
 
 - `GET /api/v1/monitoring/overview`, `/api/v1/billing`, `/api/v1/cascades`,
   `/api/v1/requests`, `/api/v1/roles` возвращают заглушки; `GET
@@ -431,13 +464,13 @@ cookie и корректно показывает `owner-unavailable/401` — д
 
 ## Воспроизведение наблюдений
 
-- Одноузловой реальный E2E: `node tests/e2e/run-real.mjs` (11/11 pass,
-  `contracts/e06-v2`), свидетельства в
+- Одноузловой реальный E2E: `node tests/e2e/run-real.mjs` (12/12 pass на
+  `contracts/e06-v4`), свидетельства в
   [`client-release-evidence.md`](client-release-evidence.md).
-- Двухузловой реальный E2E: `node tests/e2e/run-real-multinode.mjs` (5/5 pass,
-  два `avari-node`, подписанный discovery на два origin, Peers, RTT, failover
-  node-a→node-b, 401 reauth, сохранение OperationID/статуса/черновика, Owner
-  export; зафиксирован gap 5.2). Логи и отчёт:
+- Двухузловой реальный E2E: `node tests/e2e/run-real-multinode.mjs` (5/5 pass
+  на `contracts/e06-v4`: два реальных origin + Node CORS без proxy, автодоставка
+  `create` через Peers → Owner Applied, failover node-a→node-b, 401 reauth,
+  сохранение OperationID/статуса/черновика, Owner export). Логи и отчёт:
   `_docs/development/release/evidence/real-multinode-*`.
 - Passkey E2E: `P10-REAL-08` в `run-real.mjs` (Chromium CDP virtual
   authenticator: регистрация, вход, step-up критического rotate в Web Admin,

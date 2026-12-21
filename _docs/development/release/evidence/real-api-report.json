@@ -1,15 +1,15 @@
 {
   "suite": "real-api",
-  "started_at": "2026-12-21T16:03:42.564Z",
-  "finished_at": "2026-12-21T16:04:16.216Z",
+  "started_at": "2026-12-21T17:02:08.470Z",
+  "finished_at": "2026-12-21T17:02:43.884Z",
   "results": [
     {
       "scenario_id": "P10-REAL-01",
       "poc": "POC-010",
       "description": "Реальный avari-node + discovery + auth-маршруты + session-probe",
       "result": "pass",
-      "started_at": "2026-12-21T16:03:42.564Z",
-      "duration_ms": 5273,
+      "started_at": "2026-12-21T17:02:08.470Z",
+      "duration_ms": 4827,
       "evidence": [
         {
           "nodeLog": "tests/e2e/artifacts/real-node.log",
@@ -18,7 +18,12 @@
           "discoverySignatureVerified": true,
           "sessionProbe": 404,
           "unauthenticatedSession": 401,
-          "noCredentialsSession": 403
+          "noCredentialsSession": 403,
+          "cors": {
+            "trustedPreflight": 204,
+            "untrustedPreflight": 403,
+            "allowedOrigin": "https://localhost:29443"
+          }
         }
       ],
       "error": null
@@ -28,8 +33,8 @@
       "poc": "POC-010",
       "description": "Web Admin через реальный API: вход, профиль Pending → Applied, Owner export, аудит",
       "result": "pass",
-      "started_at": "2026-12-21T16:03:48.247Z",
-      "duration_ms": 3943,
+      "started_at": "2026-12-21T17:02:13.660Z",
+      "duration_ms": 4006,
       "evidence": [
         {
           "label": "web-admin",
@@ -39,8 +44,8 @@
           "screenshot": "tests/e2e/artifacts/real-web-admin.png"
         },
         {
-          "operationId": "cb68e131-a05f-4f8b-93d5-1c161b7c2c35",
-          "profileId": "profile-7e691e1a-b3af-4b54-84d4-2f05c0478f4f",
+          "operationId": "e837486b-a340-48e4-8e8a-76351c887967",
+          "profileId": "profile-6e0fb736-6597-4c64-b5c2-1425152b28dd",
           "initialStatus": "AcceptedLocally",
           "finalStatus": "Applied",
           "exportOwner": "node-a",
@@ -54,11 +59,11 @@
       "poc": "POC-010",
       "description": "Web Admin через реальный API: Conflict и отказ 403 без автоповтора",
       "result": "pass",
-      "started_at": "2026-12-21T16:03:52.190Z",
-      "duration_ms": 2289,
+      "started_at": "2026-12-21T17:02:17.666Z",
+      "duration_ms": 2272,
       "evidence": [
         {
-          "conflictOperation": "real-external-rotate-1797869032265",
+          "conflictOperation": "real-external-rotate-1797872537722",
           "conflictStatus": "Conflict",
           "forbiddenStatus": 403,
           "forbiddenBody": {
@@ -76,21 +81,21 @@
       "poc": "POC-010",
       "description": "Web Admin через реальный API: каталог пользователей session-командой",
       "result": "pass",
-      "started_at": "2026-12-21T16:03:54.479Z",
-      "duration_ms": 2298,
+      "started_at": "2026-12-21T17:02:19.938Z",
+      "duration_ms": 2353,
       "evidence": [
         {
           "screenshot": "tests/e2e/artifacts/real-web-admin-users.png"
         },
         {
-          "operationId": "4253e3e6-3f07-4157-aac1-6f8e44be152a",
+          "operationId": "d04136b7-455f-49d2-ae4e-ad9767056c10",
           "catalogStatus": {
             "status": 200,
             "body": {
-              "operation_id": "4253e3e6-3f07-4157-aac1-6f8e44be152a",
+              "operation_id": "d04136b7-455f-49d2-ae4e-ad9767056c10",
               "status": "Applied",
               "user_result": {
-                "user_id": "6978dbab-cb20-4e93-a80e-59deb893fc66",
+                "user_id": "fdf69ec1-cc47-4878-a51b-4991996c907a",
                 "version": 1
               }
             }
@@ -100,12 +105,41 @@
       "error": null
     },
     {
+      "scenario_id": "P10-REAL-09",
+      "poc": "POC-010",
+      "description": "Web Admin реальный API: незавершённые backend-срезы отключены/помечены и не показывают заглушки",
+      "result": "pass",
+      "started_at": "2026-12-21T17:02:22.291Z",
+      "duration_ms": 252,
+      "evidence": [
+        {
+          "screenshot": "tests/e2e/artifacts/real-web-admin-backend-limits.png"
+        },
+        {
+          "disabledSections": [
+            "monitoring",
+            "requests",
+            "trust",
+            "roles",
+            "nodes",
+            "cascades",
+            "billing"
+          ],
+          "disabledBadge": "Недоступно",
+          "unavailableSectionRendered": "billing",
+          "blockUnblockDisabledWithReason": true,
+          "settingsLimitationsPanel": true
+        }
+      ],
+      "error": null
+    },
+    {
       "scenario_id": "P10-A11Y-REAL-ADMIN",
       "poc": "POC-010",
       "description": "Web Admin реальный API: доступность/консоль",
       "result": "pass",
-      "started_at": "2026-12-21T16:03:56.777Z",
-      "duration_ms": 37,
+      "started_at": "2026-12-21T17:02:22.544Z",
+      "duration_ms": 36,
       "evidence": [
         {
           "accessibilityAudit": {
@@ -118,18 +152,13 @@
             "keyboard": {
               "focused": true,
               "tag": "A",
-              "label": "Узлы",
+              "label": "УзлыНедоступно",
               "outline": "solid 2px"
             }
           }
         },
         {
           "apiResponses": [
-            {
-              "method": "GET",
-              "url": "/api/v1/operations/cb68e131-a05f-4f8b-93d5-1c161b7c2c35",
-              "status": 200
-            },
             {
               "method": "GET",
               "url": "/api/v1/profiles",
@@ -142,17 +171,17 @@
             },
             {
               "method": "POST",
-              "url": "/api/v1/profiles/profile-7e691e1a-b3af-4b54-84d4-2f05c0478f4f/config/challenge",
+              "url": "/api/v1/profiles/profile-6e0fb736-6597-4c64-b5c2-1425152b28dd/config/challenge",
               "status": 200
             },
             {
               "method": "GET",
-              "url": "/api/v1/profiles/profile-7e691e1a-b3af-4b54-84d4-2f05c0478f4f/config",
+              "url": "/api/v1/profiles/profile-6e0fb736-6597-4c64-b5c2-1425152b28dd/config",
               "status": 200
             },
             {
               "method": "GET",
-              "url": "/api/v1/audit?operation_id=cb68e131-a05f-4f8b-93d5-1c161b7c2c35",
+              "url": "/api/v1/audit?operation_id=e837486b-a340-48e4-8e8a-76351c887967",
               "status": 200
             },
             {
@@ -177,17 +206,17 @@
             },
             {
               "method": "GET",
-              "url": "/api/v1/operations/real-external-rotate-1797869032265",
+              "url": "/api/v1/operations/real-external-rotate-1797872537722",
               "status": 200
             },
             {
               "method": "GET",
-              "url": "/api/v1/operations/real-external-rotate-1797869032265",
+              "url": "/api/v1/operations/real-external-rotate-1797872537722",
               "status": 200
             },
             {
               "method": "GET",
-              "url": "/api/v1/operations/real-external-rotate-1797869032265",
+              "url": "/api/v1/operations/real-external-rotate-1797872537722",
               "status": 200
             },
             {
@@ -207,7 +236,7 @@
             },
             {
               "method": "GET",
-              "url": "/api/v1/operations/9009f5d1-6c91-4281-9246-6f91441e4e21",
+              "url": "/api/v1/operations/b4655830-8550-46c7-9aa0-58c217001632",
               "status": 200
             },
             {
@@ -217,7 +246,7 @@
             },
             {
               "method": "GET",
-              "url": "/api/v1/operations/9009f5d1-6c91-4281-9246-6f91441e4e21",
+              "url": "/api/v1/operations/b4655830-8550-46c7-9aa0-58c217001632",
               "status": 200
             },
             {
@@ -257,7 +286,7 @@
             },
             {
               "method": "GET",
-              "url": "/api/v1/operations/4253e3e6-3f07-4157-aac1-6f8e44be152a?kind=catalog",
+              "url": "/api/v1/operations/d04136b7-455f-49d2-ae4e-ad9767056c10?kind=catalog",
               "status": 200
             },
             {
@@ -272,7 +301,12 @@
             },
             {
               "method": "GET",
-              "url": "/api/v1/operations/4253e3e6-3f07-4157-aac1-6f8e44be152a?kind=catalog",
+              "url": "/api/v1/operations/d04136b7-455f-49d2-ae4e-ad9767056c10?kind=catalog",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/profiles",
               "status": 200
             }
           ]
@@ -285,16 +319,16 @@
       "poc": "POC-010",
       "description": "Web ЛК через реальный API: вход, только свои профили, создание → Applied, Owner export, чужой профиль 403",
       "result": "pass",
-      "started_at": "2026-12-21T16:03:56.886Z",
-      "duration_ms": 6122,
+      "started_at": "2026-12-21T17:02:22.648Z",
+      "duration_ms": 5770,
       "evidence": [
         {
           "label": "web-lk",
           "consoleErrors": []
         },
         {
-          "operationId": "8af6ee50-f271-4e51-a561-877199cdfa52",
-          "lkProfileId": "profile-ad1604c2-5772-4b50-8430-5c22ff93742d",
+          "operationId": "64c99265-0c79-41d6-9552-fb0233c71366",
+          "lkProfileId": "profile-bd97ee42-4ae0-4234-bdd3-f7a87d8d806b",
           "foreignAdminListStatus": 403
         },
         {
@@ -308,8 +342,8 @@
       "poc": "POC-010",
       "description": "Web ЛК реальный API: доступность/консоль",
       "result": "pass",
-      "started_at": "2026-12-21T16:04:03.008Z",
-      "duration_ms": 98,
+      "started_at": "2026-12-21T17:02:28.418Z",
+      "duration_ms": 78,
       "evidence": [
         {
           "accessibilityAudit": {
@@ -351,8 +385,8 @@
       "poc": "POC-010",
       "description": "TMA через реальный API: Telegram initData (Ed25519), свои профили, создание → Applied, Owner export",
       "result": "pass",
-      "started_at": "2026-12-21T16:04:03.192Z",
-      "duration_ms": 4148,
+      "started_at": "2026-12-21T17:02:28.562Z",
+      "duration_ms": 4541,
       "evidence": [
         {
           "label": "tma",
@@ -362,8 +396,8 @@
           "screenshot": "tests/e2e/artifacts/real-tma.png"
         },
         {
-          "operationId": "eb0c8697-5a6d-4af6-970a-bf6cf19d8777",
-          "tmaProfileId": "profile-a5b9402a-be5b-4a96-98bb-e1ec6e6d5151",
+          "operationId": "6756c7b7-05c0-41c3-9dff-b0d564342ac7",
+          "tmaProfileId": "profile-9d9ea09d-560c-445e-a1ce-a4c48a647766",
           "auth": "Ed25519 Telegram initData verified on Node",
           "exportOwner": "node-a"
         }
@@ -375,8 +409,8 @@
       "poc": "POC-010",
       "description": "TMA через реальный API: неверная подпись initData → 403 без downgrade, recovery-экран",
       "result": "pass",
-      "started_at": "2026-12-21T16:04:07.340Z",
-      "duration_ms": 330,
+      "started_at": "2026-12-21T17:02:33.103Z",
+      "duration_ms": 384,
       "evidence": [
         {
           "label": "tma-invalid-initdata",
@@ -395,8 +429,8 @@
       "poc": "POC-010",
       "description": "Passkey WebAdmin/WebЛК: регистрация, вход и step-up критического действия (Chromium CDP virtual authenticator)",
       "result": "pass",
-      "started_at": "2026-12-21T16:04:07.670Z",
-      "duration_ms": 7997,
+      "started_at": "2026-12-21T17:02:33.487Z",
+      "duration_ms": 9857,
       "evidence": [
         {
           "label": "passkey-web-admin",
@@ -437,6 +471,14 @@
             {
               "url": "/api/v1/auth/passkey/login",
               "status": 200
+            },
+            {
+              "url": "/api/v1/auth/passkey/login/challenge",
+              "status": 200
+            },
+            {
+              "url": "/api/v1/auth/passkey/login",
+              "status": 200
             }
           ],
           "lkPasskeyResponses": [
@@ -457,7 +499,33 @@
               "status": 200
             }
           ],
-          "adminRotateStatus": "Applied"
+          "adminRotateStatus": "Applied",
+          "lkRotateStatus": "Applied",
+          "metadataAfterRotate": {
+            "admin": {
+              "id": "profile-6e0fb736-6597-4c64-b5c2-1425152b28dd",
+              "name": "Real Admin Profile",
+              "owner_id": "node-a",
+              "protocol": "AmneziaWG",
+              "route": "Direct",
+              "status": "Applied",
+              "version": 3,
+              "operation_id": "0a60ab34-db4c-4588-b3a4-4172cc5ebe54"
+            },
+            "lk": {
+              "id": "profile-bd97ee42-4ae0-4234-bdd3-f7a87d8d806b",
+              "name": "Real LK Key",
+              "owner_id": "node-a",
+              "protocol": "AmneziaWG",
+              "route": "Direct",
+              "user_id": "user-main",
+              "server_id": "node-a",
+              "status": "Applied",
+              "version": 2,
+              "operation_id": "e9680ac0-5d07-49a3-b6a6-b5fb336eb626"
+            }
+          },
+          "selfListAndExportAfterRotate": true
         }
       ],
       "error": null
@@ -467,8 +535,8 @@
       "poc": "POC-010",
       "description": "TMA реальный API: доступность/консоль/ширина",
       "result": "pass",
-      "started_at": "2026-12-21T16:04:15.667Z",
-      "duration_ms": 58,
+      "started_at": "2026-12-21T17:02:43.344Z",
+      "duration_ms": 55,
       "evidence": [
         {
           "accessibilityAudit": {
@@ -491,16 +559,16 @@
     }
   ],
   "summary": {
-    "pass": 11,
+    "pass": 12,
     "fail": 0,
     "blocked": 0
   },
   "build": {
-    "commit": "68114149eb5afab8e4a282b982aefd3e6b6445c6",
-    "contract_tag": "contracts/e06-v2",
-    "contract_merge_sha": "261d6241315d215165195adde7f8ba01975e37ec",
-    "environment": "local macOS isolated avari-node + fake Unix runtime + same-origin HTTPS trusted-origin proxy; synthetic Auth.Accounts, TMA test key, grant v3, signed discovery, synthetic profiles/config only",
+    "commit": "ca5d848e157b9b59bd28663803f6358a20df130b",
+    "contract_tag": "contracts/e06-v4",
+    "contract_merge_sha": "656a30618c356176a6fca735a6bf6f632922f0c8",
+    "environment": "local macOS isolated real avari-node + fake Unix runtime + separate HTTPS static frontend origin; browser calls real node origin cross-origin via Node credentialed CORS (no API/CORS proxy); synthetic Auth.Accounts, TMA test key, Auth.Passkey (Chromium CDP virtual authenticator), grant v3/v4, signed discovery, synthetic profiles/config only",
     "backend_dir": "/Volumes/KingstonM2/Projects/avari-cluster/backend"
   },
-  "note": "Real avari-node E2E: password login, cookie+CSRF, grant v3 session commands, discovery, Owner export (session), audit, Conflict/403, TMA Ed25519 initData. Remaining backend gaps: block/unblock, session mutations for admin domains, Collector proxy, real Telegram clients."
+  "note": "Real avari-node E2E on contracts/e06-v4: trusted-origin CORS and untrusted 403 preflight, password login, cookie+CSRF, grant v3/v4 session commands (billing/limit grants), discovery, Owner export (session), audit, Conflict/403, rotate metadata preserved (name/route/user_id/server_id) and user self-list/export after admin rotate, TMA Ed25519 initData, passkey WebAuthn register/login/step-up; unfinished backend sections are disabled/marked with explicit reason in Web Admin (no stub pages). Remaining backend gaps: block/unblock handler, session mutations/read forms for admin domains, Collector proxy, owner export across nodes, real Telegram clients."
 }

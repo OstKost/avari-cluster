@@ -2,9 +2,9 @@
   "date": "2026-12-21",
   "branch": "feat/client-release",
   "contract_branch": "work/platform-release",
-  "contract_tag": "contracts/e06-v2",
-  "contract_sha": "261d6241315d215165195adde7f8ba01975e37ec",
-  "merged_contract_commit": "4d4dd47be713154e8fee66487220f5e6d193115b",
+  "contract_tag": "contracts/e06-v4",
+  "contract_sha": "656a30618c356176a6fca735a6bf6f632922f0c8",
+  "merged_contract_commit": "ca5d848e157b9b59bd28663803f6358a20df130b",
   "os": "macOS-27.3-arm64-arm-64bit-Mach-O",
   "node": "v26.8.2",
   "npm": "11.19.1",
@@ -54,7 +54,7 @@
     },
     "e2e_real_api": {
       "command": "npm run e2e:real",
-      "result": "pass 11/11 single-node + 5/5 multi-node against real avari-node (contracts/e06-v2)",
+      "result": "pass 12/12 single-node + 5/5 multi-node against real avari-node (contracts/e06-v4)",
       "reports": [
         "evidence/real-api-report.json",
         "evidence/real-multinode-report.json"
@@ -62,12 +62,12 @@
     },
     "e2e_real_multinode": {
       "command": "npm run e2e:real:multinode",
-      "result": "pass 5/5: two real avari-node, signed discovery, Peers, RTT, failover, 401 reauth, OperationID/status/draft, Owner export",
+      "result": "pass 5/5: two real avari-node origins with Node CORS (no proxy), signed discovery, RTT, automatic Peers create delivery, failover, 401 reauth, OperationID/status/draft, Owner export",
       "report": "evidence/real-multinode-report.json"
     },
     "e2e_real_passkey": {
       "command": "node tests/e2e/run-real.mjs (P10-REAL-08)",
-      "result": "pass: Chromium CDP virtual authenticator WebAuthn register/login/step-up in Web Admin and Web LK",
+      "result": "pass: Chromium CDP virtual authenticator WebAuthn register/login/step-up in Web Admin and Web LK; v4 rotate metadata and user self-list/export after rotate",
       "report": "evidence/real-api-report.json"
     },
     "tma_real_telegram": {
@@ -78,6 +78,16 @@
         "_docs/development/poc-010/fixtures/tma-real-qa-evidence.template.json"
       ],
       "note": "Real Telegram clients/test bot unavailable; not claimed as pass."
+    },
+    "ui_backend_limits": {
+      "command": "node tests/e2e/run-real.mjs (P10-REAL-09)",
+      "result": "pass: disabled/marked backend-limited Web Admin sections and block/unblock with explanation; settings limitations panel; no stub pages in real API",
+      "report": "evidence/real-api-report.json"
+    },
+    "go_v4_focused": {
+      "command": "go test ./internal/node/storage ./internal/node/transport/httpapi ./internal/node/transport/trustgrpc ./internal/node/trust ./internal/node/auth/session",
+      "result": "pass (5 packages)",
+      "log": "evidence/backend-v4-tests.log"
     }
   },
   "builds": {
@@ -88,7 +98,8 @@
     "sdk-demo": "packages/client-sdk/dist-demo"
   },
   "secrets": "Synthetic fixtures/PKI/accounts only. No real profiles, credentials, Bot Token, initData or infrastructure data.",
-  "base_merge_commit": "4d4dd47be713154e8fee66487220f5e6d193115b",
-  "tested_working_tree": "client fixes and real E2E harness over merge 4d4dd47 (committed in feat/client-release)",
-  "retained_contract_gaps": "see _docs/development/release/e06-contract-v3-request.md (block/unblock, admin session mutations, billing/limit grants, Collector proxy, rotate ProfileView metadata, PendingCommand peer replication, CORS, owner export session scope)"
+  "base_merge_commit": "ca5d848e157b9b59bd28663803f6358a20df130b",
+  "tested_working_tree": "feat/client-release after merge contracts/e06-v4 (client E2E CORS/Peers/UI limitations fixes)",
+  "retained_contract_gaps": "block/unblock handler; session mutations and full read forms membership/trust/grants/roles/nodes/cascades/requests/billing/limits; Collector proxy for monitoring/overview; Owner export session scope decision (see _docs/development/release/e06-contract-v3-request.md)",
+  "client_adaptations_v4": "browser talks directly to real node origins via Node credentialed CORS (frontend static origin only); HttpTransport no longer sends request Cache-Control header; fixturegen uses RSA node TLS leaves for Chrome with Ed25519 CA/root/signing keys; Web Admin disables/marks unfinished backend sections instead of showing stubs"
 }

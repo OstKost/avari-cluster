@@ -4,10 +4,10 @@
 
 | Каталог | Назначение | Статус против реального API |
 |---|---|---|
-| [packages/client-sdk](../packages/client-sdk/README.md) | общий TS SDK: registry/RTT, сессия/CSRF, grant v3/session command, Operation Tracker, Owner export, fixtures POC-010 | unit/fixtures + реальный E2E pass на `contracts/e06-v2` |
-| [apps/web-admin](web-admin/README.md) | Web Admin — основной полный админ-контур (E06-S02) | fixtures + A11Y + реальный E2E pass (`contracts/e06-v2`); admin-мутации вне v2 — backend-пробел |
-| [apps/web-lk](web-lk/README.md) | Web ЛК — пользовательский кабинет | fixtures + A11Y + реальный E2E pass (`contracts/e06-v2`) |
-| [apps/tma](tma/README.md) | TMA User — Telegram Mini App (E06-S04) | fixtures + A11Y + реальный E2E pass (Ed25519 initData, отказ 403); реальные Telegram-клиенты — **blocked** (внешний QA, [чеклист и фикстуры](../_docs/development/release/tma-real-telegram-qa.md)) |
+| [packages/client-sdk](../packages/client-sdk/README.md) | общий TS SDK: registry/RTT, сессия/CSRF, grant v3/v4/session command, Operation Tracker, Owner export, passkey, fixtures POC-010 | unit/fixtures + реальный E2E pass на `contracts/e06-v4` (12/12 + 5/5) |
+| [apps/web-admin](web-admin/README.md) | Web Admin — основной полный админ-контур (E06-S02) | fixtures + A11Y + реальный E2E pass (`contracts/e06-v4`); незавершённые backend-разделы отключены/помечены `Недоступно` с пояснением |
+| [apps/web-lk](web-lk/README.md) | Web ЛК — пользовательский кабинет | fixtures + A11Y + реальный E2E pass (`contracts/e06-v4`) |
+| [apps/tma](tma/README.md) | TMA User — Telegram Mini App (E06-S04) | fixtures + A11Y + реальный E2E pass на v4 (Ed25519 initData, отказ 403); реальные Telegram-клиенты — **blocked** (внешний QA, [чеклист и фикстуры](../_docs/development/release/tma-real-telegram-qa.md)) |
 
 Общие React-компоненты (`@avari/ui-react`) и дизайн-система (`@avari/ui` 1.0.0, каталог `design-system/`) переиспользуются Web Admin, Web ЛК и TMA.
 
@@ -20,7 +20,7 @@ npm run typecheck
 npm run lint
 npm run build:apps
 npm run e2e:fixtures   # Playwright/Chrome по production-сборкам + fixtures
-npm run e2e:real       # реальный avari-node (contracts/e06-v2): 11/11 (1 узел, + passkey) и 5/5 (2 узла, failover)
+npm run e2e:real       # реальный avari-node (contracts/e06-v4): 12/12 (1 узел, CORS/passkey/rotate/UI limits) и 5/5 (2 узла, failover, autopeers)
 ```
 
 Подробности контракта и блокеров: [_docs/development/client-contract-freeze.md](../_docs/development/client-contract-freeze.md), отчёт POC-010: [_docs/development/poc-010-report.md](../_docs/development/poc-010-report.md), пакет свидетельств: [_docs/development/release/client-release-evidence.md](../_docs/development/release/client-release-evidence.md), запрос контракта v3: [_docs/development/release/e06-contract-v3-request.md](../_docs/development/release/e06-contract-v3-request.md), manual QA TMA: [_docs/development/release/tma-real-telegram-qa.md](../_docs/development/release/tma-real-telegram-qa.md).

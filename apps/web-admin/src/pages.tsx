@@ -24,6 +24,7 @@ import type {
   TopupRequest,
 } from '@avari/client-sdk';
 import { describeError, formatDate, formatTime, useAsyncData } from './hooks';
+import { BACKEND_LIMITATIONS, BLOCK_UNBLOCK_LIMITATION } from './backend-limits';
 import type { PageProps } from './App';
 
 function AsyncContent<T>({
@@ -901,7 +902,7 @@ function profileFilter(profile: Profile): 'active' | 'pending' | 'draft' | 'arch
   return 'active';
 }
 
-export function ProfilesPage({ client, opsTick, askConfirm, reportOperation }: PageProps) {
+export function ProfilesPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
   const { loading, data, error, reload } = useAsyncData(() => client.api.listProfiles(), [client, opsTick]);
   const [filter, setFilter] = useState<'all' | 'active' | 'pending' | 'draft' | 'archived'>('all');
   const [search, setSearch] = useState('');
@@ -912,6 +913,7 @@ export function ProfilesPage({ client, opsTick, askConfirm, reportOperation }: P
   const canRotate = client.hasGrant(['critical:rotate', 'rotate']);
   const canRevoke = client.hasGrant(['revoke', 'critical:revoke']);
   const canBlock = client.hasGrant(['block', 'unblock']);
+  const blockUnavailable = !fixtureMode;
 
   const filtered = useMemo(() => {
     const list = data?.profiles ?? [];
@@ -967,6 +969,11 @@ export function ProfilesPage({ client, opsTick, askConfirm, reportOperation }: P
           </>
         }
       />
+      {blockUnavailable ? (
+        <Notice variant="info" role="status" title="Блокировка профиля недоступна" testId="backend-unavailable-block">
+          {BLOCK_UNBLOCK_LIMITATION.detail} Кнопка отключена до backend-среза; создание, ротация, отзыв и экспорт работают.
+        </Notice>
+      ) : null}
       {data?.stale ? <Notice variant="warning" role="status" title="Данные устарели">Последняя синхронизация {formatDate(data.synced_at)}.</Notice> : null}
       <div className="ad-toolbar-row">
         <div className="av-tabs" role="tablist" aria-label="Фильтр профилей">
@@ -1020,11 +1027,12 @@ export function ProfilesPage({ client, opsTick, askConfirm, reportOperation }: P
                       >
                         Экспорт
                       </button>
-                      {canBlock ? (
+                      {canBlock || blockUnavailable ? (
                         <button
                           type="button"
                           className="av-btn av-btn--ghost av-btn--sm"
-                          disabled={profile.status === 'Revoked'}
+                          disabled={blockUnavailable || profile.status === 'Revoked'}
+                          title={blockUnavailable ? BLOCK_UNBLOCK_LIMITATION.detail : profile.status === 'Revoked' ? 'Недоступно для отозванного профиля' : undefined}
                           onClick={() => askConfirm({
                             title: profile.status === 'Blocked' ? 'Разблокировать профиль?' : 'Заблокировать профиль?',
                             targetLabel: 'Профиль',
@@ -1499,6 +1507,7 @@ export function OperationsPage({ client, operations, drafts, opsTick }: PageProp
 
 export function SettingsPage({
   client,
+  fixtureMode,
   passkeyEnabled,
   theme,
   setTheme,
@@ -1627,6 +1636,18 @@ export function SettingsPage({
             </button>
             <span className="av-badge av-badge--info">{client.auth.hasPasskeyCredential ? 'Passkey зарегистрирован' : passkeyEnabled ? 'Passkey доступен' : 'Passkey недоступен'}</span>
           </div>
+        </section>
+        <section className="av-card av-stack" data-testid="backend-limitations" style={{ gridColumn: '1 / -1' }}>
+          <h2 className="av-card__title">Ограничения backend contracts/e06-v4</h2>
+          <p className="av-help">
+            В реальном API следующие разделы и действия отключены или помечены как недоступные, чтобы не показывать заглушки и пустые ответы как рабочие данные.
+            {fixtureMode ? ' В режиме fixtures они доступны только для демонстрации UI и не являются свидетельством готовности backend.' : ''}
+          </p>
+          <ul className="av-stack av-stack--sm av-small">
+            {BACKEND_LIMITATIONS.map((item) => (
+              <li key={item.id}><strong>{item.title}:</strong> {item.detail}</li>
+            ))}
+          </ul>
         </section>
       </div>
     </section>
