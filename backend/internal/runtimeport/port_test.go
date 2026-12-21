@@ -125,3 +125,37 @@ func TestExportResponseLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestObserverCannotWriteOrExport(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	g := &exportGate{data: []byte("synthetic")}
+	srv := NewObserverServer(g, func(*net.UnixConn) bool { return true })
+	defer srv.Close()
+	go srv.Serve(l)
+	c := NewClient(path)
+	defer c.http.CloseIdleConnections()
+	if caps, err := c.Capabilities(t.Context()); err != nil || caps.Export {
+		t.Fatalf("observer capabilities %+v %v", caps, err)
+	}
+	if _, err := c.Observe(t.Context(), "p"); err != nil {
+		t.Fatal(err)
+	}
+	p := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 1}
+	for _, method := range []string{"ensure", "export", "unknown", "%65nsure", "observe/../ensure"} {
+		var body any = p
+		if method != "export" {
+			body = mutation{"op", p}
+		}
+		if err := c.call(t.Context(), method, body, http.StatusForbidden, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if g.calls.Load() != 0 {
+		t.Fatal("export invoked")
+	}
+}

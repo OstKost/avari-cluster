@@ -77,7 +77,7 @@ interface(){
  ip -n server link set avtest up
 }
 interface
-runtime_args=(-owner b -node-uid 65534 -vault-key "$base/key" -interface avtest -public-key "$pub"
+runtime_args=(-observer-uid 65533 -owner b -node-uid 65534 -vault-key "$base/key" -interface avtest -public-key "$pub"
  -endpoint 192.0.2.100:51820 -pool 10.77.0.0/24 -awg "$(command -v awg)")
 combined=no
 replay_prefix=()
@@ -116,7 +116,43 @@ start(){
  done
  return 1
 }
+observer(){
+ setpriv --reuid=65533 --regid=65533 --clear-groups --no-new-privs python3 -I - <<'PYOBS'
+import http.client,json,socket
+with socket.socket(socket.AF_UNIX) as s:
+ try:
+  s.connect("runtime.sock")
+ except PermissionError:
+  pass
+ else:
+  raise RuntimeError("operator reached writer")
+c=http.client.HTTPConnection("localhost",timeout=8)
+c.sock=socket.socket(socket.AF_UNIX)
+c.sock.settimeout(8)
+c.sock.connect("runtime.sock.read")
+def request(action,body,status):
+ c.request("POST","/runtime/v1/"+action,json.dumps(body),{"Content-Type":"application/json"})
+ r=c.getresponse()
+ data=r.read()
+ if r.status!=status or (status==403 and data):
+  raise RuntimeError("unexpected operator response")
+ if status==200:
+  return json.loads(data)
+caps=request("capabilities",{},200)
+if caps["export"] is not False or "awg" not in caps["protocols"]:
+ raise RuntimeError("invalid observer capabilities")
+query={"profile_id":"alice"}
+profile=request("observe",query,200)
+if profile!=dict(ID="alice",OwnerID="b",Protocol="awg",Version=1,Revoked=False):
+ raise RuntimeError("unexpected metadata")
+request("export",profile,403)
+request("ensure",dict(operation_id="operator",profile=dict(profile,Version=2,Revoked=True)),403)
+if request("observe",query,200)!=profile:
+ raise RuntimeError("operator changed state")
+PYOBS
+}
 fence(){
+ observer
  # The second writer shares only the interface and network namespace.
  mkdir -p contender
  local rc=0

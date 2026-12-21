@@ -44,6 +44,7 @@ func run() error {
 	route := flag.String("route", "", "additional routed IPv4 prefix for exported clients")
 	pool := flag.String("pool", "", "dedicated IPv4 /24, server uses .1")
 	uid := flag.Int("node-uid", -1, "unprivileged Node uid")
+	observer := flag.Int("observer-uid", -1, "optional distinct local read-only operator UID")
 	state := flag.String("state", "/var/lib/avari-runtime", "private runtime directory")
 	keyPath := flag.String("vault-key", "/etc/avari-runtime/key", "separate binary 32-byte key")
 	socket := flag.String("socket", "/run/avari-runtime/runtime.sock", "Unix socket")
@@ -69,6 +70,9 @@ func run() error {
 	}
 	if os.Geteuid() != 0 || *uid <= 0 || *uid >= 1<<31 || !filepath.IsAbs(*socket) || !filepath.IsAbs(*state) || !filepath.IsAbs(*keyPath) {
 		return errors.New("need root, a distinct node UID and absolute paths")
+	}
+	if *observer != -1 && (*observer <= 0 || *observer >= 1<<31 || *observer == *uid) {
+		return errors.New("need distinct unprivileged observer UID")
 	}
 	syscall.Umask(0077)
 	var err error
@@ -113,6 +117,14 @@ func run() error {
 		return errors.New("runtime socket writer unavailable")
 	}
 	defer socketLock.Close()
+	readPath := *socket + ".read"
+	if *observer != -1 {
+		readLock, e := lockSocket(readPath)
+		if e != nil {
+			return errors.New("runtime observer socket unavailable")
+		}
+		defer readLock.Close()
+	}
 	gate := &managed.Group{Adapters: make(map[string]managed.Adapter)}
 	if cli.Interface != "" {
 		// Abstract Linux sockets are scoped by network namespace and released
@@ -228,19 +240,23 @@ func run() error {
 	if err = gate.Recover(ctx); err != nil {
 		return err
 	}
-	l, e := net.ListenUnix("unix", &net.UnixAddr{Name: *socket, Net: "unix"})
+	done := make(chan error, 2)
+	if *observer != -1 {
+		reader, e := listenFor(readPath, *observer)
+		if e != nil {
+			return e
+		}
+		defer reader.Close()
+		status := runtimeport.NewObserverServer(gate, runtimeport.AllowUID(uint32(*observer)))
+		defer status.Close()
+		go func() { done <- status.Serve(reader) }()
+	}
+	l, e := listenFor(*socket, *uid)
 	if e != nil {
 		return e
 	}
 	defer l.Close()
-	if e = os.Chown(*socket, *uid, -1); e != nil {
-		return e
-	}
-	if e = os.Chmod(*socket, 0600); e != nil {
-		return e
-	}
 	srv := runtimeport.NewServer(gate, runtimeport.AllowUID(uint32(*uid)))
-	done := make(chan error, 1)
 	// On a shutdown timeout, cancel remaining requests before closing the
 	// adapter group. Group.Close serializes with active adapter calls.
 	defer srv.Close()
@@ -279,4 +295,19 @@ func outsideState(state, path string) bool {
 	}
 	rel, err := filepath.Rel(root, key)
 	return err == nil && !filepath.IsLocal(rel)
+}
+
+func listenFor(path string, uid int) (*net.UnixListener, error) {
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		return nil, err
+	}
+	if err = os.Chmod(path, 0600); err == nil {
+		err = os.Chown(path, uid, -1)
+	}
+	if err != nil {
+		l.Close()
+		return nil, err
+	}
+	return l, nil
 }

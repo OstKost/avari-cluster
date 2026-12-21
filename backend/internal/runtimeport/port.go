@@ -42,6 +42,15 @@ type exporter interface {
 
 // NewServer accepts requests only from Unix peers approved at connection time.
 func NewServer(gate runtime.Gate, allow func(*net.UnixConn) bool) *http.Server {
+	return newServer(gate, allow, false)
+}
+
+// NewObserverServer exposes only non-secret status to the local operator.
+func NewObserverServer(gate runtime.Gate, allow func(*net.UnixConn) bool) *http.Server {
+	return newServer(gate, allow, true)
+}
+
+func newServer(gate runtime.Gate, allow func(*net.UnixConn) bool, observer bool) *http.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+prefix+"capabilities", func(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &struct{}{}) {
@@ -54,7 +63,7 @@ func NewServer(gate runtime.Gate, allow func(*net.UnixConn) bool) *http.Server {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, canExport := gate.(exporter)
-		json.NewEncoder(w).Encode(Capabilities{Version: 1, Protocols: provider.Protocols(), Export: canExport})
+		json.NewEncoder(w).Encode(Capabilities{Version: 1, Protocols: provider.Protocols(), Export: canExport && !observer})
 	})
 	mux.HandleFunc("POST "+prefix+"ensure", func(w http.ResponseWriter, r *http.Request) {
 		var m mutation
@@ -121,6 +130,10 @@ func NewServer(gate runtime.Gate, allow func(*net.UnixConn) bool) *http.Server {
 		},
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Context().Value(approved{}) != true {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			if observer && (r.Method != http.MethodPost || (r.URL.Path != prefix+"observe" && r.URL.Path != prefix+"capabilities")) {
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}
