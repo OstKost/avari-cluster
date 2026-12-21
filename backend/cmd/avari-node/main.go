@@ -25,6 +25,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/admin"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/passkey"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/session"
@@ -306,6 +307,15 @@ func run(ctx context.Context, c config) error {
 	if err != nil {
 		return err
 	}
+	rootPub := ed25519.PublicKey(c.Root)
+	gate := runtimeport.NewClient(c.Socket)
+	adminStore, err := admin.Open(filepath.Join(c.DataDir, "admin.db"), c.Cluster, id, rootPub, time.Now, reg)
+	if err != nil {
+		return err
+	}
+	defer adminStore.Close()
+	adminStore.SetFreshness(freshness)
+	adminStore.SetCascadeGate(gate)
 	verifier, err := trust.New(c.Cluster, c.Root, freshness, time.Now)
 	if err != nil {
 		return err
@@ -343,7 +353,6 @@ func run(ctx context.Context, c config) error {
 		catalogPagePeers[p.ID] = client
 		peers = append(peers, coordination.Peer{ID: p.ID, Client: client})
 	}
-	gate := runtimeport.NewClient(c.Socket)
 	worker := &runtime.Worker{Store: store, Reconciler: &runtime.Reconciler{Store: store, Gate: gate, Guard: service}}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -363,7 +372,8 @@ func run(ctx context.Context, c config) error {
 	authSvc.Freshness = freshness
 	authSvc.NodeID = id
 	authSvc.ClusterID = c.Cluster
-	rootPub := ed25519.PublicKey(c.Root)
+	authSvc.Admin = adminStore
+	authSvc.Profiles = store
 	authSvc.VerifyGrant = func(ctx context.Context, token string, cmd trust.SessionCommand, role string) error {
 		g, err := trust.VerifySessionCommand(ctx, freshness, rootPub, c.Cluster, token, cmd, time.Now())
 		if err != nil {
@@ -375,7 +385,7 @@ func run(ctx context.Context, c config) error {
 		return nil
 	}
 	readAuth := readAuthorizer{operator: auth, sessions: authSvc}
-	api, err := httpapi.New(service, store, readAuth)
+	api, err := httpapi.New(service, combinedOperationReader{primary: store, admin: adminStore}, readAuth)
 	if err != nil {
 		return err
 	}
@@ -398,7 +408,7 @@ func run(ctx context.Context, c config) error {
 	if err := httpapi.RegisterSessionCommands(mux, service, authSvc); err != nil {
 		return err
 	}
-	clientAPI := &httpapi.ClientAPI{Auth: authSvc, Store: store, Catalog: users, Registry: reg, Freshness: freshness, NodeID: id, ClusterID: c.Cluster, OperatorAllowed: func(r *http.Request) bool { return auth.AuthorizeOperation(r.Context(), r, "") == nil }}
+	clientAPI := &httpapi.ClientAPI{Auth: authSvc, Store: store, Catalog: users, Registry: reg, Freshness: freshness, NodeID: id, ClusterID: c.Cluster, Admin: adminStore, OperatorAllowed: func(r *http.Request) bool { return auth.AuthorizeOperation(r.Context(), r, "") == nil }}
 	if c.Monitoring != nil {
 		clientAPI.CollectorURL = c.Monitoring.CollectorURL
 		clientAPI.CollectorToken = c.Monitoring.CollectorToken
@@ -514,6 +524,7 @@ func run(ctx context.Context, c config) error {
 			}
 			return
 		}
+		_ = adminStore.ResolveAppliedAuthorityEvent(r.Context(), strings.TrimSpace(string(token)))
 		w.WriteHeader(204)
 	})
 	applyEvent := func(apply func(context.Context, string) error) http.HandlerFunc {
@@ -555,7 +566,37 @@ func run(ctx context.Context, c config) error {
 		json.NewEncoder(w).Encode(map[string]any{"owner_id": owner, "epoch": epoch})
 	})
 	mux.HandleFunc("POST /admin/v1/membership", applyEvent(reg.ApplyMembership))
-	mux.HandleFunc("POST /admin/v1/grants", applyEvent(reg.ApplyGrantEvent))
+	mux.HandleFunc("POST /admin/v1/grants", applyEvent(func(ctx context.Context, token string) error {
+		if err := reg.ApplyGrantEvent(ctx, token); err != nil {
+			return err
+		}
+		return adminStore.ResolveAppliedAuthorityEvent(ctx, token)
+	}))
+	mux.HandleFunc("POST /admin/v1/admin/events", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Type") != "application/jose" {
+			w.WriteHeader(415)
+			return
+		}
+		token, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 65536))
+		if err != nil {
+			w.WriteHeader(400)
+			return
+		}
+		if err := adminStore.ApplyAuthorityEvent(r.Context(), strings.TrimSpace(string(token))); err != nil {
+			switch {
+			case errors.Is(err, trust.ErrUnauthorized), errors.Is(err, admin.ErrInvalid), errors.Is(err, admin.ErrForbidden):
+				w.WriteHeader(403)
+			case errors.Is(err, admin.ErrConflict):
+				w.WriteHeader(409)
+			case errors.Is(err, admin.ErrNotFound):
+				w.WriteHeader(404)
+			default:
+				w.WriteHeader(503)
+			}
+			return
+		}
+		w.WriteHeader(204)
+	})
 	mux.HandleFunc("GET /live", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
 	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
@@ -616,7 +657,7 @@ func run(ctx context.Context, c config) error {
 	}
 	defer b.Close()
 
-	done := make(chan error, 7)
+	done := make(chan error, 8)
 	go func() { done <- web.ServeTLS(a, "", "") }()
 	go func() { done <- rpc.Serve(b) }()
 	go func() { done <- coord.Run(ctx, time.Second, func(error) { failures.Add(1) }) }()
@@ -628,8 +669,23 @@ func run(ctx context.Context, c config) error {
 	go func() {
 		done <- users.PullPages(ctx, time.Second, catalogPagePeers, func(error) { failures.Add(1) })
 	}()
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				done <- nil
+				return
+			case <-ticker.C:
+				if err := adminStore.ReconcileCascades(ctx); err != nil && ctx.Err() == nil {
+					failures.Add(1)
+				}
+			}
+		}
+	}()
 	log.Printf("node started HTTPS=%s gRPC=%s", c.HTTPS, c.GRPC)
-	remaining := 7
+	remaining := 8
 	select {
 	case <-ctx.Done():
 	case err = <-done:
@@ -685,6 +741,39 @@ func publicPath(path string) bool {
 type readAuthorizer struct {
 	operator operator
 	sessions *httpapi.AuthService
+}
+
+type combinedOperationReader struct {
+	primary httpapi.StatusReader
+	admin   *admin.Store
+}
+
+func (r combinedOperationReader) OperationStatus(ctx context.Context, id string) (string, error) {
+	status, err := r.primary.OperationStatus(ctx, id)
+	if err == nil {
+		return status, nil
+	}
+	if !errors.Is(err, storage.ErrNotFound) {
+		return "", err
+	}
+	status, aerr := r.admin.OperationStatus(ctx, id)
+	if errors.Is(aerr, admin.ErrNotFound) {
+		return "", storage.ErrNotFound
+	}
+	return status, aerr
+}
+
+func (r combinedOperationReader) OperationResult(ctx context.Context, id string) (string, json.RawMessage, error) {
+	if status, result, err := r.admin.OperationResult(ctx, id); err == nil {
+		return status, result, nil
+	} else if !errors.Is(err, admin.ErrNotFound) {
+		return "", nil, err
+	}
+	status, err := r.primary.OperationStatus(ctx, id)
+	if errors.Is(err, storage.ErrNotFound) {
+		return "", nil, storage.ErrNotFound
+	}
+	return status, nil, err
 }
 
 func (r readAuthorizer) AuthorizeOperation(ctx context.Context, req *http.Request, id string) error {

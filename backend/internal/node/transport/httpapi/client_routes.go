@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/admin"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/session"
 	"github.com/OstKost/avari-cluster/backend/internal/node/catalog"
 	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
@@ -37,6 +39,7 @@ type ClientAPI struct {
 	HTTPClient      *http.Client
 	Now             func() time.Time
 	OperatorAllowed func(*http.Request) bool
+	Admin           *admin.Store
 }
 
 func (c *ClientAPI) now() time.Time {
@@ -252,6 +255,22 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 				"detail":       ev.Stage,
 			})
 		}
+		if c.Admin != nil && after == 0 && len(entries) < 100 {
+			if adminEvents, err := c.Admin.ListAudit(r.Context(), opID, 100-len(entries)); err == nil {
+				for _, ev := range adminEvents {
+					entries = append(entries, map[string]any{
+						"id":           "admin-" + strconv.FormatInt(ev.Sequence, 10),
+						"operation_id": ev.OperationID,
+						"actor_id":     ev.ActorID,
+						"action":       ev.Action,
+						"target":       ev.Target,
+						"result":       ev.Outcome,
+						"at":           ev.At,
+						"detail":       ev.Detail,
+					})
+				}
+			}
+		}
 		writeClientJSON(w, http.StatusOK, map[string]any{"entries": entries})
 	})
 	mux.HandleFunc("GET /api/v1/membership", func(w http.ResponseWriter, r *http.Request) {
@@ -260,6 +279,18 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 			return
 		}
 		if !c.requireGrant(w, r, s, "membership:read") {
+			return
+		}
+		if c.Admin != nil {
+			list, err := c.Admin.ListMemberships(r.Context())
+			if err != nil {
+				writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "membership unavailable")
+				return
+			}
+			if list == nil {
+				list = []admin.MembershipView{}
+			}
+			writeClientJSON(w, http.StatusOK, map[string]any{"memberships": list, "stale": false})
 			return
 		}
 		memberships := []trust.NodeRecord{}
@@ -345,8 +376,30 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 		if views, err := c.Store.ListProfileViews(r.Context()); err == nil {
 			profileCount = len(views)
 		}
-		nodes := []map[string]any{}
-		seen := map[string]bool{}
+		type nodeView struct {
+			ID        string   `json:"id"`
+			Role      string   `json:"role"`
+			Address   string   `json:"address"`
+			Access    string   `json:"access"`
+			Protocols []string `json:"protocols"`
+			Profiles  int      `json:"profiles"`
+			Online    bool     `json:"online"`
+			Status    string   `json:"status,omitempty"`
+			Version   uint64   `json:"version,omitempty"`
+			Error     string   `json:"error,omitempty"`
+			registry  bool
+			metadata  bool
+		}
+		nodes := []nodeView{}
+		byID := map[string]*nodeView{}
+		get := func(id string) *nodeView {
+			if n, ok := byID[id]; ok {
+				return n
+			}
+			n := &nodeView{ID: id, Address: id, Protocols: []string{}}
+			byID[id] = n
+			return n
+		}
 		if c.Registry != nil {
 			records, err := c.Registry.ListNodes(r.Context())
 			if err != nil {
@@ -358,34 +411,75 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 				if id == "" {
 					id = rec.Subject
 				}
-				if id == "" || seen[id] {
+				if id == "" {
 					continue
 				}
-				seen[id] = true
-				role := "Node"
-				access := "public"
-				protocols := []string{}
-				profiles := 0
-				if id == c.NodeID {
-					role = "Owner"
-					access = "admin"
-					protocols = []string{"awg", "hy2", "mieru", "vless+reality"}
-					profiles = profileCount
+				n := get(id)
+				n.registry = true
+				n.Role = "Node"
+				n.Access = "public"
+				n.Status = rec.Status
+				n.Online = rec.Status == "Active"
+				if !n.Online {
+					n.Error = "membership revoked"
 				}
-				online := rec.Status == "Active"
-				node := map[string]any{"id": id, "role": role, "address": id, "access": access, "protocols": protocols, "profiles": profiles, "online": online}
-				if !online {
-					node["error"] = "membership revoked"
-				}
-				nodes = append(nodes, node)
 			}
 		}
-		if !seen[c.NodeID] && c.NodeID != "" {
-			nodes = append([]map[string]any{{
-				"id": c.NodeID, "role": "Owner", "address": c.NodeID, "access": "admin",
-				"protocols": []string{"awg", "hy2", "mieru", "vless+reality"}, "profiles": profileCount, "online": true,
-			}}, nodes...)
+		if c.Admin != nil {
+			metas, err := c.Admin.ListNodeMetadata(r.Context())
+			if err != nil {
+				writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "nodes unavailable")
+				return
+			}
+			for _, m := range metas {
+				n := get(m.ID)
+				n.metadata = true
+				n.Role, n.Address, n.Access, n.Protocols = m.Role, m.Address, m.Access, m.Protocols
+				n.Version = m.Version
+				if n.Status == "" || n.Status == "Active" {
+					n.Status = "Applied"
+				}
+				if n.Online {
+					n.Error = ""
+				} else if n.Error == "" {
+					n.Error = "identity enrollment required"
+				}
+			}
 		}
+		if c.NodeID != "" {
+			self := get(c.NodeID)
+			if !self.metadata {
+				self.Role = "Owner"
+				self.Access = "admin"
+				if !self.registry {
+					self.Online = true
+				}
+				if self.Online {
+					self.Error = ""
+				}
+				if len(self.Protocols) == 0 {
+					self.Protocols = []string{"awg", "hy2", "mieru", "vless+reality"}
+				}
+				if self.Status == "" || self.Status == "Active" {
+					self.Status = "Applied"
+				}
+			}
+			self.Profiles = profileCount
+			if self.Status == "" {
+				self.Status = "Applied"
+			}
+		}
+		for _, n := range byID {
+			if n.Role == "" {
+				n.Role = "Node"
+			}
+			if n.Protocols == nil {
+				n.Protocols = []string{}
+			}
+			copy := *n
+			nodes = append(nodes, copy)
+		}
+		sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
 		writeClientJSON(w, http.StatusOK, map[string]any{"nodes": nodes})
 	})
 	mux.HandleFunc("GET /api/v1/cascades", func(w http.ResponseWriter, r *http.Request) {
@@ -396,7 +490,109 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 		if !c.requireGrant(w, r, s, "cascade:read") {
 			return
 		}
-		writeClientJSON(w, http.StatusOK, map[string]any{"cascades": []any{}})
+		records := []admin.CascadeRecord{}
+		if c.Admin != nil {
+			list, err := c.Admin.ListCascades(r.Context())
+			if err != nil {
+				writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "cascades unavailable")
+				return
+			}
+			records = list
+		}
+		views, _ := c.Store.ListProfileViews(r.Context())
+		for i := range records {
+			count := 0
+			for _, p := range views {
+				if strings.EqualFold(p.Route, "Double Hop") && strings.EqualFold(p.Protocol, records[i].Protocol) && !p.Revoked && p.Status != "Revoked" {
+					count++
+				}
+			}
+			records[i].ProfilesCount = count
+		}
+		writeClientJSON(w, http.StatusOK, map[string]any{"cascades": records, "stale": false})
+	})
+	mux.HandleFunc("GET /api/v1/limits", func(w http.ResponseWriter, r *http.Request) {
+		s, ok := c.session(w, r)
+		if !ok {
+			return
+		}
+		if !c.requireGrant(w, r, s, "limit:read") {
+			return
+		}
+		limits := []map[string]any{}
+		if c.Admin != nil {
+			list, err := c.Admin.ListLimits(r.Context())
+			if err != nil {
+				writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "limits unavailable")
+				return
+			}
+			for _, item := range list {
+				entry := map[string]any{
+					"subject_type": item.SubjectType, "subject": item.Subject, "limit_key": item.LimitKey,
+					"value": item.Value, "version": item.Version, "updated_at": item.UpdatedAt,
+				}
+				if item.Role != "" {
+					entry["role"] = item.Role
+				}
+				if item.UserID != "" {
+					entry["user_id"] = item.UserID
+					if item.LimitKey == "profiles" || item.LimitKey == "keys" {
+						if views, err := c.Store.ListProfileViewsForUser(r.Context(), item.UserID); err == nil {
+							used := 0
+							for _, v := range views {
+								if !v.Revoked && v.Status != "Revoked" {
+									used++
+								}
+							}
+							entry["used"] = used
+						}
+					}
+				}
+				limits = append(limits, entry)
+			}
+		}
+		writeClientJSON(w, http.StatusOK, map[string]any{"limits": limits, "stale": false})
+	})
+	mux.HandleFunc("GET /api/v1/self/limits", func(w http.ResponseWriter, r *http.Request) {
+		s, ok := c.session(w, r)
+		if !ok {
+			return
+		}
+		if !c.requireGrant(w, r, s, "self:limit:read", "limit:read") {
+			return
+		}
+		limits := []map[string]any{}
+		if c.Admin != nil {
+			list, err := c.Admin.ListLimitsFor(r.Context(), s.ActorID, s.Role)
+			if err != nil {
+				writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "limits unavailable")
+				return
+			}
+			views, _ := c.Store.ListProfileViewsForUser(r.Context(), s.ActorID)
+			used := 0
+			for _, v := range views {
+				if !v.Revoked && v.Status != "Revoked" {
+					used++
+				}
+			}
+			for _, item := range list {
+				entry := map[string]any{
+					"subject_type": item.SubjectType, "subject": item.Subject, "limit_key": item.LimitKey,
+					"value": item.Value, "version": item.Version, "updated_at": item.UpdatedAt,
+				}
+				if item.Role != "" {
+					entry["role"] = item.Role
+				}
+				if item.UserID != "" {
+					entry["user_id"] = item.UserID
+				}
+				if item.LimitKey == "profiles" || item.LimitKey == "keys" {
+					entry["used"] = used
+				}
+				limits = append(limits, entry)
+			}
+		}
+		writeClientJSON(w, http.StatusOK, map[string]any{"limits": limits, "stale": false})
 	})
 	mux.HandleFunc("GET /api/v1/requests", func(w http.ResponseWriter, r *http.Request) {
 		s, ok := c.session(w, r)

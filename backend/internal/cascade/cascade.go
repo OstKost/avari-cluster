@@ -82,13 +82,14 @@ func (p Policy) Validate() error {
 			return ErrInvalid
 		}
 		switch r.Kind {
-		case "domain-suffix":
+		case "domain-suffix", "domain":
 			v := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(r.Value), "."))
-			if v == "" || len(v) > 253 || strings.ContainsAny(v, " /\\\t\r\n\x00") {
+			if !validDomain(v) {
 				return ErrInvalid
 			}
-		case "ip-cidr":
-			if _, err := netip.ParsePrefix(strings.TrimSpace(r.Value)); err != nil {
+		case "ip-cidr", "cidr":
+			prefix, err := netip.ParsePrefix(strings.TrimSpace(r.Value))
+			if err != nil || prefix.Masked() != prefix || prefix.Addr().Zone() != "" || prefix.Addr().Is4In6() {
 				return ErrInvalid
 			}
 		case "port":
@@ -105,6 +106,23 @@ func (p Policy) Validate() error {
 		}
 	}
 	return nil
+}
+
+func validDomain(value string) bool {
+	if value == "" || len(value) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(value, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func parsePortRange(value string) (uint16, uint16, error) {
@@ -139,7 +157,12 @@ func (p Policy) Match(f Flow) Action {
 			if domain != "" && (domain == suffix || strings.HasSuffix(domain, "."+suffix)) {
 				return r.Action
 			}
-		case "ip-cidr":
+		case "domain":
+			exact := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(r.Value), "."))
+			if domain != "" && domain == exact {
+				return r.Action
+			}
+		case "ip-cidr", "cidr":
 			prefix, err := netip.ParsePrefix(strings.TrimSpace(r.Value))
 			if err != nil {
 				return Cascade

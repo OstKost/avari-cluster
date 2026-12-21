@@ -42,6 +42,10 @@ func (c *Client) cascadeCall(ctx context.Context, method string, body any, out a
 				return cascade.ErrStaleVersion
 			case "version_conflict":
 				return cascade.ErrVersionConflict
+			case "unhealthy_exit":
+				return cascade.ErrUnhealthyExit
+			case "unconfirmed":
+				return cascade.ErrUnconfirmed
 			}
 		}
 		return fmt.Errorf("runtime cascade %s: 409 %s", method, http.StatusText(resp.StatusCode))

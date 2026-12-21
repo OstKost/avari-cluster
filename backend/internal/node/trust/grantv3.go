@@ -76,6 +76,31 @@ func IsCriticalGrantAction(action string) bool {
 	return false
 }
 
+func ValidGrantAction(action string) bool {
+	_, ok := validGrantActions[action]
+	return ok
+}
+
+// GrantRoleAllows reports whether an authority-assigned role may hold action.
+func GrantRoleAllows(role, action string) bool {
+	if _, ok := validGrantActions[action]; !ok {
+		return false
+	}
+	switch role {
+	case "web-admin", "desktop-admin":
+		return !isUserOnlyAction(action)
+	case "user":
+		switch action {
+		case "self:profile:read", "self:profile:create", "self:profile:export",
+			"self:balance:read", "self:limit:read", "self:request:create", "self:request:read":
+			return true
+		}
+		return false
+	default:
+		return false
+	}
+}
+
 func validGrantV3(g GrantV3) bool {
 	if g.Typ != GrantV3Type || g.Cluster == "" || len(g.Cluster) > 128 ||
 		!grantIdentifier.MatchString(g.GrantID) || !grantIdentifier.MatchString(g.ActorID) {
@@ -87,25 +112,13 @@ func validGrantV3(g GrantV3) bool {
 	if g.ProfileID != "" && g.ProfileID != "*" && !grantIdentifier.MatchString(g.ProfileID) {
 		return false
 	}
-	if _, ok := validGrantActions[g.Action]; !ok {
+	if !ValidGrantAction(g.Action) {
 		return false
 	}
 	if g.NotBefore <= 0 || g.NotAfter <= g.NotBefore {
 		return false
 	}
-	switch g.Role {
-	case "web-admin", "desktop-admin":
-		return !isUserOnlyAction(g.Action)
-	case "user":
-		switch g.Action {
-		case "self:profile:read", "self:profile:create", "self:profile:export",
-			"self:balance:read", "self:limit:read", "self:request:create", "self:request:read":
-			return true
-		}
-		return false
-	default:
-		return false
-	}
+	return GrantRoleAllows(g.Role, g.Action)
 }
 
 func isUserOnlyAction(action string) bool {

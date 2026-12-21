@@ -551,6 +551,61 @@ paths:
               schema: {type: object, additionalProperties: true}
         '401':
           $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/limits:
+    get:
+      operationId: listLimits
+      summary: Лимиты ролей и пользователей для Web Admin
+      description: >-
+        Требует активный grant limit:read. Возвращает версионированные лимиты
+        (subject_type role|user, subject, role/user_id, limit_key, value,
+        version, updated_at, used для профильных ключей). Секретов не содержит.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Лимиты
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [limits, stale]
+                properties:
+                  limits:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+                  stale: {type: boolean}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+  /api/v1/self/limits:
+    get:
+      operationId: listOwnLimits
+      summary: Лимиты текущего пользователя (Web ЛК/TMA)
+      description: >-
+        Требует активный grant self:limit:read (или limit:read для администратора).
+        Возвращает применимые лимиты пользователя/роли и used для профильных ключей.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Собственные лимиты
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [limits, stale]
+                properties:
+                  limits:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+                  stale: {type: boolean}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
   /api/v1/billing:
     get:
       operationId: getBilling
@@ -1590,6 +1645,13 @@ components:
           properties:
             user_id: {$ref: '#/components/schemas/UserId'}
             version: {$ref: '#/components/schemas/CatalogVersion'}
+        result:
+          type: object
+          description: >-
+            Безопасный результат/чек-лист handoff админ-операции (например
+            pending_authority с подписываемым payload или challenge). Секретов
+            и приватных ключей не содержит.
+          additionalProperties: true
     Error:
       type: object
       required: [error]

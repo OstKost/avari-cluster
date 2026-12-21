@@ -55,7 +55,7 @@ func read(path, kind string) ([]byte, error) {
 
 func run(args []string, out io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected issue-catalog-grant, assign-catalog, init, enroll, rotate, revoke, export, export-trust, issue-grant, show-grant, revoke-grant, record-grant or checkpoint")
+		return errors.New("expected issue-catalog-grant, assign-catalog, init, enroll, rotate, revoke, export, export-trust, issue-grant, show-grant, revoke-grant, record-grant, checkpoint or sign-json")
 	}
 	return runAt(args, out, time.Now())
 }
@@ -72,6 +72,8 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 	challenge := f.String("challenge", "", "node challenge")
 	ttl := f.Duration("ttl", 0, "checkpoint or grant validity")
 	event := f.String("event", "", "signed grant event file")
+	recordType := f.String("record-type", "", "JWS type for sign-json")
+	recordFile := f.String("record-file", "", "JSON payload file for sign-json")
 	fenced := f.String("fenced-owner", "", "previous catalog owner confirmed fenced")
 	reconciled := f.Bool("reconciled", false, "confirm catalog state reconciliation")
 	var grant grantOptions
@@ -86,7 +88,7 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 	if err := f.Parse(args[1:]); err != nil {
 		return err
 	}
-	if f.NArg() != 0 || *cluster == "" || *db == "" || *root == "" {
+	if f.NArg() != 0 || *cluster == "" || *root == "" || (*db == "" && action != "sign-json") {
 		return errors.New("expected cluster, db and authority")
 	}
 	switch action {
@@ -94,7 +96,7 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 		if *node == "" || *version == 0 {
 			return errors.New("expected node and version")
 		}
-	case "init", "export", "export-trust", "issue-catalog-grant", "issue-grant", "issue-session-grant", "show-grant", "revoke-grant", "record-grant", "checkpoint":
+	case "init", "export", "export-trust", "issue-catalog-grant", "issue-grant", "issue-session-grant", "show-grant", "revoke-grant", "record-grant", "checkpoint", "sign-json":
 	default:
 		return errors.New("unknown action")
 	}
@@ -112,6 +114,24 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 	}
 	ctx := context.Background()
 	pub := key.Public().(ed25519.PublicKey)
+	if action == "sign-json" {
+		if *recordType == "" || *recordFile == "" {
+			return errors.New("expected record-type and record-file")
+		}
+		raw, err := os.ReadFile(*recordFile)
+		if err != nil {
+			return err
+		}
+		if len(raw) == 0 || len(raw) > 65536 || !json.Valid(raw) {
+			return errors.New("invalid JSON record")
+		}
+		token, err := signRaw(key, *recordType, raw)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(out, token)
+		return err
+	}
 	if action == "init" {
 		return trust.InitMembershipIssuer(*db, *cluster, pub)
 	}
@@ -230,6 +250,10 @@ func sign(key ed25519.PrivateKey, typ string, fields []any) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return signRaw(key, typ, payload)
+}
+
+func signRaw(key ed25519.PrivateKey, typ string, payload []byte) (string, error) {
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: key}, (&jose.SignerOptions{}).WithType(jose.ContentType(typ)))
 	if err != nil {
 		return "", err

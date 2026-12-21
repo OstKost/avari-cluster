@@ -15,11 +15,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/admin"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/passkey"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/session"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/tma"
 	"github.com/OstKost/avari-cluster/backend/internal/node/catalog"
+	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 )
 
@@ -44,6 +46,12 @@ type AuthService struct {
 	NodeID      string
 	ClusterID   string
 	VerifyGrant func(context.Context, string, trust.SessionCommand, string) error
+	// Admin domain store and profile reader used by session mutations and
+	// profile-limit enforcement. Production composition always sets both.
+	Admin    *admin.Store
+	Profiles interface {
+		ListProfileViewsForUser(context.Context, string) ([]storage.ProfileView, error)
+	}
 }
 
 type authErrorBody struct {
