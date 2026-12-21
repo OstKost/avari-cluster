@@ -3,12 +3,18 @@
 package cascaderuntime
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
+	"net/url"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,14 +31,31 @@ type FileConfig struct {
 	Protocol  string         `json:"protocol"`
 	Policy    cascade.Policy `json:"policy"`
 	Exits     []ExitConfig   `json:"exits"`
+	DNS       *DNSConfig     `json:"dns,omitempty"`
+}
+
+type TunnelConfig struct {
+	Server     string `json:"server,omitempty"`
+	Auth       string `json:"auth,omitempty"`
+	ServerName string `json:"server_name,omitempty"`
+	CAFile     string `json:"ca_file,omitempty"`
+	User       string `json:"user,omitempty"`
+	Password   string `json:"password,omitempty"`
+}
+
+type DNSConfig struct {
+	Listen          string `json:"listen"`
+	DirectUpstream  string `json:"direct_upstream"`
+	CascadeUpstream string `json:"cascade_upstream"`
 }
 
 type ExitConfig struct {
-	ID        string `json:"id"`
-	Interface string `json:"interface"`
-	Gateway   string `json:"gateway,omitempty"`
-	ProbeURL  string `json:"probe_url"`
-	ProbeMark int    `json:"probe_mark,omitempty"`
+	ID        string        `json:"id"`
+	Interface string        `json:"interface,omitempty"`
+	Gateway   string        `json:"gateway,omitempty"`
+	ProbeURL  string        `json:"probe_url"`
+	ProbeMark int           `json:"probe_mark,omitempty"`
+	Tunnel    *TunnelConfig `json:"tunnel,omitempty"`
 }
 
 func (c FileConfig) Validate() error {
@@ -46,10 +69,28 @@ func (c FileConfig) Validate() error {
 	}
 	seen := map[string]bool{}
 	for _, ex := range c.Exits {
-		if ex.ID == "" || len(ex.ID) > 128 || ex.Interface == "" || len(ex.Interface) > 32 || seen[ex.ID] || ex.ProbeURL == "" {
+		if ex.ID == "" || len(ex.ID) > 128 || seen[ex.ID] || ex.ProbeURL == "" {
 			return ErrInvalidConfig
 		}
+		if ex.Tunnel == nil {
+			if ex.Interface == "" || len(ex.Interface) > 32 {
+				return ErrInvalidConfig
+			}
+		} else {
+			if ex.Tunnel.Server == "" {
+				return ErrInvalidConfig
+			}
+			if c.Protocol == "hy2" && (ex.Tunnel.Auth == "" || ex.Tunnel.ServerName == "" || ex.Tunnel.CAFile == "") {
+				return ErrInvalidConfig
+			}
+			if c.Protocol == "mieru" && (ex.Tunnel.User == "" || ex.Tunnel.Password == "") {
+				return ErrInvalidConfig
+			}
+		}
 		seen[ex.ID] = true
+	}
+	if c.DNS != nil && (c.DNS.Listen == "" || c.DNS.DirectUpstream == "" || c.DNS.CascadeUpstream == "") {
+		return ErrInvalidConfig
 	}
 	return nil
 }
@@ -62,6 +103,22 @@ type Driver interface {
 }
 
 type ProbeFunc func(ctx context.Context, exit ExitConfig, timeout time.Duration) error
+
+// UDPConn is the destination-addressed datagram contract used by protocol
+// adapters and exit tunnels.
+type UDPConn interface {
+	ReadFrom([]byte) (int, string, error)
+	WriteTo([]byte, string) (int, error)
+	Close() error
+}
+
+// Router is the app-level routing contract for proxy protocols (Hy2/Mieru).
+type Router interface {
+	Route(host string, port uint16, transport string) cascade.Action
+	ResolveHost(ctx context.Context, host string) (string, error)
+	DialExitTCP(ctx context.Context, host string, port uint16) (net.Conn, error)
+	DialExitUDP(ctx context.Context, host string, port uint16) (UDPConn, error)
+}
 
 type Option func(*Gate)
 
@@ -84,6 +141,8 @@ type Gate struct {
 	now     func() time.Time
 	latest  *cascade.Config
 	state   *cascade.State
+	tunnels map[string]exitTunnel
+	dnsConn *net.UDPConn
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
 	started bool
@@ -104,13 +163,36 @@ func Open(path string, cfg FileConfig, opts ...Option) (*Gate, error) {
 	for _, opt := range opts {
 		opt(g)
 	}
-	for i := range g.cfg.Exits {
-		if g.cfg.Exits[i].ProbeMark == 0 {
-			g.cfg.Exits[i].ProbeMark = defaultProbeMarkBase + i + 1
+	if g.cfg.Protocol == "hy2" || g.cfg.Protocol == "mieru" {
+		g.tunnels = make(map[string]exitTunnel, len(g.cfg.Exits))
+		for _, ex := range g.cfg.Exits {
+			if ex.Tunnel == nil {
+				_ = store.Close()
+				return nil, ErrInvalidConfig
+			}
+			tunnel, err := newExitTunnel(g.cfg.Protocol, *ex.Tunnel)
+			if err != nil {
+				for _, t := range g.tunnels {
+					_ = t.Close()
+				}
+				_ = store.Close()
+				return nil, err
+			}
+			g.tunnels[ex.ID] = tunnel
 		}
-	}
-	if g.driver == nil {
-		g.driver = NewLinuxDriver(g.cfg)
+		g.probe = g.tunnelProbe
+		if g.driver == nil {
+			g.driver = noopDriver{}
+		}
+	} else {
+		for i := range g.cfg.Exits {
+			if g.cfg.Exits[i].ProbeMark == 0 {
+				g.cfg.Exits[i].ProbeMark = defaultProbeMarkBase + i + 1
+			}
+		}
+		if g.driver == nil {
+			g.driver = NewLinuxDriver(g.cfg)
+		}
 	}
 	// Until a versioned cascade configuration is confirmed, cascade traffic
 	// must fail closed; Direct rules remain unmarked.
@@ -491,6 +573,14 @@ func (g *Gate) Start(ctx context.Context) {
 		return
 	}
 	g.started = true
+	if g.cfg.DNS != nil && g.cfg.DNS.Listen != "" {
+		if err := g.startDNS(); err != nil {
+			fmt.Fprintf(os.Stderr, "cascade dns listen failed: %v\n", err)
+			g.started = false
+			g.mu.Unlock()
+			return
+		}
+	}
 	loopCtx, cancel := context.WithCancel(ctx)
 	g.cancel = cancel
 	g.mu.Unlock()
@@ -536,6 +626,13 @@ func (g *Gate) Close() error {
 	if cancel != nil {
 		cancel()
 	}
+	g.mu.Lock()
+	dnsConn := g.dnsConn
+	g.dnsConn = nil
+	g.mu.Unlock()
+	if dnsConn != nil {
+		_ = dnsConn.Close()
+	}
 	g.wg.Wait()
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -543,10 +640,218 @@ func (g *Gate) Close() error {
 	if g.driver != nil {
 		err = errors.Join(err, g.driver.Close())
 	}
+	for _, t := range g.tunnels {
+		err = errors.Join(err, t.Close())
+	}
 	if g.store != nil {
 		err = errors.Join(err, g.store.Close())
 	}
 	return err
+}
+
+func (g *Gate) tunnelProbe(ctx context.Context, exit ExitConfig, timeout time.Duration) error {
+	tunnel := g.tunnels[exit.ID]
+	if tunnel == nil {
+		return errors.New("exit tunnel is not configured")
+	}
+	host, port, path, err := parseProbeURL(exit.ProbeURL)
+	if err != nil {
+		return err
+	}
+	if timeout <= 0 {
+		timeout = 2 * time.Second
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	conn, err := tunnel.DialTCP(probeCtx, host, port)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(timeout))
+	if _, err := fmt.Fprintf(conn, "GET %s HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n", path, host); err != nil {
+		return err
+	}
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(line, " 200 ") && !strings.Contains(line, " 204 ") {
+		return fmt.Errorf("probe returned %s", strings.TrimSpace(line))
+	}
+	return nil
+}
+
+func parseProbeURL(raw string) (string, uint16, string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", 0, "", ErrInvalidConfig
+	}
+	host := u.Hostname()
+	portText := u.Port()
+	if portText == "" {
+		if u.Scheme == "https" {
+			portText = "443"
+		} else {
+			portText = "80"
+		}
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil || port < 1 || port > 65535 {
+		return "", 0, "", ErrInvalidConfig
+	}
+	path := u.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	if u.RawQuery != "" {
+		path += "?" + u.RawQuery
+	}
+	return host, uint16(port), path, nil
+}
+
+func flowFor(host string, port uint16, transport string) cascade.Flow {
+	f := cascade.Flow{Port: port, Transport: strings.ToLower(transport)}
+	trimmed := strings.Trim(host, "[]")
+	if ip, err := netip.ParseAddr(trimmed); err == nil {
+		f.IP = ip.Unmap()
+	} else {
+		f.Domain = strings.ToLower(strings.TrimSuffix(trimmed, "."))
+	}
+	return f
+}
+
+// Route evaluates the configured policy for an app-level flow.
+func (g *Gate) Route(host string, port uint16, transport string) cascade.Action {
+	return cascade.Route(true, &g.cfg.Policy, g.cfg.Policy.Version, flowFor(host, port, transport))
+}
+
+func (g *Gate) activeExitConfig() (ExitConfig, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.state == nil || g.state.Status != "active" || g.state.ActiveExit == "" {
+		return ExitConfig{}, cascade.ErrUnhealthyExit
+	}
+	for _, ex := range g.cfg.Exits {
+		if ex.ID == g.state.ActiveExit {
+			return ex, nil
+		}
+	}
+	return ExitConfig{}, cascade.ErrUnhealthyExit
+}
+
+func (g *Gate) activeTunnel() (string, exitTunnel, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.state == nil || g.state.Status != "active" || g.state.ActiveExit == "" {
+		return "", nil, cascade.ErrUnhealthyExit
+	}
+	tunnel := g.tunnels[g.state.ActiveExit]
+	if tunnel == nil {
+		return "", nil, cascade.ErrUnhealthyExit
+	}
+	return g.state.ActiveExit, tunnel, nil
+}
+
+func (g *Gate) ResolveHost(ctx context.Context, host string) (string, error) {
+	return g.resolveHost(ctx, host)
+}
+
+func (g *Gate) resolveHost(ctx context.Context, host string) (string, error) {
+	trimmed := strings.Trim(host, "[]")
+	if ip := net.ParseIP(trimmed); ip != nil {
+		return ip.String(), nil
+	}
+	if g.cfg.DNS != nil && g.cfg.DNS.Listen != "" {
+		return g.queryDNS(ctx, trimmed)
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	ips, err := net.DefaultResolver.LookupNetIP(lookupCtx, "ip", trimmed)
+	if err != nil || len(ips) == 0 {
+		if err == nil {
+			err = errors.New("no address")
+		}
+		return "", err
+	}
+	for _, ip := range ips {
+		if ip.Unmap().Is4() {
+			return ip.Unmap().String(), nil
+		}
+	}
+	return ips[0].Unmap().String(), nil
+}
+
+func (g *Gate) queryDNS(ctx context.Context, host string) (string, error) {
+	labels := strings.Split(strings.TrimSuffix(host, "."), ".")
+	var q []byte
+	q = append(q, 0x42, 0x42, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 {
+			return "", errors.New("invalid DNS name")
+		}
+		q = append(q, byte(len(label)))
+		q = append(q, label...)
+	}
+	q = append(q, 0x00, 0x00, 0x01, 0x00, 0x01)
+	lookupCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	conn, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(lookupCtx, "udp4", g.cfg.DNS.Listen)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := conn.Write(q); err != nil {
+		return "", err
+	}
+	resp := make([]byte, 512)
+	n, err := conn.Read(resp)
+	if err != nil {
+		return "", err
+	}
+	ips, _ := dnsAnswersA(resp[:n])
+	if len(ips) == 0 {
+		return "", errors.New("no A record")
+	}
+	return ips[0].String(), nil
+}
+
+func (g *Gate) DialExitTCP(ctx context.Context, host string, port uint16) (net.Conn, error) {
+	_, tunnel, err := g.activeTunnel()
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := g.resolveHost(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	return tunnel.DialTCP(ctx, resolved, port)
+}
+
+type fixedTargetUDP struct {
+	UDPConn
+	target string
+}
+
+func (f *fixedTargetUDP) WriteTo(b []byte, _ string) (int, error) {
+	return f.UDPConn.WriteTo(b, f.target)
+}
+
+func (g *Gate) DialExitUDP(ctx context.Context, host string, port uint16) (UDPConn, error) {
+	_, tunnel, err := g.activeTunnel()
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := g.resolveHost(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := tunnel.DialUDP(ctx, resolved, port)
+	if err != nil {
+		return nil, err
+	}
+	return &fixedTargetUDP{UDPConn: conn, target: net.JoinHostPort(resolved, strconv.Itoa(int(port)))}, nil
 }
 
 func ParseConfig(raw []byte) (FileConfig, error) {

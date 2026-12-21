@@ -47,6 +47,7 @@ jobs:
           bash -n scripts/lab/adapter.sh
           bash -n scripts/lab/release.sh
           bash -n scripts/lab/cascade.sh
+          bash -n scripts/lab/cascade_proto.sh
           bash -n scripts/lab/upgrade.sh
           bash -n scripts/lab/build-bundles.sh
           GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/avari-runtime

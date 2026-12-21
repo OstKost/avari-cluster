@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/cascade"
+	"github.com/OstKost/avari-cluster/backend/internal/cascaderuntime"
 	api "github.com/enfein/mieru/v3/apis/common"
 	"github.com/enfein/mieru/v3/apis/model"
 	"github.com/enfein/mieru/v3/pkg/appctl/appctlcommon"
@@ -20,25 +22,27 @@ import (
 )
 
 type transport struct {
-	stopped atomic.Bool
-	mux     *protocol.Mux
-	routes  []netip.Prefix
-	mu      sync.Mutex
-	flows   map[net.Conn]string
-	users   map[string]string
-	wg      sync.WaitGroup
+	stopped     atomic.Bool
+	mux         *protocol.Mux
+	routes      []netip.Prefix
+	mu          sync.Mutex
+	flows       map[net.Conn]string
+	users       map[string]string
+	serviceAuth map[string]string
+	router      cascaderuntime.Router
+	wg          sync.WaitGroup
 }
 
 func bindings(addr netip.AddrPort) []*pb.PortBinding {
 	return []*pb.PortBinding{{Port: proto.Int32(int32(addr.Port())), Protocol: pb.TransportProtocol_TCP.Enum()}}
 }
 
-func listen(addr netip.AddrPort, routes []netip.Prefix, users map[string]string) (*transport, error) {
+func listen(addr netip.AddrPort, routes []netip.Prefix, users map[string]string, router cascaderuntime.Router) (*transport, error) {
 	endpoints, e := appctlcommon.AddrPortToUnderlayProperties(addr.Addr().String(), bindings(addr), common.DefaultMTU)
 	if e != nil {
 		return nil, e
 	}
-	tr := &transport{mux: protocol.NewMux(false), routes: routes, flows: make(map[net.Conn]string)}
+	tr := &transport{mux: protocol.NewMux(false), routes: routes, flows: make(map[net.Conn]string), router: router}
 	tr.mux.SetEndpoints(endpoints)
 	tr.replace(users)
 	if e = tr.mux.Start(); e != nil {
@@ -64,16 +68,23 @@ func listen(addr netip.AddrPort, routes []netip.Prefix, users map[string]string)
 // Names are unique to one credential generation. Never recycle a name
 // with another password, since existing underlays retain their identity.
 func (tr *transport) replace(users map[string]string) {
-	next := make(map[string]*pb.User, len(users))
+	merged := make(map[string]string, len(users)+len(tr.serviceAuth))
 	for id, pass := range users {
+		merged[id] = pass
+	}
+	for id, pass := range tr.serviceAuth {
+		merged[id] = pass
+	}
+	next := make(map[string]*pb.User, len(merged))
+	for id, pass := range merged {
 		next[id] = &pb.User{Name: &id, Password: &pass}
 	}
 	tr.mu.Lock()
 	tr.mux.SetServerUsers(next)
-	tr.users = users
+	tr.users = merged
 	var stale []net.Conn
 	for c, id := range tr.flows {
-		if _, ok := users[id]; !ok {
+		if _, ok := merged[id]; !ok {
 			stale = append(stale, c)
 		}
 	}
@@ -114,41 +125,95 @@ func (tr *transport) serve(c net.Conn) {
 		tr.serveUDP(c, id)
 		return
 	}
-	dst, e := netip.ParseAddrPort(req.DstAddr.String())
-	if e != nil || dst.Port() == 0 {
+	host := req.DstAddr.FQDN
+	if host == "" && len(req.DstAddr.IP) > 0 {
+		host = req.DstAddr.IP.String()
+	}
+	if host == "" || req.DstAddr.Port < 1 || req.DstAddr.Port > 65535 {
 		return
 	}
-	for _, prefix := range tr.routes {
-		if !prefix.Contains(dst.Addr().Unmap()) {
-			continue
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		out, e := new(net.Dialer).DialContext(ctx, "tcp", dst.String())
+	var out net.Conn
+	var e error
+	if tr.router != nil && tr.router.Route(host, uint16(req.DstAddr.Port), "tcp") == cascade.Cascade {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		out, e = tr.router.DialExitTCP(ctx, host, uint16(req.DstAddr.Port))
 		cancel()
 		if e != nil {
 			return
 		}
-		defer out.Close()
-		tr.mu.Lock()
-		_, ok = tr.users[id]
-		if ok {
-			tr.flows[out] = id
+	} else {
+		dst, err := resolveDst(req.DstAddr)
+		if err != nil && tr.router != nil {
+			resolved, rerr := tr.router.ResolveHost(context.Background(), host)
+			if rerr != nil {
+				return
+			}
+			ip := net.ParseIP(resolved)
+			if ip == nil {
+				return
+			}
+			dst = netip.AddrPortFrom(netip.MustParseAddr(resolved), uint16(req.DstAddr.Port))
+			err = nil
 		}
-		tr.mu.Unlock()
-		if !ok {
+		if err != nil {
 			return
 		}
-		defer func() { tr.mu.Lock(); delete(tr.flows, out); tr.mu.Unlock() }()
-		local := out.LocalAddr().(*net.TCPAddr)
-		reply := model.Response{BindAddr: model.AddrSpec{IP: local.IP, Port: local.Port}}
-		if reply.WriteToSocks5(c) != nil {
+		allowed := false
+		for _, prefix := range tr.routes {
+			if prefix.Contains(dst.Addr().Unmap()) {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
 			return
 		}
-		done := make(chan struct{})
-		go func() { io.Copy(out, c); out.Close(); close(done) }()
-		io.Copy(c, out)
-		c.Close()
-		<-done
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		out, e = new(net.Dialer).DialContext(ctx, "tcp", dst.String())
+		cancel()
+		if e != nil {
+			return
+		}
+	}
+	defer out.Close()
+	tr.mu.Lock()
+	_, ok = tr.users[id]
+	if ok {
+		tr.flows[out] = id
+	}
+	tr.mu.Unlock()
+	if !ok {
 		return
 	}
+	defer func() { tr.mu.Lock(); delete(tr.flows, out); tr.mu.Unlock() }()
+	bind := model.AddrSpec{IP: net.IPv4(127, 0, 0, 1), Port: 0}
+	if local, ok := out.LocalAddr().(*net.TCPAddr); ok {
+		bind = model.AddrSpec{IP: local.IP, Port: local.Port}
+	}
+	reply := model.Response{BindAddr: bind}
+	if reply.WriteToSocks5(c) != nil {
+		return
+	}
+	done := make(chan struct{})
+	go func() { io.Copy(out, c); out.Close(); close(done) }()
+	io.Copy(c, out)
+	c.Close()
+	<-done
+}
+
+func resolveDst(spec model.AddrSpec) (netip.AddrPort, error) {
+	if len(spec.IP) > 0 {
+		ip, ok := netip.AddrFromSlice(spec.IP)
+		if !ok || !ip.IsValid() || spec.Port < 1 || spec.Port > 65535 {
+			return netip.AddrPort{}, io.EOF
+		}
+		return netip.AddrPortFrom(ip.Unmap(), uint16(spec.Port)), nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", spec.FQDN)
+	if err != nil || len(ips) == 0 {
+		return netip.AddrPort{}, err
+	}
+	return netip.AddrPortFrom(ips[0].Unmap(), uint16(spec.Port)), nil
 }

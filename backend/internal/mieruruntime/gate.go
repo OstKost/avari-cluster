@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/OstKost/avari-cluster/backend/internal/cascaderuntime"
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	pb "github.com/enfein/mieru/v3/pkg/appctl/appctlpb"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -30,6 +31,8 @@ type Config struct {
 	Owner            string
 	Listen, Endpoint netip.AddrPort
 	Routes           []netip.Prefix
+	Router           cascaderuntime.Router
+	ServiceAuth      map[string]string
 }
 type record struct {
 	Profile profiles.Profile
@@ -88,12 +91,20 @@ func Open(path string, key []byte, c Config) (*Gate, error) {
 	if e = g.init(); e != nil {
 		return nil, e
 	}
-	// Mux.Start requires one user. No application session is authorized
-	// with this ephemeral identity after opening the transport.
-	g.tr, e = listen(c.Listen, c.Routes, map[string]string{rand.Text(): rand.Text()})
+	// Mux.Start requires at least one user. Exit-mode service auth is merged
+	// into the user map; otherwise an ephemeral identity is cleared below.
+	initialUsers := map[string]string{rand.Text(): rand.Text()}
+	if len(c.ServiceAuth) > 0 {
+		initialUsers = make(map[string]string, len(c.ServiceAuth))
+		for k, v := range c.ServiceAuth {
+			initialUsers[k] = v
+		}
+	}
+	g.tr, e = listen(c.Listen, c.Routes, initialUsers, c.Router)
 	if e != nil {
 		return nil, e
 	}
+	g.tr.serviceAuth = c.ServiceAuth
 	g.tr.replace(nil)
 	if e = g.Recover(context.Background()); e != nil {
 		return nil, e
