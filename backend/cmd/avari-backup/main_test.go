@@ -79,6 +79,43 @@ func TestOfflineRoundTrip(t *testing.T) {
 		t.Fatal("wrong identity accepted")
 	}
 	check(restore(archive, stage, "b", digest, key))
+	if os.Remove(stage+"/runtime/maintenance") == nil {
+		t.Fatal("ordinary maintenance released an unverified restore")
+	}
+	if compareCurrent(stage+"/node", stage+"/runtime", stage, "b") == nil {
+		t.Fatal("self comparison")
+	}
+	if compareCurrent(node, rt, stage, "wrong") == nil {
+		t.Fatal("wrong owner")
+	}
+	for _, path := range []string{node + "/node.id", rt, stage + "/node/node.id", stage + "/runtime"} {
+		f, e := os.Open(path)
+		check(e)
+		check(syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
+		if compareCurrent(node, rt, stage, "b") == nil {
+			t.Fatal("busy writer accepted")
+		}
+		check(f.Close())
+	}
+	for _, name := range []string{"node/trust.db", "runtime/mieru.db", "node/operations.db-wal"} {
+		path := stage + "/" + name
+		check(os.Rename(path, path+".saved"))
+		if compareCurrent(node, rt, stage, "b") == nil {
+			t.Fatal("missing entry accepted")
+		}
+		check(os.Rename(path+".saved", path))
+	}
+	check(compareCurrent(node, rt, stage, "b"))
+	stale := dir + "/stale"
+	check(restore(archive, stale, "b", digest, key))
+	_, e = wal.Exec("INSERT INTO sample VALUES ('later-revocation')")
+	check(e)
+	if compareCurrent(node, rt, stale, "b") == nil {
+		t.Fatal("stale WAL accepted")
+	}
+	if os.Remove(stale+"/runtime/maintenance") == nil {
+		t.Fatal("stale copy released")
+	}
 	if restore(archive, stage, "b", digest, key) == nil {
 		t.Fatal("replaced existing destination")
 	}

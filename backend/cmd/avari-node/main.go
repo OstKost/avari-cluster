@@ -115,6 +115,9 @@ func lockNode(dir, id string) (*os.File, error) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return fail(err)
 	}
+	if _, err := os.Lstat(filepath.Join(dir, "quarantine")); !os.IsNotExist(err) {
+		return fail(errors.New("restored node is quarantined"))
+	}
 	previous, err := io.ReadAll(io.LimitReader(f, 129))
 	if err != nil {
 		return fail(err)

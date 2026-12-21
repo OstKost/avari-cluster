@@ -13,7 +13,7 @@ import (
 )
 
 func main() {
-	mode := flag.String("mode", "", "create or stage")
+	mode := flag.String("mode", "", "create, stage or compare-current")
 	node := flag.String("node-dir", "/var/lib/avari-node", "private Node directory")
 	state := flag.String("runtime-dir", "/var/lib/avari-runtime", "paused runtime directory")
 	archive := flag.String("archive", "", "absolute encrypted file path")
@@ -23,11 +23,16 @@ func main() {
 	digest := flag.String("sha256", "", "trusted encrypted file digest (stage)")
 	dest := flag.String("dest", "", "new isolated directory (stage)")
 	flag.Parse()
-	if flag.NArg() != 0 || *owner == "" || !filepath.IsAbs(*archive) {
+	if flag.NArg() != 0 || *owner == "" || (*mode != "compare-current" && !filepath.IsAbs(*archive)) {
 		flag.Usage()
 		os.Exit(2)
 	}
 	switch *mode {
+	case "compare-current":
+		if *identity == "" && *archive == "" && *digest == "" && *recipient == "" && filepath.IsAbs(*node) && filepath.IsAbs(*state) && filepath.IsAbs(*dest) && compareCurrent(*node, *state, *dest, *owner) == nil {
+			fmt.Println("Exact offline match. Keep the source fenced and verify trust before handover.")
+			return
+		}
 	case "create":
 		r, e := age.ParseX25519Recipient(*recipient)
 		if e == nil && *identity == "" && *dest == "" && *digest == "" && filepath.IsAbs(*node) && filepath.IsAbs(*state) {

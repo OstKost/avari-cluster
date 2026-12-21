@@ -146,6 +146,8 @@ if [[ ! -d /root/avari-reboot ]]; then
  lab=/root/service-lab
  digest=$("$lib/avari-backup" -mode create -owner b -archive "$lab/owner.age" -recipient "$(cat "$lab/recipient")")
  "$lib/avari-backup" -mode stage -owner b -archive "$lab/owner.age" -identity "$lab/recovery.key" -sha256 "$digest" -dest "$lab/stage"
+ printf '%s' "$digest" >"$lab/digest"
+ "$lib/avari-backup" -mode compare-current -owner b -dest "$lab/stage"
  for pair in node runtime; do
   src=/var/lib/avari-$pair
   dst=$lab/stage/$pair
@@ -191,5 +193,14 @@ systemctl stop "$unit"
  if "$lib/maintenance" release-after-verification; then exit 1; fi
  [[ -d /var/lib/avari-runtime/maintenance ]]
 )
+if [[ -d /root/avari-reboot ]]; then
+ # The live Owner has now confirmed revoke v2. The authentic v1 archive
+ # must stay quarantined even though its digest and identity still match.
+ lab=/root/service-lab
+ "$lib/avari-backup" -mode stage -owner b -archive "$lab/owner.age" -identity "$lab/recovery.key" -sha256 "$(cat "$lab/digest")" -dest "$lab/stale"
+ if "$lib/avari-backup" -mode compare-current -owner b -dest "$lab/stale"; then exit 1; fi
+ [[ -d $lab/stale/runtime/maintenance/quarantine && -d $lab/stale/node/quarantine ]]
+ if rmdir "$lab/stale/runtime/maintenance"; then exit 1; fi
+fi
 "$lib/maintenance" release-after-verification
 trap 'failed=$LINENO' ERR
