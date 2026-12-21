@@ -62,6 +62,10 @@ def main():
         if status != 200 or not any(u.get("name") == user for u in listed.get("users", [])):
             print("user list check failed", status, file=sys.stderr)
             return 1
+        status, reset = call(base, "POST", f"/api/v1/users/{user}/password", token, {})
+        if status != 200 or not reset or not reset.get("updated"):
+            print("password reset failed", status, reset, file=sys.stderr)
+            return 1
         status, bundle = call(base, "POST", f"/api/v1/users/{user}/profiles/export", token, {})
         if status != 200 or not bundle.get("profiles"):
             print("profile export failed", status, file=sys.stderr)
