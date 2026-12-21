@@ -3,8 +3,9 @@
 Дата: 22.12.2026. Ветка: `feat/billing` (worktree `Billing`).
 База: `origin/main` `460b205` (E05) + `contracts/e06-v5` (`a2113db`) +
 `contracts/e06-v6` (`6d1d0f2`, регистрация/одобрение/`role:assign`) + billing-слой;
-опубликованный тег **`contracts/e06-v7`** указывает на финальный коммит
-ветки (см. `git show contracts/e06-v7`). Контракт и notice:
+опубликованный тег **`contracts/e06-v7`** = `0cd8d05` (см. `git show
+contracts/e06-v7`; финальный коммит ветки добавляет только обновлённые
+evidence-логи). Контракт и notice:
 [e06-contract-v7-notice.md](e06-contract-v7-notice.md), ownership:
 [billing-ownership-adr.md](billing-ownership-adr.md).
 Окружение: macOS arm64 (Darwin), Go 1.27.5, Node 26.8.2, Chrome headless;
@@ -41,7 +42,10 @@ session-команда `self:billing:pay` → `200 Applied`, заявка вид
 - Grants: `self:balance:read`, `self:billing:pay`, `self:billing:snooze`
   (только `user`); `billing:read`, `billing:review`, `billing:adjust`,
   `billing:configure` (только admin; review/adjust/configure критические с
-  fresh trust). Остальные admin-мутации остались `400 unsupported_action`.
+  fresh trust). Остальные admin-мутации (`membership:write`,
+  `trust:checkpoint`, `grant:issue/revoke`, `node:write`, `cascade:write`,
+  `limit:write`) в billing-срез не входят и остаются `400 unsupported_action`
+  до отдельного потока Admin / `contracts/e06-v8`.
 - Endpoints: `GET /api/v1/self/billing`, `GET /api/v1/billing`,
   `GET /api/v1/billing/payments/{id}`, `GET /api/v1/billing/audit`;
   мутации через `POST /api/v1/session/commands` (`200 Applied`) с session

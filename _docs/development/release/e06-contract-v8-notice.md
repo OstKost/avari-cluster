@@ -5,7 +5,7 @@
 Статус: **выпущен `contracts/e06-v8` поверх полного `contracts/e06-v7`**
 (полный v7 включает `contracts/e06-v6` с регистрацией, `request:decide` и
 `role:assign`; `git merge-base --is-ancestor contracts/e06-v7 HEAD` = 0).
-Ветка `feat/admin-mutations` содержит merge полного v7 (`0cd8d05`) и
+Ветка `feat/admin-mutations` содержит merge полного v7 (обновлённый тег `50b684f` с исправлением OpenAPI session/commands) и
 реализацию admin-мутаций v8; проверки регрессий v5/v6/v7 и v8 пройдены,
 см. [свидетельства](evidence/admin-mutations-v8.md).
 

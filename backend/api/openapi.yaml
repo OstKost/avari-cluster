@@ -343,17 +343,17 @@ paths:
         '202':
           $ref: '#/components/responses/Accepted'
         '400':
-          $ref: '#/components/responses/AuthInvalid'
+          $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/AuthUnauthorized'
         '403':
           $ref: '#/components/responses/AuthForbidden'
         '404':
-          $ref: '#/components/responses/AuthNotFound'
+          $ref: '#/components/responses/NotFound'
         '409':
-          $ref: '#/components/responses/AuthConflict'
+          $ref: '#/components/responses/Conflict'
         '415':
-          $ref: '#/components/responses/AuthUnsupportedMedia'
+          $ref: '#/components/responses/UnsupportedMedia'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':

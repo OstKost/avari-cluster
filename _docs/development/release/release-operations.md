@@ -123,7 +123,7 @@ domain-suffix split на реальной Linux VM) — закрыт VM-прог
 - **Публикация контракта.** Срез `feat/admin-mutations` подготовлен поверх
   `main`, полный `contracts/e06-v6` (регистрация, `request:decide`,
   `role:assign`) и полный `contracts/e06-v7` (Billing) смержены и проверены
-  (`c1353e8`); тег `contracts/e06-v8` опубликован поверх v7. Вне scope v8: биллинг
+  (`c1353e8`, обновлённый v7 `50b684f`); тег `contracts/e06-v8` опубликован поверх v7. Вне scope v8: биллинг
   реализуется в v7 (сохранён),
   `expires_at`/длительная изоляция (post-RC), Desktop/Mobile, импорт Avari
   Keys и реальный TMA QA/POC-006.

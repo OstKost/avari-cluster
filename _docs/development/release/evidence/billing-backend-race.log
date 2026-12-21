@@ -1,35 +1,35 @@
 ?   	github.com/OstKost/avari-cluster/backend/cmd/avari-auth	[no test files]
-ok  	github.com/OstKost/avari-cluster/backend/cmd/avari-backup	1.777s
+ok  	github.com/OstKost/avari-cluster/backend/cmd/avari-backup	2.308s
 ?   	github.com/OstKost/avari-cluster/backend/cmd/avari-collector	[no test files]
-ok  	github.com/OstKost/avari-cluster/backend/cmd/avari-lab	2.385s
-ok  	github.com/OstKost/avari-cluster/backend/cmd/avari-membership	3.802s
-ok  	github.com/OstKost/avari-cluster/backend/cmd/avari-node	21.606s
+ok  	github.com/OstKost/avari-cluster/backend/cmd/avari-lab	2.640s
+ok  	github.com/OstKost/avari-cluster/backend/cmd/avari-membership	5.209s
+ok  	github.com/OstKost/avari-cluster/backend/cmd/avari-node	22.890s
 ?   	github.com/OstKost/avari-cluster/backend/cmd/avari-probe	[no test files]
 ?   	github.com/OstKost/avari-cluster/backend/gen/cluster/v1	[no test files]
-ok  	github.com/OstKost/avari-cluster/backend/internal/awgruntime	1.993s
-ok  	github.com/OstKost/avari-cluster/backend/internal/cascade	1.877s
-ok  	github.com/OstKost/avari-cluster/backend/internal/cascaderuntime	1.988s
-ok  	github.com/OstKost/avari-cluster/backend/internal/hy2runtime	2.126s
-ok  	github.com/OstKost/avari-cluster/backend/internal/importusers	2.414s
-ok  	github.com/OstKost/avari-cluster/backend/internal/lab/fakegate	1.885s
-ok  	github.com/OstKost/avari-cluster/backend/internal/lab/xraytest	1.742s
-ok  	github.com/OstKost/avari-cluster/backend/internal/managed	1.674s
-ok  	github.com/OstKost/avari-cluster/backend/internal/mieruruntime	21.691s
-ok  	github.com/OstKost/avari-cluster/backend/internal/monitoring	1.746s
-?   	github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts	[no test files]
-ok  	github.com/OstKost/avari-cluster/backend/internal/node/auth/passkey	1.686s
-ok  	github.com/OstKost/avari-cluster/backend/internal/node/auth/session	7.238s
-ok  	github.com/OstKost/avari-cluster/backend/internal/node/auth/tma	1.624s
-ok  	github.com/OstKost/avari-cluster/backend/internal/node/catalog	3.152s
-ok  	github.com/OstKost/avari-cluster/backend/internal/node/commands	2.483s
-ok  	github.com/OstKost/avari-cluster/backend/internal/node/coordination	3.678s
-ok  	github.com/OstKost/avari-cluster/backend/internal/node/ownerresult	2.754s
-ok  	github.com/OstKost/avari-cluster/backend/internal/node/profiles	1.612s
-ok  	github.com/OstKost/avari-cluster/backend/internal/node/runtime	3.346s
-ok  	github.com/OstKost/avari-cluster/backend/internal/node/storage	6.752s
-ok  	github.com/OstKost/avari-cluster/backend/internal/node/transport/httpapi	52.485s
-ok  	github.com/OstKost/avari-cluster/backend/internal/node/transport/trustgrpc	2.837s
-ok  	github.com/OstKost/avari-cluster/backend/internal/node/trust	4.755s
+ok  	github.com/OstKost/avari-cluster/backend/internal/awgruntime	2.194s
+ok  	github.com/OstKost/avari-cluster/backend/internal/cascade	1.686s
+ok  	github.com/OstKost/avari-cluster/backend/internal/cascaderuntime	2.023s
+ok  	github.com/OstKost/avari-cluster/backend/internal/hy2runtime	2.299s
+ok  	github.com/OstKost/avari-cluster/backend/internal/importusers	2.946s
+ok  	github.com/OstKost/avari-cluster/backend/internal/lab/fakegate	2.024s
+ok  	github.com/OstKost/avari-cluster/backend/internal/lab/xraytest	1.553s
+ok  	github.com/OstKost/avari-cluster/backend/internal/managed	1.541s
+ok  	github.com/OstKost/avari-cluster/backend/internal/mieruruntime	21.919s
+ok  	github.com/OstKost/avari-cluster/backend/internal/monitoring	1.821s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts	1.678s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/auth/passkey	1.678s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/auth/session	7.876s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/auth/tma	1.573s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/catalog	3.406s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/commands	2.661s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/coordination	4.190s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/ownerresult	2.990s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/profiles	1.560s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/runtime	4.155s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/storage	8.157s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/transport/httpapi	61.867s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/transport/trustgrpc	2.770s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/trust	5.252s
 ?   	github.com/OstKost/avari-cluster/backend/internal/ownerclient	[no test files]
-ok  	github.com/OstKost/avari-cluster/backend/internal/runtimeport	1.813s
-ok  	github.com/OstKost/avari-cluster/backend/internal/vlessruntime	2.122s
+ok  	github.com/OstKost/avari-cluster/backend/internal/runtimeport	1.752s
+ok  	github.com/OstKost/avari-cluster/backend/internal/vlessruntime	1.896s

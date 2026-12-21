@@ -186,11 +186,11 @@ func TestBillingVerticalSliceHTTP(t *testing.T) {
 	}
 	// Same operation id with different payload -> 409.
 	changedConfig := strings.Replace(configPayload, "25000", "30000", 1)
-	if w := b.command("admin-1", "web-admin", "billing:configure", changedConfig, b.admin, b.adminCSRF, "op-config"); w.Code != http.StatusConflict {
+	if w := b.command("admin-1", "web-admin", "billing:configure", changedConfig, b.admin, b.adminCSRF, "op-config"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"error":"operation ID conflict"`) {
 		t.Fatalf("configure conflict: %d %s", w.Code, w.Body.String())
 	}
 	// Unknown field -> 400; invalid values -> 400.
-	if w := b.command("admin-1", "web-admin", "billing:configure", `{"currency":"RUB","recommended_amount_kopecks":25000,"period_days":30,"sbp_phone":"x","sbp_bank":"y","payment_note":"z","admin":true}`, b.admin, b.adminCSRF, "op-bad-field"); w.Code != http.StatusBadRequest {
+	if w := b.command("admin-1", "web-admin", "billing:configure", `{"currency":"RUB","recommended_amount_kopecks":25000,"period_days":30,"sbp_phone":"x","sbp_bank":"y","payment_note":"z","admin":true}`, b.admin, b.adminCSRF, "op-bad-field"); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"error":"invalid request"`) {
 		t.Fatalf("unknown field: %d %s", w.Code, w.Body.String())
 	}
 	if w := b.command("admin-1", "web-admin", "billing:configure", `{"currency":"rub","recommended_amount_kopecks":25000,"period_days":30,"sbp_phone":"x","sbp_bank":"y","payment_note":""}`, b.admin, b.adminCSRF, "op-bad-currency"); w.Code != http.StatusBadRequest {

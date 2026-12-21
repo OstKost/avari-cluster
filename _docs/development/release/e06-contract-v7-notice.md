@@ -2,8 +2,9 @@
 
 Статус: **выпущен поверх `contracts/e06-v6`** (`6d1d0f2`, ветка
 `work/platform-release`; включает регистрацию/одобрение и `role:assign`) в
-ветке `feat/billing`; тег `contracts/e06-v7` указывает на финальный коммит
-ветки (см. `git show contracts/e06-v7`).
+ветке `feat/billing`; тег `contracts/e06-v7` = `0cd8d05`
+(`git show contracts/e06-v7`). Финальный коммит ветки после тега добавляет
+только обновлённые evidence-логи/артефакты.
 База — `origin/main` `460b205` (E05) + `contracts/e06-v5` + v6
 (регистрация/одобрение) + billing-слой v7. v6-контракт не изменён:
 регистрация/одобрение и их поля/коды сохранены; v7 только добавляет
@@ -18,9 +19,11 @@ billing-маршруты/действия и расширяет baseline grants 
 
 Решением владельца от 22.12.2026 биллинг/оплата выведены из post-RC и
 реализуются в первом релизе отдельным слоем Node. Остальные admin-мутации
-первого релиза не меняются: `membership:write`, `trust:checkpoint`,
-`grant:issue`, `grant:revoke`, `role:assign`, `node:write`, `cascade:write`,
-`request:decide`, `limit:write` по-прежнему возвращают `400 unsupported_action`.
+(`membership:write`, `trust:checkpoint`, `grant:issue`, `grant:revoke`,
+`node:write`, `cascade:write`, `limit:write`) выделены отдельному потоку
+`Admin` и будут реализованы в `contracts/e06-v8` поверх v7; в v7 они
+по-прежнему возвращают `400 unsupported_action`. `request:decide` и
+`role:assign` уже реализованы в v6 и в billing-срез v7 не смешиваются.
 
 ## Что добавлено в v7
 
@@ -223,6 +226,14 @@ RFC3339 или `null`.
 `415` при не-JSON Content-Type. `billing:adjust` больше не входит в
 `400 unsupported_action`; остальные список unsupported не изменён.
 
+**Совместимость с v5/v6 (`POST /api/v1/session/commands`):** существующие
+ответы статусов `400`, `404`, `409`, `415` сохраняют прежнюю схему
+`Error{error: string}` (без изменения типа `error`); новые billing-ответы
+добавляются аддитивно: `200 BillingMutationApplied`, `429 TooManyRequests`,
+`500 AuthUnavailable`. Billing-мутации возвращают для `400/404/409`
+плоский `{"error":"..."}` (как в существующей схеме), для `403/429/5xx` —
+`AuthError`. `oasdiff` против `main`/v6 не видит breaking changes.
+
 ## Модель данных и ownership (кратко; подробно в ADR)
 
 - Node-локальный durable SQLite-журнал в `operations.db`, миграция
@@ -258,7 +269,9 @@ RFC3339 или `null`.
   заявок, подтверждение/отклонение с причиной, ручная запись платежа,
   настройка реквизитов/суммы/периода, история и аудит; действия требуют
   соответствующих grant и свежего trust. В `Настройках` обновлена панель
-  ограничений (биллинг v7 реализован; остальные admin-мутации post-RC).
+  ограничений (биллинг v7 реализован; остальные admin-мутации относятся к
+  потоку Admin / `contracts/e06-v8` в рамках первого релиза; post-RC —
+  только `expires_at`/POC-006/Telegram QA/E08-S09).
 
 ## Что нужно потоку B после мержа v6/v7
 

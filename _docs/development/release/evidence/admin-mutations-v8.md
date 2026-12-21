@@ -3,10 +3,14 @@
 Дата: 2026-12-22. Ветка: `feat/admin-mutations` (worktree Admin), база
 `main` `74cf155` + merge E05 `origin/main` `460b205` (`9732b0a`) + merge
 полного `contracts/e06-v6` (`1613995`, `origin/main` `5546c64`) + merge
-полного `contracts/e06-v7` (`c1353e8`, тег `0cd8d05`). Тег
+полного `contracts/e06-v7` (`c1353e8`, обновлённый тег `50b684f`, исправлены OpenAPI-схемы 400/404/409/415 session/commands). Тег
 `contracts/e06-v8` опубликован поверх v7 после проверки регрессий;
 `git merge-base --is-ancestor contracts/e06-v7 HEAD` = 0; v6/v7-код на месте
-(`billing.go`, `roles.go`, `registration.go`). Обозначения вердикта: **PASS (synthetic/local)** —
+(`billing.go`, `roles.go`, `registration.go`). После фикса Billing `50b684f`
+(OpenAPI session/commands 400/404/409/415 снова `Invalid/NotFound/Conflict/
+UnsupportedMedia`) ветка синхронизирована merge-коммитом с `50b684f`;
+`oasdiff breaking` против `origin/main` — `No breaking changes`; тег
+`contracts/e06-v8` указывает на финальный merge-коммит ветки. Обозначения вердикта: **PASS (synthetic/local)** —
 воспроизводимая локальная проверка на синтетике; **PASS (v6/v7 merge)** —
 регрессии смежных контрактов проверены после merge; **NOT RUN** — проверка
 не выполнялась в этом окружении.
