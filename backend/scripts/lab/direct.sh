@@ -123,6 +123,18 @@ fence(){
  timeout 5 ip netns exec server "$bin" "${runtime_args[@]}" -state "$base/contender" -socket "$base/second.sock" >contender.log 2>&1 || rc=$?
  [[ $rc == 1 && ! -e second.sock && ! -e contender/runtime.db ]]
  grep -q 'AWG interface writer unavailable$' contender.log
+ # A different protocol has neither the AWG interface lock nor its DB lock.
+ for resource in socket state; do
+  local dir=contender path=second.sock
+  if [[ $resource == socket ]]; then path=runtime.sock; else dir=state; fi
+  rc=0
+  timeout 4 ip netns exec server "$bin" -owner b -node-uid 65534 -vault-key "$base/key" \
+   -mieru-listen 127.0.0.1:24445 -mieru-endpoint 127.0.0.1:24445 -mieru-allow 127.0.0.1/32 \
+   -state "$base/$dir" -socket "$base/$path" >contender.log 2>&1 || rc=$?
+  [[ $rc == 1 && ! -e second.sock && ! -e $dir/mieru.db ]]
+  grep -q "runtime $resource writer unavailable$" contender.log
+  call ready probe 1
+ done
 }
 call(){
  setpriv --reuid=65534 --regid=65534 --clear-groups python3 - "$base/runtime.sock" "$@" <<'PY'

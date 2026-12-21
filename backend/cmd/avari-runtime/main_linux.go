@@ -95,17 +95,24 @@ func run() error {
 		}
 		c.ServerPublic = cli.ServerPublic
 	}
-	for _, dir := range []string{*state, filepath.Dir(*socket)} {
-		info, e := os.Lstat(dir)
-		if e != nil || !info.IsDir() || info.Sys().(*syscall.Stat_t).Uid != 0 || info.Mode().Perm()&0022 != 0 || dir == *state && info.Mode().Perm()&0077 != 0 {
-			return errors.New("unsafe runtime directory")
-		}
+	if !trustedDirectory(*state, true) || !trustedDirectory(filepath.Dir(*socket), false) {
+		return errors.New("unsafe runtime directory")
 	}
 	key, e := readIdentity(*keyPath, true)
 	defer clear(key)
 	if e != nil || len(key) != 32 || !outsideState(*state, *keyPath) {
 		return errors.New("unsafe vault key file")
 	}
+	stateLock, e := lockState(*state)
+	if e != nil {
+		return errors.New("runtime state writer unavailable")
+	}
+	defer stateLock.Close()
+	socketLock, e := lockSocket(*socket)
+	if e != nil {
+		return errors.New("runtime socket writer unavailable")
+	}
+	defer socketLock.Close()
 	gate := &managed.Group{Adapters: make(map[string]managed.Adapter)}
 	if cli.Interface != "" {
 		// Abstract Linux sockets are scoped by network namespace and released
@@ -220,14 +227,6 @@ func run() error {
 	defer cancel()
 	if err = gate.Recover(ctx); err != nil {
 		return err
-	}
-	if info, e := os.Lstat(*socket); e == nil {
-		if info.Mode()&os.ModeSocket == 0 {
-			return errors.New("unexpected socket path")
-		}
-		if err = os.Remove(*socket); err != nil {
-			return err
-		}
 	}
 	l, e := net.ListenUnix("unix", &net.UnixAddr{Name: *socket, Net: "unix"})
 	if e != nil {
