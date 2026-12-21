@@ -21,8 +21,9 @@ type Catalog struct {
 }
 type Import struct{ Source, LegacyID, Name string }
 type User struct {
-	ID, Name string
-	Version  int64
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Version int64  `json:"version"`
 }
 
 var (

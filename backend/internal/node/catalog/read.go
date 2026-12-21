@@ -1,0 +1,124 @@
+package catalog
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
+	"github.com/google/uuid"
+)
+
+var ErrNotFound = errors.New("catalog user not found")
+
+// ReadScope must be derived by the caller from verified grants and policy.
+// All and IDs are mutually exclusive. Never decode this from client input.
+type ReadScope struct {
+	Cluster, Owner string
+	Epoch          int64
+	All            bool
+	IDs            []string
+}
+
+type ReadState struct {
+	Owner string `json:"owner_id"`
+	Epoch int64  `json:"catalog_epoch"`
+	Stale bool   `json:"stale"`
+}
+
+type Page struct {
+	ReadState
+	Users     []User `json:"users"`
+	NextAfter string `json:"next_after,omitempty"`
+}
+type Detail struct {
+	ReadState
+	User User `json:"user"`
+}
+
+func canonicalID(id string) bool {
+	parsed, err := uuid.Parse(id)
+	return err == nil && parsed.String() == id
+}
+
+func (c *Catalog) Get(ctx context.Context, scope ReadScope, id string) (Detail, error) {
+	if !canonicalID(id) {
+		return Detail{}, ErrInvalid
+	}
+	p, err := c.read(ctx, scope, id, "", 1)
+	if err != nil {
+		return Detail{}, err
+	}
+	if len(p.Users) == 0 {
+		return Detail{}, ErrNotFound
+	}
+	return Detail{p.ReadState, p.Users[0]}, nil
+}
+
+func (c *Catalog) List(ctx context.Context, scope ReadScope, after string, limit int) (Page, error) {
+	if limit < 1 || limit > 100 || after != "" && !canonicalID(after) {
+		return Page{}, ErrInvalid
+	}
+	return c.read(ctx, scope, "", after, limit)
+}
+
+func (c *Catalog) read(ctx context.Context, scope ReadScope, id, after string, limit int) (Page, error) {
+	if scope.Cluster != c.cluster || scope.All == (len(scope.IDs) > 0) {
+		return Page{}, trust.ErrUnauthorized
+	}
+	for _, allowed := range scope.IDs {
+		if !canonicalID(allowed) {
+			return Page{}, trust.ErrUnauthorized
+		}
+	}
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Page{}, err
+	}
+	defer tx.Rollback()
+	owner, epoch, err := c.assignment(ctx, tx)
+	if err != nil {
+		return Page{}, err
+	}
+	if owner != scope.Owner || epoch != scope.Epoch {
+		return Page{}, trust.ErrUnauthorized
+	}
+	// Filter before pagination, including the extra row used to detect continuation.
+	query := `SELECT id,name,version FROM catalog_users u WHERE id>? AND name<>''
+ AND NOT EXISTS(SELECT 1 FROM catalog_tombstones t WHERE t.id=u.id)`
+	args := []any{after}
+	if id != "" {
+		query += " AND id=?"
+		args = append(args, id)
+	}
+	if !scope.All {
+		allowed, err := json.Marshal(scope.IDs)
+		if err != nil {
+			return Page{}, err
+		}
+		query += " AND id IN (SELECT value FROM json_each(?))"
+		args = append(args, string(allowed))
+	}
+	rows, err := tx.QueryContext(ctx, query+" ORDER BY id LIMIT ?", append(args, limit+1)...)
+	if err != nil {
+		return Page{}, err
+	}
+	defer rows.Close()
+	// Local Membership alone cannot establish catalog replication freshness.
+	p := Page{ReadState: ReadState{Owner: owner, Epoch: epoch, Stale: true}, Users: make([]User, 0, limit)}
+	for rows.Next() {
+		var u User
+		if err := rows.Scan(&u.ID, &u.Name, &u.Version); err != nil {
+			return Page{}, err
+		}
+		if len(p.Users) == limit {
+			p.NextAfter = p.Users[limit-1].ID
+			break
+		}
+		p.Users = append(p.Users, u)
+	}
+	if err := rows.Err(); err != nil {
+		return Page{}, err
+	}
+	return p, nil
+}
