@@ -88,6 +88,7 @@ def run(args, work):
         (seed / "reboot").touch()
         units = Path(__file__).resolve().parents[2] / "packaging/systemd"
         shutil.copyfile(units / "avari-runtime.service", seed / "runtime.service")
+        shutil.copyfile(units / "avari-node.service", seed / "node.service")
         shutil.copyfile(units / "maintenance", seed / "maintenance")
         shutil.copyfile(units / "check-legacy", seed / "check-legacy")
         shutil.copyfile(Path(__file__).with_name("service.sh"), seed / "service.sh")

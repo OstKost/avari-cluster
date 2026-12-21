@@ -7,6 +7,20 @@ unit=avari-runtime.service
 lib=/usr/local/libexec/avari
 if [[ ! -d /root/avari-reboot ]]; then
  install -D -m 755 /run/lab-seed/runtime "$lib/avari-runtime"
+ useradd --system --user-group --no-create-home --shell /usr/sbin/nologin avari-node
+ install -m 644 /run/lab-seed/node.service /etc/systemd/system/avari-node.service
+ # Test service ordering with a controlled verifier. Actual verification
+ # against the three Node processes runs separately in --cluster.
+ cat >"$lib/avari-node" <<'NODE'
+#!/bin/sh
+[ "$(id -un)" = avari-node ] || exit 1
+case "$*" in
+ "-config /etc/avari-node/node.json") exec /usr/bin/sleep infinity ;;
+ "-verify-runtime -config /etc/avari-node/node.json") test -f /run/allow-verification ;;
+ *) exit 2 ;;
+esac
+NODE
+ chmod 755 "$lib/avari-node"
  install -m 755 /run/lab-seed/maintenance "$lib/maintenance"
  install -m 755 /run/lab-seed/check-legacy "$lib/check-legacy"
  install -m 644 /run/lab-seed/runtime.service "/etc/systemd/system/$unit"
@@ -31,7 +45,11 @@ UNIT
  [[ $(systemctl show "$unit" -p ActiveState --value) == inactive ]]
  systemctl is-active --quiet "$legacy"
  systemctl stop "$legacy"
- systemctl enable --now "$unit"
+ systemctl enable --now "$unit" avari-node.service
+ systemctl is-active --quiet avari-node.service
+else
+ [[ -d /var/lib/avari-runtime/node-paused ]]
+ [[ $(systemctl show avari-node.service -p ActiveState --value) == inactive ]]
 fi
 systemctl is-active --quiet "$unit"
 if systemctl start "$legacy"; then exit 1; fi
@@ -73,6 +91,7 @@ count_status 503
 rm "$orphan"
 count_status 200
 "$lib/maintenance" pause
+[[ $(systemctl show avari-node.service -p ActiveState --value) == inactive ]]
 systemctl start "$unit"
 [[ $(systemctl show "$unit" -p ActiveState --value) == inactive ]]
 [[ ! -S /run/avari-runtime/runtime.sock ]]
@@ -84,6 +103,14 @@ for i in {1..100}; do
  sleep .1
 done
 [[ -S /run/avari-runtime/runtime.sock ]]
+systemctl start avari-node.service
+[[ $(systemctl show avari-node.service -p ActiveState --value) == inactive ]]
+if "$lib/maintenance" resume-node; then exit 1; fi
+[[ -d /var/lib/avari-runtime/node-paused ]]
+touch /run/allow-verification
+"$lib/maintenance" resume-node
+systemctl is-active --quiet avari-node.service
+rm /run/allow-verification
 systemctl stop "$unit"
 # A manual writer can outlive the service. Hold the same directory lock
 # via a separate open file description while the helper runs.
