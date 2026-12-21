@@ -88,6 +88,8 @@ type Gate struct {
 	wg      sync.WaitGroup
 	started bool
 	closed  bool
+	// needsReapply marks a datapath whose last apply or confirmation failed.
+	needsReapply bool
 }
 
 func Open(path string, cfg FileConfig, opts ...Option) (*Gate, error) {
@@ -174,33 +176,74 @@ func errorString(err error) string {
 	return err.Error()
 }
 
+// markUnavailableLocked fails the datapath closed and records the last known
+// state as unavailable so observation never reports an active path that is no
+// longer installed. With no prior state observation stays absent (unknown).
+func (g *Gate) markUnavailableLocked(ctx context.Context, cascadeID, reason string) error {
+	prev, err := g.store.LoadState(ctx, cascadeID)
+	if errors.Is(err, cascade.ErrUnknownOperation) {
+		g.needsReapply = true
+		return nil
+	}
+	if err != nil {
+		g.needsReapply = true
+		return err
+	}
+	now := g.now()
+	prev.ActiveExit = ""
+	prev.Status = "unavailable"
+	prev.UpdatedAt = now
+	prev.LastSwitchAt = &now
+	prev.LastSwitchReason = reason
+	if err := g.store.SaveState(ctx, prev); err != nil {
+		g.needsReapply = true
+		return err
+	}
+	return nil
+}
+
 func (g *Gate) applyStateLocked(ctx context.Context, cfg cascade.Config, next cascade.State) error {
 	if next.Status == "active" && next.ActiveExit != "" {
 		mapping, ok := g.exitsByID()[next.ActiveExit]
 		if !ok {
-			if err := g.driver.FailClosed(ctx, g.cfg.Policy); err != nil {
-				return err
-			}
-		} else if err := g.driver.Apply(ctx, next.ActiveExit, mapping, g.cfg.Policy); err != nil {
-			return err
+			failErr := g.driver.FailClosed(ctx, g.cfg.Policy)
+			g.needsReapply = true
+			return errors.Join(cascade.ErrInvalid, failErr, g.markUnavailableLocked(ctx, cfg.CascadeID, "invalid_active_exit"))
+		}
+		if err := g.driver.Apply(ctx, next.ActiveExit, mapping, g.cfg.Policy); err != nil {
+			failErr := g.driver.FailClosed(ctx, g.cfg.Policy)
+			g.needsReapply = true
+			return errors.Join(err, failErr, g.markUnavailableLocked(ctx, cfg.CascadeID, "apply_failed"))
 		}
 	} else {
 		if err := g.driver.FailClosed(ctx, g.cfg.Policy); err != nil {
-			return err
+			g.needsReapply = true
+			return errors.Join(err, g.markUnavailableLocked(ctx, cfg.CascadeID, "fail_closed_failed"))
 		}
 	}
-	return g.store.SaveState(ctx, next)
+	if err := g.store.SaveState(ctx, next); err != nil {
+		// The datapath changed without a durable confirmation. Fail closed
+		// until a later reconciliation can apply and persist it atomically.
+		g.needsReapply = true
+		return errors.Join(err, g.driver.FailClosed(ctx, g.cfg.Policy))
+	}
+	g.needsReapply = false
+	return nil
 }
 
-func (g *Gate) applyConfigLocked(ctx context.Context, cfg cascade.Config) error {
+func (g *Gate) evaluateConfigLocked(ctx context.Context, cfg cascade.Config) (cascade.State, error) {
 	var prev cascade.State
 	if loaded, err := g.store.LoadState(ctx, cfg.CascadeID); err == nil {
 		prev = loaded
 	} else if !errors.Is(err, cascade.ErrUnknownOperation) {
-		return err
+		return cascade.State{}, err
 	}
 	results := g.probeAll(ctx, cfg)
-	next, err := cascade.Evaluate(cfg, prev, results, g.now())
+	return cascade.Evaluate(cfg, prev, results, g.now())
+}
+
+func (g *Gate) applyConfigLocked(ctx context.Context, cfg cascade.Config) error {
+	next, err := g.evaluateConfigLocked(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -210,6 +253,25 @@ func (g *Gate) applyConfigLocked(ctx context.Context, cfg cascade.Config) error 
 	g.latest = &cfg
 	g.state = &next
 	return nil
+}
+
+func (g *Gate) recoverIntent(ctx context.Context, intent cascade.Intent) error {
+	cfg := intent.Config
+	if cfg.ManualExit != "" {
+		cfg.ManualExit = ""
+		cfg.Force = false
+	}
+	if err := g.applyConfigLocked(ctx, cfg); err != nil {
+		return err
+	}
+	if intent.Status == "Applied" {
+		return nil
+	}
+	intent.Status = "Applied"
+	if g.state != nil {
+		intent.State = g.state
+	}
+	return g.store.SaveIntent(ctx, intent)
 }
 
 // ApplyCascade persists intent before changing the datapath and confirms only
@@ -234,14 +296,31 @@ func (g *Gate) ApplyCascade(ctx context.Context, operationID string, cfg cascade
 		if existing.Status == "Applied" && existing.State != nil {
 			return nil
 		}
-		if err := g.applyConfigLocked(ctx, existing.Config); err != nil {
+		if err := g.validateConfig(existing.Config); err != nil {
 			return err
 		}
-		existing.Status = "Applied"
-		if g.state != nil {
-			existing.State = g.state
+		stateMatches := false
+		if prev, err := g.store.LoadState(ctx, existing.Config.CascadeID); err == nil {
+			if existing.Config.Version < prev.Version {
+				return cascade.ErrStaleVersion
+			}
+			if existing.Config.Version == prev.Version && prev.ConfigDigest != existing.Digest {
+				return cascade.ErrVersionConflict
+			}
+			stateMatches = existing.Config.Version == prev.Version && prev.ConfigDigest == existing.Digest
+		} else if !errors.Is(err, cascade.ErrUnknownOperation) {
+			return err
 		}
-		return g.store.SaveIntent(ctx, existing)
+		if !stateMatches {
+			if err := g.driver.FailClosed(ctx, g.cfg.Policy); err != nil {
+				g.needsReapply = true
+				return err
+			}
+		}
+		if err := g.recoverIntent(ctx, existing); err != nil {
+			return err
+		}
+		return nil
 	} else if !errors.Is(err, cascade.ErrUnknownOperation) {
 		return err
 	}
@@ -260,17 +339,23 @@ func (g *Gate) ApplyCascade(ctx context.Context, operationID string, cfg cascade
 	} else if !errors.Is(err, cascade.ErrUnknownOperation) {
 		return err
 	}
+	// Validate and probe before recording an intent so deterministic refusals
+	// (for example an unhealthy manual exit) never become pending work.
+	next, err := g.evaluateConfigLocked(ctx, cfg)
+	if err != nil {
+		return err
+	}
 	intent := cascade.Intent{OperationID: cfg.OperationID, Digest: digest, Status: "Pending", Config: cfg}
 	if err := g.store.SaveIntent(ctx, intent); err != nil {
 		return err
 	}
-	if err := g.applyConfigLocked(ctx, cfg); err != nil {
+	if err := g.applyStateLocked(ctx, cfg, next); err != nil {
 		return err
 	}
+	g.latest = &cfg
+	g.state = &next
 	intent.Status = "Applied"
-	if g.state != nil {
-		intent.State = g.state
-	}
+	intent.State = &next
 	return g.store.SaveIntent(ctx, intent)
 }
 
@@ -297,32 +382,72 @@ func observationFromState(st cascade.State) cascade.Observation {
 	return cascade.Observation{CascadeID: st.CascadeID, Version: st.Version, PolicyVersion: st.PolicyVersion, ActiveExit: st.ActiveExit, Status: st.Status, Exits: st.Exits, LastSwitchAt: st.LastSwitchAt, LastSwitchReason: st.LastSwitchReason, OperationID: st.OperationID, ObservedAt: st.UpdatedAt}
 }
 
-// Recover loads the latest applied intent and reconciles the local datapath
-// after restart. With no applied intent the datapath stays fail-closed.
+// Recover reconciles durable intents, including a pending intent left by a
+// crash, with the local datapath. A clean restart starts fail-closed; a
+// periodic recovery with unchanged state leaves the confirmed datapath alone.
 func (g *Gate) Recover(ctx context.Context) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.closed {
 		return ErrInvalidConfig
 	}
-	if err := g.driver.FailClosed(ctx, g.cfg.Policy); err != nil {
-		return err
+	startup := g.latest == nil && g.state == nil
+	if startup || g.needsReapply {
+		if err := g.driver.FailClosed(ctx, g.cfg.Policy); err != nil {
+			g.needsReapply = true
+			return err
+		}
+		g.needsReapply = false
 	}
-	intent, err := g.store.LatestAppliedIntent(ctx, g.cfg.CascadeID)
+	intent, err := g.store.LatestIntent(ctx, g.cfg.CascadeID)
 	if errors.Is(err, cascade.ErrUnknownOperation) {
-		g.latest = nil
-		g.state = nil
+		if startup {
+			g.latest = nil
+			g.state = nil
+		}
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	cfg := intent.Config
-	if cfg.ManualExit != "" {
-		cfg.ManualExit = ""
-		cfg.Force = false
+	if err := g.validateConfig(intent.Config); err != nil {
+		g.latest = nil
+		g.state = nil
+		failErr := g.driver.FailClosed(ctx, g.cfg.Policy)
+		stateErr := g.markUnavailableLocked(ctx, intent.Config.CascadeID, "invalid_config")
+		g.needsReapply = failErr != nil || stateErr != nil
+		return errors.Join(err, failErr, stateErr)
 	}
-	return g.applyConfigLocked(ctx, cfg)
+	if intent.Status == "Applied" && !startup && !g.needsReapply && g.latest != nil && g.state != nil && g.latest.OperationID == intent.OperationID {
+		return nil
+	}
+	stateMatches := false
+	if prev, err := g.store.LoadState(ctx, intent.Config.CascadeID); err == nil {
+		if intent.Config.Version < prev.Version {
+			if startup {
+				return cascade.ErrStaleVersion
+			}
+			// A stale pending row must never downgrade a newer confirmed state.
+			return nil
+		}
+		if intent.Config.Version == prev.Version && prev.ConfigDigest != intent.Digest {
+			g.needsReapply = true
+			failErr := g.driver.FailClosed(ctx, g.cfg.Policy)
+			return errors.Join(cascade.ErrVersionConflict, failErr, g.markUnavailableLocked(ctx, intent.Config.CascadeID, "version_conflict"))
+		}
+		stateMatches = intent.Config.Version == prev.Version && prev.ConfigDigest == intent.Digest
+	} else if !errors.Is(err, cascade.ErrUnknownOperation) {
+		return err
+	}
+	if intent.Status == "Pending" && !stateMatches {
+		// The datapath may have been partially mutated before the crash.
+		if err := g.driver.FailClosed(ctx, g.cfg.Policy); err != nil {
+			g.needsReapply = true
+			return err
+		}
+		g.needsReapply = false
+	}
+	return g.recoverIntent(ctx, intent)
 }
 
 // tick probes exits, evaluates sticky failover and switches the datapath when
@@ -345,13 +470,14 @@ func (g *Gate) tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	changed := next.ActiveExit != prev.ActiveExit || next.Status != prev.Status || prev.Status == ""
+	changed := next.ActiveExit != prev.ActiveExit || next.Status != prev.Status || prev.Status == "" || g.needsReapply
 	if changed {
 		if err := g.applyStateLocked(ctx, cfg, next); err != nil {
 			return err
 		}
 	} else if err := g.store.SaveState(ctx, next); err != nil {
-		return err
+		g.needsReapply = true
+		return errors.Join(err, g.driver.FailClosed(ctx, g.cfg.Policy))
 	}
 	g.state = &next
 	return nil
