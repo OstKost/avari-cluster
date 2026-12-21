@@ -39,9 +39,9 @@ const ADMIN_ACTIONS = [
   'membership:read', 'trust:read', 'grant:read',
   'node:read', 'cascade:read', 'request:read',
   'audit:read', 'operation:read',
-  'billing:read', 'billing:adjust', 'limit:read', 'limit:write',
+  'billing:read', 'billing:adjust', 'billing:review', 'billing:configure', 'limit:read', 'limit:write',
 ];
-const USER_ACTIONS = ['self:profile:read', 'self:profile:create', 'self:profile:export', 'self:limit:read'];
+const USER_ACTIONS = ['self:profile:read', 'self:profile:create', 'self:profile:export', 'self:limit:read', 'self:balance:read', 'self:billing:pay', 'self:billing:snooze'];
 
 function run(cmd, args, options = {}) {
   return execFileSync(cmd, args, { encoding: 'utf8', ...options }).trim();
@@ -864,8 +864,8 @@ async function main() {
   const report = await runner.writeReport({
     build: {
       commit: (() => { try { return run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
-      contract_tag: 'contracts/e06-v5',
-      contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v5'], { cwd: repoRoot }); } catch { return 'a2113db'; } })(),
+      contract_tag: 'contracts/e06-v7',
+      contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v7'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
       environment: 'local macOS isolated two real avari-node processes (shared synthetic PKI, mTLS Peers, signed discovery for two real node HTTPS origins, per-node fake Unix runtime, separate HTTPS static frontend origin; browser calls real node origins cross-origin via Node credentialed CORS, no CORS/API proxy; RTT determinism via Playwright route delay on node-b /api/v1/node only; synthetic accounts, grant v3/v4, profiles/config only)',
       backend_dir: process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend'),
     },

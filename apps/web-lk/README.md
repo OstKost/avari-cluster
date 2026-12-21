@@ -16,7 +16,7 @@ npm run preview -w @avari/web-lk     # http://127.0.0.1:4174/
 
 - Вход по логину/паролю; passkey — дополнительный способ при поддержке сервера; при попытке входа ролью администратора показывается отказ («требуется роль user»).
 - **Только собственные ресурсы:** `GET /api/v1/self/profiles`, `GET /api/v1/self/profiles/{id}`; сервер отклоняет чужие профили (403); UI не показывает чужие профили и не запрашивает их.
-- Обзор (активные подключения, сводка ключей), «Мои ключи» (фильтры Все/Активные/Ожидают/Черновик/Архив, поиск, состояния loading/empty/no-results/error/pending/draft/archived), «Доступность» (базовый статус серверов, stale/offline), «Операции», «Профиль».
+- Обзор (активные подключения, сводка ключей), «Мои ключи» (фильтры Все/Активные/Ожидают/Черновик/Архив, поиск, состояния loading/empty/no-results/error/pending/draft/archived), **«Оплата»** (статус взноса due/paid/pending/snoozed, рекомендованные сумма/период/даты/дни, реквизиты, snooze, отправка подтверждения оплаты с заметкой, история pending/confirmed/rejected с причиной отклонения; только свои данные с сервера, XSS-безопасный вывод, loading/error/empty и a11y), «Доступность» (базовый статус серверов, stale/offline), «Операции», «Профиль».
 - **Экспорт конфигурации:** только напрямую с доверенного origin Owner (`challenge` → `config`), `Cache-Control: no-store`, явные состояния «Owner недоступен»/отказ/истёкший challenge; секрет не кешируется и не сохраняется в localStorage; скачивание/копирование по явному действию.
 - **Черновик и операция:** форма создания ключа сохраняет черновик без секретов (`stripSecrets`), черновик и `OperationID` переживают reload, смену API Node и повторный вход. После смены Node — подтверждение, 401 → повторный вход, продолжение с тем же OperationID.
 - Потеря API Node: постоянный баннер, пометка данных как устаревших со временем последней синхронизации, подтверждаемое переключение на резервный доверенный Node, сообщение «VPN-подключение и маршрут Entry → Exit не изменились».
@@ -24,12 +24,12 @@ npm run preview -w @avari/web-lk     # http://127.0.0.1:4174/
 
 ## Границы
 
-- v0.8 M19–M23 экраны (usage, billing, self-service, support, AI assistant) в первый релиз не добавлены; оплата в ЛК не реализуется без отдельного решения.
+- Биллинг/оплата первого релиза реализован в v7-срезе (см. [v7 notice](../../_docs/development/release/e06-contract-v7-notice.md), [billing evidence](../../_docs/development/release/billing-release-evidence.md)); v0.8 M19–M23 (usage/self-service/support/AI) в первый релиз не добавлены.
 - Создание собственного профиля ограничено grant `self:profile:create` и серверными проверками (включая лимиты/черновик сверх лимита).
 - Реальные self-маршруты и session auth зависят от потока A (см. [_docs/development/client-contract-freeze.md](../../_docs/development/client-contract-freeze.md)).
 
 ## Проверки
 
 - `npm run typecheck`, `npm run build -w @avari/web-lk`
-- Fixtures E2E: `P10-S02-LK-01`, `P10-S02-LK-02`, `P10-09/P10-10`, `P10-LK-A11Y` (`node tests/e2e/run-fixtures.mjs`).
-- Реальный API: `P10-REAL-05` и `P10-REAL-08` — **pass** на `avari-node` (`contracts/e06-v5`): вход (CORS direct), только свои профили, создание→Applied, Owner export по session, 403 на чужие/админские ресурсы и grant-проверка, passkey register/login через Chromium CDP virtual authenticator, self-list/export после rotate; `P10-MULTI-REAL-03/05` — **pass** two-node failover: 401 reauth на node-b, сохранение OperationID/статуса/черновика, новый профиль на node-b и Owner export.
+- Fixtures E2E: `P10-S02-LK-01`, `P10-S02-LK-02`, `P10-S02-LK-03` (биллинг), `P10-09/P10-10`, `P10-LK-A11Y` (`node tests/e2e/run-fixtures.mjs`).
+- Реальный API: `P10-REAL-05`, `P10-REAL-08`, `P10-REAL-12` (биллинг) — **pass** на `avari-node` (`contracts/e06-v5` + billing v7 draft): вход (CORS direct), только свои профили, создание→Applied, Owner export по session, 403 на чужие/админские ресурсы и grant-проверка, passkey register/login через Chromium CDP virtual authenticator, self-list/export после rotate, billing статус/реквизиты/snooze/pending/история; `P10-MULTI-REAL-03/05` — **pass** two-node failover: 401 reauth на node-b, сохранение OperationID/статуса/черновика, новый профиль на node-b и Owner export.

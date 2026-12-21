@@ -58,9 +58,10 @@ var validGrantActions = map[string]struct{}{
 	"membership:read": {}, "membership:write": {}, "trust:read": {}, "trust:checkpoint": {},
 	"grant:read": {}, "grant:issue": {}, "grant:revoke": {}, "role:assign": {},
 	"audit:read": {}, "operation:read": {},
-	"billing:read": {}, "billing:adjust": {}, "limit:read": {}, "limit:write": {},
+	"billing:read": {}, "billing:adjust": {}, "billing:review": {}, "billing:configure": {}, "limit:read": {}, "limit:write": {},
 	"self:profile:read": {}, "self:profile:create": {}, "self:profile:export": {},
-	"self:balance:read": {}, "self:limit:read": {}, "self:request:create": {}, "self:request:read": {},
+	"self:balance:read": {}, "self:billing:pay": {}, "self:billing:snooze": {},
+	"self:limit:read": {}, "self:request:create": {}, "self:request:read": {},
 }
 
 // IsCriticalGrantAction reports whether the action requires a fresh trust
@@ -70,7 +71,7 @@ func IsCriticalGrantAction(action string) bool {
 	case "critical:create", "critical:rotate", "critical:export", "critical:revoke",
 		"block", "unblock", "node:write", "cascade:write", "request:decide",
 		"membership:write", "trust:checkpoint", "grant:issue", "grant:revoke",
-		"role:assign", "billing:adjust", "limit:write":
+		"role:assign", "billing:adjust", "billing:review", "billing:configure", "limit:write":
 		return true
 	}
 	return false
@@ -99,7 +100,8 @@ func validGrantV3(g GrantV3) bool {
 	case "user":
 		switch g.Action {
 		case "self:profile:read", "self:profile:create", "self:profile:export",
-			"self:balance:read", "self:limit:read", "self:request:create", "self:request:read":
+			"self:balance:read", "self:billing:pay", "self:billing:snooze",
+			"self:limit:read", "self:request:create", "self:request:read":
 			return true
 		}
 		return false
@@ -111,7 +113,8 @@ func validGrantV3(g GrantV3) bool {
 func isUserOnlyAction(action string) bool {
 	switch action {
 	case "self:profile:read", "self:profile:create", "self:profile:export",
-		"self:balance:read", "self:limit:read", "self:request:create", "self:request:read":
+		"self:balance:read", "self:billing:pay", "self:billing:snooze",
+		"self:limit:read", "self:request:create", "self:request:read":
 		return true
 	}
 	return false

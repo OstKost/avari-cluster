@@ -112,12 +112,12 @@ dst=sqlite3.connect('/root/rc0-operations.db')
 src.backup(dst)
 dst.close(); src.close()
 PY
-# Upgrade to current release and migrate schema 7 -> 9.
+# Upgrade to current release and migrate schema 7 -> 10.
 sh /opt/avari-release/scripts/release/upgrade.sh --from 0.1.0-rc.0 --to 0.1.0-rc.1 --bundle /opt/avari-release/bundle-new --activate
 wait_node
 newschema=$(schema /var/lib/avari-node/operations.db)
 printf 'AVARI_UPGRADE SCHEMA_NEW %s\n' "$newschema" >/dev/ttyAMA0
-if [[ $newschema != 9 ]]; then
+if [[ $newschema != 10 ]]; then
  {
   ls -l /usr/local/libexec/avari/current /usr/local/libexec/avari/avari-node
   sha256sum /usr/local/libexec/avari/current/avari-node
@@ -132,6 +132,7 @@ import sqlite3
 c=sqlite3.connect('/var/lib/avari-node/operations.db')
 tables={r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 assert 'profile_metadata' in tables, tables
+assert 'billing_payments' in tables, tables
 assert c.execute("SELECT count(*) FROM operations WHERE operation_id='op'").fetchone()[0]==1
 PY
 opresp=$(curl -sS -w ' HTTP:%{http_code}' --cacert /root/service-lab/ca.crt --cert /root/service-lab/operator.crt --key /root/service-lab/operator.key \
@@ -147,7 +148,7 @@ sh /opt/avari-release/scripts/release/diagnose.sh \
  --node-url https://localhost:28443 --collector-url http://127.0.0.1:8091 \
  --api-token-file /etc/avari-collector/api-token >/run/diagnose-new.log
 grep -q 'current=releases/0.1.0-rc.1' /run/diagnose-new.log
-# Mixed-version check: old Node must refuse the migrated v9 database.
+# Mixed-version check: old Node must refuse the migrated v10 database.
 mkdir -p /tmp/mixed
 python3 - <<'PY'
 import json
@@ -169,7 +170,7 @@ rc=0
 timeout 5 /usr/local/libexec/avari/releases/0.1.0-rc.0/avari-node -config /tmp/mixed/node.json >/run/mixed-old.log 2>&1 || rc=$?
 cat /run/mixed-old.log >/dev/ttyAMA0 || true
 [[ $rc != 0 ]]
-grep -q 'unsupported database version 9' /run/mixed-old.log
+grep -q 'unsupported database version 10' /run/mixed-old.log
 printf 'AVARI_UPGRADE MIXED_REJECTED\n' >/dev/ttyAMA0
 # Rollback: switch release, then restore the consistent baseline DB backup.
 systemctl stop avari-node.service avari-runtime.service avari-collector.service avari-probe.service

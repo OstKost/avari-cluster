@@ -65,7 +65,7 @@ class ReleaseScriptsTest(unittest.TestCase):
     def test_compat_matrix_shape(self):
         m = json.loads(COMPAT.read_text())
         self.assertEqual(m["schema"], 1)
-        self.assertEqual(m["node_storage_schema"], 9)
+        self.assertEqual(m["node_storage_schema"], 10)
         self.assertIn("awg", m["protocols"]["direct"])
         self.assertIn("mieru", m["protocols"]["double_hop"])
         self.assertTrue(any(p["from"] == self.version and p["to"] == self.version for p in m["accepted_pairs"]))

@@ -20,6 +20,7 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/session"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/tma"
 	"github.com/OstKost/avari-cluster/backend/internal/node/catalog"
+	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 )
 
@@ -37,7 +38,13 @@ type AuthService struct {
 	Now         func() time.Time
 	limiter     *loginLimiter
 	limiterMu   sync.Mutex
+	billingMu   sync.Mutex
+	billingHits map[string]billingAttempt
+	// BillingRateLimit/BillingRateWindow tune the payment submission limiter.
+	BillingRateLimit  int
+	BillingRateWindow time.Duration
 	// Optional composition used by session commands and client read routes.
+	Store       *storage.Store
 	Catalog     *catalog.Catalog
 	Registry    *trust.SignedRegistry
 	Freshness   *trust.Freshness

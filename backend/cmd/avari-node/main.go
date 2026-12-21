@@ -364,6 +364,7 @@ func run(ctx context.Context, c config) error {
 		return err
 	}
 	defer authSvc.Accounts.Close()
+	authSvc.Store = store
 	if err := configureRegistration(c, reg, authSvc); err != nil {
 		return err
 	}
