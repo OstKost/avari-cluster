@@ -149,6 +149,16 @@ func openRegistry(path, cluster string, root ed25519.PublicKey, role registryMod
 			}
 		}
 		if role != nodeRegistry {
+			var migrated bool
+			if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('membership_issuer') WHERE name='catalog_head')").Scan(&migrated); err != nil {
+				return err
+			}
+			if !migrated {
+				if _, err := conn.ExecContext(ctx, `ALTER TABLE membership_issuer ADD COLUMN catalog_head INTEGER NOT NULL DEFAULT 0;
+ CREATE TABLE issuer_catalog(epoch INTEGER PRIMARY KEY CHECK(epoch>0), previous TEXT NOT NULL, token TEXT NOT NULL)`); err != nil {
+					return err
+				}
+			}
 			if _, err := conn.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS issuer_subjects(spki BLOB PRIMARY KEY NOT NULL)"); err != nil {
 				return err
 			}

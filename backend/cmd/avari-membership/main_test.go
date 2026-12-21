@@ -110,6 +110,12 @@ func TestOfflineMembership(t *testing.T) {
 		}
 		invoke(pair[0], "-node", "a", "-version", pair[1], "-cert", write("leaf", "CERTIFICATE", raw), "-result", write("result", "PUBLIC KEY", pub))
 	}
+	reject("assign-catalog", "-node", "unknown", "-version", "1")
+	reject("assign-catalog", "-node", "a", "-version", "2")
+	first := invoke("assign-catalog", "-node", "a", "-version", "1")
+	if !bytes.Equal(first, invoke("assign-catalog", "-node", "a", "-version", "1")) {
+		t.Fatal("assignment replay changed")
+	}
 	subject, err := x509.MarshalPKIXPublicKey(key().Public())
 	if err != nil {
 		t.Fatal(err)
@@ -232,6 +238,22 @@ func TestOfflineMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	invoke("enroll", "-node", "b", "-version", "1", "-cert", filepath.Join(dir, "newleaf"), "-result", write("replacement", "PUBLIC KEY", result))
+	reject("assign-catalog", "-node", "a", "-version", "1")
+	reject("assign-catalog", "-node", "b", "-version", "1")
+	transfer := []string{"-node", "b", "-version", "2"}
+	reject("assign-catalog", transfer...)
+	reject("assign-catalog", append(transfer, "-fenced-owner", "a")...)
+	reject("assign-catalog", append(transfer, "-fenced-owner", "wrong", "-reconciled")...)
+	transfer = append(transfer, "-fenced-owner", "a", "-reconciled")
+	next := invoke("assign-catalog", transfer...)
+	if !bytes.Equal(next, invoke("assign-catalog", transfer...)) {
+		t.Fatal("transfer replay changed")
+	}
+	owner, n, err := trust.VerifyCatalogEpoch(strings.TrimSpace(string(next)), "test", root.Public().(ed25519.PublicKey))
+	if err != nil || owner != "b" || n != 2 {
+		t.Fatal(owner, n, err)
+	}
+	reject("assign-catalog", "-node", "b", "-version", "1")
 	reissue := []string{"-grant", "new", "-node", "b", "-profile", "new-profile", "-subject", filepath.Join(dir, "subject"), "-ttl", "1h", "-role", "web-admin", "-scope", "create"}
 	before := invoke("export-trust")
 	for _, override := range [][]string{{"-node", "a"}, {"-role", "tma-user"}, {"-role", "mobile-user"}, {"-scope", "critical:create"}, {"-grant", "g"}} {
