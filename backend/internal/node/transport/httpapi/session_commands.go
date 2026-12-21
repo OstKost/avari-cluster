@@ -113,6 +113,10 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 			handleRegistrationDecision(w, r, auth, s.ActorID, input)
 			return
 		}
+		if input.Command.Action == "role:assign" {
+			handleRoleAssignment(w, r, auth, s.ActorID, input)
+			return
+		}
 		cmd := profiles.Command{OperationID: input.Command.OperationID, ProfileID: input.Command.ProfileID, OwnerID: input.Command.OwnerID, ExpectedVersion: input.Command.ExpectedVersion}
 		switch input.Command.Action {
 		case "create", "critical:create", "self:profile:create":
@@ -158,7 +162,7 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 			}
 		default:
 			switch input.Command.Action {
-			case "membership:write", "trust:checkpoint", "grant:issue", "grant:revoke", "role:assign",
+			case "membership:write", "trust:checkpoint", "grant:issue", "grant:revoke",
 				"node:write", "cascade:write", "billing:adjust", "limit:write":
 				writeAuthError(w, http.StatusBadRequest, "unsupported_action", "domain mutation is not available in this release backend")
 			default:

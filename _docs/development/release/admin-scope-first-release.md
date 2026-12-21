@@ -27,7 +27,23 @@ backend возвращают `400 unsupported_action`; UI обязан скры�
   выдаёт baseline grants `self:profile:read`, `self:profile:create`,
   `self:profile:export`, `self:limit:read`; reject запрещает вход и пишет
   аудит. Внутренняя выдача baseline grants не открывает общий `grant:issue`.
-- **UI потока B:** раздел «Заявки» возвращается в первый релиз; форма
+- **Web Admin — назначение ролей (`role:assign`):** смена роли
+  существующего активного аккаунта `user ↔ web-admin` (как в avari-keys;
+  `desktop-admin` вне релиза и отклоняется сервером по матрице). Требуется
+  критический grant + свежий trust, optimistic concurrency
+  (`command.expected_version` / `payload.expected_version` из
+  `GET /api/v1/roles` `accounts[].version`), аудит `role_assign` без
+  секретов, запрет смены собственной роли (`403 self_role_change_forbidden`)
+  и снятия последнего активного `web-admin` (`409 last_web_admin`).
+  Действующие сессии целевого аккаунта отзываются; старые grants другого
+  role не возвращаются и не проходят role-aware проверки, новые admin grants
+  автоматически не выдаются — эскалации нет. `GET /api/v1/roles` отдаёт
+  `accounts[]` и `roles[].assignable`.
+- **Billing:** отдельный поток Billing, контракт `contracts/e06-v7`; в v6
+  billing-домен/маршруты не добавлялись, заглушка `/api/v1/billing`
+  сохранена совместимой.
+- **UI потока B:** раздел «Заявки» возвращается в первый релиз, в разделе
+  «Роли» возвращается назначение ролей существующим аккаунтам; форма
   регистрации Web ЛК и обработка pending/rejected сообщений — по
   [e06-contract-v6-notice.md](e06-contract-v6-notice.md). Остальные
   admin-мутации остаются скрытыми/помеченными.
@@ -39,7 +55,6 @@ backend возвращают `400 unsupported_action`; UI обязан скры�
 | Доступ и доверие → изменение membership (`membership:write`) | `400 unsupported_action`; read `/membership` отдаёт узлы реестра | Кнопки «Активировать»/«Отозвать» и форму изменения membership | Доменный store/история membership (actor/node, role, status, expiry), подписанные события/аудит, перепроверка ожидающих операций при отзыве |
 | Доступ и доверие → «Обновить trust checkpoint» (`trust:checkpoint`) | `400 unsupported_action`; operator mTLS `/admin/v1/trust/challenge` + `/admin/v1/trust/checkpoint` работает отдельно | Кнопку checkpoint в Trust и Мониторинге (или показывать только оператору) | Безопасная доставка подписанного authority checkpoint в Node (offline authority или выделенный сервис), challenge/accept/audit для session-контура |
 | Доступ и доверие → выдача/отзыв grants (`grant:issue`, `grant:revoke`) | `400 unsupported_action`; `GET /grants` и grant v3 проверка работают; baseline grants выдаются только внутренне при approve | Кнопки «Выдать grant» и «Отозвать» | Authority-подпись grant events (offline `avari-membership`/сервис), запись событий/аудита, перепроверка ожидающих операций при отзыве |
-| Роли → редактирование матрицы (`role:assign`) | `400 unsupported_action`; `GET /roles` отдаёт встроенную read-only матрицу и серверы реестра | Кнопки «Редактировать»/«Сохранить», режим редактирования | Хранилище версионированной матрицы ролей/лимитов, optimistic concurrency, аудит, пересмотр доступа пользователей |
 | Узлы → добавление узла (`node:write`) | `400 unsupported_action`; `GET /nodes` отдаёт узлы trust-реестра и профили текущего узла | Кнопку «Добавить узел» и форму | Enrollment/identity/probe/discovery lifecycle узла, привязка ролей Entry/Exit/Owner и адресов, аудит |
 | Каскады → создание/переключение Exit (`cascade:write`) | `400 unsupported_action`; `GET /cascades` — пустая форма с grant-проверкой | Раздел «Каскады»/кнопки переключения | Доменный store каскадов/политик/Exit-пула в Node, API CRUD/switch и связка с RuntimePort `ApplyCascade`/`ObserveCascade` |
 | Биллинг → корректировка/лимиты (`billing:adjust`, `limit:write`) | `400 unsupported_action`; `GET /billing` — пустая сводка; `/limits` маршрутов нет | Разделы «Биллинг»/лимиты и действия пополнений | Доменные модули billing/limits, баланс/пополнения/лимиты, идемпотентные решения и аудит |
@@ -54,5 +69,6 @@ backend возвращают `400 unsupported_action`; UI обязан скры�
 Реализовано и может показываться: `block`/`unblock` профиля, read-срезы
 `/membership`, `/trust`, `/grants`, `/roles` (read-only), `/nodes`,
 `/requests` (заявки на регистрацию + approve/reject через `request:decide`),
+`/roles` (матрица + `accounts[]` + назначение ролей `role:assign`),
 `/monitoring/overview` через Collector proxy, Owner export на origin
 владельца, CORS для доверенных origin, регистрация Web ЛК и одобрение.

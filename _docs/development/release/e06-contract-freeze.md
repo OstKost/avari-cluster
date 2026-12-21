@@ -419,8 +419,28 @@ CI `oasdiff` отклонил добавление `Failed` в существу�
 - **Конфигурация:** `Auth.Registration.AuthorityKeyFile` (Ed25519 PKCS#8,
   0600, совпадает с `Root`) и опциональный `GrantTTL` (по умолчанию 30 дней)
   для автоматической выдачи baseline grants. Proto не менялся.
+- **Назначение ролей `role:assign`:** `POST /api/v1/session/commands`,
+  `action:"role:assign"`, `command.profile_id` — actor_id аккаунта,
+  `command.owner_id:"cluster"`, `command.expected_version` (или
+  `payload.expected_version`) — версия роли из `GET /api/v1/roles`
+  (`accounts[].version`), payload `RoleAssignment {role:"user"|"web-admin"}`
+  (`desktop-admin` → `400 invalid_role`). Критический grant + свежий trust;
+  успех `202 {"operation_id","status":"Applied","role","version"}`; смена
+  роли меняет `auth_accounts.role`, увеличивает `role_version`, отзывает
+  сессии цели и пишет аудит `role_assign` без секретов. Запреты:
+  self-change → `403 self_role_change_forbidden`, последний активный
+  web-admin → `409 last_web_admin`, stale version → `409 conflict`,
+  неактивный/неизвестный аккаунт → `409 account_not_active`/`404 not_found`.
+  Старые grants другого role не возвращаются и не проходят role-aware
+  проверки; новые admin grants автоматически не выдаются (без эскалации).
+  `GET /api/v1/roles` дополнен `accounts[]` (`actor_id,login,name,role,
+  status,version,self_registered`) и `roles[].assignable`
+  (`desktop-admin=false`).
+- **Billing:** billing-домен/маршруты в v6 не добавлялись; заглушка
+  `/api/v1/billing` сохранена совместимой; следующий контракт
+  `contracts/e06-v7` — за потоком Billing.
 - **Вне scope RC (без изменений):** остальные admin-мутации
   `membership:write`, `trust:checkpoint`, `grant:issue`, `grant:revoke`,
-  `role:assign`, `node:write`, `cascade:write`, `billing:adjust`,
-  `limit:write` → `400 unsupported_action`; `request:read`/`request:decide`
+  `node:write`, `cascade:write`, `billing:adjust`, `limit:write` →
+  `400 unsupported_action`; `request:read`/`request:decide`/`role:assign`
   возвращены в scope.

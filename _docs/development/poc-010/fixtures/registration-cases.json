@@ -112,5 +112,5 @@
     {"id": "issuer-unavailable", "status": 503, "body": {"error": {"code": "registration_unavailable", "message": "registration grant issuer unavailable"}}}
   ],
   "baseline_grants": ["self:profile:read", "self:profile:create", "self:profile:export", "self:limit:read"],
-  "out_of_scope_mutations": ["membership:write", "trust:checkpoint", "grant:issue", "grant:revoke", "role:assign", "node:write", "cascade:write", "billing:adjust", "limit:write"]
+  "out_of_scope_mutations": ["membership:write", "trust:checkpoint", "grant:issue", "grant:revoke", "node:write", "cascade:write", "billing:adjust", "limit:write"]
 }

@@ -1,12 +1,15 @@
 # Уведомление потоку B: контракт `contracts/e06-v6`
 
-[Контракт потока A](e06-contract-freeze.md) · [v5](e06-contract-v5-notice.md) · [Запрос B](e06-contract-v3-request.md) · [Registration fixtures](../../poc-010/fixtures/registration-cases.json)
+[Контракт потока A](e06-contract-freeze.md) · [v5](e06-contract-v5-notice.md) · [Запрос B](e06-contract-v3-request.md) · [Registration fixtures](../../poc-010/fixtures/registration-cases.json) · [Role fixtures](../../poc-010/fixtures/role-assign-cases.json)
 
 В `work/platform-release` выпущена ревизия **`contracts/e06-v6`** (тег
 `contracts/e06-v6`, коммит фиксируется тегом). Она дополняет
 `contracts/e06-v5` и возвращает в scope первого релиза самостоятельную
-регистрацию пользователя Web ЛК и одобрение заявки в Web Admin. Остальные
-ранее вынесенные admin-мутации остаются post-RC.
+регистрацию пользователя Web ЛК, одобрение заявки в Web Admin и **назначение
+ролей существующим аккаунтам (`role:assign`)**. Остальные ранее вынесенные
+admin-мутации остаются post-RC. Billing/оплата в ЛК — отдельный поток Billing
+(`contracts/e06-v7`), в v6 billing-домен/маршруты не добавлялись; заглушка
+`/api/v1/billing` сохранена совместимой.
 
 ## Реализовано в v6
 
@@ -56,14 +59,39 @@
    `RegistrationDecision`, обновлён `/api/v1/requests` и описание
    `/api/v1/session/commands`). Фикстуры:
    `_docs/development/poc-010/fixtures/registration-cases.json`.
-6. **Права и freshness:** `request:read` — обычный read grant; `request:decide`
-   — критический (свежий trust checkpoint). Approve добавляет baseline grant
+6. **Назначение ролей `role:assign` (критический grant + свежий trust):**
+   `POST /api/v1/session/commands`, `command.action="role:assign"`,
+   `command.profile_id=<actor_id целевого аккаунта>`, `command.owner_id="cluster"`
+   (grant owner `cluster` или wildcard), `command.expected_version` (или
+   дублирующий `payload.expected_version`) — текущая версия роли аккаунта из
+   `GET /api/v1/roles` (`accounts[].version`). Payload — `RoleAssignment`:
+   `{"role":"user"|"web-admin"}`; `desktop-admin` вне первого релиза и
+   отклоняется `400 invalid_role`. Успех — `202 {"operation_id":"...",
+   "status":"Applied","role":"...","version":N}`. Approve/смена роли меняет
+   `auth_accounts.role`, увеличивает `role_version`, отзывает действующие
+   сессии целевого аккаунта и пишет аудит `role_assign` без секретов.
+   Optimistic concurrency: несовпадение версии → `409 conflict`; повтор с
+   актуальной версией идемпотентен при той же роли. Запреты: смена
+   собственной роли → `403 self_role_change_forbidden`; снятие последнего
+   активного `web-admin` → `409 last_web_admin`; неактивный/несуществующий
+   аккаунт → `409 account_not_active`/`404 not_found`. **Без эскалации:**
+   старые grants другого role не возвращаются в `/session`/`/grants` и не
+   проходят role-aware проверки read/export; новые admin grants при
+   назначении роли автоматически не выдаются. `GET /api/v1/roles` дополнен
+   `accounts` (`actor_id`, `login`, `name`, `role`, `status`, `version`,
+   `self_registered`) и `roles[].assignable` (`desktop-admin` = false).
+   Внутренняя выдача baseline grants при approve не открывает общий
+   `grant:issue`.
+7. **Права и freshness:** `request:read`/`user:read` — обычные read grants;
+   `request:decide`/`role:assign` — критические (свежий trust checkpoint). Approve добавляет baseline grant
    events в trust registry, поэтому для следующего критического действия
    потребуется новый свежий trust checkpoint. Остальные admin-мутации
    (`membership:write`, `trust:checkpoint`, `grant:issue`, `grant:revoke`,
-   `role:assign`, `node:write`, `cascade:write`, `billing:adjust`,
-   `limit:write`) по-прежнему `400 unsupported_action`; внутренняя выдача
-   baseline grants при approve не является пользовательской `grant:issue`.
+   `node:write`, `cascade:write`, `billing:adjust`, `limit:write`)
+   по-прежнему `400 unsupported_action`; внутренняя выдача baseline grants
+   при approve не является пользовательской `grant:issue`. Billing-домен/
+   маршруты не добавлены; `/api/v1/billing` совместим, следующий контракт
+   `contracts/e06-v7` — за потоком Billing.
 
 ## Что нужно потоку B
 
@@ -76,11 +104,23 @@
   `request:decide`, owner `cluster`, payload `decision`/`reason`; роль
   всегда `user`, без выбора админских ролей). Для approve нужен grant
   `request:decide` (owner `cluster` или `*`) и свежий trust checkpoint; для
-  списка — `request:read`. Убрать `request:decide` из скрытых
-  admin-мутаций/`backend-limits`, остальные оставить скрытыми.
+  списка — `request:read`. Вернуть назначение ролей в разделе «Роли»:
+  список аккаунтов из `GET /api/v1/roles` (`accounts[]` с `version`),
+  действие `role:assign` (owner `cluster`, `command.profile_id=actor_id`,
+  `command.expected_version=account.version`, payload `{role}`; только
+  `user`↔`web-admin`, `desktop-admin` не предлагать), критический grant +
+  свежий trust, обработка `self_role_change_forbidden`, `last_web_admin`,
+  `conflict` и принудительный повторный вход после смены роли. Убрать
+  `request:decide` и `role:assign` из скрытых admin-мутаций/`backend-limits`,
+  остальные (`membership:write`, `trust:checkpoint`, `grant:issue/revoke`,
+  `node:write`, `cascade:write`, `billing:adjust`, `limit:write`) оставить
+  скрытыми. Billing UI/маршруты не добавлять в v6 — отдельный поток Billing
+  выпустит `contracts/e06-v7`.
 - В реальном стенде `avari-node` добавить `Auth.Registration` с тестовым
   authority key; обновить `e2e:real` сценариями
   register→pending login denied→admin list/approve→login→self profile
-  create/export, reject/duplicate/weak/rate limit/audit no secret; приложить
+  create/export, reject/duplicate/weak/rate limit/audit no secret, а также
+  role:assign (promote user→web-admin / demote web-admin→user, stale version,
+  self/last-admin guards, revoke session, no old-role grant use); приложить
   отчёты. TMA остаётся release-time QA (не RC-блокер); POC-006 — post-RC;
   E08-S09/импорт отменён.

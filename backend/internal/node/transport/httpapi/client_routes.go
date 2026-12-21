@@ -63,12 +63,22 @@ func writeClientJSON(w http.ResponseWriter, status int, v any) {
 // requireGrant enforces an active session grant action for read routes. The
 // Registry is always configured in production composition; nil is tolerated
 // only by focused unit fixtures.
+type roleGrantChecker interface {
+	HasActiveGrantForRole(context.Context, string, string, string, time.Time) (bool, error)
+}
+
 func (c *ClientAPI) requireGrant(w http.ResponseWriter, r *http.Request, s session.Session, actions ...string) bool {
 	if c.Registry == nil {
 		return true
 	}
 	for _, action := range actions {
-		ok, err := c.Registry.HasActiveGrant(r.Context(), s.ActorID, action, c.now())
+		var ok bool
+		var err error
+		if checker, supported := c.Registry.(roleGrantChecker); supported {
+			ok, err = checker.HasActiveGrantForRole(r.Context(), s.ActorID, s.Role, action, c.now())
+		} else {
+			ok, err = c.Registry.HasActiveGrant(r.Context(), s.ActorID, action, c.now())
+		}
 		if err != nil {
 			writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "grant store unavailable")
 			return false
@@ -315,10 +325,12 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 		grants := []trust.GrantV3Record{}
 		if c.Registry != nil {
 			actorID := s.ActorID
+			role := s.Role
 			if adminRole(s.Role) {
 				actorID = ""
+				role = ""
 			}
-			list, err := c.Registry.ListGrantV3(r.Context(), actorID, "")
+			list, err := c.Registry.ListGrantV3(r.Context(), actorID, role)
 			if err != nil {
 				writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "grants unavailable")
 				return
@@ -443,11 +455,16 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 			}
 		}
 		roles := []map[string]any{
-			{"id": "web-admin", "name": "Web Admin", "description": "Администратор Web Admin", "servers": serverIDs, "limits": map[string]any{}},
-			{"id": "desktop-admin", "name": "Desktop Admin", "description": "Администратор Desktop", "servers": serverIDs, "limits": map[string]any{}},
-			{"id": "user", "name": "Пользователь", "description": "Web ЛК и TMA", "servers": serverIDs, "limits": map[string]any{}},
+			{"id": "web-admin", "name": "Web Admin", "description": "Администратор Web Admin", "servers": serverIDs, "limits": map[string]any{}, "assignable": true},
+			{"id": "desktop-admin", "name": "Desktop Admin", "description": "Администратор Desktop", "servers": serverIDs, "limits": map[string]any{}, "assignable": false},
+			{"id": "user", "name": "Пользователь", "description": "Web ЛК и TMA", "servers": serverIDs, "limits": map[string]any{}, "assignable": true},
 		}
-		writeClientJSON(w, http.StatusOK, map[string]any{"roles": roles, "servers": servers, "stale": false})
+		accounts, err := c.Auth.listRoleAccounts(r.Context())
+		if err != nil {
+			writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "accounts unavailable")
+			return
+		}
+		writeClientJSON(w, http.StatusOK, map[string]any{"roles": roles, "servers": servers, "accounts": accounts, "stale": false})
 	})
 	mux.HandleFunc("GET /api/v1/billing", func(w http.ResponseWriter, r *http.Request) {
 		s, ok := c.session(w, r)
