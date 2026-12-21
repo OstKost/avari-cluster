@@ -322,3 +322,12 @@ func (g *Gate) Export(ctx context.Context, p profiles.Profile) ([]byte, error) {
 	}
 	return json.Marshal(map[string]any{"server": g.cfg.Endpoint.String(), "auth": r.Token, "tls": map[string]string{"sni": g.cfg.ServerName}})
 }
+
+// ProfileCount includes revoked records and excludes mutation history.
+func (g *Gate) ProfileCount(ctx context.Context) (int64, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var n int64
+	err := g.db.QueryRowContext(ctx, "SELECT count(*) FROM profiles").Scan(&n)
+	return n, err
+}

@@ -54,6 +54,13 @@ func verifyRuntime(ctx context.Context, c config) error {
 			return errors.New("owner profile missing, divergent or unreadable")
 		}
 	}
+	n, err := client.ProfileCount(ctx)
+	if err != nil {
+		return errors.New("runtime inventory unavailable")
+	}
+	if n != int64(len(expected)) {
+		return errors.New("runtime profile count mismatch")
+	}
 	fmt.Printf("verified %d local owner profiles\n", len(expected))
 	return nil
 }

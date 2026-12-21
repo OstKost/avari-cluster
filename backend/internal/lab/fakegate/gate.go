@@ -133,3 +133,11 @@ func (g *Gate) Observe(ctx context.Context, profileID string) (*profiles.Profile
 	}
 	return &profile, nil
 }
+
+// ProfileCount includes revoked records and excludes mutation history.
+func (g *Gate) ProfileCount(ctx context.Context) (int64, error) {
+
+	var n int64
+	err := g.db.QueryRowContext(ctx, "SELECT count(*) FROM actual").Scan(&n)
+	return n, err
+}

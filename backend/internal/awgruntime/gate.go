@@ -364,3 +364,12 @@ PersistentKeepalive = 25
 }
 
 func (*Gate) Protocols() []string { return []string{"awg"} }
+
+// ProfileCount includes revoked records and excludes mutation history.
+func (g *Gate) ProfileCount(ctx context.Context) (int64, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var n int64
+	err := g.db.QueryRowContext(ctx, "SELECT count(*) FROM clients").Scan(&n)
+	return n, err
+}

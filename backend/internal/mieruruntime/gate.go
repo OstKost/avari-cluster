@@ -315,3 +315,12 @@ func (g *Gate) Export(ctx context.Context, p profiles.Profile) ([]byte, error) {
 	}
 	return protojson.Marshal(&pb.ClientProfile{ProfileName: proto.String(p.ID), User: &pb.User{Name: proto.String(r.name()), Password: &r.Token}, Servers: []*pb.ServerEndpoint{{IpAddress: proto.String(g.cfg.Endpoint.Addr().String()), PortBindings: bindings(g.cfg.Endpoint)}}})
 }
+
+// ProfileCount includes revoked records and excludes mutation history.
+func (g *Gate) ProfileCount(ctx context.Context) (int64, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var n int64
+	err := g.db.QueryRowContext(ctx, "SELECT count(*) FROM profiles").Scan(&n)
+	return n, err
+}
