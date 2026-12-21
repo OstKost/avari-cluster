@@ -18,7 +18,7 @@ TMA QA — release-time, не RC-блокер** (до ручного прого�
 
 **Текущий статус (22.12.2026, полный v6+v7+v8):** все автоматические проверки и
 реальный E2E против `avari-node` (1 и 2 узла) на полном контракте v8 пройдены:
-SDK unit **29/29**, UI **5/5**, fixtures **21/21**, реальный E2E **18/18**
+SDK unit **30/30**, UI **5/5**, fixtures **21/21**, реальный E2E **18/18**
 одноузловой (v6 регистрация/одобрение/reject/роли, v7 billing, v8 admin-мутации/
 лимиты, block/unblock, read/grant, Collector proxy, passkey, rotate metadata,
 TMA Ed25519/403) и **6/6** двухузловой (failover + v6 регистрация/одобрение/
@@ -72,7 +72,7 @@ grants/roles/nodes/cascades/requests/billing/limits) сознательно вн
 - **Реальный Telegram QA — этап выпуска/хотфиксов, не RC-блокер** (до ручного
   прогона не pass): чеклист и фикстуры сохранены
   ([tma-real-telegram-qa.md](tma-real-telegram-qa.md)); регистрация+одобрение
-  и роли подтверждены реальным E2E v6 (`P10-REAL-12/13`, `P10-MULTI-REAL-06`).
+  и роли подтверждены реальным E2E v6 (`P10-REAL-14/15`, `P10-MULTI-REAL-06`).
 - **Импорт/экспорт пользователей Avari Keys отменён** — пользователи
   регистрируются заново.
 
@@ -101,7 +101,7 @@ grants/roles/nodes/cascades/requests/billing/limits) сознательно вн
 |---|---|---|---|
 | Линтер | `npm run lint` | pass (0 errors, 7 предупреждений fast-refresh/exhaustive-deps) | [check-lint.log](evidence/check-lint.log) |
 | Типы | `npm run typecheck` | pass | [check-typecheck.log](evidence/check-typecheck.log) |
-| Unit SDK | `npm run test:sdk` | pass 29/29 | [check-test.log](evidence/check-test.log), `packages/client-sdk/tests/*` |
+| Unit SDK | `npm run test:sdk` | pass 30/30 | [check-test.log](evidence/check-test.log), `packages/client-sdk/tests/*` |
 | Unit UI | `npm run test:ui` | pass 5/5 | [check-test.log](evidence/check-test.log) |
 | Production builds | `npm run build:apps` | pass | [check-build.log](evidence/check-build.log), `build-info.json` |
 | Fixtures E2E + A11Y | `npm run e2e:fixtures` | pass 21/21 | [fixtures-summary.log](evidence/fixtures-summary.log), [fixtures-report.json](evidence/fixtures-report.json) |
@@ -112,7 +112,7 @@ grants/roles/nodes/cascades/requests/billing/limits) сознательно вн
 
 ### Fixtures E2E (21/21 pass)
 
-- Web Admin: `P10-S02-01` вход/ошибки/passkey-заглушка; `P10-S02-02` профили, Pending → Applied, Conflict/Revoked, критические подтверждения, аудит; `P10-S02-03` каталог пользователей; `P10-S02-04` membership/trust, stale-trust 403; `P10-S02-05` **v6 заявки регистрации (approve/reject с обязательной причиной) и роли (accounts, promote → web-admin, self-change 403)**; `P10-S02-07` **v7 billing (отклонение с причиной, ручная запись, настройка реквизитов)**; `P10-S02-08` **v8 лимиты и создание каскада**; `P10-S02-06` мониторинг E07-S05 и Collector down; `P10-05/P10-09/P10-16` потеря/подтверждение смены Node, 401 reauth, тот же OperationID; `P10-A11Y`.
+- Web Admin: `P10-S02-01` вход/ошибки/passkey-заглушка; `P10-S02-02` профили, Pending → Applied, Conflict/Revoked, критические подтверждения, аудит; `P10-S02-03` каталог пользователей; `P10-S02-04` membership/trust, stale-trust 403; `P10-S02-05` **v6 заявки регистрации (approve/reject с обязательной причиной) и роли (accounts, promote → web-admin, self-change 403)**; `P10-S02-07` **v7 billing (stale trust 403 без изменения состояния, отклонение с причиной, ручная запись, настройка реквизитов)**; `P10-S02-08` **v8 лимиты и создание каскада**; `P10-S02-06` мониторинг E07-S05 и Collector down; `P10-05/P10-09/P10-16` потеря/подтверждение смены Node, 401 reauth, тот же OperationID; `P10-A11Y`.
 - Web ЛК: `P10-S02-LK-04` **v6 публичная регистрация, pending-экран, weak/duplicate/rate-limit, pending/rejected login denied**; `P10-S02-LK-03` **v7 billing (статус/реквизиты/snooze/pending/история)**; `P10-S02-LK-01` только свои профили; `P10-S02-LK-02` Owner export/owner-unavailable; `P10-09/P10-10` draft/reload/switch/reauth/OperationID; `P10-LK-A11Y` 375/1280 px.
 - TMA: `P10-S04-01` initData и только свои профили; `P10-12/P10-15` Owner export + восстановление стартового URL; `P10-05/P10-09/P10-14` потеря Node, подтверждение смены, повторная Telegram-сессия, сохранение OperationID/черновика; `P10-07/P10-15` recovery-экран; `P10-TMA-A11Y` 390 px.
 - Доступность (`accessibilityAudit`): один видимый `h1`, доступные имена контролов/полей, отсутствие дублирующихся `id`, отсутствие горизонтальной прокрутки, контраст текста по WCAG, переход фокуса по `Tab`; диалоги закрываются `Escape` с возвратом фокуса; начальный фокус подтверждения — на безопасной «Отмене».
@@ -128,8 +128,8 @@ grants/roles/nodes/cascades/requests/billing/limits) сознательно вн
 | `P10-REAL-09` | UI полного v8: все разделы включены (Мониторинг через Collector proxy, Заявки v6, Роли v6 accounts+role:assign, Trust/grants/membership v8, Узлы v8 metadata, Каскады v8, Лимиты v8, Биллинг v7), скрытых `Вне 1-го релиза` разделов нет; панель состава релиза в Настройках перечисляет v6/v7/v8 и `expires_at`/длительную изоляцию вне scope | **pass** |
 | `P10-REAL-10` | Block/unblock профиля: создан целевой профиль → `Applied` v1; block через UI/`POST /session/commands` с критическим grant и fresh trust → `Applied`, профиль `Blocked` v2, экспорт disabled, direct `POST /config/challenge` = `403`; unblock → `Applied`, профиль `Applied` v3, Owner export снова работает | **pass** |
 | `P10-REAL-11` | Read-срезы v5 через admin session: `/membership` (`node-a`, `key_fingerprint SHA256:…`), `/trust` (`fresh:true`, `checkpoint_version`, `authority`, `valid_until`), `/grants` (все grants включая `self:profile:read`, `billing:read`), `/roles` (web-admin/desktop-admin/user + node-a), `/nodes` (`node-a`, Owner, protocols, profiles count), `/cascades`/`/requests`/`/billing` (пустые формы с grant-проверкой); Collector proxy `/monitoring/overview`: `collector_available:true`, sources/zones, Bearer token не попадает в браузер/ответ, Collector down → `200 collector_available:false` с ошибкой без токена | **pass** |
-| `P10-REAL-12` | **v7 billing:** admin настраивает реквизиты/сумму/период (critical grant + fresh trust); user видит due/реквизиты/историю, snooze → snoozed, отправляет pending, повтор идемпотентен, изменённое тело → 409; admin confirm → paid 30 дней, reject с причиной, ручной платёж; чужой 403; аудит без секретов; XSS как текст | **pass** |
-| `P10-REAL-13` | **v6 регистрация → approve → v7 billing:** register 202 без cookie, pending login 403 `registration_pending`, admin approve (grant + fresh trust), login role user с baseline grants v6+v7, pending-заявка оплаты видна в admin billing | **pass** |
+| `P10-REAL-12` | **v7 billing:** admin настраивает реквизиты/сумму/период (critical grant + fresh trust); user видит due/реквизиты/историю, snooze → snoozed, отправляет pending, повтор идемпотентен, изменённое тело → 409; admin confirm → paid 30 дней, reject с причиной, ручной платёж; чужой 403; аудит без секретов; XSS как текст; fixtures/UI stale trust на billing:review (403 без изменения состояния, затем retry после fresh trust) | **pass** |
+| `P10-REAL-13` | **v6 регистрация → approve → v7 billing:** register 202 без cookie, pending login 403 `registration_pending`, admin approve (grant + fresh trust), login role user с baseline grants v6+v7, pending-заявка оплаты видна в admin billing; approve добавляет grant events → `billing:review` со старым checkpoint = `403 stale_trust` без изменения статуса, после refresh trust retry = `200 Applied`/payment confirmed | **pass** |
 | `P10-REAL-14` | **v6 регистрация/одобрение/reject Web ЛК:** форма регистрации (login/password/name), pending-экран, запрет входа до approval `403 registration_pending` без cookie; API checks: `400 weak_password`, duplicate `202 Pending` без второй заявки, `429 rate_limited`; Web Admin approve (роль user, baseline grants) → login → self profile create → `Applied` → Owner export; reject с обязательной причиной → `403 registration_rejected`; пароль не в localStorage/sessionStorage | **pass** |
 | `P10-REAL-15` | **v6 роли:** role:assign promote `user → web-admin` (UI, expected_version=1 → version=2, Audit ID в результате/OperationCard), stale-версия из второго admin-контекста → `409 conflict` в UI, сессия цели отозвана (403 wrapper), promoted login без автоматических admin grants и без старых user grants, demote `web-admin → user` (version=3), self-change → `403 self_role_change_forbidden` в UI | **pass** |
 | `P10-A11Y-REAL-ADMIN` | доступность/контраст/фокус/консоль на реальном API | **pass** |

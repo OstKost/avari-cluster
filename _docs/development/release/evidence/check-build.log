@@ -15,7 +15,7 @@ dist/index.html                     0.48 kB │ gzip:   0.31 kB
 dist/assets/index-eQocgHgI.css    105.58 kB │ gzip:  18.20 kB
 dist/assets/fixtures-CViMGXTB.js   47.35 kB │ gzip:  13.43 kB
 dist/assets/index-7nHiqjmF.js     456.56 kB │ gzip: 129.53 kB
-✓ built in 533ms
+✓ built in 465ms
 
 > @avari/web-lk@0.1.0 build
 > vite build
@@ -29,7 +29,7 @@ dist/index.html                     0.50 kB │ gzip:   0.34 kB
 dist/assets/index-CDSp7j2O.css     72.30 kB │ gzip:  13.79 kB
 dist/assets/fixtures-FaZ99Iuj.js   47.35 kB │ gzip:  13.43 kB
 dist/assets/index-Bhy1vgd4.js     383.63 kB │ gzip: 114.11 kB
-✓ built in 451ms
+✓ built in 413ms
 
 > @avari/tma-user@0.1.0 build
 > vite build
@@ -43,4 +43,4 @@ dist/index.html                     0.60 kB │ gzip:   0.37 kB
 dist/assets/index-BhEOTkcN.css     88.49 kB │ gzip:  16.03 kB
 dist/assets/fixtures-BdEHJBxj.js   47.35 kB │ gzip:  13.43 kB
 dist/assets/index-CzI6F8YK.js     359.44 kB │ gzip: 108.34 kB
-✓ built in 552ms
+✓ built in 534ms

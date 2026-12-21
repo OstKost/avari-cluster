@@ -34,7 +34,7 @@
     },
     "unit_sdk": {
       "command": "npm run test:sdk",
-      "result": "pass 29/29",
+      "result": "pass 30/30",
       "log": "evidence/check-test.log"
     },
     "unit_ui": {
@@ -121,7 +121,7 @@
     },
     "billing_v7_real": {
       "command": "node tests/e2e/run-real.mjs (P10-REAL-12/13)",
-      "result": "pass: admin settings/requisites, user due/snooze/pending, replay 200/conflict 409, confirm/reject with reason, manual payment, history/audit/no secrets, foreign 403, XSS text; v6 approve baseline grants include v7 billing grants",
+      "result": "pass: admin settings/requisites, user due/snooze/pending, replay 200/conflict 409, confirm/reject with reason, manual payment, history/audit/no secrets, foreign 403, XSS text, stale trust on billing:review (403 without state change, retry after fresh trust = Applied); v6 approve baseline grants include v7 billing grants",
       "evidence": [
         "evidence/billing-release-evidence.md"
       ]

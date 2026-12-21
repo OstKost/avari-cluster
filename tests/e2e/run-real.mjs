@@ -1907,7 +1907,52 @@ async function main() {
           }, NODE_ORIGIN);
           const newPending = adminOverview.payments.find((payment) => payment.actor_id === registration.id && payment.status === 'pending');
           assert.ok(newPending, 'new registered user payment visible in admin billing');
+
+          // Approval added baseline grant events, so the previous trust checkpoint is stale for critical billing:review.
+          const adminSessionAfterApprove = await regAdminPage.evaluate(async (nodeOrigin) => {
+            const response = await fetch(`${nodeOrigin}/api/v1/session`, { credentials: 'include' });
+            return await response.json();
+          }, NODE_ORIGIN);
+          const reviewGrant = adminSessionAfterApprove.grants.find((grant) => grant.action === 'billing:review' && (!grant.owner_id || grant.owner_id === '*' || grant.owner_id === NODE_ID));
+          assert.ok(reviewGrant?.token, 'admin billing:review grant issued');
+          const adminCsrf = (await readBrowserSessionInfo(regAdminPage)).csrf;
+          const sendBillingReview = async (operationId) => {
+            const payload = { payment_id: newPending.id, decision: 'confirm', reason: '' };
+            const body = {
+              grant: reviewGrant.token,
+              command: {
+                v: 'avari-session-command-v1', cluster: CLUSTER, operation_id: operationId,
+                actor_id: ADMIN.actorId, grant_id: reviewGrant.grant_id, action: 'billing:review',
+                owner_id: NODE_ID, profile_id: String(newPending.id), expected_version: 0,
+                payload_sha256: sha256Hex(JSON.stringify(payload)),
+              },
+              payload,
+            };
+            return regAdminPage.evaluate(async ({ nodeOrigin, body, csrf }) => {
+              const response = await fetch(`${nodeOrigin}/api/v1/session/commands`, {
+                method: 'POST', credentials: 'include',
+                headers: { 'Content-Type': 'application/json', 'X-Avari-CSRF': csrf },
+                body: JSON.stringify(body),
+              });
+              return { status: response.status, body: await response.json().catch(() => null) };
+            }, { nodeOrigin: NODE_ORIGIN, body, csrf: adminCsrf });
+          };
+          const staleReview = await sendBillingReview(`op-review-stale-${Date.now()}`);
+          assert.equal(staleReview.status, 403, `stale billing review status ${staleReview.status} ${JSON.stringify(staleReview.body)}`);
+          assert.equal(staleReview.body?.error?.code, 'stale_trust');
+          const pendingAfterStale = (await regAdminPage.evaluate(async (nodeOrigin) => (await fetch(`${nodeOrigin}/api/v1/billing`, { credentials: 'include' })).json(), NODE_ORIGIN)).payments.find((payment) => payment.id === newPending.id);
+          assert.equal(pendingAfterStale?.status, 'pending', 'stale trust must not change payment state');
+          await stack.refreshTrustCheckpoint();
+          const confirmedReview = await sendBillingReview(`op-review-confirm-${Date.now()}`);
+          assert.equal(confirmedReview.status, 200, `confirmed billing review status ${confirmedReview.status} ${JSON.stringify(confirmedReview.body)}`);
+          assert.equal(confirmedReview.body?.status, 'Applied');
+          const confirmedPayment = (await regAdminPage.evaluate(async (nodeOrigin) => (await fetch(`${nodeOrigin}/api/v1/billing`, { credentials: 'include' })).json(), NODE_ORIGIN)).payments.find((payment) => payment.id === newPending.id);
+          assert.equal(confirmedPayment?.status, 'confirmed', 'retry after fresh trust confirms payment');
           entry.evidence.push({
+            staleBillingReviewStatus: staleReview.status,
+            staleBillingErrorCode: staleReview.body?.error?.code,
+            retryAfterFreshTrustStatus: confirmedReview.status,
+            confirmedPaymentStatus: confirmedPayment?.status,
             registrationRequestId: registration.id,
             pendingLoginStatus: pendingLogin.status,
             approveStatus: approve.status,

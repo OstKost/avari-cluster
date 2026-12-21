@@ -294,11 +294,24 @@ async function main() {
       assert.equal(await adminPage.locator('[data-testid="billing-payment-2"]').count(), 0, 'confirmed payment removed from pending list');
     });
 
-    await runner.run('P10-S02-07', 'Web Admin: биллинг — отклонение с причиной, ручная запись и настройка реквизитов', async (entry) => {
+    await runner.run('P10-S02-07', 'Web Admin: биллинг — stale trust, отклонение с причиной, ручная запись и настройка реквизитов', async (entry) => {
       await adminPage.locator('.ad-nav a[href="#billing"]').click();
       await adminPage.waitForSelector('#billing-title');
       const pending = adminPage.locator('[data-testid="billing-payment-4"]');
       await pending.waitFor();
+      // stale trust: critical billing:review is rejected and payment stays pending
+      await adminPage.evaluate(() => { window.__avariFixture.setScenario('stale-trust'); });
+      await pending.getByRole('button', { name: 'Отклонить' }).click();
+      const staleDialog = adminPage.locator('[data-testid="confirm-dialog"]');
+      await staleDialog.waitFor();
+      await staleDialog.locator('#billing-reject-reason-4').fill('Перевод не найден');
+      await staleDialog.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForFunction(() => document.querySelector('[data-testid="confirm-dialog"]')?.innerText.match(/свежий trust checkpoint|доверие|stale_trust/i));
+      assert.match(await staleDialog.innerText(), /свежий trust checkpoint|доверие|stale_trust/i);
+      assert.equal(await adminPage.locator('[data-testid="billing-payment-4"]').count(), 1, 'payment stays pending after stale trust');
+      await staleDialog.locator('[data-testid="cancel-action"]').click();
+      await adminPage.waitForSelector('[data-testid="confirm-dialog"]', { state: 'detached' });
+      await adminPage.evaluate(() => { window.__avariFixture.setScenario('normal'); });
       await pending.getByRole('button', { name: 'Отклонить' }).click();
       const rejectDialog = adminPage.locator('[data-testid="confirm-dialog"]');
       await rejectDialog.waitFor();

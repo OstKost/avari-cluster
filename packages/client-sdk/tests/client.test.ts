@@ -303,6 +303,25 @@ describe('Owner export (POC-010 P10-12/13)', () => {
   });
 });
 
+describe('v7 billing stale trust', () => {
+  it('rejects critical billing review with stale_trust without state change and succeeds after trust refresh', async () => {
+    const { client, fixture } = makeClient();
+    await client.connect();
+    await client.loginPassword('admin@avari', 'admin-pass');
+    const pending = fixture.controller.state().billing.payments.find((item) => item.status === 'pending')!;
+    fixture.controller.setScenario('stale-trust');
+    const stale = await client.api.reviewBillingPayment(pending, 'confirm');
+    expect(stale.status).toBe('StaleTrust');
+    expect(stale.httpStatus).toBe(403);
+    expect(stale.error).toMatch(/trust|довери/i);
+    expect(fixture.controller.state().billing.payments.find((item) => item.id === pending.id)?.status).toBe('pending');
+    fixture.controller.setScenario('normal');
+    const confirmed = await client.api.reviewBillingPayment(pending, 'confirm');
+    expect(confirmed.status).toBe('Applied');
+    expect(fixture.controller.state().billing.payments.find((item) => item.id === pending.id)?.status).toBe('confirmed');
+  });
+});
+
 describe('encoding helper', () => {
   it('round-trips base64', () => {
     const text = '{"a":1}';
