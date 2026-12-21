@@ -44,6 +44,8 @@ func TestDistributedReplay(t *testing.T) {
 		protocol = "hy2"
 	} else if vm != "" && os.Getenv("AVARI_COMBINED") == "mieru" {
 		protocol = "mieru"
+	} else if vm != "" && os.Getenv("AVARI_COMBINED") == "vless" {
+		protocol = "vless"
 	}
 	if vm != "" && (os.Getuid() != 65534 || !strings.HasPrefix(vm, "/run/avari-test.")) {
 		t.Fatal("requires disposable guest")
@@ -353,13 +355,18 @@ func TestDistributedReplay(t *testing.T) {
 	var credential []byte
 	var session net.Conn
 	var control []byte
-	if protocol == "mieru" {
+	var secrets [][]byte
+	dial := dialMieru
+	if protocol == "vless" {
+		dial = dialVLESS
+	}
+	if protocol == "mieru" || protocol == "vless" {
 		adapter := runtimeport.NewClient(filepath.Join(vm, "runtime.sock"))
 		other := profiles.Profile{ID: "control", OwnerID: "b", Protocol: protocol, Version: 1}
 		check(adapter.Ensure(t.Context(), "control", other))
 		control, e = adapter.Export(t.Context(), other)
 		check(e)
-		checkMieruSession(t, dialMieru(t, control, other.ID, true), true)
+		checkProxySession(t, dial(t, control, other.ID, true), true)
 	}
 	export := func(want error) {
 		t.Helper()
@@ -369,19 +376,22 @@ func TestDistributedReplay(t *testing.T) {
 		}
 		if vm != "" && want == nil {
 			generation++
-			if protocol == "mieru" {
+			if protocol == "mieru" || protocol == "vless" {
 				if session != nil {
-					checkMieruSession(t, session, false)
-					dialMieru(t, credential, "p", false)
-					checkMieruSession(t, dialMieru(t, control, "control", true), true)
+					checkProxySession(t, session, false)
+					dial(t, credential, "p", false)
+					checkProxySession(t, dial(t, control, "control", true), true)
 					if bytes.Equal(credential, data) {
 						t.Fatal("credential unchanged")
 					}
 				}
 				credential = data
-				session = dialMieru(t, data, "p", true)
-				checkMieruSession(t, session, true)
-				data = []byte("mieru")
+				session = dial(t, data, "p", true)
+				checkProxySession(t, session, true)
+				if protocol == "vless" {
+					secrets = append(secrets, vlessID(t, data, "p"))
+				}
+				data = []byte(protocol)
 			}
 			if protocol == "hy2" {
 				if credential != nil {
@@ -459,8 +469,8 @@ func TestDistributedReplay(t *testing.T) {
 	if protocol == "hy2" {
 		probeHy2(t, vm, credential, true)
 	}
-	if protocol == "mieru" {
-		checkMieruSession(t, session, true)
+	if protocol == "mieru" || protocol == "vless" {
+		checkProxySession(t, session, true)
 	}
 	stopB = launch(1)
 	for i := range nodes {
@@ -469,10 +479,10 @@ func TestDistributedReplay(t *testing.T) {
 	if protocol == "hy2" {
 		probeHy2(t, vm, credential, false)
 	}
-	if protocol == "mieru" {
-		checkMieruSession(t, session, false)
-		dialMieru(t, credential, "p", false)
-		checkMieruSession(t, dialMieru(t, control, "control", true), true)
+	if protocol == "mieru" || protocol == "vless" {
+		checkProxySession(t, session, false)
+		dial(t, credential, "p", false)
+		checkProxySession(t, dial(t, control, "control", true), true)
 	}
 	stopC(true)
 	stopA(true)
@@ -491,6 +501,11 @@ func TestDistributedReplay(t *testing.T) {
 			}
 			raw, err := os.ReadFile(filepath.Join(c.DataDir, file.Name()))
 			check(err)
+			for _, secret := range secrets {
+				if bytes.Contains(raw, secret) {
+					t.Fatalf("VLESS credential in node %d storage", i)
+				}
+			}
 			if bytes.Contains(raw, token) || bytes.Contains(raw, encodedToken) {
 				t.Fatalf("export token in node %d storage", i)
 			}

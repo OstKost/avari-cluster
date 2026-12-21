@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"github.com/OstKost/avari-cluster/backend/internal/lab/xraytest"
 	"io"
 	"net"
 	"net/http"
@@ -30,7 +31,7 @@ func coreConfig(t *testing.T) Config {
 	if e != nil {
 		t.Fatal(e)
 	}
-	c := Config{Listen: loopback(t), Target: fallback.Listener.Addr().(*net.TCPAddr).AddrPort(), PrivateKey: key, Routes: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, Reality: validRealityForTest(t)}
+	c := Config{Listen: xraytest.Loopback(t), Target: fallback.Listener.Addr().(*net.TCPAddr).AddrPort(), PrivateKey: key, Routes: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, Reality: validRealityForTest(t)}
 	c.Reality.Endpoint = c.Listen
 	c.Reality.PublicKey = base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes())
 	return c

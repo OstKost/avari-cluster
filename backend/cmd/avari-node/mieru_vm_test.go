@@ -42,7 +42,7 @@ func dialMieru(t *testing.T, data []byte, profileID string, allow bool) net.Conn
 	return conn
 }
 
-func checkMieruSession(t *testing.T, c net.Conn, active bool) {
+func checkProxySession(t *testing.T, c net.Conn, active bool) {
 	t.Helper()
 	if err := c.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
 		t.Fatal(err)
@@ -62,6 +62,6 @@ func checkMieruSession(t *testing.T, c net.Conn, active bool) {
 	}
 	var response [4]byte
 	if _, err := io.ReadFull(c, response[:]); err != nil || string(response[:]) != "ping" {
-		t.Fatal("Mieru echo failed")
+		t.Fatal("proxy echo failed")
 	}
 }

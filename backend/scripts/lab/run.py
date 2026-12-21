@@ -66,6 +66,8 @@ def run(args, work):
     if args.runtime:
         script = "direct.sh"
         shutil.copyfile(args.runtime, seed / "runtime")
+    if args.vless_cluster:
+        shutil.copyfile(args.vless_cluster, seed / "vless-client")
     if args.mieru_cluster:
         (seed / "mieru-cluster").touch()
     if args.combined:
@@ -106,6 +108,8 @@ def run(args, work):
         return direct_report((work / "serial.log").read_bytes(), "RESTORED")
     if args.xray_test:
         return direct_report(serial, "VLESS" if args.runtime else "XRAY")
+    if args.vless_cluster:
+        return direct_report(serial, "VLESS_CLUSTER")
     if args.mieru_cluster:
         return direct_report(serial, "MIERU_CLUSTER")
     if args.combined:
@@ -130,7 +134,7 @@ def direct_report(serial, expected="OK"):
             if re.fullmatch(rb"AVARI_DIRECT FAILED [0-9]+", line):
                 print(line.decode())
         raise ValueError("Direct scenario incomplete")
-    print({"VLESS": "VLESS RuntimePort OK", "XRAY": "Xray Direct OK", "HY2": "Hy2 Direct OK", "MIERU": "Mieru Direct OK"}.get(expected, f"AWG Direct {expected}"), flush=True)
+    print({"VLESS_CLUSTER": "VLESS cluster OK", "VLESS": "VLESS RuntimePort OK", "XRAY": "Xray Direct OK", "HY2": "Hy2 Direct OK", "MIERU": "Mieru Direct OK"}.get(expected, f"AWG Direct {expected}"), flush=True)
     return 0
 
 
@@ -148,7 +152,10 @@ def main():
     parser.add_argument("--combined", action="store_true", help="use Hy2 through Node alongside active AWG")
     parser.add_argument("--mieru-test", type=Path, help="Linux arm64 Mieru lifecycle test binary")
     parser.add_argument("--mieru-cluster", action="store_true", help="use Mieru through Node alongside active AWG")
+    parser.add_argument("--vless-cluster", type=Path, help="Linux arm64 Xray client for distributed VLESS with AWG")
     args = parser.parse_args()
+    if args.vless_cluster and (not args.cluster or args.combined or args.mieru_cluster):
+        parser.error("--vless-cluster requires --cluster without another protocol scenario")
     if (args.xray or args.xray_test) and (not args.xray or not args.xray_test or
             args.cluster or args.reboot or args.hy2_test or args.mieru_test or args.combined or args.mieru_cluster):
         parser.error("--xray and --xray-test require each other and a dedicated scenario")
