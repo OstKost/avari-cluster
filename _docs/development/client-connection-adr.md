@@ -193,7 +193,7 @@ POC-010 проверяет на изолированном сетевом сте
 - **Границы:** Desktop Admin и Mobile Client не реализуются; v0.8 M19–M23 пользовательские экраны не добавлялись; административный биллинг оставлен по требованию Web Admin.
 - **Контракт:** тег `contracts/e06-v2` (`work/platform-release` `261d624`, merge `4d4dd47`); формат `POST /api/v1/session/commands` `{grant, command, payload}`, `GET /api/v1/session`, discovery/profiles/self/audit/Owner export по session — см. [e06-contract-freeze.md](release/e06-contract-freeze.md) и [client-contract-freeze.md](client-contract-freeze.md).
 - **Проверки:** 24 unit-теста SDK, 5 тестов UI-компонентов, 17 fixtures E2E сценариев (включая клавиатуру, контраст, фокус и отсутствие горизонтальной прокрутки), **14/14 реальных E2E против `avari-node` на `contracts/e06-v5`** (Web Admin, Web ЛК, TMA; CORS без proxy, grant v3/v5, discovery, login/CSRF, Pending→Applied, Conflict, 403, каталог, Owner export, аудит, rotate metadata/self-export, grant-проверки read и read-формы, Collector proxy available/down, block/unblock, TMA Ed25519/403, passkey register/login/step-up через Chromium CDP virtual authenticator, UI read-only/скрытие admin-мутаций вне релиза) и **5/5 реальных двухузловых E2E** (два реальных origin с Node CORS, RTT, автоматическая доставка `create` через Peers → Owner Applied, подтверждаемое переключение, 401 reauth, сохранение OperationID/статуса/черновика, Owner export/VPN-профиль). Отчёт — [poc-010-report.md](poc-010-report.md), свидетельства — [client-release-evidence.md](release/client-release-evidence.md) и [evidence/](release/evidence/), контракт v5 — [e06-contract-v5-notice.md](release/e06-contract-v5-notice.md), запрос v3 — [e06-contract-v3-request.md](release/e06-contract-v3-request.md).
-- **Остаётся:** реальные Telegram-клиенты/тестовый бот (внешний QA-блокер; [manual QA чеклист](release/tma-real-telegram-qa.md) и фикстуры готовы). Решением владельца 21.12.2026 admin-мутации админ-доменов и `expires_at`/предел длительной изоляции вынесены за первый релиз (post-RC); UI скрывает/помечает их как недоступные в первом релизе. Owner export на origin владельца подтверждён без delegation.
+- **Остаётся:** реальные Telegram-клиенты/тестовый бот — этап выпуска/хотфиксов (release-time QA, не RC-блокер; [manual QA чеклист](release/tma-real-telegram-qa.md) и фикстуры готовы). **Координация 22.12.2026:** регистрация/одобрение/роли — v6 (наш поток); billing/оплата в ЛК + минимальный billing review — v7 (Billing); остальные admin-мутации — v8 (Admin); все три слоя в scope первого релиза, не post-RC. `expires_at`/предел длительной изоляции — post-RC. Owner export на origin владельца подтверждён без delegation.
 
 ## 5. Следующие задачи
 
@@ -208,8 +208,12 @@ POC-010 проверяет на изолированном сетевом сте
 ## 4.5. Самостоятельная регистрация и одобрение (контракт `contracts/e06-v6`, 22.12.2026)
 
 Решением владельца в scope первого релиза возвращены самостоятельная
-регистрация пользователя Web ЛК и одобрение заявки в Web Admin; остальные
-ранее вынесенные admin-мутации остаются post-RC.
+регистрация пользователя Web ЛК, одобрение заявки в Web Admin и назначение
+ролей (`role:assign`, v6). Координация 22.12.2026: billing/оплата в ЛК +
+минимальный billing review — v7 (Billing); остальные admin-мутации —
+`membership:write`, `trust:checkpoint`, `grant:issue/revoke`, `node:write`,
+`cascade:write`, `limit:write` — v8 (Admin); все три слоя в scope первого
+релиза, не post-RC.
 
 - **Web ЛК:** публичная форма `POST /api/v1/auth/register` (`login`,
   `password`, `name?`) создаёт заявку/аккаунт Pending без сессии, grants и
@@ -240,5 +244,6 @@ POC-010 проверяет на изолированном сетевом сте
 - **Совместимость:** `contracts/e06-v6` аддитивен к v5; Proto не менялся.
   Поток B обновляет Web ЛК/Web Admin UI и реальные E2E по
   [e06-contract-v6-notice.md](release/e06-contract-v6-notice.md) и
-  `registration-cases.json`; TMA остаётся release-time QA (не RC-блокер),
-  POC-006 — post-RC, E08-S09/импорт отменён.
+  `registration-cases.json`/`role-assign-cases.json`; TMA остаётся
+  release-time QA (не RC-блокер), POC-006 — post-RC, E08-S09/импорт отменён;
+  v7 Billing и v8 Admin — отдельные потоки в scope первого релиза.
