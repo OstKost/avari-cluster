@@ -285,6 +285,9 @@ func TestHy2Lifecycle(t *testing.T) {
 		check(e)
 		g = local
 	}
+	// A replay could repair stale state and mask a failed recovery.
+	connect(first, false, false)
+	connect(updated, false, false)
 	apply("revoke", a)
 	connect(updated, false, false)
 	if !bytes.Equal(second, export(b)) || !echo(stream(connect(second, false, true))) {

@@ -48,7 +48,13 @@ start(){
  pid=$!
  for i in {1..100}; do
   kill -0 "$pid"
-  if [[ -S runtime.sock && $(stat -c %u runtime.sock) == 65534 ]]; then return; fi
+  # After SIGKILL the socket path survives. Probe as the Node user.
+  if [[ -S runtime.sock && $(stat -c %u runtime.sock) == 65534 ]] &&
+   setpriv --reuid=65534 --regid=65534 --clear-groups python3 -I -c '
+import socket
+with socket.socket(socket.AF_UNIX) as s:
+    s.settimeout(1)
+    s.connect("runtime.sock")'; then return; fi
   sleep .05
  done
  return 1
@@ -63,10 +69,10 @@ for i in {1..600}; do
  sleep .05
 done
 [[ -f events/restart ]]
-kill "$pid"
-wait "$pid"
+kill -KILL "$pid"
+wait "$pid" || [[ $? == 137 ]]
 pid=
-[[ ! -e runtime.sock ]]
+[[ -S runtime.sock ]]
 start
 setpriv --reuid=65534 --regid=65534 --clear-groups touch events/restart.ok
 wait "$client"
