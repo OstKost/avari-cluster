@@ -98,11 +98,11 @@ func TestXraySessions(t *testing.T) {
 		t.Cleanup(func() { conn.Close() })
 		return conn
 	}
-	echo := func(conn net.Conn) bool {
+	echo := func(conn net.Conn, timeout time.Duration) bool {
 		if conn == nil {
 			return false
 		}
-		conn.SetDeadline(time.Now().Add(4 * time.Second))
+		conn.SetDeadline(time.Now().Add(timeout))
 		if _, e := conn.Write([]byte("ping")); e != nil {
 			return false
 		}
@@ -126,25 +126,29 @@ func TestXraySessions(t *testing.T) {
 	}
 	// Send application data before starting the next client. A SOCKS
 	// CONNECT reply alone does not establish a VLESS stream.
+	// REALITY may wait in 5s intervals for the initial target probe.
+	// Allow that only for setup; retain strict post-mutation deadlines.
+	const setup = 12 * time.Second
+	const steady = 4 * time.Second
 	first := connect(a)
-	if !echo(first) {
+	if !echo(first, setup) {
 		t.Fatal("initial A echo")
 	}
 	control := connect(b)
-	if !echo(control) {
+	if !echo(control, setup) {
 		t.Fatal("initial B echo")
 	}
-	if !echo(first) {
+	if !echo(first, steady) {
 		t.Fatal("A lost when opening B")
 	}
-	if s.replace("a", next) != nil || !closed(first) || echo(connect(a)) || !echo(control) {
+	if s.replace("a", next) != nil || !closed(first) || echo(connect(a), steady) || !echo(control, steady) {
 		t.Fatal("rotation isolation")
 	}
 	rotated := connect(next)
-	if !echo(rotated) {
+	if !echo(rotated, steady) {
 		t.Fatal("rotated credential failed")
 	}
-	if s.replace("a", "") != nil || !closed(rotated) || echo(connect(next)) || !echo(control) {
+	if s.replace("a", "") != nil || !closed(rotated) || echo(connect(next), steady) || !echo(control, steady) {
 		t.Fatal("revocation isolation")
 	}
 }
