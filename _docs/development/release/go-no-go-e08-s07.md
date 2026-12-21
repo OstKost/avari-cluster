@@ -6,13 +6,14 @@ grant-проверками, Collector proxy; на базе v4: CORS для до�
 metadata профиля после rotate, `PendingCommand` metadata, grant/критические
 действия; терминальный отказ — `Rejected` 422). Уведомление B:
 [e06-contract-v5-notice.md](e06-contract-v5-notice.md). PR потока A:
-[#145](https://github.com/OstKost/avari-cluster/pull/145).
+[#147](https://github.com/OstKost/avari-cluster/pull/147) (PR #145 и клиентский
+PR #146 смержены).
 
 ## Зафиксированные версии и артефакты
 
 | Компонент | Версия/SHA | Свидетельство |
 |---|---|---|
-| Backend/Node/runtime/Collector/Probe | `work/platform-release` @ финальный SHA PR #145 (v5 + E05 cascade runtime + E08-S04 VM) | PR CI #145 PASS (v5 run [50848901419](https://github.com/OstKost/avari-cluster/actions/runs/50848901419), финальный run — в PR), `go test ./...` + race изменённых пакетов, VM-отчёты cascade/upgrade |
+| Backend/Node/runtime/Collector/Probe | `work/platform-release` @ `e7dc346` (PR #147; v5 + E05 Hy2/Mieru double hop + DNS domain-suffix split + E08-S04 VM) | PR CI #147 PASS (run [50896841345](https://github.com/OstKost/avari-cluster/actions/runs/50896841345)) и GitGuardian PASS, `go test ./...` + race изменённых пакетов, VM-отчёты cascade/upgrade |
 | Контракт API/auth | `contracts/e06-v5` (v4 + block/unblock, trust/read-срезы, Collector proxy) | `_docs/development/release/e06-contract-freeze.md`, [e06-contract-v5-notice.md](e06-contract-v5-notice.md) |
 | Linux VM образ | Debian 13 ARM64 `lab-awg-verified.qcow2`, SHA-512 `4322dbe8…` | [vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md) |
 | Клиенты потока B | `feat/client-release`, `contracts/e06-v5` merge `6d70f36` (recheck v5 выполнен) | Пакет B: unit 24+5, fixtures E2E 17/17, A11Y, production builds; реальный `e2e:real` на v5 **14/14** одноузловой (CORS без proxy, grant-проверки read и read-формы, Collector proxy available/down, block/unblock, passkey CDP, rotate metadata, UI read-only/скрытие admin-мутаций вне релиза) + **5/5** двухузловой (реальные origin + CORS, автодоставка `create` через Peers, failover); реальный Telegram QA **blocked**; admin-мутации и `expires_at`/длительная изоляция — post-RC (решение владельца 21.12.2026), UI скрывает/помечает их как недоступные в первом релизе |
