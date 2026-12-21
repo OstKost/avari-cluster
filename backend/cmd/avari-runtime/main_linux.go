@@ -7,6 +7,7 @@ import (
 	"crypto/ecdh"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"flag"
 	"log"
@@ -67,6 +68,8 @@ func run() error {
 	vlKey := flag.String("vless-key", "", "separate binary X25519 private key file")
 	vlRoutes := flag.String("vless-allow", "", "comma-separated allowed destination prefixes")
 	cascadeConfig := flag.String("cascade-config", "", "optional absolute path to cascade runtime JSON config")
+	hyServiceFile := flag.String("hy2-service-token-file", "", "optional 0600 file with Hy2 exit service token")
+	miServiceFile := flag.String("mieru-service-auth-file", "", "optional 0600 JSON file {user:password} for Mieru exit service")
 	flag.Parse()
 	if *vlListen == "" && (*vlEndpoint != "" || *vlTarget != "" || *vlSNI != "" || *vlShort != "" || *vlKey != "" || *vlRoutes != "") {
 		return errors.New("missing VLESS listen address")
@@ -88,8 +91,10 @@ func run() error {
 	if cli.Interface == "" && *hyListen == "" && *miListen == "" && *vlListen == "" {
 		return errors.New("no runtime protocol configured")
 	}
-	if *cascadeConfig != "" && (!filepath.IsAbs(*cascadeConfig) || filepath.Clean(*cascadeConfig) != *cascadeConfig) {
-		return errors.New("cascade config path must be absolute")
+	for _, path := range []string{*cascadeConfig, *hyServiceFile, *miServiceFile} {
+		if path != "" && (!filepath.IsAbs(path) || filepath.Clean(path) != path) {
+			return errors.New("config path must be absolute")
+		}
 	}
 	if cli.Interface != "" {
 		if c.Endpoint, err = netip.ParseAddrPort(*endpoint); err != nil {
@@ -130,6 +135,22 @@ func run() error {
 			return errors.New("runtime observer socket unavailable")
 		}
 		defer readLock.Close()
+	}
+	var cascadeGate *cascaderuntime.Gate
+	var cascadeFile cascaderuntime.FileConfig
+	if *cascadeConfig != "" {
+		raw, err := readIdentity(*cascadeConfig, false)
+		if err != nil {
+			return errors.New("unsafe cascade config file")
+		}
+		cascadeFile, err = cascaderuntime.ParseConfig(raw)
+		if err != nil {
+			return errors.New("invalid cascade config")
+		}
+		cascadeGate, err = cascaderuntime.Open(filepath.Join(*state, "cascade.db"), cascadeFile)
+		if err != nil {
+			return err
+		}
 	}
 	gate := &managed.Group{Adapters: make(map[string]managed.Adapter)}
 	var managedGate *runtimeGate
@@ -191,6 +212,25 @@ func run() error {
 	}
 	if *miListen != "" {
 		mc := mieruruntime.Config{Owner: c.Owner}
+		if cascadeGate != nil && cascadeFile.Protocol == "mieru" {
+			mc.Router = cascadeGate
+		}
+		if *miServiceFile != "" {
+			raw, err := readIdentity(*miServiceFile, true)
+			if err != nil || !outsideState(*state, *miServiceFile) {
+				return errors.New("unsafe Mieru service auth file")
+			}
+			var auth map[string]string
+			if json.Unmarshal(raw, &auth) != nil || len(auth) == 0 {
+				return errors.New("invalid Mieru service auth file")
+			}
+			for user, pass := range auth {
+				if user == "" || pass == "" {
+					return errors.New("invalid Mieru service auth entry")
+				}
+			}
+			mc.ServiceAuth = auth
+		}
 		if mc.Listen, e = netip.ParseAddrPort(*miListen); e != nil {
 			return errors.New("invalid Mieru listen address")
 		}
@@ -212,6 +252,19 @@ func run() error {
 	}
 	if *hyListen != "" {
 		hc := hy2runtime.Config{Owner: c.Owner, ServerName: *hyName}
+		if cascadeGate != nil && cascadeFile.Protocol == "hy2" {
+			hc.Router = cascadeGate
+		}
+		if *hyServiceFile != "" {
+			raw, err := readIdentity(*hyServiceFile, true)
+			if err != nil || !outsideState(*state, *hyServiceFile) {
+				return errors.New("unsafe Hy2 service token file")
+			}
+			hc.ServiceToken = strings.TrimSpace(string(raw))
+			if hc.ServiceToken == "" {
+				return errors.New("empty Hy2 service token")
+			}
+		}
 		if hc.Listen, e = netip.ParseAddrPort(*hyListen); e != nil || hc.Listen.Port() == 0 {
 			return errors.New("invalid Hy2 listen address")
 		}
@@ -244,21 +297,6 @@ func run() error {
 			return e
 		}
 		gate.Adapters["hy2"] = hy
-	}
-	var cascadeGate *cascaderuntime.Gate
-	if *cascadeConfig != "" {
-		raw, err := readIdentity(*cascadeConfig, false)
-		if err != nil {
-			return errors.New("unsafe cascade config file")
-		}
-		cascadeFile, err := cascaderuntime.ParseConfig(raw)
-		if err != nil {
-			return errors.New("invalid cascade config")
-		}
-		cascadeGate, err = cascaderuntime.Open(filepath.Join(*state, "cascade.db"), cascadeFile)
-		if err != nil {
-			return err
-		}
 	}
 	clear(key)
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)

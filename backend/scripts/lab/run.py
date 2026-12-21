@@ -102,6 +102,11 @@ def run(args, work):
     if args.cascade:
         script = "cascade.sh"
         shutil.copyfile(args.runtime, seed / "runtime")
+    if args.cascade_proto:
+        script = "cascade_proto.sh"
+        shutil.copyfile(args.runtime, seed / "runtime")
+        shutil.copyfile(args.cascade_probe, seed / "cascade-probe")
+        (seed / "proto").write_text(args.cascade_proto + "\n")
     if args.reboot:
         (seed / "reboot").touch()
         for name in ("avari-node", "avari-membership", "avari-backup", "replay"):
@@ -144,6 +149,8 @@ def run(args, work):
         return direct_report(serial, "UPGRADE")
     if args.release_bundle:
         return direct_report(serial, "RELEASE")
+    if args.cascade_proto:
+        return direct_report(serial, "CASCADE_HY2" if args.cascade_proto == "hy2" else "CASCADE_MIERU")
     if args.cascade:
         return direct_report(serial, "CASCADE")
     if args.mieru_test:
@@ -166,7 +173,7 @@ def direct_report(serial, expected="OK"):
             if re.fullmatch(rb"AVARI_DIRECT FAILED [0-9]+", line):
                 print(line.decode())
         raise ValueError("Direct scenario incomplete")
-    print({"VLESS_CLUSTER": "VLESS cluster OK", "VLESS": "VLESS RuntimePort OK", "XRAY": "Xray Direct OK", "HY2": "Hy2 Direct OK", "MIERU": "Mieru Direct OK", "RELEASE": "Release deploy OK", "CASCADE": "AWG Cascade VM OK", "UPGRADE": "Release upgrade/rollback VM OK"}.get(expected, f"AWG Direct {expected}"), flush=True)
+    print({"VLESS_CLUSTER": "VLESS cluster OK", "VLESS": "VLESS RuntimePort OK", "XRAY": "Xray Direct OK", "HY2": "Hy2 Direct OK", "MIERU": "Mieru Direct OK", "RELEASE": "Release deploy OK", "CASCADE": "AWG Cascade VM OK", "CASCADE_HY2": "Hy2 Cascade VM OK", "CASCADE_MIERU": "Mieru Cascade VM OK", "UPGRADE": "Release upgrade/rollback VM OK"}.get(expected, f"AWG Direct {expected}"), flush=True)
     return 0
 
 
@@ -189,6 +196,8 @@ def main():
     parser.add_argument("--release-bundle", type=Path, help="Linux arm64 release bundle directory with SHA256SUMS for E08-S01 deploy/smoke/diagnose")
     parser.add_argument("--previous-bundle", type=Path, help="previous release bundle for E08-S04 upgrade/rollback VM scenario (with --release-bundle)")
     parser.add_argument("--cascade", action="store_true", help="run real Entry+2 Exit AWG cascade POC scenario")
+    parser.add_argument("--cascade-proto", choices=["hy2", "mieru"], help="run real Entry+2 Exit Hy2/Mieru cascade POC scenario")
+    parser.add_argument("--cascade-probe", type=Path, help="Linux arm64 cascade client probe test binary")
     args = parser.parse_args()
     if args.vless_cluster and (not args.cluster or args.combined or args.mieru_cluster):
         parser.error("--vless-cluster requires --cluster without another protocol scenario")
@@ -209,11 +218,15 @@ def main():
         parser.error("--service-bin and --reboot must be used together")
     if args.reboot and not args.runtime:
         parser.error("--reboot requires --runtime")
-    if args.cascade and (not args.runtime or any([args.xray, args.xray_test, args.cluster, args.reboot, args.hy2_test, args.mieru_test, args.combined, args.mieru_cluster, args.vless_cluster, args.release_bundle])):
+    if args.cascade and (not args.runtime or any([args.xray, args.xray_test, args.cluster, args.reboot, args.hy2_test, args.mieru_test, args.combined, args.mieru_cluster, args.vless_cluster, args.release_bundle, args.cascade_proto])):
         parser.error("--cascade requires --runtime and a dedicated scenario")
+    if args.cascade_proto and (not args.runtime or not args.cascade_probe or any([args.xray, args.xray_test, args.cluster, args.reboot, args.hy2_test, args.mieru_test, args.combined, args.mieru_cluster, args.vless_cluster, args.release_bundle, args.cascade])):
+        parser.error("--cascade-proto requires --runtime, --cascade-probe and a dedicated scenario")
+    if args.cascade_probe and not args.cascade_proto:
+        parser.error("--cascade-probe requires --cascade-proto")
     if args.previous_bundle and not args.release_bundle:
         parser.error("--previous-bundle requires --release-bundle")
-    if args.release_bundle and any([args.runtime, args.xray, args.xray_test, args.cluster, args.reboot, args.hy2_test, args.mieru_test, args.combined, args.mieru_cluster, args.vless_cluster, args.cascade]):
+    if args.release_bundle and any([args.runtime, args.xray, args.xray_test, args.cluster, args.reboot, args.hy2_test, args.mieru_test, args.combined, args.mieru_cluster, args.vless_cluster, args.cascade, args.cascade_proto]):
         parser.error("--release-bundle requires a dedicated scenario")
     if not re.fullmatch("[a-fA-F0-9]{128}", args.sha512) or args.timeout <= 0:
         parser.error("require 128 hex digits for SHA-512 and positive timeout")

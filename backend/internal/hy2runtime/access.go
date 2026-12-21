@@ -7,9 +7,12 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"strconv"
 	"sync"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/cascade"
+	"github.com/OstKost/avari-cluster/backend/internal/cascaderuntime"
 	"github.com/apernet/hysteria/core/v2/server"
 )
 
@@ -22,6 +25,7 @@ type access struct {
 	routes   []netip.Prefix
 	tokens   map[[32]byte]string
 	sessions map[string]map[*flow]struct{}
+	router   cascaderuntime.Router
 }
 
 func (a *access) enable(token string) string {
@@ -117,6 +121,37 @@ func (a *access) target(id, addr string) (netip.AddrPort, error) {
 	return netip.AddrPort{}, denied
 }
 func (a *access) TCP(info *server.RequestInfo, addr string) (net.Conn, error) {
+	if !a.live(info.AuthID) {
+		return nil, denied
+	}
+	if a.router != nil {
+		host, portText, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, denied
+		}
+		portNum, err := strconv.Atoi(portText)
+		if err != nil || portNum < 1 || portNum > 65535 {
+			return nil, denied
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if a.router.Route(host, uint16(portNum), "tcp") == cascade.Cascade {
+			conn, err := a.router.DialExitTCP(ctx, host, uint16(portNum))
+			if err != nil {
+				return nil, denied
+			}
+			return a.track(info.AuthID, conn)
+		}
+		resolved, err := a.router.ResolveHost(ctx, host)
+		if err != nil {
+			return nil, denied
+		}
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(resolved, portText), 5*time.Second)
+		if err != nil {
+			return nil, denied
+		}
+		return a.track(info.AuthID, conn)
+	}
 	target, e := a.target(info.AuthID, addr)
 	if e != nil {
 		return nil, e
@@ -136,6 +171,9 @@ func (a *access) CheckUDP(info *server.RequestInfo, _ string) error {
 func (a *access) UDP(info *server.RequestInfo, _ string) (server.UDPConn, error) {
 	if !a.live(info.AuthID) {
 		return nil, denied
+	}
+	if a.router != nil {
+		return newHybridUDP(a, info.AuthID)
 	}
 	conn, e := net.ListenUDP("udp", nil)
 	if e != nil {

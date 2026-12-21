@@ -11,8 +11,10 @@ python3 -B scripts/lab/run.py <image> --sha512 <sha> \
   --runtime /private/tmp/avari-runtime-cascade --cascade --timeout 360
 ```
 
-`avari-runtime` SHA-256: `fcb51f22bcce20f4d4ee48778e0372ce0c156812b110a7cb41aa26d26a2e815c`
-(Linux arm64, `CGO_ENABLED=0`, с `internal/cascaderuntime` и `-cascade-config`).
+`avari-runtime` SHA-256 финального прогона:
+`d97d4d00fd8ff8490963f05789ceec71d13116d1ff3c48b8c7ed8418a61e08d3`
+(Linux arm64, `CGO_ENABLED=0`, с `internal/cascaderuntime` и `-cascade-config`);
+`cascade-probe` SHA-256 `5709ee0eb5e92b185e12065ddcbdde046a293b1b0f3ba6604cbe2b6975f2a969`.
 
 ## Топология стенда
 
@@ -37,8 +39,8 @@ python3 -B scripts/lab/run.py <image> --sha512 <sha> \
 ## Фактические результаты (serial.log)
 
 - `AWG Cascade VM OK`, exit 0.
-- `AVARI_CASCADE RECOVERY_MS 287` — время от остановки активного Exit-1 до
-  первого успешного ответа через Exit-2 (287 мс на VM).
+- `AVARI_CASCADE RECOVERY_MS 156` — время от остановки активного Exit-1 до
+  первого успешного ответа через Exit-2 (156 мс на финальном VM-прогоне).
 - `AVARI_DIRECT CASCADE`.
 
 Проверено в сценарии:
@@ -68,9 +70,28 @@ python3 -B scripts/lab/run.py <image> --sha512 <sha> \
   отдельный протокольный Entry→Exit tunnel client для Hy2/Mieru (аналог
   реального AWG-туннеля в этом стенде) и VM-стенд для них не реализованы;
   они остаются **BLOCKER RC**.
-- **Domain-suffix split:** nftables L3 не матчит DNS-имена; правило
-  `domain-suffix` остаётся fail-closed (Cascade) на L3 и проверено только
-  синтетическим policy-тестом. Для полного domain split нужен DNS-aware
-  классификатор/proxy на Entry.
-- Runtime cascade не реализует протокол-специфичный exit health egress через
-  Hy2/Mieru; для AWG egress проверен реальным HTTP через двойной AWG-туннель.
+- **Domain-suffix split (закрыто):** на Entry реализован DNS-aware proxy
+  (`dns.listen`, `direct_upstream`, `cascade_upstream`) и динамические
+  nft-множества `domain_direct_v4`/`domain_cascade_v4`; DNS-ответы классифицируются
+  по policy (`domain-suffix`) и устанавливают IP в классификатор с TTL. В VM
+  проверено: `direct.example.test` → DNS через Direct-upstream → `10.90.0.30`
+  → Direct; `cascade.example.test` → DNS через активный Exit → `10.90.0.10` →
+  Cascade; при failover DNS/трафик идут через Exit-2, при fail closed
+  Cascade-домен недоступен, Direct-домен работает.
+- **POC-002 Hy2 Double Hop (закрыто):** отдельный VM-прогон
+  `scripts/lab/cascade_proto.sh` (`--cascade-proto hy2`): Entry Hy2 server +
+  два Exit Hy2 server с отдельными service credentials и реальными Hy2
+  клиентскими exit-туннелями; `AVARI_DIRECT CASCADE_HY2`, recovery **2138 мс**.
+  Проверены двойной туннель TCP/UDP, IP/domain split, sticky без failback,
+  fail closed (Direct работает), восстановление, неизменность клиентского
+  профиля.
+- **POC-003 Mieru Double Hop (закрыто):** тот же сценарий для Mieru
+  (`--cascade-proto mieru`): Entry Mieru server + два Exit Mieru server с
+  service auth, реальные Mieru клиентские exit-туннели (TCP и UDP-associate);
+  `AVARI_DIRECT CASCADE_MIERU`, recovery **1031 мс**. Проверены двойной туннель,
+  IP/domain split, sticky без failback, fail closed, Direct, восстановление,
+  неизменность профиля.
+- **Ограничение:** manual switch/force проверен unit-тестами
+  (`internal/cascade`), отдельный VM-сценарий для manual switch не добавлялся;
+  POC-001/004/005 и domain-suffix split подтверждены реальными VM-прогонами
+  AWG/Hy2/Mieru.
