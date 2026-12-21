@@ -16,13 +16,15 @@ fallback через `cmd/avari-auth` на реальном боте провер
 этому чеклисту после выкладки. До заполнения свидетельств по каждому клиенту
 P10-14/P10-15 остаются `blocked` в release-time QA (на RC не влияют).
 
-Дополнительно (coordination update): admin-мутации **не post-RC** —
-регистрация/одобрение и `role:assign` входят в первый релиз слоем **v6** (A;
-контракт опубликован), billing — слоем **v7** (Billing/Orca), остальные
-admin-мутации — слоем **v8** (Admin). После реального прогона v6 отразить
-registration+approval в TMA-документах и свидетельствах. `expires_at`/предел
-длительной изоляции и POC-006/30-дневные измерения — post-RC; импорт/экспорт
-пользователей Avari Keys отменён.
+Дополнительно (coordination update, 22.12.2026): `contracts/e06-v6` (A)
+интегрирован и подтверждён реальным E2E — регистрация Web ЛК, одобрение/отклонение
+заявок и `role:assign` (`user ↔ web-admin`) пройдены на 1 и 2 узлах
+(`P10-REAL-12/13`, `P10-MULTI-REAL-06`); результаты отражены в
+[client-release-evidence.md](client-release-evidence.md) и
+[poc-010-report.md](../poc-010-report.md). Billing (`contracts/e06-v7`, Billing/Orca)
+и остальные admin-мутации (`contracts/e06-v8`, Admin) ещё ожидают публикации —
+это не post-RC. `expires_at`/предел длительной изоляции и POC-006/30-дневные
+измерения — post-RC; импорт/экспорт пользователей Avari Keys отменён.
 
 ## 1. Предусловия и изоляция
 

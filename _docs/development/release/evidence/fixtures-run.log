@@ -10,10 +10,11 @@
 [PASS] P10-S02-02 — Web Admin: профили — создание, Pending → Applied, Conflict/Forbidden видны, критические подтверждения и аудит
 [PASS] P10-S02-03 — Web Admin: каталог пользователей — создание/переименование/удаление с подтверждением и Pending
 [PASS] P10-S02-04 — Web Admin: membership/trust — stale trust, критический checkpoint, отказ 403 без автоповтора
-[PASS] P10-S02-05 — Web Admin: заявки, роли, узлы, каскады, биллинг — критические действия с подтверждением
+[PASS] P10-S02-05 — Web Admin: заявки регистрации (approve/reject с причиной) и смена ролей user ↔ web-admin
 [PASS] P10-S02-06 — Web Admin: мониторинг E07-S05, Collector недоступен, детальная проверка
 [PASS] P10-05/P10-09/P10-16 — Web Admin: потеря API Node → подтверждаемое переключение → 401 reauth → продолжение того же OperationID
 [PASS] P10-A11Y — Web Admin: клавиатура, контраст, фокус, отсутствие горизонтальной прокрутки
+[PASS] P10-S02-LK-03 — Web ЛК: публичная регистрация, pending, weak/duplicate/rate-limit и запрет входа до approval
 [PASS] P10-S02-LK-01 — Web ЛК: вход пользователем, только собственные профили, чужие недоступны
 [PASS] P10-S02-LK-02 — Web ЛК: экспорт напрямую с Owner; Owner unavailable показан явно
 [PASS] P10-09/P10-10 — Web ЛК: черновик и OperationID переживают reload, смену Node и повторный вход

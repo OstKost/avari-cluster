@@ -41,7 +41,7 @@ export const FIXTURE_CONFIG = {
   allowInsecureLoopback: false,
 };
 
-export type FixtureScenario = 'normal' | 'stale-trust' | 'conflict' | 'forbidden' | 'owner-unavailable' | 'collector-unavailable' | 'node-b-down' | 'all-down';
+export type FixtureScenario = 'normal' | 'stale-trust' | 'conflict' | 'forbidden' | 'owner-unavailable' | 'collector-unavailable' | 'node-b-down' | 'all-down' | 'registration-rate-limited';
 
 const ADMIN_ACTIONS = [
   'create', 'revoke', 'block', 'unblock', 'rotate', 'export',
@@ -82,7 +82,7 @@ interface FixtureOperation {
   status: 'AcceptedLocally' | 'Applying' | 'Applied' | 'Rejected' | 'Conflict' | 'Failed';
   pollCount: number;
   bodyDigest: string;
-  result?: { user_id?: string; version?: number; profile_id?: string };
+  result?: { user_id?: string; version?: number; profile_id?: string; role?: string };
   auditId: string;
   createdAt: string;
 }
@@ -93,6 +93,7 @@ interface FixtureState {
   memberships: MembershipRecord[];
   requests: AccessRequest[];
   roles: RoleMatrix;
+  passwords: Record<string, string>;
   nodes: NodeInfo[];
   cascades: CascadeInfo[];
   billing: { summary: BillingSummary; topups: TopupRequest[] };
@@ -184,20 +185,42 @@ function initialUsers(): CatalogUser[] {
   ];
 }
 
+function initialAccounts() {
+  return [
+    { actor_id: 'admin-main', login: 'admin@avari', name: 'Администратор', role: 'web-admin', status: 'active', version: 1, self_registered: false },
+    { actor_id: 'user-alexey', login: 'user@avari', name: 'Алексей', role: 'user', status: 'active', version: 1, self_registered: false },
+    { actor_id: 'reg-marina', login: 'marina@avari', name: 'Марина', role: 'user', status: 'pending', version: 1, self_registered: true },
+    { actor_id: 'reg-ilya', login: 'ilya@avari', name: 'Илья', role: 'user', status: 'pending', version: 1, self_registered: true },
+    { actor_id: 'reg-nikita', login: 'nikita@avari', name: 'Никита', role: 'user', status: 'pending', version: 1, self_registered: true },
+    { actor_id: 'reg-sergey', login: 'sergey@avari', name: 'Сергей', role: 'user', status: 'active', version: 1, self_registered: true },
+    { actor_id: 'reg-rejected', login: 'rejected@avari', name: 'Отклонённый', role: 'user', status: 'rejected', version: 1, self_registered: true },
+  ];
+}
+
+function initialPasswords(): Record<string, string> {
+  return {
+    'admin-main': 'admin-pass',
+    'user-alexey': 'user-pass',
+    'reg-marina': 'synthetic-marina-pass',
+    'reg-ilya': 'synthetic-ilya-pass',
+    'reg-nikita': 'synthetic-nikita-pass',
+    'reg-sergey': 'synthetic-sergey-pass',
+    'reg-rejected': 'synthetic-rejected-pass',
+  };
+}
+
 function initialRoles(): RoleMatrix {
   return {
     roles: [
-      { id: 'standard', name: 'Стандарт', description: '6 ключей, общие серверы', servers: ['s1', 's2', 's3'], limits: { keys: 6 } },
-      { id: 'premium', name: 'Премиум', description: '20 ключей, общие серверы', servers: ['s1', 's2', 's3'], limits: { keys: 20 } },
-      { id: 'exclusive', name: 'Эксклюзив', description: 'Назначенные серверы', servers: ['s4'], limits: { keys: 0 } },
-      { id: 'test', name: 'Тест', description: '1 профиль в каскаде, 7 дней', servers: ['s1', 's2', 's3'], limits: { keys: 1 } },
+      { id: 'web-admin', name: 'Web Admin', description: 'Администратор Web Admin', servers: ['s1', 's2'], limits: {}, assignable: true },
+      { id: 'desktop-admin', name: 'Desktop Admin', description: 'Администратор Desktop (вне 1-го релиза)', servers: ['s1', 's2'], limits: {}, assignable: false },
+      { id: 'user', name: 'Пользователь', description: 'Web ЛК и TMA', servers: ['s1', 's2'], limits: {}, assignable: true },
     ],
     servers: [
       { id: 's1', name: 'Entry A' },
       { id: 's2', name: 'Exit B · Финляндия' },
-      { id: 's3', name: 'Exit C · Германия' },
-      { id: 's4', name: 'Exit D · Эксклюзив', exclusive: true, free: true },
     ],
+    accounts: initialAccounts(),
     stale: false,
   };
 }
@@ -213,12 +236,14 @@ function initialState(): FixtureState {
       { actor_id: 'operator-1', subject: 'operator-1', role: 'operator', status: 'Pending', key_fingerprint: 'SHA256:fixture-u2', updated_at: iso(-3600000) },
     ],
     requests: [
-      { id: 'req-101', subject: '@marina', username: '@marina', kind: 'Заявка на доступ', status: 'New', created_at: iso(-1800000), requested_role: 'standard' },
-      { id: 'req-102', subject: '@ilya', username: '@ilya', kind: 'Заявка на доступ', status: 'New', created_at: iso(-3600000), requested_role: 'test' },
-      { id: 'req-103', subject: '@nikita', username: '@nikita', kind: 'Заявка на повышение роли', status: 'New', created_at: iso(-7200000), requested_role: 'premium' },
-      { id: 'req-100', subject: '@sergey', username: '@sergey', kind: 'Заявка на доступ', status: 'Approved', created_at: iso(-86400000), decided_at: iso(-82000000), decided_by: 'admin-main', requested_role: 'standard' },
+      { id: 'reg-marina', subject: 'Марина', username: 'marina@avari', name: 'Марина', kind: 'registration', status: 'New', created_at: iso(-1800000), requested_role: 'user' },
+      { id: 'reg-ilya', subject: 'Илья', username: 'ilya@avari', name: 'Илья', kind: 'registration', status: 'New', created_at: iso(-3600000), requested_role: 'user' },
+      { id: 'reg-nikita', subject: 'Никита', username: 'nikita@avari', name: 'Никита', kind: 'registration', status: 'New', created_at: iso(-7200000), requested_role: 'user' },
+      { id: 'reg-sergey', subject: 'Сергей', username: 'sergey@avari', name: 'Сергей', kind: 'registration', status: 'Approved', created_at: iso(-86400000), decided_at: iso(-82000000), decided_by: 'admin-main', requested_role: 'user' },
+      { id: 'reg-rejected', subject: 'Отклонённый', username: 'rejected@avari', name: 'Отклонённый', kind: 'registration', status: 'Rejected', created_at: iso(-90000000), decided_at: iso(-89000000), decided_by: 'admin-main', reason: 'synthetic reject reason', requested_role: 'user' },
     ],
     roles: initialRoles(),
+    passwords: initialPasswords(),
     nodes: [
       { id: 'node-a', role: 'Entry', address: 'entry-a.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru', 'VLESS + REALITY'], profiles: 14, online: true, api_rtt_ms: 18 },
       { id: 'node-b', role: 'Exit', address: 'exit-b.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru', 'VLESS + REALITY'], profiles: 9, online: true, api_rtt_ms: 26 },
@@ -309,6 +334,24 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
 
 function errorResponse(status: number, error: string): Response {
   return jsonResponse({ error }, status);
+}
+
+function authErrorResponse(status: number, code: string, message: string): Response {
+  return jsonResponse({ error: { code, message } }, status);
+}
+
+function hasControlChars(value: string): boolean {
+  for (const char of value) {
+    const code = char.charCodeAt(0);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function passwordPolicyOk(login: string, password: string): boolean {
+  if (password.length < 12 || password.length > 256) return false;
+  if (password === login) return false;
+  return /\p{L}/u.test(password) && /[^\p{L}]/u.test(password);
 }
 
 function digest(value: unknown): string {
@@ -466,6 +509,26 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     return USER_ACTIONS.includes(action);
   }
 
+  function accounts(): RoleMatrix['accounts'] {
+    return state.roles.accounts ?? [];
+  }
+
+  function findAccountByLogin(login: string) {
+    const normalized = login === 'admin' ? 'admin@avari' : login === 'alexey' ? 'user@avari' : login;
+    return accounts()?.find((account) => account.login === normalized);
+  }
+
+  function findAccountByActor(actorId: string) {
+    return accounts()?.find((account) => account.actor_id === actorId);
+  }
+
+  function revokeActorSessions(actorId: string): void {
+    for (const [node, item] of sessions.entries()) {
+      if (item.actorId === actorId) sessions.delete(node);
+    }
+    saveSessions();
+  }
+
   function parseCommand(body: any): { grant: string; command: any; payload: any } | null {
     if (!body || typeof body !== 'object') return null;
     const command = body.command;
@@ -497,7 +560,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       if (!session.grants.some((grant) => grant.action === command.action || grant.action === '*')) return errorResponse(403, 'forbidden');
       if (currentScenario === 'forbidden' && command.action !== 'self:profile:create') return errorResponse(403, 'forbidden');
       if ((currentScenario === 'stale-trust') && CRITICAL_ACTIONS.has(command.action)) {
-        return errorResponse(403, 'fresh trust required');
+        return authErrorResponse(403, 'stale_trust', 'fresh trust required');
       }
       if (currentScenario === 'owner-unavailable' && kind === 'profile' && command.action !== 'create') {
         return errorResponse(503, 'owner temporarily unavailable');
@@ -610,7 +673,15 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
           }
         }
       } else if (kind === 'admin') {
-        applyAdminMutation(command, payload, operation);
+        if (command.action === 'request:decide') {
+          const outcome = applyRequestDecision(command, payload, session, operation);
+          if (outcome instanceof Response) return outcome;
+        } else if (command.action === 'role:assign') {
+          const outcome = applyRoleAssignment(command, payload, session, operation);
+          if (outcome instanceof Response) return outcome;
+        } else {
+          applyAdminMutation(command, payload, operation);
+        }
       } else if (kind === 'self') {
         if (command.action === 'self:profile:create') {
           const profileId = payload.profile_id ?? command.profile_id ?? randomId('profile');
@@ -635,13 +706,84 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
           operation.result = { profile_id: profileId };
         }
       }
+      const immediate = (command.action === 'request:decide' || command.action === 'role:assign') && operation.targetId !== undefined;
+      if (immediate) operation.status = 'Applied';
       state.operations[command.operation_id] = operation;
-      recordAudit(command.operation_id, session.actorId, command.action, String(operation.targetId ?? '-'), 'AcceptedLocally', auditId);
+      if (!immediate) {
+        recordAudit(command.operation_id, session.actorId, command.action, String(operation.targetId ?? '-'), 'AcceptedLocally', auditId);
+      }
       saveState();
+      if (immediate) {
+        return jsonResponse({
+          operation_id: command.operation_id,
+          status: 'Applied',
+          ...(command.action === 'role:assign' ? { role: operation.result?.role, version: operation.result?.version } : {}),
+          audit_id: operation.auditId,
+        }, 202, { Location: command.action === 'request:decide' ? '/api/v1/requests' : '/api/v1/roles' });
+      }
       return jsonResponse({ operation_id: command.operation_id, status: 'AcceptedLocally', audit_id: auditId }, 202, {
         Location: `/api/v1/operations/${command.operation_id}${kind === 'catalog' ? '?kind=catalog' : ''}`,
       });
     })();
+  }
+
+  function applyRequestDecision(command: any, payload: any, session: FixtureSession, operation: FixtureOperation): Response | null {
+    const decision = payload.decision;
+    const reason = typeof payload.reason === 'string' ? payload.reason.trim() : '';
+    if ((decision !== 'approve' && decision !== 'reject') || (decision === 'reject' && !reason) || (payload.role && payload.role !== 'user') || reason.length > 512) {
+      return authErrorResponse(400, 'invalid_request', 'invalid registration decision payload');
+    }
+    const request = state.requests.find((item) => item.id === command.profile_id);
+    if (!request) return authErrorResponse(404, 'not_found', 'registration request not found');
+    const targetStatus = decision === 'approve' ? 'Approved' : 'Rejected';
+    if (request.status !== 'New') {
+      if (request.status === targetStatus) return null;
+      return authErrorResponse(409, 'conflict', 'registration request already decided');
+    }
+    request.status = targetStatus;
+    request.decided_at = iso();
+    request.decided_by = session.actorId;
+    request.reason = reason || undefined;
+    const account = findAccountByActor(request.id);
+    if (account) {
+      account.status = decision === 'approve' ? 'active' : 'rejected';
+      account.role = 'user';
+    }
+    operation.targetId = request.id;
+    recordAudit(command.operation_id, session.actorId, 'registration_decided', request.id, targetStatus, operation.auditId);
+    saveState();
+    return null;
+  }
+
+  function applyRoleAssignment(command: any, payload: any, session: FixtureSession, operation: FixtureOperation): Response | null {
+    const role = typeof payload.role === 'string' ? payload.role.trim() : '';
+    if (role !== 'user' && role !== 'web-admin') {
+      return authErrorResponse(400, 'invalid_role', 'role is not assignable in this release');
+    }
+    const targetId = command.profile_id;
+    const account = findAccountByActor(targetId);
+    if (!account) return authErrorResponse(404, 'not_found', 'account not found');
+    if (account.status !== 'active') return authErrorResponse(409, 'account_not_active', 'account is not active');
+    if (targetId === session.actorId && role !== account.role) {
+      return authErrorResponse(403, 'self_role_change_forbidden', 'cannot change own role');
+    }
+    const expected = Number(payload.expected_version ?? command.expected_version ?? 0);
+    if (!expected) return authErrorResponse(400, 'invalid_request', 'expected_version required');
+    if (Number(account.version) !== expected) return authErrorResponse(409, 'conflict', 'role version conflict');
+    if (account.role === 'web-admin' && role !== 'web-admin') {
+      const otherAdmins = (accounts() ?? []).filter((item) => item.actor_id !== targetId && item.role === 'web-admin' && item.status === 'active');
+      if (otherAdmins.length === 0) return authErrorResponse(409, 'last_web_admin', 'cannot remove last active web-admin');
+    }
+    if (account.role !== role) {
+      account.role = role;
+      account.version += 1;
+      revokeActorSessions(targetId);
+    }
+    operation.targetId = targetId;
+    operation.result = { ...operation.result, role: account.role, version: account.version };
+    recordAudit(command.operation_id, session.actorId, 'role_assign', targetId, 'Approved', operation.auditId);
+    saveState();
+    return null;
   }
 
   function applyAdminMutation(command: any, payload: any, operation: FixtureOperation): void {
@@ -673,20 +815,6 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       case 'grant:revoke': {
         const grant = state.grants.find((item) => item.grant_id === command.profile_id);
         if (grant) grant.revoked = true;
-        break;
-      }
-      case 'request:decide': {
-        const request = state.requests.find((item) => item.id === command.profile_id);
-        if (request) {
-          request.status = payload.decision === 'approve' ? 'Approved' : 'Rejected';
-          request.decided_at = iso();
-          request.decided_by = 'admin-main';
-          request.reason = payload.reason;
-        }
-        break;
-      }
-      case 'role:assign': {
-        if (Array.isArray(payload.roles)) state.roles = { ...state.roles, roles: payload.roles, stale: false };
         break;
       }
       case 'node:write': {
@@ -822,22 +950,38 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       }, fixturePrivateKey);
       return jsonResponse(envelope);
     }
+    if (method === 'POST' && path === '/api/v1/auth/register') {
+      if (currentScenario === 'registration-rate-limited') {
+        return authErrorResponse(429, 'rate_limited', 'too many registration attempts');
+      }
+      const body = await parseBody(req);
+      const login = String(body.login ?? '').trim();
+      const password = String(body.password ?? '');
+      const name = String(body.name ?? '').trim();
+      if (!/^[A-Za-z0-9][A-Za-z0-9._@-]{2,127}$/.test(login) || password.length > 1024 || name.length > 128 || hasControlChars(name)) {
+        return authErrorResponse(400, 'invalid_request', 'invalid registration request');
+      }
+      if (!passwordPolicyOk(login, password)) {
+        return authErrorResponse(400, 'weak_password', 'password does not meet policy: 12-256 characters, letters and at least one non-letter character');
+      }
+      if (findAccountByLogin(login)) {
+        return jsonResponse({ status: 'Pending' }, 202);
+      }
+      const actorId = randomId('reg');
+      accounts()?.push({ actor_id: actorId, login, name: name || undefined, role: 'user', status: 'pending', version: 1, self_registered: true });
+      state.passwords[actorId] = password;
+      state.requests.unshift({ id: actorId, subject: name || login, username: login, name: name || undefined, kind: 'registration', status: 'New', created_at: iso(), requested_role: 'user' });
+      saveState();
+      return jsonResponse({ status: 'Pending' }, 202);
+    }
     if (method === 'POST' && path === '/api/v1/auth/password/login') {
       const body = await parseBody(req);
-      let actorId = '';
-      let role = '';
-      if (body.login === 'admin@avari' || body.login === 'admin') {
-        if (body.password !== 'admin-pass') return errorResponse(401, 'invalid credentials');
-        actorId = 'admin-main';
-        role = 'web-admin';
-      } else if (body.login === 'user@avari' || body.login === 'alexey') {
-        if (body.password !== 'user-pass') return errorResponse(401, 'invalid credentials');
-        actorId = 'user-alexey';
-        role = 'user';
-      } else {
-        return errorResponse(401, 'invalid credentials');
-      }
-      const issued = issueSession(nodeId, actorId, role);
+      const account = findAccountByLogin(String(body.login ?? '').trim());
+      if (!account) return errorResponse(401, 'invalid credentials');
+      if (account.status === 'pending') return authErrorResponse(403, 'registration_pending', 'account registration is pending approval');
+      if (account.status === 'rejected') return authErrorResponse(403, 'registration_rejected', 'account registration was rejected');
+      if (account.status !== 'active' || body.password !== state.passwords[account.actor_id]) return errorResponse(401, 'invalid credentials');
+      const issued = issueSession(nodeId, account.actor_id, account.role);
       return jsonResponse({ actor_id: issued.actorId, role: issued.role, csrf_token: issued.csrf, node_id: nodeId, cluster: FIXTURE_CLUSTER });
     }
     if (method === 'POST' && path === '/api/v1/auth/tma') {
@@ -1003,13 +1147,14 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     if (method === 'POST' && /^\/api\/v1\/grants\/[^/]+\/revoke$/.test(path)) return handleMutation(req, nodeId, path, 'admin');
     if (method === 'GET' && path === '/api/v1/requests') {
       if (!session) return errorResponse(401, 'reauthentication required');
+      if (!session.grants.some((grant) => grant.action === 'request:read' || grant.action === '*')) return authErrorResponse(403, 'forbidden', 'forbidden');
       return jsonResponse({ requests: state.requests });
     }
-    if (method === 'POST' && /^\/api\/v1\/requests\/[^/]+\/decide$/.test(path)) return handleMutation(req, nodeId, path, 'admin');
     if (method === 'GET' && path === '/api/v1/roles') {
-      return jsonResponse(state.roles);
+      if (!session) return errorResponse(401, 'reauthentication required');
+      if (!session.grants.some((grant) => grant.action === 'user:read' || grant.action === 'role:assign' || grant.action === '*')) return authErrorResponse(403, 'forbidden', 'forbidden');
+      return jsonResponse({ roles: state.roles.roles, servers: state.roles.servers, accounts: accounts(), stale: state.roles.stale ?? false });
     }
-    if (method === 'PUT' && path === '/api/v1/roles/matrix') return handleMutation(req, nodeId, path, 'admin');
     if (method === 'GET' && path === '/api/v1/nodes') {
       const nodes = state.nodes.map((node) => {
         if (node.id === 'node-a') return { ...node, online: !failedNodes.has('node-a'), api_rtt_ms: failedNodes.has('node-a') ? null : 18 };

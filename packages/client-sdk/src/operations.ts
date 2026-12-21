@@ -178,6 +178,8 @@ export class OperationTracker {
         { body: record.request.body },
       );
       const status = mapServerStatus(response?.status);
+      const role = (response as { role?: string } | undefined)?.role;
+      const version = (response as { version?: number } | undefined)?.version;
       const updated: OperationRecord = {
         ...sending,
         status: status ?? 'AcceptedLocally',
@@ -185,6 +187,7 @@ export class OperationTracker {
         updatedAt: new Date(this.now()).toISOString(),
         lastNodeId: this.options.getActiveNodeId() ?? sending.lastNodeId,
         auditId: (response as { audit_id?: string })?.audit_id ?? sending.auditId,
+        result: (role || typeof version === 'number') ? { ...sending.result, role, version } : sending.result,
         error: undefined,
       };
       return this.upsert(updated);

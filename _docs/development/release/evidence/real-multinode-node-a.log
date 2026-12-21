@@ -1,7 +1,7 @@
-2026/12/21 21:40:01 node started HTTPS=127.0.0.1:28643 gRPC=127.0.0.1:28644
-2026/12/21 21:40:01 http: TLS handshake error from 127.0.0.1:62675: remote error: tls: unknown certificate
-2026/12/21 21:40:01 http: TLS handshake error from 127.0.0.1:62679: EOF
-2026/12/21 21:40:02 http: TLS handshake error from 127.0.0.1:62687: remote error: tls: unknown certificate
-2026/12/21 21:40:10 http: TLS handshake error from 127.0.0.1:62716: remote error: tls: unknown certificate
-2026/12/21 21:40:10 http: TLS handshake error from 127.0.0.1:62721: EOF
-2026/12/21 21:40:11 http: TLS handshake error from 127.0.0.1:62729: remote error: tls: unknown certificate
+2026/12/22 01:00:56 node started HTTPS=127.0.0.1:28643 gRPC=127.0.0.1:28644
+2026/12/22 01:00:56 http: TLS handshake error from 127.0.0.1:57695: remote error: tls: unknown certificate
+2026/12/22 01:00:56 http: TLS handshake error from 127.0.0.1:57700: EOF
+2026/12/22 01:00:57 http: TLS handshake error from 127.0.0.1:57712: remote error: tls: unknown certificate
+2026/12/22 01:01:04 http: TLS handshake error from 127.0.0.1:57740: remote error: tls: unknown certificate
+2026/12/22 01:01:04 http: TLS handshake error from 127.0.0.1:57744: EOF
+2026/12/22 01:01:04 http: TLS handshake error from 127.0.0.1:57753: remote error: tls: unknown certificate

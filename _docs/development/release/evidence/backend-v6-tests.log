@@ -1,0 +1,8 @@
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts	0.085s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/transport/httpapi	4.733s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/trust	0.329s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/transport/trustgrpc	0.229s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/storage	(cached)
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/auth/session	0.492s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/ownerresult	(cached)
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/profiles	(cached)

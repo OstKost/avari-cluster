@@ -45,6 +45,25 @@ export при смене API Node. В реальном API Web Admin эти ра
 отключены/помечены `Недоступно` с пояснением, чтобы не показывать заглушки
 (`P10-REAL-09`); в `fixtures`-режиме они остаются только для демонстрации UI.
 
+## Статус после `contracts/e06-v6` (6d1d0f2, merge в B `a465066`)
+
+**Реализовано и подтверждено B в v6:** публичная регистрация Web ЛК
+(`POST /api/v1/auth/register`), запрет входа до одобрения
+(`403 registration_pending`/`registration_rejected` без cookie/grants),
+`GET /api/v1/requests` (`request:read`), approve/reject `request:decide`
+(причина отказа обязательна; approve → роль user + baseline grants),
+`GET /api/v1/roles` с `accounts[]`/`assignable` и `role:assign`
+(`user ↔ web-admin`, optimistic concurrency/expected_version, guards
+self/last-admin/conflict, отзыв сессий, без эскалации, desktop-admin вне
+1-го релиза). Реальный E2E: 1 узел **16/16** (`P10-REAL-12/13`), 2 узла
+**6/6** (`P10-MULTI-REAL-06`). Слои **v7** (Billing/Orca) и **v8** (Admin:
+`membership:write`, `trust:checkpoint`, `grant:issue/revoke`, `node:write`,
+`cascade:write`, `limit:write`) ожидают публикации — не post-RC; до них
+Каскады/Биллинг скрыты, Trust/Nodes read-only. `expires_at`/длительная
+изоляция и POC-006/30-дневные измерения — post-RC; TMA real QA — release-time
+(не RC-блокер); импорт/экспорт Avari Keys отменён. Свидетельства:
+[client-release-evidence.md](client-release-evidence.md).
+
 ## Статус после `contracts/e06-v5` (a2113db, merge в B `6d70f36`)
 
 Поток B перепроверил реальные E2E на `contracts/e06-v5`: одноузловой

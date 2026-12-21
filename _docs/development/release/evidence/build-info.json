@@ -1,10 +1,10 @@
 {
-  "date": "2026-12-21",
+  "date": "2026-12-22",
   "branch": "feat/client-release",
   "contract_branch": "work/platform-release",
-  "contract_tag": "contracts/e06-v5",
-  "contract_sha": "a2113db111e9ad26e4b474305a69b98754a51e8b",
-  "merged_contract_commit": "6d70f36b6ab45244155587b6c46502a91f15fab3",
+  "contract_tag": "contracts/e06-v6",
+  "contract_sha": "6d1d0f218d6fa300d1b1480e669f659d17101ffa",
+  "merged_contract_commit": "a465066ecda97b2a0a810b73ee9781fd183d1203",
   "os": "macOS-27.3-arm64-arm-64bit-Mach-O",
   "node": "v26.8.2",
   "npm": "11.19.1",
@@ -34,7 +34,7 @@
     },
     "unit_sdk": {
       "command": "npm run test:sdk",
-      "result": "pass 24/24",
+      "result": "pass 27/27",
       "log": "evidence/check-test.log"
     },
     "unit_ui": {
@@ -49,12 +49,12 @@
     },
     "e2e_fixtures": {
       "command": "npm run e2e:fixtures",
-      "result": "pass 17/17",
+      "result": "pass 18/18",
       "report": "evidence/fixtures-report.json"
     },
     "e2e_real_api": {
       "command": "npm run e2e:real",
-      "result": "pass 14/14 single-node + 5/5 multi-node against real avari-node (contracts/e06-v5)",
+      "result": "pass 16/16 single-node + 6/6 multi-node against real avari-node (contracts/e06-v6)",
       "reports": [
         "evidence/real-api-report.json",
         "evidence/real-multinode-report.json"
@@ -62,26 +62,26 @@
     },
     "e2e_real_multinode": {
       "command": "npm run e2e:real:multinode",
-      "result": "pass 5/5: two real avari-node origins with Node CORS (no proxy), signed discovery, RTT, automatic Peers create delivery, failover, 401 reauth, OperationID/status/draft, Owner export",
+      "result": "pass 6/6: two real avari-node origins with Node CORS (no proxy), signed discovery, RTT, automatic Peers create delivery, failover, 401 reauth, OperationID/status/draft, Owner export, v6 registration/approval/create/export/role:assign on node-b",
       "report": "evidence/real-multinode-report.json"
     },
     "e2e_real_passkey": {
       "command": "node tests/e2e/run-real.mjs (P10-REAL-08)",
-      "result": "pass: Chromium CDP virtual authenticator WebAuthn register/login/step-up in Web Admin and Web LK; v4/v5 rotate metadata and user self-list/export after rotate",
+      "result": "pass: Chromium CDP virtual authenticator WebAuthn register/login/step-up in Web Admin and Web LK; v4/v5/v6 rotate metadata and user self-list/export after rotate",
       "report": "evidence/real-api-report.json"
     },
     "tma_real_telegram": {
-      "status": "blocked (external QA)",
+      "status": "release-time QA (not RC blocker; not pass until manual run)",
       "checklist": "_docs/development/release/tma-real-telegram-qa.md",
       "fixtures": [
         "_docs/development/poc-010/fixtures/tma-real-qa-matrix.json",
         "_docs/development/poc-010/fixtures/tma-real-qa-evidence.template.json"
       ],
-      "note": "Real Telegram clients/test bot unavailable; not claimed as pass."
+      "note": "Real Telegram clients/test bot unavailable; scheduled for release/hotfixes stage; not an RC blocker and not claimed as pass."
     },
     "ui_backend_limits": {
       "command": "node tests/e2e/run-real.mjs (P10-REAL-09)",
-      "result": "pass: v5 read-only Trust/Roles/Nodes with disabled admin mutations, hidden Cascades/Requests/Billing out-of-release, Monitoring Collector proxy UI, settings limitations panel; block/unblock enabled and verified",
+      "result": "pass: v6 Requests (approve/reject with mandatory reason) and Roles (accounts + role:assign user ↔ web-admin) enabled; Trust/Nodes read-only until v8; Cascades/Billing hidden until v8/v7; Monitoring Collector proxy; settings limitations panel describes v6/v7/v8 layers",
       "report": "evidence/real-api-report.json"
     },
     "go_v4_focused": {
@@ -103,6 +103,21 @@
       "command": "go test ./internal/node/storage ./internal/node/transport/httpapi ./internal/node/transport/trustgrpc ./internal/node/trust ./internal/node/auth/session ./internal/node/ownerresult ./internal/node/profiles",
       "result": "pass (7 packages)",
       "log": "evidence/backend-v5-tests.log"
+    },
+    "v6_registration_approval": {
+      "command": "node tests/e2e/run-real.mjs (P10-REAL-12) + run-real-multinode.mjs (P10-MULTI-REAL-06)",
+      "result": "pass: public register (weak 400, duplicate 202 generic, rate_limit 429), pending login denied 403 without cookie, admin approve (role user + baseline grants) -> login -> self profile create Applied -> Owner export; reject with mandatory reason -> 403 registration_rejected; password not in browser storage",
+      "report": "evidence/real-api-report.json"
+    },
+    "v6_roles": {
+      "command": "node tests/e2e/run-real.mjs (P10-REAL-13)",
+      "result": "pass: role:assign promote user->web-admin / demote web-admin->user with expected_version; stale version 409 conflict; self-change 403 self_role_change_forbidden; target session revoked; promoted login receives no automatic admin grants and old user-role grants filtered; desktop-admin not assignable",
+      "report": "evidence/real-api-report.json"
+    },
+    "go_v6_focused": {
+      "command": "go test ./internal/node/auth/accounts ./internal/node/transport/httpapi ./internal/node/trust ./internal/node/transport/trustgrpc ./internal/node/storage ./internal/node/auth/session ./internal/node/ownerresult ./internal/node/profiles",
+      "result": "pass (8 packages)",
+      "log": "evidence/backend-v6-tests.log"
     }
   },
   "builds": {
@@ -114,27 +129,41 @@
   },
   "secrets": "Synthetic fixtures/PKI/accounts only. No real profiles, credentials, Bot Token, initData or infrastructure data.",
   "base_merge_commit": "6d70f36b6ab45244155587b6c46502a91f15fab3",
-  "tested_working_tree": "feat/client-release after merge contracts/e06-v5 (v5 E2E block/read/Collector, UI admin-mutation scope fixes)",
-  "retained_contract_gaps": "Owner decision 21.12.2026: admin session mutations (membership:write, trust:checkpoint, grant:issue/revoke, role:assign, node:write, cascade:write, request:decide, billing:adjust, limit:write) and expires_at/durable isolation are post-RC, not in first release. Backend returns 400 unsupported_action; UI hides/marks them. Read cascades/requests/billing are empty forms (sections hidden). SLO 99.5% / 30 days approved for reference. Real Telegram QA remains external blocker.",
+  "tested_working_tree": "feat/client-release after merging contracts/e06-v6 and implementing v6 client registration/approval/roles and v6 E2E/evidence",
+  "retained_contract_gaps": "Layered first release: v6 implemented (registration/approval/request:decide/role:assign). Awaiting v7 Billing (Orca) and v8 Admin mutations (membership:write, trust:checkpoint, grant:issue/revoke, node:write, cascade:write, limit:write). expires_at/durable isolation and POC-006/30-day measurements are post-RC. Real Telegram QA is release-time (not RC blocker, not pass). Import/export Avari Keys cancelled; users register anew.",
   "client_adaptations_v4": "browser talks directly to real node origins via Node credentialed CORS (frontend static origin only); HttpTransport no longer sends request Cache-Control header; fixturegen uses RSA node TLS leaves for Chrome with Ed25519 CA/root/signing keys; Web Admin disables/marks unfinished backend sections instead of showing stubs",
   "client_adaptations_v5": "Web Admin enables Monitoring via Node Collector proxy, block/unblock profile, and read-only Trust/Roles/Nodes with disabled mutation controls; hides Cascades/Requests/Billing nav with \"Вне релиза\" badge and explanation; hides OperationCard audit button without audit:read; E2E fixture starts fake Collector (token internal), adds read/mutation grants, verifies refresh/403/block/unblock/collector down",
+  "client_adaptations_v6": "Web LK public registration form + pending/rejected/weak/rate-limit handling; Web Admin Requests enable approve/reject with fixed user role and mandatory reject reason; Roles enable accounts list + role:assign user<->web-admin with expected_version, self/last-admin guards, audit display; backend-limits hides only Cascades/Billing (waiting v7/v8) and keeps Trust/Nodes read-only (waiting v8); e2e real seeds Auth.Registration with root authority key and syncs baseline grant events into offline issuer DB before refreshing trust checkpoint",
   "owner_scope_decision": {
     "date": "2026-12-21",
+    "updated": "2026-12-22",
+    "layered_first_release": {
+      "v6": [
+        "registration",
+        "request:read",
+        "request:decide",
+        "role:assign (user <-> web-admin; desktop-admin out of first release)"
+      ],
+      "v7": [
+        "Billing/Orca billing UI + minimal admin review if in contract"
+      ],
+      "v8": [
+        "membership:write",
+        "trust:checkpoint",
+        "grant:issue",
+        "grant:revoke",
+        "node:write",
+        "cascade:write",
+        "limit:write"
+      ]
+    },
     "post_rc": [
-      "membership:write",
-      "trust:checkpoint",
-      "grant:issue",
-      "grant:revoke",
-      "role:assign",
-      "node:write",
-      "cascade:write",
-      "request:decide",
-      "billing:adjust",
-      "limit:write",
       "expires_at",
-      "durable isolation limit"
+      "durable isolation limit",
+      "POC-006 / 30-day external measurements"
     ],
     "first_release_slo": "99.5% / 30 days approved (for reference)",
-    "telegram_qa": "blocked (external QA)"
+    "telegram_qa": "release-time QA (not RC blocker; not pass until manual run)",
+    "import_export": "cancelled; users register anew"
   }
 }

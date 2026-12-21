@@ -137,7 +137,7 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
     return (
       <>
         {authError ? <div className="login-shell"><Notice variant="danger" role="alert" title="Доступ ограничен">{authError}</Notice></div> : null}
-        <LoginScreen client={client} audience="web-lk" fixtureMode={fixtureMode} notice={notice} onSuccess={() => { void handleLoginSuccess(); }} />
+        <LoginScreen client={client} audience="web-lk" fixtureMode={fixtureMode} notice={notice} allowRegistration onSuccess={() => { void handleLoginSuccess(); }} />
       </>
     );
   }

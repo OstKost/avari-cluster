@@ -237,3 +237,133 @@ describe('encoding helper', () => {
     expect(new TextDecoder().decode(new Uint8Array(Array.from(atob(toBase64(utf8(text))), (c) => c.charCodeAt(0))))).toBe(text);
   });
 });
+
+describe('v6 self-registration, approval and role assignment', () => {
+  it('registers public user, blocks pending login, allows admin approval and then self profile flow', async () => {
+    const { client: userClient, fixture } = makeClient();
+    await userClient.connect();
+    const accepted = await userClient.register('new.user@lab.invalid', 'synthetic strong pass 2026', 'New User');
+    expect(accepted.status).toBe('Pending');
+    expect(userClient.isSessionAccepted()).toBe(false);
+
+    await expect(userClient.loginPassword('new.user@lab.invalid', 'synthetic strong pass 2026')).rejects.toMatchObject({
+      kind: 'registration-pending',
+      code: 'registration_pending',
+      status: 403,
+    });
+    expect(userClient.auth.session).toBeNull();
+
+    // Duplicate valid registration returns the same generic Pending and does not create a second account.
+    const duplicate = await userClient.register('new.user@lab.invalid', 'another strong pass 2026');
+    expect(duplicate.status).toBe('Pending');
+    const accountsBefore = fixture.controller.state().roles.accounts ?? [];
+    expect(accountsBefore.filter((account) => account.login === 'new.user@lab.invalid')).toHaveLength(1);
+    const requestsBefore = fixture.controller.state().requests.filter((request) => request.username === 'new.user@lab.invalid');
+    expect(requestsBefore).toHaveLength(1);
+
+    const adminClient = new AvariClient({
+      cluster: FIXTURE_CONFIG.cluster,
+      pinnedRegistryKeyHex: FIXTURE_CONFIG.pinnedRegistryKeyHex,
+      seedUrls: FIXTURE_CONFIG.seedUrls,
+      fetch: fixture.fetch,
+      storage: new MemoryStorage(),
+      sessionStorage: new MemoryStorage(),
+    });
+    await adminClient.connect();
+    await adminClient.loginPassword('admin@avari', 'admin-pass');
+    const requests = await adminClient.api.listRequests();
+    const pending = requests.find((request) => request.username === 'new.user@lab.invalid');
+    expect(pending?.kind).toBe('registration');
+    expect(pending?.status).toBe('New');
+    const operation = await adminClient.api.decideRequest(pending!, 'approve');
+    expect(operation.status).toBe('Applied');
+    expect(operation.result?.role).toBeUndefined();
+
+    // User can log in after approval and create/export own profile.
+    const userClient2 = new AvariClient({
+      cluster: FIXTURE_CONFIG.cluster,
+      pinnedRegistryKeyHex: FIXTURE_CONFIG.pinnedRegistryKeyHex,
+      seedUrls: FIXTURE_CONFIG.seedUrls,
+      fetch: fixture.fetch,
+      storage: new MemoryStorage(),
+      sessionStorage: new MemoryStorage(),
+    });
+    await userClient2.connect();
+    await userClient2.loginPassword('new.user@lab.invalid', 'synthetic strong pass 2026');
+    expect(userClient2.auth.session?.role).toBe('user');
+    const created = await userClient2.api.createOwnProfile({
+      name: 'v6 key', protocol: 'AmneziaWG', route: 'Direct', ownerId: 'node-a', serverId: 'node-a',
+    });
+    expect(created.operationId).toBeTruthy();
+    const own = await userClient2.api.listOwnProfiles();
+    expect(own.profiles.some((profile) => profile.name === 'v6 key')).toBe(true);
+  });
+
+  it('rejects with mandatory reason and reports weak password, rate limit and rejected login', async () => {
+    const { client, fixture } = makeClient();
+    await client.connect();
+    await expect(client.register('weak.user@lab.invalid', 'short')).rejects.toMatchObject({ code: 'weak_password', kind: 'invalid' });
+
+    fixture.controller.setScenario('registration-rate-limited');
+    await expect(client.register('limited.user@lab.invalid', 'synthetic strong pass 2026')).rejects.toMatchObject({ kind: 'rate-limited' });
+    fixture.controller.setScenario('normal');
+
+    const admin = new AvariClient({
+      cluster: FIXTURE_CONFIG.cluster, pinnedRegistryKeyHex: FIXTURE_CONFIG.pinnedRegistryKeyHex, seedUrls: FIXTURE_CONFIG.seedUrls,
+      fetch: fixture.fetch, storage: new MemoryStorage(), sessionStorage: new MemoryStorage(),
+    });
+    await admin.connect();
+    await admin.loginPassword('admin@avari', 'admin-pass');
+    const requests = await admin.api.listRequests();
+    const target = requests.find((request) => request.status === 'New')!;
+    await expect(admin.api.decideRequest(target, 'reject')).rejects.toMatchObject({ kind: 'invalid' });
+    const rejected = await admin.api.decideRequest(target, 'reject', { reason: 'synthetic reject reason' });
+    expect(rejected.status).toBe('Applied');
+
+    const user = new AvariClient({
+      cluster: FIXTURE_CONFIG.cluster, pinnedRegistryKeyHex: FIXTURE_CONFIG.pinnedRegistryKeyHex, seedUrls: FIXTURE_CONFIG.seedUrls,
+      fetch: fixture.fetch, storage: new MemoryStorage(), sessionStorage: new MemoryStorage(),
+    });
+    await user.connect();
+    await expect(user.loginPassword('rejected@avari', 'synthetic-rejected-pass')).rejects.toMatchObject({
+      kind: 'registration-rejected', code: 'registration_rejected', status: 403,
+    });
+  });
+
+  it('assigns user ↔ web-admin roles with optimistic concurrency and self-change guard', async () => {
+    const { client, fixture } = makeClient();
+    await client.connect();
+    await client.loginPassword('admin@avari', 'admin-pass');
+    const matrix = await client.api.getRoleMatrix();
+    expect(matrix.roles.find((role) => role.id === 'desktop-admin')?.assignable).toBe(false);
+    const target = matrix.accounts!.find((account) => account.actor_id === 'user-alexey')!;
+    expect(target.role).toBe('user');
+
+    const promoted = await client.api.assignRole(target, 'web-admin');
+    expect(promoted.status).toBe('Applied');
+    expect(promoted.result).toMatchObject({ role: 'web-admin', version: target.version + 1 });
+
+    const updated = (await client.api.getRoleMatrix()).accounts!.find((account) => account.actor_id === 'user-alexey')!;
+    expect(updated.role).toBe('web-admin');
+    expect(updated.version).toBe(target.version + 1);
+
+    // Stale version is a 409 conflict operation, not an automatic retry.
+    const stale = await client.api.assignRole(target, 'user');
+    expect(stale.status).toBe('Conflict');
+    expect(stale.httpStatus).toBe(409);
+
+    // Demote with current version; then self-change guard returns 403 Forbidden.
+    const demoted = await client.api.assignRole(updated, 'user');
+    expect(demoted.status).toBe('Applied');
+    expect(demoted.result).toMatchObject({ role: 'user', version: target.version + 2 });
+
+    const selfAccount = (await client.api.getRoleMatrix()).accounts!.find((account) => account.actor_id === 'admin-main')!;
+    const selfChange = await client.api.assignRole(selfAccount, 'user');
+    expect(selfChange.status).toBe('Forbidden');
+    expect(selfChange.httpStatus).toBe(403);
+    expect(selfChange.error).toContain('собственную роль');
+
+    await expect(client.api.assignRole(selfAccount, 'desktop-admin' as never)).rejects.toMatchObject({ code: 'invalid_role' });
+    expect(fixture.controller.state().roles.accounts?.find((account) => account.actor_id === 'user-alexey')?.role).toBe('user');
+  });
+});

@@ -10,6 +10,6 @@
 > @avari/web-admin@0.1.0 preview
 > vite preview --host 127.0.0.1
 
-[lk]   ➜  Local:   http://127.0.0.1:4174/
 [admin]   ➜  Local:   http://127.0.0.1:4173/
+[lk]   ➜  Local:   http://127.0.0.1:4174/
 [tma]   ➜  Local:   http://127.0.0.1:4175/

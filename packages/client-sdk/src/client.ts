@@ -114,6 +114,12 @@ export class AvariClient {
     return !!session?.authenticated && !!selected && session.nodeId === selected.id;
   }
 
+  async register(login: string, password: string, name?: string) {
+    const selected = this.selector.getSelected();
+    if (!selected) throw new AvariError('no-trusted-nodes', 'Нет активного API Node');
+    return this.auth.registerPassword(login, password, name);
+  }
+
   async loginPassword(login: string, password: string) {
     const selected = this.selector.getSelected();
     if (!selected) throw new AvariError('no-trusted-nodes', 'Нет активного API Node');

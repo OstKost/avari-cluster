@@ -1,2 +1,2 @@
 node tests/e2e/run-fixtures.mjs
-summary: {"pass":17,"fail":0,"blocked":0}
+summary: {"pass":18,"fail":0,"blocked":0}

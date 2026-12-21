@@ -56,6 +56,22 @@ export interface SessionGrant {
 
 export type SessionRole = 'web-admin' | 'desktop-admin' | 'user' | string;
 
+export interface RegistrationRequest {
+  login: string;
+  password: string;
+  name?: string;
+}
+
+export interface RegistrationAccepted {
+  status: 'Pending';
+}
+
+export interface RegistrationDecision {
+  decision: 'approve' | 'reject';
+  reason?: string;
+  role?: 'user';
+}
+
 export interface SessionIssued {
   actor_id: string;
   role: SessionRole;
@@ -106,6 +122,8 @@ export interface OperationResponse {
   operation_id: string;
   status: 'AcceptedLocally' | 'Applying' | 'Applied' | 'Failed' | 'Conflict' | 'Rejected';
   user_result?: { user_id: string; version: number };
+  role?: string;
+  version?: number;
   audit_id?: string;
   error?: string;
 }
@@ -131,7 +149,7 @@ export interface OperationRecord {
   lastNodeId?: string;
   httpStatus?: number;
   auditId?: string;
-  result?: { profileId?: string; version?: number; userId?: string };
+  result?: { profileId?: string; version?: number; userId?: string; role?: string };
   error?: string;
   request?: StoredRequest;
 }
@@ -228,6 +246,7 @@ export interface AccessRequest {
   id: string;
   subject: string;
   username?: string;
+  name?: string;
   kind: string;
   status: 'New' | 'Approved' | 'Rejected';
   created_at: string;
@@ -243,11 +262,27 @@ export interface RoleDefinition {
   description?: string;
   servers: string[];
   limits?: Record<string, number | string | boolean>;
+  assignable?: boolean;
+}
+
+export interface RoleAccount {
+  actor_id: string;
+  login: string;
+  name?: string;
+  role: SessionRole;
+  status: string;
+  version: number;
+  self_registered: boolean;
+}
+
+export interface RoleAssignmentRequest {
+  role: 'user' | 'web-admin';
 }
 
 export interface RoleMatrix {
   roles: RoleDefinition[];
   servers: { id: string; name: string; exclusive?: boolean; free?: boolean }[];
+  accounts?: RoleAccount[];
   stale?: boolean;
 }
 

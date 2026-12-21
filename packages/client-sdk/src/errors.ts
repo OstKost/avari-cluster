@@ -9,6 +9,8 @@ export type ApiErrorKind =
   | 'invalid'
   | 'rejected'
   | 'rate-limited'
+  | 'registration-pending'
+  | 'registration-rejected'
   | 'network'
   | 'no-trusted-nodes'
   | 'identity-mismatch'
@@ -94,6 +96,16 @@ export function classifyHttpError(status: number, body: unknown, context: { path
     typeof (body as Record<string, { code?: string }>).error === 'object'
       ? (body as { error: { code?: string } }).error.code
       : undefined;
+  if (status === 400) {
+    if (code === 'weak_password') {
+      return new AvariError('invalid', 'Пароль должен быть 12–256 символов, содержать буквы и хотя бы один не-буквенный символ и отличаться от логина', {
+        status, code, retryable: false, retryWithSameOperation: false,
+      });
+    }
+    if (code === 'invalid_role') {
+      return new AvariError('invalid', 'Роль недоступна в первом релизе', { status, code, retryable: false, retryWithSameOperation: false });
+    }
+  }
   if (status === 401) {
     return new AvariError('unauthorized', 'Требуется вход или сессия недействительна', {
       status,
@@ -103,8 +115,21 @@ export function classifyHttpError(status: number, body: unknown, context: { path
     });
   }
   if (status === 403) {
-    if (text.includes('trust') || text.includes('fresh') || code === 'stale_trust' || code === 'fresh_trust_required') {
-      return new AvariError('stale-trust', 'Требуется актуальное доверие', {
+    if (code === 'registration_pending') {
+      return new AvariError('registration-pending', 'Регистрация ожидает одобрения администратора. Вход станет доступен после подтверждения заявки', {
+        status, code, retryable: false, retryWithSameOperation: false,
+      });
+    }
+    if (code === 'registration_rejected') {
+      return new AvariError('registration-rejected', 'Регистрация отклонена администратором. Вход недоступен; уточните причину у администратора', {
+        status, code, retryable: false, retryWithSameOperation: false,
+      });
+    }
+    if (code === 'self_role_change_forbidden') {
+      return new AvariError('forbidden', 'Нельзя изменить собственную роль', { status, code, retryable: false, retryWithSameOperation: false });
+    }
+    if (code === 'stale_trust' || text.includes('trust') || text.includes('fresh') || code === 'fresh_trust_required') {
+      return new AvariError('stale-trust', 'Требуется свежий trust checkpoint (свежее доверие)', {
         status,
         code: code ?? 'stale_trust',
         retryable: false,
@@ -119,6 +144,15 @@ export function classifyHttpError(status: number, body: unknown, context: { path
     });
   }
   if (status === 409) {
+    if (code === 'last_web_admin') {
+      return new AvariError('conflict', 'Нельзя снять роль web-admin у последнего активного администратора', { status, code, retryable: false, retryWithSameOperation: false });
+    }
+    if (code === 'account_not_active') {
+      return new AvariError('conflict', 'Аккаунт не активен; смена роли недоступна', { status, code, retryable: false, retryWithSameOperation: false });
+    }
+    if (code === 'conflict') {
+      return new AvariError('conflict', 'Конфликт: данные уже изменились или решение уже принято. Обновите данные и повторите', { status, code, retryable: false, retryWithSameOperation: false });
+    }
     return new AvariError('conflict', 'Конфликт версии или идентификатора операции', {
       status,
       code: code ?? 'conflict',
@@ -149,6 +183,11 @@ export function classifyHttpError(status: number, body: unknown, context: { path
     });
   }
   if (status === 503) {
+    if (code === 'registration_unavailable') {
+      return new AvariError('unavailable', 'Выдача стартовых прав регистрации недоступна: на узле не настроен registration issuer', {
+        status, code, retryable: true,
+      });
+    }
     if (text.includes('owner') || context.path?.includes('/config') || code === 'owner_unavailable') {
       return new AvariError('owner-unavailable', 'Узел-владелец временно недоступен', {
         status,

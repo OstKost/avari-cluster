@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Icon, type IconName } from './icons';
+import { isAvariError } from '@avari/client-sdk';
 import type {
   AuditEntry,
   AvariClient,
@@ -765,23 +766,60 @@ export function ConfigExportSheet({
   );
 }
 
+type RegistrationMode = 'login' | 'register' | 'pending';
+
+function hasControlChars(value: string): boolean {
+  for (const char of value) {
+    const code = char.charCodeAt(0);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function validateRegistration(login: string, password: string, name: string): string | null {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._@-]{2,127}$/.test(login)) {
+    return 'Логин: 3–128 символов, латинские буквы/цифры и символы . _ @ -';
+  }
+  if (name.length > 128 || hasControlChars(name)) {
+    return 'Имя должно быть не длиннее 128 символов и без управляющих символов';
+  }
+  if (password.length < 12 || password.length > 256) {
+    return 'Пароль должен быть 12–256 символов';
+  }
+  if (!/\p{L}/u.test(password) || !/[^\p{L}]/u.test(password)) {
+    return 'Пароль должен содержать буквы и хотя бы один не-буквенный символ';
+  }
+  if (password === login) {
+    return 'Пароль не должен совпадать с логином';
+  }
+  return null;
+}
+
 export function LoginScreen({
   client,
   audience,
   fixtureMode,
   notice,
   onSuccess,
+  allowRegistration = false,
 }: {
   client: AvariClient;
   audience: 'web-admin' | 'web-lk';
   fixtureMode: boolean;
   notice?: string | null;
   onSuccess: () => void;
+  allowRegistration?: boolean;
 }) {
+  const [mode, setMode] = useState<RegistrationMode>('login');
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
+  const [regLogin, setRegLogin] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regName, setRegName] = useState('');
+  const [pendingLogin, setPendingLogin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<string | null>(null);
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
   const snapshot = client.snapshot;
   const passkeyAvailable = client.auth.isPasskeySupported();
@@ -790,11 +828,40 @@ export function LoginScreen({
     event.preventDefault();
     setBusy(true);
     setError(null);
+    setErrorKind(null);
     try {
       await client.loginPassword(login, password);
       onSuccess();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Не удалось войти');
+      setErrorKind(isAvariError(cause) ? cause.kind : null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitRegistration = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    setErrorKind(null);
+    const trimmedLogin = regLogin.trim();
+    const trimmedName = regName.trim();
+    const validation = validateRegistration(trimmedLogin, regPassword, trimmedName);
+    if (validation) {
+      setError(validation);
+      setErrorKind('invalid');
+      return;
+    }
+    setBusy(true);
+    try {
+      await client.register(trimmedLogin, regPassword, trimmedName || undefined);
+      setPendingLogin(trimmedLogin);
+      setLogin(trimmedLogin);
+      setRegPassword('');
+      setMode('pending');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Не удалось отправить заявку');
+      setErrorKind(isAvariError(cause) ? cause.kind : null);
     } finally {
       setBusy(false);
     }
@@ -817,67 +884,168 @@ export function LoginScreen({
     <main className="login-shell" data-testid="login-screen">
       <div className="av-card av-card--glass login-card">
         <Brand caption={audience === 'web-admin' ? 'v2.0 · Админка' : 'v2.0 · Личный кабинет'} />
-        <div>
-          <p className="av-eyebrow">{audience === 'web-admin' ? 'Административный контур' : 'Пользовательский кабинет'}</p>
-          <h1>{audience === 'web-admin' ? 'Вход в Web Admin' : 'Вход в личный кабинет'}</h1>
-          <p className="av-secondary">Логин и пароль. Passkey — дополнительный способ входа после настройки.</p>
-        </div>
-        {fixtureMode ? (
-          <Notice variant="warning" title="Режим fixtures — не свидетельство готовности">
-            Данные синтетические. Для приёмки используйте реальный API Node. Демо-доступ: {audience === 'web-admin' ? 'admin@avari / admin-pass' : 'user@avari / user-pass'}.
-          </Notice>
-        ) : null}
-        {notice ? <Notice variant="warning" role="status" title="Контекст сохранён">{notice}</Notice> : null}
-        <div className="av-row av-between login-status">
-          <span className="av-secondary av-small">API Node: <strong>{snapshot.selected?.id ?? 'не выбран'}</strong></span>
-          <StatusBadge status={snapshot.state === 'connected' ? 'Active' : snapshot.state === 'offline' ? 'Unavailable' : 'Pending'} label={snapshot.state === 'connected' ? 'На связи' : snapshot.state === 'offline' ? 'Нет связи' : 'Проверка'} />
-        </div>
-        {snapshot.state === 'offline' ? (
-          <Notice variant="danger" role="alert" title="Нет доступного доверенного API Node" actions={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => client.connect().catch(() => undefined)}>Повторить проверку</button>}>
-            Проверьте сеть или выберите другой известный адрес из доверенного registry.
-          </Notice>
-        ) : null}
-        <form className="av-stack" onSubmit={submit} noValidate>
-          <div className="av-field">
-            <label htmlFor="login-name">Логин</label>
-            <input
-              id="login-name"
-              className="av-input"
-              name="login"
-              autoComplete="username"
-              value={login}
-              onChange={(event) => setLogin(event.target.value)}
-              aria-invalid={error ? 'true' : undefined}
-              required
-            />
-          </div>
-          <div className="av-field">
-            <label htmlFor="login-password">Пароль</label>
-            <input
-              id="login-password"
-              className="av-input"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              aria-invalid={error ? 'true' : undefined}
-              required
-            />
-          </div>
-          {error ? <Notice variant="danger" role="alert" title="Вход не выполнен">{error}</Notice> : null}
-          <button type="submit" className="av-btn av-btn--primary" disabled={busy} data-testid="login-submit">
-            {busy ? 'Проверяем…' : 'Войти'}
-          </button>
-        </form>
-        <div className="av-stack av-stack--sm">
-          <button type="button" className="av-btn av-btn--secondary" onClick={passkey} disabled={busy || !passkeyAvailable || fixtureMode} data-testid="passkey-login">
-            Войти с passkey
-          </button>
-          {!passkeyAvailable ? <p className="av-note">Passkey не поддерживается этим браузером.</p> : null}
-          {fixtureMode ? <p className="av-note">Passkey недоступен в режиме fixtures: серверный контракт passkey подключается потоком A.</p> : null}
-          {passkeyError ? <Notice variant="warning" role="status" title="Passkey недоступен">{passkeyError}</Notice> : null}
-        </div>
+        {mode === 'pending' ? (
+          <>
+            <div>
+              <p className="av-eyebrow">Пользовательский кабинет</p>
+              <h1>Заявка на регистрацию</h1>
+              <p className="av-secondary">Самостоятельная регистрация требует одобрения администратора.</p>
+            </div>
+            <Notice variant="success" role="status" title="Ожидает одобрения" testId="registration-pending">
+              Заявка для логина <strong>{pendingLogin}</strong> отправлена. Вход станет доступен после одобрения администратором; до этого попытки входа будут отклоняться.
+            </Notice>
+            <button type="button" className="av-btn av-btn--primary" onClick={() => { setMode('login'); setError(null); setErrorKind(null); }} data-testid="pending-back">
+              Вернуться ко входу
+            </button>
+          </>
+        ) : mode === 'register' ? (
+          <>
+            <div>
+              <p className="av-eyebrow">Пользовательский кабинет</p>
+              <h1>Регистрация</h1>
+              <p className="av-secondary">Логин, пароль и имя. После отправки заявка ожидает одобрения администратора.</p>
+            </div>
+            {fixtureMode ? (
+              <Notice variant="warning" title="Режим fixtures — не свидетельство готовности">
+                Данные синтетические. Регистрация создаёт синтетическую Pending-заявку в fixtures.
+              </Notice>
+            ) : null}
+            {snapshot.state === 'offline' ? (
+              <Notice variant="danger" role="alert" title="Нет доступного доверенного API Node" actions={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => client.connect().catch(() => undefined)}>Повторить проверку</button>}>
+                Проверьте сеть или выберите другой известный адрес из доверенного registry.
+              </Notice>
+            ) : null}
+            <form className="av-stack" onSubmit={submitRegistration} noValidate>
+              <div className="av-field">
+                <label htmlFor="register-login">Логин</label>
+                <input
+                  id="register-login"
+                  className="av-input"
+                  name="login"
+                  autoComplete="username"
+                  value={regLogin}
+                  onChange={(event) => setRegLogin(event.target.value)}
+                  aria-invalid={error ? 'true' : undefined}
+                  required
+                  data-testid="register-login"
+                />
+              </div>
+              <div className="av-field">
+                <label htmlFor="register-password">Пароль</label>
+                <input
+                  id="register-password"
+                  className="av-input"
+                  name="password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={regPassword}
+                  onChange={(event) => setRegPassword(event.target.value)}
+                  aria-invalid={error ? 'true' : undefined}
+                  required
+                  data-testid="register-password"
+                />
+                <p className="av-note">12–256 символов, буквы и хотя бы один не-буквенный символ; пароль не равен логину.</p>
+              </div>
+              <div className="av-field">
+                <label htmlFor="register-name">Имя (необязательно)</label>
+                <input
+                  id="register-name"
+                  className="av-input"
+                  name="name"
+                  autoComplete="name"
+                  value={regName}
+                  onChange={(event) => setRegName(event.target.value)}
+                  data-testid="register-name"
+                />
+              </div>
+              {error ? <Notice variant="danger" role="alert" title="Регистрация не выполнена" testId="register-error">{error}</Notice> : null}
+              <button type="submit" className="av-btn av-btn--primary" disabled={busy} data-testid="register-submit">
+                {busy ? 'Отправляем…' : 'Отправить заявку'}
+              </button>
+              <button type="button" className="av-btn av-btn--ghost" onClick={() => { setMode('login'); setError(null); setErrorKind(null); }} data-testid="register-back">
+                Уже есть аккаунт? Войти
+              </button>
+            </form>
+          </>
+        ) : (
+          <>
+            <div>
+              <p className="av-eyebrow">{audience === 'web-admin' ? 'Административный контур' : 'Пользовательский кабинет'}</p>
+              <h1>{audience === 'web-admin' ? 'Вход в Web Admin' : 'Вход в личный кабинет'}</h1>
+              <p className="av-secondary">Логин и пароль. Passkey — дополнительный способ входа после настройки.</p>
+            </div>
+            {fixtureMode ? (
+              <Notice variant="warning" title="Режим fixtures — не свидетельство готовности">
+                Данные синтетические. Для приёмки используйте реальный API Node. Демо-доступ: {audience === 'web-admin' ? 'admin@avari / admin-pass' : 'user@avari / user-pass'}.
+              </Notice>
+            ) : null}
+            {notice ? <Notice variant="warning" role="status" title="Контекст сохранён">{notice}</Notice> : null}
+            <div className="av-row av-between login-status">
+              <span className="av-secondary av-small">API Node: <strong>{snapshot.selected?.id ?? 'не выбран'}</strong></span>
+              <StatusBadge status={snapshot.state === 'connected' ? 'Active' : snapshot.state === 'offline' ? 'Unavailable' : 'Pending'} label={snapshot.state === 'connected' ? 'На связи' : snapshot.state === 'offline' ? 'Нет связи' : 'Проверка'} />
+            </div>
+            {snapshot.state === 'offline' ? (
+              <Notice variant="danger" role="alert" title="Нет доступного доверенного API Node" actions={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => client.connect().catch(() => undefined)}>Повторить проверку</button>}>
+                Проверьте сеть или выберите другой известный адрес из доверенного registry.
+              </Notice>
+            ) : null}
+            <form className="av-stack" onSubmit={submit} noValidate>
+              <div className="av-field">
+                <label htmlFor="login-name">Логин</label>
+                <input
+                  id="login-name"
+                  className="av-input"
+                  name="login"
+                  autoComplete="username"
+                  value={login}
+                  onChange={(event) => setLogin(event.target.value)}
+                  aria-invalid={error ? 'true' : undefined}
+                  required
+                />
+              </div>
+              <div className="av-field">
+                <label htmlFor="login-password">Пароль</label>
+                <input
+                  id="login-password"
+                  className="av-input"
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  aria-invalid={error ? 'true' : undefined}
+                  required
+                />
+              </div>
+              {error ? (
+                <Notice
+                  variant={errorKind === 'registration-pending' || errorKind === 'registration-rejected' ? 'warning' : 'danger'}
+                  role="alert"
+                  title={errorKind === 'registration-pending' ? 'Ожидает одобрения' : errorKind === 'registration-rejected' ? 'Регистрация отклонена' : 'Вход не выполнен'}
+                  testId="login-error"
+                >
+                  {error}
+                </Notice>
+              ) : null}
+              <button type="submit" className="av-btn av-btn--primary" disabled={busy} data-testid="login-submit">
+                {busy ? 'Проверяем…' : 'Войти'}
+              </button>
+            </form>
+            {allowRegistration ? (
+              <button type="button" className="av-btn av-btn--secondary" onClick={() => { setMode('register'); setError(null); setErrorKind(null); }} data-testid="show-register">
+                Зарегистрироваться
+              </button>
+            ) : null}
+            <div className="av-stack av-stack--sm">
+              <button type="button" className="av-btn av-btn--secondary" onClick={passkey} disabled={busy || !passkeyAvailable || fixtureMode} data-testid="passkey-login">
+                Войти с passkey
+              </button>
+              {!passkeyAvailable ? <p className="av-note">Passkey не поддерживается этим браузером.</p> : null}
+              {fixtureMode ? <p className="av-note">Passkey недоступен в режиме fixtures: серверный контракт passkey подключается потоком A.</p> : null}
+              {passkeyError ? <Notice variant="warning" role="status" title="Passkey недоступен">{passkeyError}</Notice> : null}
+            </div>
+          </>
+        )}
       </div>
     </main>
   );

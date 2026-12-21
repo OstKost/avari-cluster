@@ -250,12 +250,12 @@ function AdminWorkspace({
       if (operation) {
         setRecentOperationId(operation.operationId);
         const summary: Record<string, { variant: 'success' | 'warning' | 'danger' | 'info'; title: string; text: string }> = {
-          Applied: { variant: 'success', title: 'Операция применена', text: `OperationID ${operation.operationId}. Audit ID: ${operation.auditId ?? '—'}.` },
+          Applied: { variant: 'success', title: 'Операция применена', text: `OperationID ${operation.operationId}. Audit ID: ${operation.auditId ?? '—'}.${operation.result?.role ? ` Роль: ${operation.result.role}, версия: ${operation.result.version ?? '—'}.` : ''}` },
           AcceptedLocally: { variant: 'warning', title: 'Команда принята локально', text: `Ожидает узел-владелец. OperationID ${operation.operationId} сохранён для повтора.` },
           Applying: { variant: 'warning', title: 'Операция применяется', text: `OperationID ${operation.operationId}. Ожидается подтверждение runtime.` },
-          Conflict: { variant: 'danger', title: 'Конфликт версии', text: `Данные изменены. Обновите объект перед повтором. OperationID ${operation.operationId}.` },
-          Forbidden: { variant: 'danger', title: 'Отказ прав', text: 'Сервер отклонил действие. Автоматический повтор не выполняется.' },
-          StaleTrust: { variant: 'danger', title: 'Требуется актуальное доверие', text: 'Критическое действие отклонено сервером: доверие устарело.' },
+          Conflict: { variant: 'danger', title: 'Конфликт версии или решения', text: `${operation.error ?? 'Данные изменены.'} Обновите данные перед повтором. OperationID ${operation.operationId}.` },
+          Forbidden: { variant: 'danger', title: 'Отказ прав', text: `${operation.error ?? 'Сервер отклонил действие.'} Автоматический повтор не выполняется.` },
+          StaleTrust: { variant: 'danger', title: 'Требуется свежий trust checkpoint', text: `${operation.error ?? 'Критическое действие отклонено сервером: доверие устарело.'} Получите новый checkpoint и повторите.` },
           Rejected: { variant: 'danger', title: 'Операция отклонена', text: operation.error ?? 'Узел-владелец отклонил операцию.' },
           AuthRequired: { variant: 'warning', title: 'Требуется повторный вход', text: 'Войдите повторно — операция продолжится с тем же OperationID.' },
         };
@@ -496,8 +496,8 @@ function OutOfReleaseSection({ limitation }: { limitation: OutOfReleaseSectionIn
           <p className="av-secondary">{limitation.detail}</p>
         </div>
       </div>
-      <Notice variant="warning" title="Недоступно в первом релизе (post-RC)" testId="out-of-release-notice">
-        Решением владельца раздел и его session-мутации вынесены за первый релиз (post-RC). Admin-мутации возвращают 400 unsupported_action, read-форма пустая; раздел скрыт, чтобы не показывать заглушку как рабочие данные. Сводка ограничений доступна в «Настройках».
+      <Notice variant="warning" title="Недоступно в contracts/e06-v6" testId="out-of-release-notice">
+        Раздел и его session-мутации ещё не входят в опубликованный contracts/e06-v6: backend возвращает 400 unsupported_action, read-форма пустая. Он откроется после contracts/e06-v7 (Billing) / contracts/e06-v8 (Admin). Раздел скрыт, чтобы не показывать заглушку как рабочие данные. Сводка ограничений доступна в «Настройках».
       </Notice>
     </section>
   );

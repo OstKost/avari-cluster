@@ -37,7 +37,7 @@ const ADMIN_ACTIONS = [
   'profile:read', 'create', 'revoke', 'rotate', 'critical:rotate', 'block', 'unblock',
   'user:read', 'user:write',
   'membership:read', 'trust:read', 'grant:read',
-  'node:read', 'cascade:read', 'request:read',
+  'node:read', 'cascade:read', 'request:read', 'request:decide', 'role:assign',
   'audit:read', 'operation:read',
   'billing:read', 'billing:adjust', 'limit:read', 'limit:write',
 ];
@@ -244,9 +244,10 @@ async function startMultiNodeStack() {
 
   const grantEvents = [];
   const issueGrant = (nodeId, id, actorId, role, action) => {
+    const owner = action === 'request:decide' || action === 'role:assign' ? 'cluster' : nodeId;
     const output = run(membershipBin, [
       'issue-session-grant', ...membershipArgs,
-      '-grant', id, '-actor', actorId, '-role', role, '-node', nodeId,
+      '-grant', id, '-actor', actorId, '-role', role, '-node', owner,
       '-profile', '*', '-scope', action, '-ttl', '1h',
     ]);
     grantEvents.push(JSON.parse(output).event);
@@ -304,6 +305,7 @@ async function startMultiNodeStack() {
           { ActorID: USER.actorId, Login: USER.login, PasswordHash: userHash, Role: USER.role, TelegramUserID: BOT_ID },
         ],
         TrustedOrigins: [FRONTEND_ORIGIN],
+        Registration: { AuthorityKeyFile: path.join(certDir, 'root.key'), GrantTTL: '720h' },
       },
     };
     const configPath = path.join(tmpRoot, `${node.id}.json`);
@@ -337,8 +339,30 @@ async function startMultiNodeStack() {
     passkeyEnabled: false,
   };
   const frontend = await startFrontendServer({ certDir, config });
+  const refreshTrustCheckpoint = async (nodeId) => {
+    const node = nodes[nodeId];
+    const trustDbPath = path.join(node.dataDir, 'trust.db');
+    const offlineDbPath = path.join(tmpRoot, 'offline.db');
+    const offlineMax = Number(run('sqlite3', [offlineDbPath, 'SELECT COALESCE(MAX(sequence),0) FROM trust_events;']) || '0');
+    const rows = run('sqlite3', ['-separator', '\t', trustDbPath, `SELECT te.sequence, ge.event_jws FROM trust_events te JOIN grant_events ge ON ge.event_jws=te.event_jws WHERE te.sequence > ${offlineMax} ORDER BY te.sequence;`]);
+    const pending = rows ? rows.split('\n').filter(Boolean) : [];
+    for (const [index, line] of pending.entries()) {
+      const parts = line.split('\t');
+      const event = parts[parts.length - 1];
+      const file = path.join(tmpRoot, `trust-event-${offlineMax + index + 1}.jws`);
+      await writeFile(file, event);
+      run(membershipBin, ['record-grant', ...membershipArgs, '-event', file]);
+    }
+    const challenge = await httpsRequest({ port: node.port, path: '/admin/v1/trust/challenge', certDir });
+    assert.equal(challenge.status, 200, `${nodeId} trust challenge status ${challenge.status} ${challenge.body}`);
+    const token = run(membershipBin, ['checkpoint', ...membershipArgs, '-node', nodeId, '-challenge', challenge.body.trim(), '-ttl', '5m']);
+    const response = await httpsRequest({ port: node.port, path: '/admin/v1/trust/checkpoint', method: 'POST', certDir, body: token, contentType: 'application/jose' });
+    assert.equal(response.status, 204, `${nodeId} trust checkpoint refresh status ${response.status} ${response.body}`);
+    return response.status;
+  };
 
   return {
+    refreshTrustCheckpoint,
     certDir,
     pinnedKeyHex,
     discoveryPayload,
@@ -852,6 +876,100 @@ async function main() {
       });
     });
 
+    await runner.run('P10-MULTI-REAL-06', 'Двухузловой v6: регистрация → pending login denied → approve на node-b → login → create → Applied → Owner export → role:assign', async (entry) => {
+      const v6 = { login: 'multi.user@lab.invalid', password: 'synthetic strong pass 2026', name: 'Multi User', actorId: '', profileId: '' };
+      const v6Context = await browser.newContext({ viewport: { width: 1280, height: 900 }, ignoreHTTPSErrors: true });
+      const v6Page = await v6Context.newPage();
+      const v6Errors = attachPageDiagnostics(v6Page, { evidence: [] }, 'multinode-lk-v6');
+      try {
+        await v6Page.goto(`${FRONTEND_ORIGIN}/lk/`);
+        await v6Page.waitForSelector('[data-testid="login-screen"]');
+        await v6Page.click('[data-testid="show-register"]');
+        await v6Page.fill('[data-testid="register-login"]', v6.login);
+        await v6Page.fill('[data-testid="register-password"]', v6.password);
+        await v6Page.fill('[data-testid="register-name"]', v6.name);
+        await v6Page.click('[data-testid="register-submit"]');
+        await v6Page.waitForSelector('[data-testid="registration-pending"]');
+        await v6Page.click('[data-testid="pending-back"]');
+        await v6Page.fill('#login-name', v6.login);
+        await v6Page.fill('#login-password', v6.password);
+        await v6Page.click('[data-testid="login-submit"]');
+        await v6Page.waitForSelector('[data-testid="login-error"]');
+        assert.match(await v6Page.locator('[data-testid="login-error"]').innerText(), /Ожидает одобрения|ожидает одобрения/);
+        const pendingCookies = await v6Context.cookies();
+        assert.equal(pendingCookies.some((cookie) => cookie.name === '__Host-avari_session' && cookie.value), false);
+
+        await adminPage.locator('.ad-nav a[href="#requests"]').click();
+        await adminPage.waitForSelector('#requests-title');
+        await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+        await adminPage.waitForFunction((login) => [...document.querySelectorAll('.ad-request')].some((el) => el.textContent?.includes(login)), v6.login, { timeout: 10000 });
+        await adminPage.locator('.ad-request', { hasText: v6.login }).first().getByRole('button', { name: 'Одобрить' }).click();
+        const approveDialog = adminPage.locator('[data-testid="confirm-dialog"]');
+        await approveDialog.waitFor();
+        await approveDialog.locator('[data-testid="confirm-action"]').click();
+        await adminPage.waitForSelector('[data-testid="confirm-dialog"]', { state: 'detached', timeout: 15000 });
+        await adminPage.waitForFunction(() => document.querySelector('[data-testid="result-notice"]')?.innerText.includes('Операция применена'), null, { timeout: 10000 });
+        await adminPage.waitForFunction((login) => [...document.querySelectorAll('.ad-history-row')].some((el) => el.textContent?.includes(login) && /Одобрена/.test(el.textContent ?? '')), v6.login, { timeout: 10000 });
+        await stack.refreshTrustCheckpoint('node-b');
+        const rolesAfterApprove = await adminPage.evaluate(async (nodeOrigin) => (await fetch(`${nodeOrigin}/api/v1/roles`, { credentials: 'include' })).json(), ORIGINS['node-b']);
+        const account = rolesAfterApprove.accounts.find((item) => item.login === v6.login);
+        assert.ok(account, 'registered account visible on node-b');
+        v6.actorId = account.actor_id;
+
+        await v6Page.fill('#login-name', v6.login);
+        await v6Page.fill('#login-password', v6.password);
+        await v6Page.click('[data-testid="login-submit"]');
+        await v6Page.waitForSelector('[data-lk-shell]', { timeout: 15000 });
+        await v6Page.waitForSelector('.lk-api');
+        assert.match(await v6Page.locator('.lk-api').innerText(), /node-b/);
+        await v6Page.locator('.lk-sidebar a[href="#keys"]').click();
+        await v6Page.waitForSelector('#lk-keys-title');
+        await v6Page.getByRole('button', { name: 'Создать ключ' }).first().click();
+        const dialog = v6Page.getByRole('dialog');
+        await dialog.locator('#lk-create-name').fill('Multi Registered Key');
+        await dialog.locator('#lk-create-server').selectOption('node-b');
+        await dialog.getByRole('button', { name: 'Создать ключ' }).click();
+        await v6Page.waitForTimeout(400);
+        await v6Page.locator('.lk-sidebar a[href="#operations"]').click();
+        await v6Page.waitForSelector('[data-testid="lk-operation-list"] .operation-card');
+        const opCard = v6Page.locator('[data-testid="lk-operation-list"] .operation-card').first();
+        const opId = (await opCard.getAttribute('data-testid'))?.replace('operation-', '') ?? '';
+        const finalStatus = await pollOperationUi(v6Page, opCard, 30000);
+        assert.equal(finalStatus, 'Applied', `multi v6 create status ${finalStatus}`);
+        const stored = await readStoredOperations(v6Page);
+        v6.profileId = stored.find((item) => item.operationId === opId)?.targetId ?? '';
+        await v6Page.locator('.lk-sidebar a[href="#keys"]').click();
+        await v6Page.waitForSelector(`[data-testid="lk-profile-${v6.profileId}"]`, { timeout: 10000 });
+        const article = v6Page.locator(`[data-testid="lk-profile-${v6.profileId}"]`);
+        await article.getByRole('button', { name: 'Получить конфигурацию' }).click();
+        await v6Page.waitForSelector('[data-testid="export-ready"]', { timeout: 10000 });
+        assert.match(await v6Page.locator('[data-testid="config-export-sheet"]').innerText(), /node-b/);
+        await closeExport(v6Page);
+
+        await adminPage.locator('.ad-nav a[href="#roles"]').click();
+        await adminPage.waitForSelector('#roles-title');
+        await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+        await adminPage.waitForSelector(`[data-testid="role-account-${v6.actorId}"]`);
+        await adminPage.locator(`#role-select-${v6.actorId}`).selectOption('web-admin');
+        await adminPage.locator(`[data-testid="role-assign-${v6.actorId}"]`).click();
+        const roleDialog = adminPage.locator('[data-testid="confirm-dialog"]');
+        await roleDialog.waitFor();
+        await roleDialog.locator('[data-testid="confirm-action"]').click();
+        await adminPage.waitForSelector('[data-testid="confirm-dialog"]', { state: 'detached', timeout: 15000 });
+        await adminPage.waitForFunction((id) => document.querySelector(`[data-testid="role-account-${id}"]`)?.textContent?.includes('web-admin'), v6.actorId, { timeout: 10000 });
+        const afterRole = await adminPage.evaluate(async (nodeOrigin) => (await fetch(`${nodeOrigin}/api/v1/roles`, { credentials: 'include' })).json(), ORIGINS['node-b']);
+        const promoted = afterRole.accounts.find((item) => item.actor_id === v6.actorId);
+        assert.equal(promoted?.role, 'web-admin');
+        assert.equal(promoted?.version, 2);
+        assert.ok(v6Errors.filter((error) => !error.includes('Failed to load resource')).length === 0);
+        await screenshot(v6Page, entry, 'real-multinode-lk-registered');
+        await screenshot(adminPage, entry, 'real-multinode-roles');
+        entry.evidence.push({ registered: v6.login, approvedAccount: v6.actorId, createOperationId: opId, createStatus: finalStatus, profileId: v6.profileId, exportOwner: 'node-b', promoted: { role: promoted.role, version: promoted.version } });
+      } finally {
+        await v6Context.close();
+      }
+    });
+
     assert.deepEqual(adminErrors, [], `Web Admin console errors: ${adminErrors.join('; ')}`);
     assert.deepEqual(state.lkErrors, [], `Web LK console errors: ${state.lkErrors.join('; ')}`);
     await state.lkContext.close();
@@ -864,12 +982,12 @@ async function main() {
   const report = await runner.writeReport({
     build: {
       commit: (() => { try { return run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
-      contract_tag: 'contracts/e06-v5',
-      contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v5'], { cwd: repoRoot }); } catch { return 'a2113db'; } })(),
+      contract_tag: 'contracts/e06-v6',
+      contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v6'], { cwd: repoRoot }); } catch { return '6d1d0f2'; } })(),
       environment: 'local macOS isolated two real avari-node processes (shared synthetic PKI, mTLS Peers, signed discovery for two real node HTTPS origins, per-node fake Unix runtime, separate HTTPS static frontend origin; browser calls real node origins cross-origin via Node credentialed CORS, no CORS/API proxy; RTT determinism via Playwright route delay on node-b /api/v1/node only; synthetic accounts, grant v3/v4, profiles/config only)',
       backend_dir: process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend'),
     },
-    note: 'Real two-node failover E2E on contracts/e06-v5: signed discovery for two real node origins with Node CORS (trusted origin 204 preflight, untrusted 403), RTT selection, automatic cross-node create delivery via Peers metadata (no manual Owner resend), confirmable switch after node-a SIGKILL, 401 session probe on node-b, password reauthentication, preserved OperationID/status/draft, Owner export and VPN profile state. No test-only CORS proxy; browser talks directly to real node origins.',
+    note: 'Real two-node failover E2E on contracts/e06-v6: signed discovery for two real node origins with Node CORS (trusted origin 204 preflight, untrusted 403), RTT selection, automatic cross-node create delivery via Peers metadata (no manual Owner resend), confirmable switch after node-a SIGKILL, 401 session probe on node-b, password reauthentication, preserved OperationID/status/draft, Owner export and VPN profile state, plus v6 self-registration -> pending login denied -> admin approve on node-b -> login -> create -> Applied -> Owner export -> role:assign promote. No test-only CORS proxy; browser talks directly to real node origins.',
   });
   if (report.summary.fail > 0) process.exitCode = 1;
 }
