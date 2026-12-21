@@ -1,28 +1,26 @@
 # E08-S07/S08 · Пакет go/no-go для первого публичного релиза
 
 Дата подготовки: 2026-12-21. Ветка потока A: `work/platform-release`.
-Контракт для клиентов: `contracts/e06-v6` (v5 + самостоятельная регистрация
-Web ЛК, заявки и approve/reject в Web Admin, baseline grants `user`, назначение
-ролей `role:assign` user↔web-admin; Proto не менялся; billing не добавлялся).
-**Координация 22.12.2026:** все три слоя в scope первого релиза — v6 (наш
-поток: регистрация/одобрение/роли), v7 Billing (billing/оплата в ЛК +
-минимальный billing review), v8 Admin (`feat/admin-mutations`:
-`membership:write`, `trust:checkpoint`, `grant:issue/revoke`, `node:write`,
-`cascade:write`, `limit:write`); теги v7/v8 не заняты нами, в v6 backend
-остальные admin-мутации пока возвращают `400 unsupported_action` до v8. Уведомление B: [e06-contract-v6-notice.md](e06-contract-v6-notice.md)
-(предыдущее v5 — [e06-contract-v5-notice.md](e06-contract-v5-notice.md)).
-PR потока A: [#148](https://github.com/OstKost/avari-cluster/pull/148) (PR #145
-смержен `3a62fbc`, PR #147 смержен `460b205`, клиентский PR #146 смержен
-`74cf155`).
+Контракты для клиентов в main: **`contracts/e06-v6`** (регистрация/одобрение/
+`role:assign`), **`contracts/e06-v7`** (Billing: оплата в ЛК + billing
+review), **`contracts/e06-v8`** (Admin: `membership:write`,
+`trust:checkpoint`, `grant:issue/revoke`, `node:write`, `cascade:write`,
+`limit:write`) — все три слоя в scope первого релиза, теги-предки `origin/main`
+`c4fcb04`. Уведомления: [v6](e06-contract-v6-notice.md),
+[v7](e06-contract-v7-notice.md), [v8](e06-contract-v8-notice.md); историческое
+v5 — [v5](e06-contract-v5-notice.md). PR потока A: #147 (E05, `460b205`),
+#148 (v6, `5546c64`), #152 (v7, `34c23c2`), #150 (v8, `c4fcb04`), #151 (docs,
+`48b5a73`), #149 (Nodes reliability), #153 (release-tooling); клиентский PR B
+ещё ожидается.
 
 ## Зафиксированные версии и артефакты
 
 | Компонент | Версия/SHA | Свидетельство |
 |---|---|---|
-| Backend/Node/runtime/Collector/Probe | `work/platform-release` @ `6d1d0f2` (PR #148; tag `contracts/e06-v6`: регистрация/одобрение + `role:assign`; v5 + E05 Hy2/Mieru double hop + DNS domain-suffix split + E08-S04 VM) | PR CI #148 PASS (run [50902961040](https://github.com/OstKost/avari-cluster/actions/runs/50902961040)) и GitGuardian PASS, `go test -race ./...`, `go vet ./...`, `check-proto.sh`, VM-отчёты cascade/upgrade |
-| Контракт API/auth | `contracts/e06-v6` (v5 + `POST /api/v1/auth/register`, `GET /api/v1/requests` заявки, `request:decide` approval/reject, baseline grants) | `_docs/development/release/e06-contract-freeze.md`, [e06-contract-v6-notice.md](e06-contract-v6-notice.md), fixtures `registration-cases.json` |
-| Linux VM образ | Debian 13 ARM64 `lab-awg-verified.qcow2`, SHA-512 `4322dbe8…` | [vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md) |
-| Клиенты потока B | `feat/client-release`, `contracts/e06-v5` merge `6d70f36`; для v6 — ожидается merge `contracts/e06-v6` | Пакет B: unit 24+5, fixtures E2E 17/17, A11Y, production builds; реальный `e2e:real` на v5 **14/14** + **5/5** (CORS без proxy, grant-проверки read и read-формы, Collector proxy, block/unblock, passkey CDP, rotate metadata, failover). По v6 B добавляет форму регистрации Web ЛК, pending/rejected сообщения, раздел «Заявки» (список + approve/reject с `request:decide`, роль всегда `user`), назначение ролей в разделе «Роли» (`role:assign` user↔web-admin, `expected_version`, запрет desktop-admin/self/last-admin), `Auth.Registration.AuthorityKeyFile` в стенде и E2E registration/role flow; `request:read`/`request:decide`/`role:assign` — v6; billing/оплата в ЛК + минимальный billing review — v7 (Billing); остальные admin-мутации (`membership:write`, `trust:checkpoint`, `grant:issue/revoke`, `node:write`, `cascade:write`, `limit:write`) — v8 (Admin); **все три слоя в scope первого релиза**, не post-RC. Реальный Telegram QA — release-time QA (не RC-блокер); `expires_at`/длительная изоляция — post-RC |
+| Backend/Node/runtime/Collector/Probe | `origin/main` @ `c4fcb04` (v6 `5546c64`, v7 `34c23c2`, v8 `c4fcb04`, Nodes reliability #149, release-tooling #153); теги `contracts/e06-v6/v7/v8` — предки main; финальный VM-прогон на merge `8d1116c` | CI main PASS; `go test ./...`/`go vet`/boundaries/`check-proto.sh` PASS; `release_preflight.py --version 0.1.0-rc.1 --channel rc` → `PREFLIGHT OK matching_pairs=2`; `test_release.py` 7/7 PASS; [vm-upgrade-schema10-2026-12-22.md](evidence/vm-upgrade-schema10-2026-12-22.md) |
+| Контракт API/auth | `contracts/e06-v6` + `contracts/e06-v7` + `contracts/e06-v8` (все три слоя в main; tags предки `c4fcb04`) | [v6 notice](e06-contract-v6-notice.md), [v7 notice](e06-contract-v7-notice.md), [v8 notice](e06-contract-v8-notice.md), fixtures v6/v7/v8 |
+| Linux VM образ | Debian 13 ARM64 `lab-awg-verified.qcow2`, SHA-512 `4322dbe8…` | [vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md), [vm-upgrade-schema10-2026-12-22.md](evidence/vm-upgrade-schema10-2026-12-22.md) |
+| Клиенты потока B | `feat/client-release`; в main v6/v7/v8 backend + Billing real E2E; клиентский PR B (UI/E2E v6/v7/v8) ещё ожидается | Пакет B v5: unit 24+5, fixtures 17/17, реальный `e2e:real` **14/14** + **5/5**. Billing v7: real single **16/16** (`P10-REAL-12/13`), multinode **5/5**. B остаётся обновить Web ЛК/Web Admin UI/E2E под v6 (регистрация/pending/заявки/роли), v7 (оплата/биллинг), v8 (admin-мутации); реальный Telegram QA — release-time QA (не RC-блокер); `expires_at`/длительная изоляция — post-RC |
 
 ## Статус обязательных свидетельств go/no-go
 
@@ -30,26 +28,26 @@ PR потока A: [#148](https://github.com/OstKost/avari-cluster/pull/148) (PR
 |---|---|---|---|
 | Сквозной сценарий | Чистое развёртывание, выдача, экспорт с Owner, реальное подключение, обновление и отзыв | Clean VM deploy Node/runtime/Collector/Probe + smoke/diagnose PASS (`Release deploy OK`); AWG/Hy2/Mieru/VLESS Direct и Owner/cluster/reboot сценарии на VM PASS; реальные Web Admin/Web ЛК/TMA E2E потока B на `contracts/e06-v5` PASS (**14/14** + **5/5**), включая CORS без proxy, grant-проверки/read-формы, Collector proxy, block/unblock, автодоставку `create` через Peers, выдачу/экспорт с Owner и passkey; TMA использует синтетический Ed25519/fallback-путь, реальные Telegram-клиенты — release-time QA (не RC-блокер) | **PASS (VM + client B v5)** |
 | Доступность и целостность | Партиция Owner, повтор/конфликт, рестарт, сходимость; отказ активного/всех Exit, split, отсутствие failback, потеря Collector | Pending/Conflict/Rejected/повтор/сходимость и Collector-down проверены синтетикой; на VM подтверждены restart/reboot/backup/owner replacement/revocation. Реальные VM Entry+2 Exit для AWG/Hy2/Mieru: двойные туннели, split TCP/UDP/53 + DNS-aware domain-suffix, failover 156/2138/1031 мс, sticky без failback, fail closed, Direct работает, Collector не участвует, профиль клиента неизменен, рестарт восстановил Exit | **PASS (VM, POC-001–005 + domain split)** |
-| Доверие и UX | Матрица прав и Hybrid Policy, аудит без секретов, критические сценарии клиентов и смены API, доступность интерфейса; самостоятельная регистрация и одобрение | Grant v2/v3/v5/v6, freshness, отзыв, аудит без секретов, auth/session/CSRF/TMA/passkey — PASS локально/CI; реальный E2E B на `contracts/e06-v5` PASS (**14/14** + **5/5**). **v6 backend PASS (synthetic/local):** `POST /api/v1/auth/register` → Pending (Argon2id, policy, rate limit, anti-enumeration generic 202, audit no secrets); Pending/Rejected login → `403 registration_pending`/`registration_rejected` без cookie/grants; `GET /api/v1/requests` (`request:read`); `request:decide` (критический grant + fresh trust) approve → Active/role `user` + baseline grants `self:profile:read/create/export` + `self:limit:read`, reject с причиной; self availability/create/export; роль admin в approve отклоняется; `role:assign` (критический grant + свежий trust, optimistic concurrency `expected_version`) user↔web-admin, `desktop-admin` → `400 invalid_role`, self-change/last-admin/stale-version/неактивный аккаунт отклоняются, сессии цели отзываются, старые grants другого role не возвращаются/не проходят role-aware проверки, новые admin grants автоматически не выдаются. Реальный Telegram QA TMA — release-time QA (не RC-блокер); `expires_at`/длительная изоляция — post-RC; **остальные admin-мутации не post-RC:** billing/оплата в ЛК + минимальный billing review — v7 (Billing), `membership:write`, `trust:checkpoint`, `grant:issue/revoke`, `node:write`, `cascade:write`, `limit:write` — v8 (Admin), все три слоя в scope первого релиза; в v6 backend эти действия пока `400 unsupported_action` до v8. B UI/E2E v6 ожидается по [e06-contract-v6-notice.md](e06-contract-v6-notice.md) | **PASS (backend v6)**; B UI/E2E v6 — поток B; v7/v8 — отдельные потоки в scope; реальный Telegram — release-time QA; `expires_at` — post-RC |
-| Эксплуатация | Утверждённые SLO, пакет/версии Cluster/Gate, матрица OS/архитектур/протоколов, runbooks, upgrade, backup/restore | VM deploy/smoke/diagnose PASS; backup/restore/reboot/owner-loss PASS на VM; E08-S04 VM PASS: baseline rc.0 → rc.1, миграция Node DB 7→9, mixed-version отказ старого Node, rollback rc1→rc0 с восстановлением БД, smoke PASS; исправлен symlink-дефект deploy/rollback; runbooks и `compat.json` есть. **SLO утверждён владельцем 2026-12-21: доступность ≥ 99.5% за 30-дневное окно.** **Решение владельца 22.12.2026:** реальные 30-дневные внешние измерения POC-006/E08-S02 вынесены post-RC (не RC-блокер), SLO/методика сохранены. **E08-S09 отменён полностью:** импорт/экспорт Avari Keys не выполняется, production CLI/экспортёр/runbook не нужны, `internal/importusers` не подключён к production; старые пользователи регистрируются в v2 заново, профили/ключи/пароли не переносятся | **PASS (VM/synthetic)**; POC-006 — post-RC; E08-S09 — вне scope (отменено) |
-| Выпуск | Утверждённые риски/блокеры, план контрольной выкладки и критерии остановки, ответственный за go/no-go | Инженерных RC-блокеров нет; риски/решения по scope перечислены в `evidence.md`; план контрольной выкладки и release notes — ниже; критерии остановки/отката — в `e08-deployment-runbook.md`; ответственный за go/no-go и дата выкладки не назначены владельцем | **ОЖИДАЕТ РЕШЕНИЯ ВЛАДЕЛЬЦА** |
+| Доверие и UX | Матрица прав и Hybrid Policy, аудит без секретов, критические сценарии клиентов и смены API, доступность интерфейса; регистрация/одобрение/роли (v6), Billing (v7), Admin-мутации (v8) | Grant v2/v3/v5/v6/v7/v8, freshness, отзыв, аудит без секретов, auth/session/CSRF/TMA/passkey — PASS локально/CI; реальный E2E B v5 **14/14** + **5/5**; v6 backend PASS (synthetic/local: register→pending denied→approve→baseline grants→login→self create/export; reject/weak/duplicate/rate limit/audit; role:assign optimistic concurrency/self/last-admin/no-escalation); v7 Billing PASS (schema 10, real single **16/16**, multinode **5/5**, fixtures 19/19); v8 Admin PASS (synthetic/local: membership/trust checkpoint/grants/nodes/cascades/limits, fixtures 20/20). Реальный Telegram QA TMA — release-time QA (не RC-блокер); `expires_at`/длительная изоляция — post-RC; B клиентский UI/E2E v6/v7/v8 — отдельный ожидаемый PR B | **PASS (backend v6/v7/v8; Billing real Node)**; B UI/E2E v6/v7/v8 ожидается; реальный Telegram — release-time QA; `expires_at` — post-RC |
+| Эксплуатация | Утверждённые SLO, пакет/версии Cluster/Gate, матрица OS/архитектур/протоколов, runbooks, upgrade, backup/restore, release-tooling | VM deploy/smoke/diagnose PASS; backup/restore/reboot/owner-loss PASS на VM; **финальный E08-S04 VM PASS 2026-12-22 на main `c4fcb04`/merge `8d1116c`: schema 7→10 (`profile_metadata`+`billing_payments`), операция сохранена, smoke/diagnose PASS, mixed-version старый Node отвергает v10, rollback rc1→rc0 с восстановлением pre-upgrade БД (schema 7), baseline smoke PASS** ([vm-upgrade-schema10-2026-12-22.md](evidence/vm-upgrade-schema10-2026-12-22.md)); `compat.json` schema 10, пары verified; release-tooling (`release.yml`, `release_preflight.py`, `release-checklist.md`, updater/bundle) в main; preflight `0.1.0-rc.1/rc` OK, `test_release.py` 7/7. **SLO утверждён 2026-12-21: доступность ≥ 99.5% за 30-дневное окно.** POC-006/E08-S02 измерения — post-RC (не RC-блокер); E08-S09 отменён полностью (импорт/экспорт Avari Keys не выполняется, `internal/importusers` не подключён; пользователи регистрируются в v2 заново) | **PASS (VM, schema 7→10; release-tooling/preflight)**; POC-006 — post-RC; E08-S09 — вне scope (отменено) |
+| Выпуск | Утверждённые риски/блокеры, план контрольной выкладки и критерии остановки, ответственный за go/no-go | Инженерных RC-блокеров нет; release-tooling в main, preflight `0.1.0-rc.1/rc` OK, `test_release.py` 7/7; остаются: B-клиентский PR (UI/E2E v6/v7/v8), ручные шаги владельца Release (`AVARI_RELEASE_SIGNING_KEY`, Environment `release` required reviewers, публичный ключ/скрипты/таймер/backup hook на серверах, canary) и решение go/no-go/дата; ответственный и дата не назначены | **ОЖИДАЕТ РЕШЕНИЯ ВЛАДЕЛЬЦА** |
 
 ## Текущая рекомендация
 
-**Инженерных RC-блокеров нет; рекомендуется `go` после решения владельца по
-ответственному/дате контрольной выкладки и merge PR #147.** Решения владельца
-от 2026-12-21 и 2026-12-22 зафиксированы: E05/POC-001–005 (AWG/Hy2/Mieru
-Double Hop) и DNS-aware domain-suffix split закрыты реальными VM-прогонами;
-E08-S04 закрыт VM-прогоном; B на `contracts/e06-v5` перепроверен
-(`e2e:real` **14/14** + **5/5** без CORS proxy, отчёты в
-`_docs/development/release/evidence/real-*.json`). Открыты только
-организационные шаги:
+**Инженерных RC-блокеров нет; рекомендуется `go` после merge B-клиентского PR
+(v6/v7/v8 UI/E2E) и решения владельца по ответственному/дате контрольной
+выкладки.** В `origin/main` `c4fcb04` вошли E05 (#147), v6 (#148), v7 Billing
+(#152), v8 Admin (#150), Nodes reliability (#149), release-tooling (#153); теги
+`contracts/e06-v6/v7/v8` — предки main. Финальный VM upgrade/rollback schema
+7→10 на `c4fcb04`/merge `8d1116c` — PASS; preflight `0.1.0-rc.1/rc` — OK;
+`test_release.py` — 7/7 PASS. Остаются организационные/внешние шаги:
 
-1. **Выпуск:** назначить ответственного за итоговое go/no-go и дату
-   контрольной выкладки; merge PR #148 после зелёного CI и подтверждения
-   оркестратора (PR #145/#147 и клиентский PR #146 смержены). Потоку B
-   передать тег `contracts/e06-v6` и [notice](e06-contract-v6-notice.md) для
-   UI/E2E регистрации/одобрения.
+1. **B-клиентский PR:** merge UI/E2E v6 (регистрация/pending/заявки/роли),
+   v7 (оплата/биллинг), v8 (admin-мутации) поверх main; после merge —
+   финальная сверка evidence/go-no-go.
+2. **Выпуск:** назначить ответственного и дату go/no-go; выполнить ручные шаги
+   владельца Release (signing key/Environment `release`/серверы/таймер/backup
+   hook/canary); создать тег `v0.1.0-rc.1` или запустить Release workflow.
 
 **Вне scope первого релиза (решения владельца 2026-12-21 и 2026-12-22, не
 RC-блокеры):**
@@ -64,15 +62,6 @@ RC-блокеры):**
   production CLI/экспортёр/runbook не нужны, `internal/importusers` не
   подключается к production; пользователи Avari Keys регистрируются в v2
   заново, старые профили/ключи/пароли не переносятся.
-- **Все три слоя в scope первого релиза (координация 22.12.2026):**
-  v6 — регистрация/одобрение/`role:assign` (наш поток, backend PASS);
-  v7 Billing — billing/оплата в ЛК + минимальный billing review
-  (`contracts/e06-v7`, отдельный поток Billing; в v6 `/api/v1/billing`
-  совместим); v8 Admin — `membership:write`, `trust:checkpoint`,
-  `grant:issue/revoke`, `node:write`, `cascade:write`, `limit:write`
-  (`contracts/e06-v8`, `feat/admin-mutations`; в v6 backend пока
-  `400 unsupported_action` до v8). Это не post-RC
-  ([admin-scope-first-release.md](admin-scope-first-release.md)).
 - **`expires_at`/длительная изоляция:** профиля и предельный срок (E02/POC-009)
   отложены post-RC как известное ограничение.
 
@@ -106,9 +95,9 @@ RC-блокеры):**
 ## Вопросы владельцу
 
 1. Назначить ответственного за итоговое решение go/no-go и дату контрольной
-   выкладки; подтвердить готовность к merge PR #147 (инженерные RC-блокеры
-   закрыты: E05/POC-001–005 + domain-suffix split, E08-S04, B v5; POC-006
-   post-RC, TMA release-time QA, E08-S09 отменён — вне scope RC).
+   выкладки; подтвердить готовность после merge B-клиентского PR (v6/v7/v8
+   UI/E2E) и выполнения ручных шагов владельца Release (POC-006 post-RC, TMA
+   release-time QA, E08-S09 отменён — вне scope RC).
 2. Подтвердить план действий при незакрытых к дате RC блокерах: перенос RC
    или явное сужение scope с фиксацией в evidence/go-no-go.
 

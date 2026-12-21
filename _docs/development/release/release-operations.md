@@ -11,11 +11,11 @@
 | E08-S01 · P | Оператор воспроизводимо разворачивает кластер | Версионированное развёртывание поднимает Node, Gate, Probe и Collector на чистых Linux VM по runbook. Есть smoke, проверка конфигурации и диагностика. Вход E01-S03, E04-S02, E07-S01 |
 | E08-S02 · S · измерения post-RC | Владелец знает фактические границы доступности и может принять SLO | SLO и методика зафиксированы (доступность ≥99.5% за 30-дневное окно утверждена 21.12.2026). **Решение владельца 22.12.2026:** реальные 30-дневные измерения POC-006 вынесены за первый релиз (post-RC), не RC-блокер; измерения выполняются после релиза. Вход измерений E03/05/07 и OQ-09 |
 | E08-S03 · P | Оператор восстанавливает кластер из резервной копии и после потери Owner | В изолированной среде подтверждены backup/restore и документированный сценарий безвозвратной потери Owner. Проверены контрольные подключения, роли и отсутствие второго писателя. Вход E03-S01, E04-S03, OQ-09 |
-| E08-S04 · P | Оператор обновляет Cluster и Gate с контролируемым восстановлением | На принятых парах версий проверены upgrade, миграция данных и rollback или recovery. Матрица совместимости связана с артефактами. Вход E08-S01/03 |
+| E08-S04 · P | Оператор обновляет Cluster и Gate с контролируемым восстановлением | На принятых парах версий проверены upgrade, миграция данных и rollback или recovery. Матрица совместимости связана с артефактами. **Фактически (2026-12-22):** финальный VM-прогон на main `c4fcb04`/merge `8d1116c` — schema **7→10** (billing ledger), операция сохранена, mixed-version reject, rollback с pre-upgrade backup, smoke/diagnose PASS ([vm-upgrade-schema10-2026-12-22.md](evidence/vm-upgrade-schema10-2026-12-22.md)); `compat.json` schema 10, пары verified. Вход E08-S01/03 |
 | E08-S05 · S · вне первого релиза | Владелец миграции знает, какие legacy профили можно сохранить | Историческая Story проверки совместимости профилей, связанная с ADR-030 и POC-012. Решение OQ-13 исключает её из приёмки выпуска |
 | E08-S06 · P · вне первого релиза | Оператор переносит профиль с Avari Keys | Историческая Story переноса профилей. Решение OQ-13 исключает её из приёмки выпуска |
-| E08-S07 · R | Владелец выпуска принимает конкретный RC | Собраны отчёты для зафиксированных версий. Закрыты инженерные блокирующие замечания (E05/POC-001–005 + domain-suffix split, E08-S04, B v5, backend v6 регистрации/одобрения/ролей); в scope первого релиза также v7 Billing и v8 Admin (отдельные потоки); подтверждён состав OQ-14, принято решение go/no-go. Вход E01–E07 и E08-S01–S04 |
-| E08-S08 · P | Оператор и пользователи получают поддерживаемый релиз | Опубликованы артефакты и release notes (включая требование пользователям Avari Keys зарегистрироваться в v2 заново; профили/ключи/пароли не переносятся). Контрольная выкладка той же сборки проходит smoke и наблюдение; TMA проверяется release-time QA после выкладки. Вход E08-S07 |
+| E08-S07 · R | Владелец выпуска принимает конкретный RC | Собраны отчёты для зафиксированных версий. В main `c4fcb04` вошли E05/POC-001–005 + domain-suffix split, E08-S04, v6 (регистрация/одобрение/роли), v7 Billing, v8 Admin, Nodes reliability и release-tooling; финальный VM schema 7→10 PASS, preflight `0.1.0-rc.1/rc` OK, `test_release.py` 7/7 PASS. Остаются B-клиентский PR (UI/E2E v6/v7/v8), ручные шаги владельца Release и решение go/no-go. Вход E01–E07 и E08-S01–S04 |
+| E08-S08 · P | Оператор и пользователи получают поддерживаемый релиз | Опубликованы артефакты и release notes (включая требование пользователям Avari Keys зарегистрироваться в v2 заново; профили/ключи/пароли не переносятся). Release-tooling (`release.yml`, `release_preflight.py`, `release-checklist.md`, updater/bundle) в main; preflight `0.1.0-rc.1/rc` OK; ожидаются ручные шаги владельца (signing key/Environment `release`/серверы/canary), тег/Release workflow и B-клиентский PR. Контрольная выкладка той же сборки проходит smoke и наблюдение; TMA проверяется release-time QA после выкладки. Вход E08-S07 |
 | E08-S09 · P · **отменено, вне scope первого релиза** | ~~Пользователи Avari Keys получают доступ к Avari Cluster через импорт~~ | **Решение владельца 22.12.2026: E08-S09 отменён полностью.** Экспорт/миграция пользователей Avari Keys не выполняются; production CLI/экспортёр/runbook не нужны; `internal/importusers` не подключается к production. Старые пользователи регистрируются в v2 заново, старые профили/ключи/пароли не переносятся |
 
 ## Свидетельства для go/no-go
@@ -39,12 +39,13 @@
 99.5%/30 дней утверждён.
 
 **Обновление координации 22.12.2026:** вынесение admin-мутаций post-RC
-пересмотрено — все три слоя в scope первого релиза: v6 (регистрация/
-одобрение/роли), v7 Billing (billing/оплата в ЛК + минимальный billing
-review), v8 Admin (`feat/admin-mutations`: `membership:write`,
+пересмотрено — все три слоя в scope первого релиза и смержены в main
+`c4fcb04`: v6 `5546c64` (регистрация/одобрение/роли), v7 `34c23c2` (Billing:
+оплата в ЛК + billing review), v8 `c4fcb04` (Admin: `membership:write`,
 `trust:checkpoint`, `grant:issue/revoke`, `node:write`, `cascade:write`,
-`limit:write`). В v6 backend эти действия пока `400 unsupported_action` до v8;
-`expires_at`/длительная изоляция остаются post-RC.
+`limit:write`); также в main Nodes reliability #149 и release-tooling #153;
+теги `contracts/e06-v6/v7/v8` — предки main. `expires_at`/длительная
+изоляция остаются post-RC.
 
 **22.12.2026:**
 1. **Самостоятельная регистрация Web ЛК, одобрение заявки в Web Admin и
@@ -79,9 +80,18 @@ review), v8 Admin (`feat/admin-mutations`: `membership:write`,
    Это фиксируется в release notes и плане контрольной выкладки
    ([go-no-go-e08-s07.md](go-no-go-e08-s07.md)).
 
-Единственный инженерный RC-блокер — E05 (Hy2/Mieru Double Hop и DNS-aware
-domain-suffix split на реальной Linux VM) — закрыт VM-прогонами AWG/Hy2/Mieru
-([vm-cascade-2026-12-21.md](evidence/vm-cascade-2026-12-21.md)).
+Инженерные RC-блокеры закрыты: E05 (Hy2/Mieru Double Hop и DNS-aware
+domain-suffix split на реальной Linux VM) — [vm-cascade-2026-12-21.md](evidence/vm-cascade-2026-12-21.md);
+E08-S04 финальный upgrade/rollback schema **7→10** на main `c4fcb04`/merge
+`8d1116c` — [vm-upgrade-schema10-2026-12-22.md](evidence/vm-upgrade-schema10-2026-12-22.md).
+Финальный preflight `python3 -B backend/scripts/release/release_preflight.py
+--version 0.1.0-rc.1 --channel rc` → `PREFLIGHT OK ... matching_pairs=2`;
+`--require-signing-key` — ручной шаг владельца (`AVARI_RELEASE_SIGNING_KEY` в
+env не задан); `test_release.py` 7/7 PASS. Остаются B-клиентский PR (UI/E2E
+v6/v7/v8), ручные шаги владельца Release (signing key/Environment
+`release`/required reviewers/публичный ключ/скрипты/таймер/backup hook/canary),
+тег/Release workflow и решение go/no-go; POC-006 post-RC, TMA release-time,
+импорт Avari Keys отменён.
 
 Пакет свидетельств и текущий статус блокеров: [evidence.md](evidence.md). Итоговый пакет go/no-go: [go-no-go-e08-s07.md](go-no-go-e08-s07.md). Уведомление B о ревизии v5: [e06-contract-v5-notice.md](e06-contract-v5-notice.md). Admin-scope первого релиза: [admin-scope-first-release.md](admin-scope-first-release.md). Отчёты PoC: [poc-reports.md](poc-reports.md). Runbook развёртывания/обновления: [e08-deployment-runbook.md](e08-deployment-runbook.md). Измерения POC-006: [poc-006-measurements.md](poc-006-measurements.md).
 
