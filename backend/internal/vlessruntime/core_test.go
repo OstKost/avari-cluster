@@ -13,7 +13,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
-	"syscall"
+
 	"testing"
 	"time"
 
@@ -115,11 +115,22 @@ func TestXraySessions(t *testing.T) {
 		conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 		var b [1]byte
 		n, e := conn.Read(b[:])
-		if n == 0 && (errors.Is(e, io.EOF) || errors.Is(e, syscall.ECONNRESET)) {
+		if n == 0 && xraytest.PeerClosed(e) {
 			return true
 		}
 		t.Errorf("expected session shutdown, read %d bytes: %v", n, e)
 		return false
+	}
+	denied := func(id string) bool {
+		conn := connect(id)
+		if conn == nil {
+			return false
+		}
+		conn.SetWriteDeadline(time.Now().Add(4 * time.Second))
+		if _, err := io.WriteString(conn, "ping"); err != nil {
+			return false
+		}
+		return closed(conn)
 	}
 	a, b, next := randomUUIDv4(t), randomUUIDv4(t), randomUUIDv4(t)
 	if s.replace("a", a) != nil || s.replace("b", b) != nil {
@@ -142,14 +153,14 @@ func TestXraySessions(t *testing.T) {
 	if !echo(first, steady) {
 		t.Fatal("A lost when opening B")
 	}
-	if s.replace("a", next) != nil || !closed(first) || echo(connect(a), steady) || !echo(control, steady) {
+	if s.replace("a", next) != nil || !closed(first) || !denied(a) || !echo(control, steady) {
 		t.Fatal("rotation isolation")
 	}
 	rotated := connect(next)
 	if !echo(rotated, steady) {
 		t.Fatal("rotated credential failed")
 	}
-	if s.replace("a", "") != nil || !closed(rotated) || echo(connect(next), steady) || !echo(control, steady) {
+	if s.replace("a", "") != nil || !closed(rotated) || !denied(next) || !echo(control, steady) {
 		t.Fatal("revocation isolation")
 	}
 }
