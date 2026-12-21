@@ -27,7 +27,7 @@
 
 | ID | PoC | Критерий приемки |
 |---|---|---|
-| POC-011 | Gate Runtime Contract | На реальных Linux VM: create/retry/get/rotate/revoke каждого Direct-протокола, индивидуальные credentials и независимый отзыв, проверка runtime; повторы/разрыв ответа/restart/crash safe; managed writer fencing и secret isolation |
+| POC-011 | Gate Runtime Contract · [стенд Direct](../../backend/README.md#poc-011) | На реальных Linux VM: create/retry/get/rotate/revoke каждого Direct-протокола, индивидуальные credentials и независимый отзыв, проверка runtime; повторы/разрыв ответа/restart/crash safe; managed writer fencing и secret isolation |
 | POC-012 | Legacy Compatibility & Migration | Воспроизводимый перенос одного тестового профиля каждого поддержанного протокола с сохранением подключения либо документированной перевыдачей; проверка ID mapping, fencing, backup/rollback; VLESS commit остается disabled до отдельной приемки |
 
 PoC-009/010 сохранены из v0.6; прежние рабочие предложения идентификаторов Gate/миграции приведены к этому реестру. В реестре ещё нет результатов приёмки v2. По OQ-13 POC-012 сохраняет исторический критерий совместимости профилей. Первый релиз принимает импорт пользователей отдельно по [E08-S09](../development/release/release-operations.md).
