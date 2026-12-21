@@ -370,15 +370,29 @@ CI `oasdiff` отклонил добавление `Failed` в существу�
   UI или закрыты следующими PR до полного admin-среза v3.
 
 
-## Admin-мутации вне первого релиза
+## Admin-мутации: распределение по потокам (обновлено 22.12.2026)
 
-Точный перечень скрываемых UI-разделов и условия включения:
+Точный перечень и условия включения:
 [admin-scope-first-release.md](admin-scope-first-release.md). Ревизия v5
 остаётся базой для клиентов; ревизия v6 возвращает регистрацию/одобрение
-заявок (см. ниже).
+заявок и `role:assign` (см. ниже). **Решением владельца 22.12.2026 остальные
+admin-мутации возвращены в scope первого релиза и реализуются отдельными
+потоками поверх v6:** billing/оплата в ЛК + минимальный billing review —
+`contracts/e06-v7` (Billing); `membership:write`, `trust:checkpoint`,
+`grant:issue/revoke`, `node:write`, `cascade:write`, `limit:write` —
+`contracts/e06-v8` (Admin, `feat/admin-mutations`). В v6 backend эти действия
+пока возвращают `400 unsupported_action` до v8; теги v7/v8 нами не заняты.
 
 
 ## Утверждённые решения владельца (2026-12-21)
+
+**Обновление координации 22.12.2026:** перечисленные ниже admin-мутации
+больше не вынесены за первый релиз: `request:read`/`request:decide`/
+`role:assign` реализованы в v6, billing/оплата в ЛК + минимальный billing
+review — v7 (Billing), остальные (`membership:write`, `trust:checkpoint`,
+`grant:issue/revoke`, `node:write`, `cascade:write`, `limit:write`) — v8
+(Admin). В v6 backend остальные пока `400 unsupported_action` до v8; см.
+[admin-scope-first-release.md](admin-scope-first-release.md).
 
 1. **Session-мутации админ-доменов** (`membership:write`, `trust:checkpoint`,
    `grant:issue/revoke`, `role:assign`, `node:write`, `cascade:write`,
@@ -439,8 +453,11 @@ CI `oasdiff` отклонил добавление `Failed` в существу�
 - **Billing:** billing-домен/маршруты в v6 не добавлялись; заглушка
   `/api/v1/billing` сохранена совместимой; следующий контракт
   `contracts/e06-v7` — за потоком Billing.
-- **Вне scope RC (без изменений):** остальные admin-мутации
-  `membership:write`, `trust:checkpoint`, `grant:issue`, `grant:revoke`,
-  `node:write`, `cascade:write`, `billing:adjust`, `limit:write` →
-  `400 unsupported_action`; `request:read`/`request:decide`/`role:assign`
-  возвращены в scope.
+- **Вне v6 (но в scope первого релиза отдельными потоками):** остальные
+  admin-мутации `membership:write`, `trust:checkpoint`, `grant:issue`,
+  `grant:revoke`, `node:write`, `cascade:write`, `billing:adjust`,
+  `limit:write` → в v6 backend `400 unsupported_action` до v8; v7 Billing —
+  billing/оплата в ЛК + минимальный billing review; v8 Admin
+  (`feat/admin-mutations`) — `membership:write`, `trust:checkpoint`,
+  `grant:issue/revoke`, `node:write`, `cascade:write`, `limit:write`.
+  `request:read`/`request:decide`/`role:assign` — в v6.

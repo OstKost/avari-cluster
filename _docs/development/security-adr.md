@@ -123,7 +123,11 @@ E02-S01-T01. Политика по OQ-01–03 и OQ-09 утверждена. О�
   `self:limit:read` (owner/profile `*`). Reject требует причину, запрещает
   вход и сохраняет причину/решение в заявке. Внутренняя выдача baseline не
   является пользовательской мутацией `grant:issue`; остальные admin-мутации
-  остаются post-RC. Approve добавляет grant events в trust registry, поэтому
+  не post-RC, а в scope первого релиза отдельными потоками: billing/оплата в
+  ЛК + минимальный billing review — v7 Billing, `membership:write`,
+  `trust:checkpoint`, `grant:issue/revoke`, `node:write`, `cascade:write`,
+  `limit:write` — v8 Admin (`feat/admin-mutations`); в v6 backend они пока
+  `400 unsupported_action` до v8. Approve добавляет grant events в trust registry, поэтому
   следующее критическое действие требует нового свежего trust checkpoint.
 - **Authority для baseline grants:** Node получает
   `Auth.Registration.AuthorityKeyFile` (Ed25519 PKCS#8, 0600, публичная часть
@@ -143,7 +147,9 @@ E02-S01-T01. Политика по OQ-01–03 и OQ-09 утверждена. О�
   не выдаются — эскалации нет.
 - **Billing:** домен/маршруты billing в `contracts/e06-v6` не добавлялись;
   заглушка `/api/v1/billing` сохранена совместимой; следующий контракт
-  `contracts/e06-v7` — поток Billing.
+  `contracts/e06-v7` — поток Billing (billing/оплата в ЛК + минимальный
+  billing review); `contracts/e06-v8` — поток Admin (`feat/admin-mutations`)
+  с остальными admin-мутациями; все три слоя в scope первого релиза.
 - **Контракт:** `contracts/e06-v6`; Proto не менялся. Фикстуры:
   `_docs/development/poc-010/fixtures/registration-cases.json`,
   `role-assign-cases.json`.
