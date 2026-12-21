@@ -225,4 +225,48 @@ func TestOfflineMembership(t *testing.T) {
 	if _, err := reg.ResolveOwner(context.Background(), "a"); err != trust.ErrUnauthorized {
 		t.Fatalf("after revoke: %v", err)
 	}
+
+	// Rehearse a replacement using a new identity and the surviving Authority.
+	result, err := x509.MarshalPKIXPublicKey(key().Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	invoke("enroll", "-node", "b", "-version", "1", "-cert", filepath.Join(dir, "newleaf"), "-result", write("replacement", "PUBLIC KEY", result))
+	reissue := []string{"-grant", "new", "-node", "b", "-profile", "new-profile", "-subject", filepath.Join(dir, "subject"), "-ttl", "1h", "-role", "web-admin", "-scope", "create"}
+	before := invoke("export-trust")
+	for _, override := range [][]string{{"-node", "a"}, {"-role", "tma-user"}, {"-role", "mobile-user"}, {"-scope", "critical:create"}, {"-grant", "g"}} {
+		reject("issue-grant", append(reissue, override...)...)
+	}
+	if !bytes.Equal(before, invoke("export-trust")) {
+		t.Fatal("denied reissue changed signed history")
+	}
+	var replacement grantOutput
+	if err := json.Unmarshal(invoke("issue-grant", reissue...), &replacement); err != nil || replacement.Revoked || replacement.Grant == "" {
+		t.Fatal("invalid replacement", err)
+	}
+	restored, err := trust.OpenRegistry(filepath.Join(dir, "replacement.db"), "test", root.Public().(ed25519.PublicKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	if err := json.Unmarshal(invoke("export-trust"), &history); err != nil {
+		t.Fatal(err)
+	}
+	for i, event := range history {
+		if err := restored.ApplySigned(ctx, event); err != nil {
+			t.Fatalf("restore event %d: %v", i, err)
+		}
+	}
+	if _, err := restored.ResolveOwner(ctx, "a"); err != trust.ErrUnauthorized {
+		t.Fatal("retired Owner restored", err)
+	}
+	if _, err := restored.ResolveOwner(ctx, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, revoked, err := restored.GrantRecord(ctx, "g"); err != nil || !revoked {
+		t.Fatal("lost revocation", err)
+	}
+	if grant, _, revoked, err := restored.GrantRecord(ctx, "new"); err != nil || revoked || grant != replacement.Grant {
+		t.Fatal("lost replacement grant", err)
+	}
 }
