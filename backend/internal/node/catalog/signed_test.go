@@ -120,7 +120,7 @@ func TestSignedCatalogQueue(t *testing.T) {
 	if _, err := peer.PendingForOwner(ctx, "b", "", 1); !errors.Is(err, ErrEpoch) {
 		t.Fatal(err)
 	}
-	page, err := peer.PendingForOwner(ctx, "a", "", 1)
+	page, upper, err := peer.PendingWindow(ctx, "a", "", 0, 1)
 	check(err)
 	if len(page) != 1 || page[0].Operation != "create" {
 		t.Fatal("missing intent")
@@ -135,10 +135,14 @@ func TestSignedCatalogQueue(t *testing.T) {
 	if remoteResult.Status != "Applied" || remoteResult.ID == "" {
 		t.Fatal(remoteResult)
 	}
-	tail, err := peer.PendingForOwner(ctx, "a", page[0].Operation, 1)
+	newCommand := create
+	newCommand.Operation = "later"
+	newEnvelope, _ := issue(newCommand)
+	check(peer.AcceptSigned(ctx, newCommand, newEnvelope))
+	tail, _, err := peer.PendingWindow(ctx, "a", page[0].Operation, upper, 1)
 	check(err)
 	if len(tail) != 0 {
-		t.Fatal("cursor repeated an intent")
+		t.Fatal("window included a newly inserted intent")
 	}
 	check(reg.Close())
 	reg, c = open()
