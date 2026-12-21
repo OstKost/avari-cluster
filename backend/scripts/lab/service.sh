@@ -40,6 +40,7 @@ if [[ ! -d /root/avari-reboot ]]; then
  install -D -m 755 /run/lab-seed/runtime "$lib/avari-runtime"
  useradd --system --user-group --no-create-home --shell /usr/sbin/nologin avari-node
  install -m 644 /run/lab-seed/node.service /etc/systemd/system/avari-node.service
+ install -m 700 /run/lab-seed/service-avari-backup "$lib/avari-backup"
  install -m 755 /run/lab-seed/service-avari-node "$lib/avari-node"
  install -d -m 700 /root/service-lab
  (
@@ -125,6 +126,24 @@ count_status 200
 systemctl start "$unit"
 [[ $(systemctl show "$unit" -p ActiveState --value) == inactive ]]
 [[ ! -S /run/avari-runtime/runtime.sock ]]
+if [[ ! -d /root/avari-reboot ]]; then
+ # Disposable guest only. Compare every database with the just-stopped
+ # source before substituting the staged copy. No newer events exist.
+ lab=/root/service-lab
+ digest=$("$lib/avari-backup" -mode create -owner b -archive "$lab/owner.age" -recipient "$(cat "$lab/recipient")")
+ "$lib/avari-backup" -mode stage -owner b -archive "$lab/owner.age" -identity "$lab/recovery.key" -sha256 "$digest" -dest "$lab/stage"
+ for pair in node runtime; do
+  src=/var/lib/avari-$pair
+  dst=$lab/stage/$pair
+  for file in "$src"/*.db "$src"/*.db-wal "$src"/node.id; do
+   if [[ -f $file ]]; then cmp "$file" "$dst/${file##*/}"; fi
+  done
+  [[ ! -e $dst/key ]]
+  mv "$src" "$lab/original-$pair"
+  mv "$dst" "$src"
+ done
+ chown -R avari-node:avari-node /var/lib/avari-node
+fi
 "$lib/maintenance" release-after-verification
 [[ $(systemctl show "$unit" -p ActiveState --value) == inactive ]]
 systemctl start "$unit"
