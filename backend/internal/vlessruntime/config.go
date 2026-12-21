@@ -45,7 +45,7 @@ func (c Config) serverJSON(active map[string]string) ([]byte, error) {
 		clients = append(clients, object{"id": id, "email": profileHandle(name), "flow": "xtls-rprx-vision"})
 	}
 	inbound := object{
-		"listen": c.Listen.Addr().String(), "port": c.Listen.Port(), "protocol": "vless",
+		"tag": "managed", "listen": c.Listen.Addr().String(), "port": c.Listen.Port(), "protocol": "vless",
 		"settings": object{"decryption": "none", "clients": clients},
 		"streamSettings": object{"network": "tcp", "security": "reality", "realitySettings": object{
 			"target": c.Target.String(), "serverNames": []string{c.Reality.SNI},
@@ -57,7 +57,7 @@ func (c Config) serverJSON(active map[string]string) ([]byte, error) {
 	return json.Marshal(object{
 		"log":       object{"loglevel": "none"},
 		"inbounds":  []object{inbound},
-		"outbounds": []object{{"protocol": "blackhole", "tag": "deny"}, {"protocol": "freedom", "tag": "direct"}},
+		"outbounds": []object{{"protocol": "blackhole", "tag": "deny"}, {"protocol": "freedom", "tag": "direct", "settings": object{"firewall": []object{{"action": "allow", "ip": c.Routes}, {"action": "block"}}}}},
 		"routing":   object{"domainStrategy": "AsIs", "rules": []object{{"type": "field", "ip": c.Routes, "outboundTag": "direct"}}},
 	})
 }

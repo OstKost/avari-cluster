@@ -122,6 +122,10 @@ def run(args, work):
 def direct_report(serial, expected="OK"):
     rows = [line for line in serial.splitlines() if line.startswith(b"AVARI_DIRECT ")]
     if rows != [b"AVARI_DIRECT " + expected.encode()]:
+        if expected == "XRAY":
+            for line in serial.splitlines():
+                if re.fullmatch(rb"(core_test|xray_test)\.go:[0-9]+|--- FAIL: TestXray(Direct|Sessions)|panic: runtime error", line):
+                    print(line.decode())
         for line in rows:
             if re.fullmatch(rb"AVARI_DIRECT FAILED [0-9]+", line):
                 print(line.decode())

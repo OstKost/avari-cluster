@@ -87,6 +87,15 @@ class LabTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     run.direct_report(b"AVARI_DIRECT " + marker, "COMBINED")
 
+    def test_xray_failure_report_is_redacted(self):
+        serial = (b"--- FAIL: TestXraySessions\ncore_test.go:129\n"
+                  b"core_test.go:130 private data\nAVARI_DIRECT FAILED 26\n")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(ValueError):
+                run.direct_report(serial, "XRAY")
+        self.assertEqual(out.getvalue().splitlines(),
+                         ["--- FAIL: TestXraySessions", "core_test.go:129", "AVARI_DIRECT FAILED 26"])
+
     def test_xray_scenario(self):
         for args in (["--xray", "x"], ["--xray-test", "t"],
                      ["--xray", "x", "--xray-test", "t", "--runtime", "rt"]):
