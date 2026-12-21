@@ -191,7 +191,7 @@ async function main() {
       await requestCard.getByRole('button', { name: 'Одобрить' }).click();
       const dialog = adminPage.locator('[data-testid="confirm-dialog"]');
       await dialog.waitFor();
-      await dialog.locator('#approve-role').selectOption('premium');
+      assert.match(await dialog.innerText(), /Роль при одобрении[\s\S]*user/);
       await dialog.locator('[data-testid="confirm-action"]').click();
       await adminPage.waitForSelector('[data-testid="result-notice"]');
       await adminPage.waitForTimeout(200);

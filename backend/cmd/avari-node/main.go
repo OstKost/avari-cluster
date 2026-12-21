@@ -69,6 +69,12 @@ type authConfig struct {
 	TrustedOrigins []string
 	TMA            *tmaConfig
 	Passkey        *passkeyConfig
+	Registration   *registrationConfig
+}
+
+type registrationConfig struct {
+	AuthorityKeyFile string
+	GrantTTL         string
 }
 
 type accountConfig struct {
@@ -367,6 +373,9 @@ func run(ctx context.Context, c config) error {
 		return err
 	}
 	defer authSvc.Accounts.Close()
+	if err := configureRegistration(c, reg, authSvc); err != nil {
+		return err
+	}
 	authSvc.Catalog = users
 	authSvc.Registry = reg
 	authSvc.Freshness = freshness
@@ -784,6 +793,35 @@ func (r readAuthorizer) AuthorizeOperation(ctx context.Context, req *http.Reques
 		return nil
 	}
 	return trust.ErrUnauthorized
+}
+
+func configureRegistration(c config, reg *trust.SignedRegistry, svc *httpapi.AuthService) error {
+	if c.Auth == nil || c.Auth.Registration == nil || c.Auth.Registration.AuthorityKeyFile == "" {
+		return nil
+	}
+	der, err := readPEM(c.Auth.Registration.AuthorityKeyFile, "PRIVATE KEY")
+	if err != nil {
+		return err
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		return err
+	}
+	key, ok := parsed.(ed25519.PrivateKey)
+	if !ok || !key.Public().(ed25519.PublicKey).Equal(ed25519.PublicKey(c.Root)) {
+		return errors.New("registration authority key does not match cluster root")
+	}
+	ttl := 30 * 24 * time.Hour
+	if c.Auth.Registration.GrantTTL != "" {
+		ttl, err = time.ParseDuration(c.Auth.Registration.GrantTTL)
+		if err != nil || ttl < time.Second || ttl%time.Second != 0 {
+			return errors.New("invalid registration grant TTL")
+		}
+	}
+	svc.IssueBaselineGrants = func(ctx context.Context, actorID string, now time.Time) error {
+		return trust.IssueRegistrationBaselineGrants(ctx, reg, key, c.Cluster, actorID, now, ttl)
+	}
+	return nil
 }
 
 func buildAuthService(c config, path, nodeID string) (*httpapi.AuthService, error) {

@@ -14,11 +14,6 @@ export interface OutOfReleaseSection {
  */
 export const OUT_OF_RELEASE_SECTIONS: OutOfReleaseSection[] = [
   {
-    id: 'requests',
-    title: 'Заявки',
-    detail: 'Решение по заявкам (request:decide) входит в contracts/e06-v6 (поток A); в текущем срезе read /api/v1/requests остаётся пустой формой до merge v6.',
-  },
-  {
     id: 'billing',
     title: 'Биллинг',
     detail: 'Корректировка биллинга (billing:adjust) входит в contracts/e06-v7 (поток Billing); до merge v7 read /api/v1/billing остаётся пустой сводкой.',
@@ -39,6 +34,6 @@ export const READ_ONLY_SECTIONS = [
 
 export const READ_ONLY_REASON = 'Доступен только просмотр: role:assign входит в contracts/e06-v6 (поток A) и появится после merge v6.';
 
-export const OWNER_SCOPE_DECISION = 'Решение владельца: остальные admin-мутации входят в первый релиз (contracts/e06-v8 поверх v6/v7). membership, trust checkpoint, grants, узлы, каскады и лимиты реализованы в этом срезе; role:assign/request:decide (v6) и billing (v7) подключаются merge-ом смежных потоков.';
+export const OWNER_SCOPE_DECISION = 'Решение владельца: остальные admin-мутации входят в первый релиз (contracts/e06-v8 поверх v6/v7). membership, trust checkpoint, grants, узлы, каскады и лимиты реализованы в этом срезе; request:decide/регистрация (v6) смержены и включены; role:assign остаётся открытой зависимостью потока A, billing (v7) подключается merge-ом смежного потока.';
 
-export const OUT_OF_RELEASE_MUTATIONS = ['role:assign', 'request:decide', 'billing:adjust'];
+export const OUT_OF_RELEASE_MUTATIONS = ['role:assign', 'billing:adjust'];

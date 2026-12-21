@@ -52,6 +52,9 @@ type AuthService struct {
 	Profiles interface {
 		ListProfileViewsForUser(context.Context, string) ([]storage.ProfileView, error)
 	}
+	// IssueBaselineGrants is configured by the Node composition with an
+	// authority key and signs the baseline self-service grants on approval.
+	IssueBaselineGrants func(context.Context, string, time.Time) error
 }
 
 type authErrorBody struct {
@@ -285,6 +288,7 @@ func RegisterAuth(mux *http.ServeMux, a *AuthService) error {
 	if a.limiter == nil {
 		a.limiter = newLoginLimiter(a.now)
 	}
+	mux.HandleFunc("POST /api/v1/auth/register", a.registerPassword)
 	mux.HandleFunc("POST /api/v1/auth/password/login", a.loginPassword)
 	mux.HandleFunc("POST /api/v1/auth/tma", a.loginTMA)
 	mux.HandleFunc("POST /api/v1/auth/logout", a.logout)
@@ -328,6 +332,10 @@ func (a *AuthService) loginPassword(w http.ResponseWriter, r *http.Request) {
 		a.limiter.fail(key)
 		_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{ActorID: acc.ActorID, Action: "password_login", Outcome: "Denied"})
 		writeAuthError(w, http.StatusUnauthorized, "invalid_credentials", "invalid login or password")
+		return
+	}
+	if a.rejectInactiveAccount(w, r, acc, "password_login") {
+		a.limiter.fail(key)
 		return
 	}
 	if rehash, err := session.NeedsRehash(acc.PasswordHash); err == nil && rehash {
@@ -435,6 +443,9 @@ func (a *AuthService) loginTMA(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusForbidden, "account_not_bound", "account is not bound")
 		return
 	}
+	if a.rejectInactiveAccount(w, r, acc, "tma_login") {
+		return
+	}
 	csrf, err := a.issueSession(r.Context(), w, acc.ActorID, acc.Role)
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "unavailable", "session unavailable")
@@ -521,6 +532,9 @@ func (a *AuthService) passkeyLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{Action: "passkey_login", Outcome: "Denied"})
 		writeAuthError(w, http.StatusUnauthorized, "invalid_credentials", "invalid passkey assertion")
+		return
+	}
+	if a.rejectInactiveAccount(w, r, acc, "passkey_login") {
 		return
 	}
 	csrf, err := a.issueSession(r.Context(), w, acc.ActorID, acc.Role)

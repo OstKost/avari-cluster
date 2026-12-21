@@ -239,7 +239,6 @@ export function MonitoringPage({ client, opsTick, askConfirm, reportOperation }:
 
 export function RequestsPage({ client, opsTick, askConfirm, reportOperation }: PageProps) {
   const { loading, data, error, reload } = useAsyncData(() => client.api.listRequests(), [client, opsTick]);
-  const { data: matrix } = useAsyncData(() => client.api.getRoleMatrix().catch(() => null), [client]);
   const canDecide = client.hasGrant('request:decide');
   const decide = (request: AccessRequest, decision: 'approve' | 'reject') => {
     if (!canDecide) return;
@@ -249,34 +248,30 @@ export function RequestsPage({ client, opsTick, askConfirm, reportOperation }: P
       targetLabel: 'Заявитель',
       target: `${request.username ?? request.subject} · ${request.kind}`,
       consequence: decision === 'approve'
-        ? 'Роль и доступ к серверам будут пересмотрены по матрице ролей. Несовместимые ключи отключаются без восстановления.'
-        : 'Заявка будет отклонена. Причина сохранится в истории решений.',
+        ? 'Регистрация будет одобрена с ролью user; сервер автоматически выдаст baseline grants self:profile:read/create/export и self:limit:read. Пароль и секреты не сохраняются в UI.'
+        : 'Заявка на регистрацию будет отклонена, причина сохранится в истории решений и войдёт в аудит.',
       confirmLabel: decision === 'approve' ? 'Одобрить' : 'Отклонить',
       danger: decision === 'reject',
       requirePasskey: true,
       extra: decision === 'approve' ? (
         <div className="av-field">
-          <label htmlFor="approve-role">Роль</label>
-          <select id="approve-role" className="av-select" defaultValue={request.requested_role ?? 'standard'}>
-            {(matrix?.roles ?? [{ id: 'standard', name: 'Стандарт' }]).map((role) => (
-              <option key={role.id} value={role.id}>{role.name}</option>
-            ))}
-          </select>
+          <label>Роль при одобрении</label>
+          <p className="av-help">user — базовая роль Web ЛК с self-service grants. Административные роли выдаются только оператором authority.</p>
         </div>
       ) : (
         <div className="av-field">
-          <label htmlFor="reject-reason">Причина (необязательно)</label>
-          <input id="reject-reason" className="av-input" type="text" placeholder="Например, не подтверждён аккаунт" />
+          <label htmlFor="reject-reason">Причина отказа</label>
+          <input id="reject-reason" className="av-input" type="text" required placeholder="Например, не подтверждён аккаунт" />
         </div>
       ),
       action: async () => {
         if (decision === 'approve') {
-          const role = (document.getElementById('approve-role') as HTMLSelectElement | null)?.value ?? 'standard';
-          const operation = await client.api.decideRequest(request, 'approve', { role });
+          const operation = await client.api.decideRequest(request, 'approve', { role: 'user' });
           reportOperation(operation);
           return operation;
         }
-        const reason = (document.getElementById('reject-reason') as HTMLInputElement | null)?.value?.trim() || undefined;
+        const reason = (document.getElementById('reject-reason') as HTMLInputElement | null)?.value?.trim() || '';
+        if (!reason) throw new Error('Укажите причину отказа');
         const operation = await client.api.decideRequest(request, 'reject', { reason });
         reportOperation(operation);
         return operation;
@@ -289,7 +284,7 @@ export function RequestsPage({ client, opsTick, askConfirm, reportOperation }: P
         id="requests-title"
         eyebrow="Админка / Заявки"
         title="Заявки на доступ"
-        description="Новые заявки с @username. При одобрении роль выбирается вручную, по умолчанию — «Стандарт»."
+        description="Заявки на самостоятельную регистрацию Web ЛК. Одобрение выдаёт роль user и baseline self-service grants; отклонение требует причины."
         actions={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>}
       />
       {!canDecide ? <Notice variant="warning" title="Только просмотр">{noGrant('request:decide')}</Notice> : null}
@@ -319,7 +314,7 @@ export function RequestsPage({ client, opsTick, askConfirm, reportOperation }: P
                         <StatusBadge status="New" />
                       </div>
                       <dl className="ad-request__info">
-                        <div><dt>Запрошена роль:</dt><dd>{request.requested_role ?? 'Стандарт'}</dd></div>
+                        <div><dt>Роль после одобрения:</dt><dd>user (Web ЛК)</dd></div>
                         <div><dt>ID заявки:</dt><dd className="av-mono">{request.id}</dd></div>
                       </dl>
                       <div className="ad-request__actions">

@@ -602,7 +602,16 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 		if !c.requireGrant(w, r, s, "request:read") {
 			return
 		}
-		writeClientJSON(w, http.StatusOK, map[string]any{"requests": []any{}})
+		if c.Auth.Accounts == nil {
+			writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "registrations unavailable")
+			return
+		}
+		requests, err := c.Auth.listRegistrationRequests(r.Context())
+		if err != nil {
+			writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "registrations unavailable")
+			return
+		}
+		writeClientJSON(w, http.StatusOK, map[string]any{"requests": requests})
 	})
 	mux.HandleFunc("GET /api/v1/roles", func(w http.ResponseWriter, r *http.Request) {
 		s, ok := c.session(w, r)
