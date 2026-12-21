@@ -10,7 +10,7 @@
 - [Backlog Server Gate](../../avari-server-gate/docs/cluster-release/README.md) — задачи, требующие изменений в соседнем репозитории.
 - [Предлагаемый стартовый backlog](development/bootstrap-backlog.md) — последовательность подготовки и первый сценарий.
 - [Дизайн Client](development/client-design.md) — строгий fantasy tech на основе Avari Keys.
-- [Client Connection ADR (ADR-037, утверждён)](development/client-connection-adr.md) — bootstrap Web/TMA/Desktop, доверенный registry, выбор API Node, FR-12, граница Rust/TS, сессия и POC-010.
+- [Client Connection ADR (ADR-037, утверждён)](development/client-connection-adr.md) — bootstrap Web/TMA, доверенный registry, выбор API Node, вход первого релиза и POC-010; Desktop Admin и Mobile Client вынесены за первый публичный релиз.
 - [Дизайн-система v0.1](avari-v2-design-system-v0.1.md) — подробные сценарии, сетка, компоненты и приёмка. В §4 описана отдельная светлая палитра для обсуждения.
 
 ## Расширение PRD v0.8
@@ -30,7 +30,7 @@
 
 Разделы извлечены из [снимка PRD v0.7](avari-v2-prd-architecture-v0.7.md), который сохранён как историческая ссылка. Номера § относятся к снимку и совпадают с заголовками в тематических файлах. Текущие уточнения вносите в тематический документ и реестр решений, когда меняется статус решения.
 
-OQ-01–07 утверждены. OQ-10A и OQ-11B [утверждены](development/runtime-options.md). OQ-09 утверждён по всем пяти пунктам. OQ-08 закрыт вариантом B и [ADR-037](development/client-connection-adr.md). OQ-12 закрыт вариантом A1 и [ADR-036](development/data-plane-adr.md). OQ-13 и OQ-14 утверждены для первого публичного релиза. Статусы ADR и PoC указаны в их реестрах. Документы в `development/` содержат предложения по организации работ.
+OQ-01–07 утверждены. OQ-10A и OQ-11B [утверждены](development/runtime-options.md). OQ-09 утверждён по всем пяти пунктам. OQ-08 закрыт вариантом B и [ADR-037](development/client-connection-adr.md). OQ-12 закрыт вариантом A1 и [ADR-036](development/data-plane-adr.md). OQ-13 и OQ-14 утверждены; состав клиентов первого публичного релиза уточнён 21.12.2026: Web Admin (основной полный админ-контур), Web ЛК и TMA User; Desktop Admin и Mobile Client вынесены за первый релиз (пост-релиз/бэклог). Статусы ADR и PoC указаны в их реестрах. Документы в `development/` содержат предложения по организации работ.
 
 | Документ | Разделы v0.7 |
 |---|---|

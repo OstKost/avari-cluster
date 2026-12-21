@@ -13,10 +13,10 @@
 | 2 — Gate Readiness | Direct profile lifecycle на реальных протоколах, managed mode, capability/revoke/observe/export; hardening P0 | POC-011 / реальные VM integration tests; независимые профили, проверенный отзыв, безопасный recovery; нельзя выпускать protocol как supported без приемки |
 | 3 — Direct Cluster Alpha | Single Owner + replicated metadata, pending, conflict, trust, Owner export | POC-007/008/009, затем API + Web dashboard; тест изоляции и восстановления |
 | 4 — Cascade Beta | AWG double hop, per-user split, sticky local failover; Hy2/Mieru только после успешных PoC | POC-001/004/005 обязателен для AWG; POC-002/003 по отдельности для своих протоколов; Collector down не ломает работу |
-| 5 — UX / Monitoring | Web Admin, Desktop Admin, TMA User, Mobile Client, probes, monitoring history | POC-006/010; смена API не меняет Owner/VPN профиль; восстановление TMA стартового URL по ADR-037 |
+| 5 — UX / Monitoring | В первом публичном релизе — Web Admin (основной полный админ-контур), Web ЛК и TMA User; Desktop Admin и Mobile Client вынесены за первый релиз (пост-релиз/бэклог); probes, monitoring history | POC-006/010 для Web/TMA; смена API не меняет Owner/VPN профиль; восстановление TMA стартового URL по ADR-037; Desktop/FR-12 — после релиза |
 | 6 — Migration / Release | Пилотный импорт пользователей Avari Keys и выдача новых профилей, runbooks, rollback и backups | E08-S09, согласованные SLO и приёмка всех режимов и клиентов на контрольном кластере |
 
-Этапы 1–2 и заготовки SDK/Monitoring могут идти параллельно при стабильных контрактах. Этап 0 — подготовка контрактов и ADR, а не требование закрыть все открытые вопросы навсегда. Security/replication details обязаны быть приняты до real auth/replication. По OQ-14 отрицательная или пропущенная проверка любого обязательного протокола или клиента блокирует публичный выпуск.
+Этапы 1–2 и заготовки SDK/Monitoring могут идти параллельно при стабильных контрактах. Этап 0 — подготовка контрактов и ADR, а не требование закрыть все открытые вопросы навсегда. Security/replication details обязаны быть приняты до real auth/replication. По OQ-14 обязательные протоколы и клиенты первого релиза (Web Admin/ЛК, TMA) проходят приёмку; Desktop Admin и Mobile Client вынесены за первый публичный релиз (уточнено 21.12.2026).
 
 ### 19.2 Сценарий первого Vertical Slice
 

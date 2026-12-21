@@ -34,14 +34,14 @@
 | Web ЛК | [personal-cabinet.html](../personal-cabinet.html), [ui-kit.html](../ui-kit.html) | Принят; переведён на `package/index.css` + `package/core.js` |
 | Web Admin | [admin.html](../admin.html), [admin-ui-kit.html](../admin-ui-kit.html) | Принят; переведён на `package/admin.css` + `package/core.js` |
 | TMA | [tma.html](../tma.html), [tma-spec.md](../tma-spec.md) | Принят; переведён на `package/tma.css` + `package/core.js` |
-| Desktop Admin | [desktop.html](../desktop.html), [desktop-spec.md](../desktop-spec.md) | Удобная оболочка Web Admin с теми же правами и входом, без ЛК; проверен отдельно; переведён на `package/desktop.css` + `package/core.js` |
+| Desktop Admin | [desktop.html](../desktop.html), [desktop-spec.md](../desktop-spec.md) | **Вынесен за первый публичный релиз** (пост-релизный прототип); удобная оболочка Web Admin без ЛК, проверен отдельно; переведён на `package/desktop.css` + `package/core.js` |
 | Mobile Client | [mobile.html](../mobile.html), [mobile-spec.md](../mobile-spec.md) | **Черновик в бэклоге**, не входит в текущую приёмку; бренд `Avari.Keys` и вход `package/mobile.css` синхронизированы |
 
 **Открытые зависимости, не блокирующие handoff:**
 
 - **OQ-08** решён [ADR-037](../../_docs/development/client-connection-adr.md) (вариант B); дизайн-состояния bootstrap/повторной аутентификации остаются отдельной задачей.
 - **FR-12 и Client Connection ADR-037** — параметры пилота утверждены (таймаут 5 с, 2 проверки, cooldown 30 с, проверка узла до 10 с, свежесть доверия 300 с, автовозврат запрещён) и уточняются POC-010; UI показывает режимы, подтверждение, постоянные уведомления и блокировки.
-- **Desktop Admin** — удобная тонкая Tauri v2-оболочка Web Admin на общем React/TS UI с теми же правами, разделами и входом; Web Admin — основной полный админ-контур. Вход первого релиза — логин и пароль, passkey дополнительно; обязательный клиентский ключ/keychain не требуется (ADR-037, редакция 21.12.2026).
+- **Desktop Admin** — **вынесен за первый публичный релиз 21.12.2026** (как и Mobile Client); сохраняется как пост-релизный прототип удобной оболочки Web Admin. Выбор Tauri v2 / Wails + Go, FR-12 и подпись/поставка — после релиза. Web Admin — основной полный админ-контур первого релиза; вход Web — логин и пароль, passkey дополнительно (ADR-037, редакция 21.12.2026).
 - **Mobile-допущения** — вход/привязка устройства, формат передачи конфигурации, secure storage и платформенные соглашения требуют решений (см. [mobile-spec.md](../mobile-spec.md#2-допущения-черновика-требуют-решения)); черновик не объявлен принятым контуром.
 - **Биллинг** — формулы, округление, лимиты, стоимость серверов, перенос остатка и обработка платежей в дизайн-пакет не входят; см. [billing-boundary.md](billing-boundary.md).
 
