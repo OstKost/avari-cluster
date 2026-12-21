@@ -503,7 +503,14 @@ components:
       anyOf:
         - {type: string, maxLength: 87380}
         - {type: string, pattern: '==$'}
-      description: Подписанный конверт в Base64. После декодирования от 1 до 65536 байт.
+      description: >-
+        Экспериментальный формат. Base64 от UTF-8 JSON-массива [grantJWS,commandJWS]
+        размером от 1 до 65536 байт до кодирования. Подпись субъекта grant
+        использует EdDSA с typ avari-catalog-command-v1. Payload содержит
+        ["avari-catalog-command-v1",cluster,grant_id,operation_id,owner_id,catalog_epoch,action,user_id,expected_version,name].
+        Для create используйте пустой user_id и версию 0. Для rename и delete
+        используйте UUID из пути и положительную версию. Для delete имя пустое.
+        Повтор требует исходных байтов конверта.
     CreateUser:
       type: object
       additionalProperties: false
