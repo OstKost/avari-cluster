@@ -232,36 +232,34 @@ admin-мутации и `expires_at`/предел длительной изол�
 Детальные команды, SHA-512 образа, SHA-256 бинарников, выводы и причины
 невыполненных VM-сценариев: [evidence/vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md).
 
-## Аудит надёжности Node/runtime (2026-12-22)
+## Аудит надёжности Node/runtime (2026-12-22, включая E05)
 
 Независимый аудит `avari-node`/`avari-runtime` относительно standalone
-`avari-server-gate` выполнен в ветке `feat/nodes-reliability` @ `7adb6a2`
-поверх `origin/main` = `74cf155`. Полная матрица свойств, read-only
-наблюдения для потока A и RC-гейты:
+`avari-server-gate` выполнен в ветке `feat/nodes-reliability` поверх
+`origin/main` = `460b205` (E05 #147 смержен; ветка синхронизирована merge
+`5127830`). Полная матрица свойств, аудит E05-кода и RC-гейты:
 [nodes-runtime-reliability-audit.md](nodes-runtime-reliability-audit.md).
 
-Краткие факты ветки (синтетика, macOS arm64 Go 1.27.5 + Debian 13 ARM64
-QEMU 11.2.0): `go test -race -count=1 ./...`, `go vet ./...`,
-`sh scripts/check-boundaries.sh`, `gitleaks` — PASS; release/lab Python
-harness 5/15/3/2 PASS; `go run ./cmd/avari-lab` PASS. VM на ветке (runtime
-SHA-256 `a39bc11a61f90ecf0effa08c5496c63976efbb83cfb55106608a1cb491ae1cf9`):
-`AWG Cascade VM OK`, `Mieru Direct OK`, `Release deploy OK`,
-`AWG Direct SAVED` / `AWG Direct RESTORED`. Hy2/VLESS/combined/upgrade VM на
-SHA ветки не перепрогонялись — **UNVERIFIED для ветки** (опираемся на
-отчёты 2026-12-21 для `main`).
+Исправления ветки: `7adb6a2` (recovery/fail-closed Mieru/VLESS/cascade intent,
+`cascade.db` в backup), `8887203` (атомарная замена nft-таблицы, проверка
+фактического datapath/`LinuxDriver.Verify`, `cascade.json` как secret 0600 вне
+state), `d7f9b46` (allowlist Direct для Hy2/Mieru router, fail-fast при ошибке
+DNS bind). Контракты RuntimePort/API не менялись.
 
-Исправлено в `7adb6a2`: `Blocked`-профили Mieru/VLESS больше не
-реактивируются после рестарта; VLESS replay после остановленного core
-возвращает ошибку вместо паники; cascade `Pending` intent reconciles после
-рестарта, stale replay fenced, периодический `Recover` не флапает datapath,
-ошибка apply/save переводит datapath и state в fail-closed/`unavailable`,
-`ObserveCascade` возвращает `OperationID`; backup включает `cascade.db`.
+Проверки на ветке после merge (синтетика, macOS arm64 Go 1.27.5 + Debian 13
+ARM64 QEMU 11.2.0): `go test -race -count=1 ./...`, `go vet ./...`,
+`sh scripts/check-boundaries.sh`, `gitleaks` — PASS; release/lab harness
+5/15/3/2 PASS; `go run ./cmd/avari-lab` PASS. VM на SHA ветки: `AWG Cascade VM
+OK`, `Hy2 Cascade VM OK`, `Mieru Cascade VM OK`, `Release deploy OK` (runtime
+SHA-256 `21a3a074…` для cascade и `0c841cfe…` в release bundle). Ранее на
+ветке до merge E05 прошли `Mieru Direct OK`, `AWG Direct SAVED/RESTORED`;
+Hy2/VLESS Direct/combined/upgrade/reboot на финальном SHA — **UNVERIFIED для
+финальной ветки** (опираемся на отчёты main/2026-12-21).
 
-Новые/подтверждённые условия до `go` (детали в аудите): потоку A закрыть
-неатомарную переустановку nft-таблицы в `cascaderuntime/driver.go`
-(fail-open окно при SIGKILL/ошибке), добавить наблюдение/сверку фактического
-datapath и `0600`/secret-read для новых tunnel credentials в cascade JSON;
-определить, входит ли Node control-plane `ApplyCascade`/политика/аудит в
-первый релиз; повторить полный VM-набор на финальном merged SHA. Автоматический
-rollback при неудачном старте upgrade и расширенная observability —
-post-RC (или отдельный RC-gate по решению владельца).
+Остаточные условия/рекомендации (не дефекты Node/runtime после исправлений):
+Node control-plane `ApplyCascade`/политика/аудит каскадов не подключён
+(`cascade:write` вынесен post-RC по admin-scope; для RC принят операторский
+local-config режим); автоматический rollback failed-start upgrade и
+расширенная observability — post-RC/по решению владельца; обязательный
+полный VM-прогон на финальном merged SHA; внешние блокеры POC-006 30 дней и
+реальный Telegram QA TMA остаются.

@@ -87,21 +87,22 @@ session-мутации `membership:write`, `trust:checkpoint`, `grant:issue/revo
 3. Подтвердить план действий при незакрытых к дате RC блокерах: перенос RC
    или явное сужение scope с фиксацией в evidence/go-no-go.
 
-## Дополнение по аудиту надёжности Node/runtime (2026-12-22)
+## Дополнение по аудиту надёжности Node/runtime (2026-12-22, включая E05)
 
-Независимый аудит и матрица свойств относительно `avari-server-gate`:
-[nodes-runtime-reliability-audit.md](nodes-runtime-reliability-audit.md)
-(ветка `feat/nodes-reliability` @ `7adb6a2`). В ветке исправлены
-fail-closed/recovery-дефекты Mieru/VLESS и cascade intent, добавлен
-`cascade.db` в backup; локальные тесты/VM-прогоны (`AWG Cascade VM OK`,
-`Mieru Direct OK`, `Release deploy OK`, `AWG Direct SAVED/RESTORED`) — PASS.
+Независимый аудит и матрица свойств относительно `avari-server-gate`, включая
+смерженный E05 (#147, `460b205`):
+[nodes-runtime-reliability-audit.md](nodes-runtime-reliability-audit.md).
+В ветке `feat/nodes-reliability` исправлены recovery/fail-closed дефекты
+Mieru/VLESS и cascade intent (`7adb6a2`), атомарность nft/наблюдение datapath/
+секреты cascade config (`8887203`), allowlist Direct и fail-fast DNS bind
+(`d7f9b46`). Локальные проверки (`go test -race ./...`, vet, boundaries,
+gitleaks, harness) и VM (`AWG Cascade VM OK`, `Hy2 Cascade VM OK`,
+`Mieru Cascade VM OK`, `Release deploy OK`) — PASS.
 
-Дополнительные условия к go/no-go (не снимают ранее перечисленные блокеры):
-1) поток A: атомарная замена nft/маршрутов и наблюдение фактического
-datapath в `cascaderuntime` (сейчас есть fail-open окно при SIGKILL/ошибке
-между `nft delete` и `nft -f`) + `0600`/secret-read для tunnel credentials;
-2) решение владельца/A: входит ли Node control-plane `ApplyCascade`/политика/
-аудит каскадов в первый релиз (сейчас VM применяет RuntimePort напрямую);
-3) повторить полный VM-набор на финальном merged SHA; автоматический
+Дополнительные условия к go/no-go: повторить полный VM-набор
+(Direct/combined/upgrade/reboot) на финальном merged SHA; подтвердить
+scope-решение по Node control-plane каскадов (`cascade:write` post-RC по
+admin-scope — операторский local-config режим для RC); автоматический
 rollback failed-start upgrade и расширенная observability — post-RC/по
-решению владельца.
+решению владельца. Внешние блокеры (POC-006 30 дней, реальный Telegram QA TMA)
+не сняты.
