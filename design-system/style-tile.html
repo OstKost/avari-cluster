@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23023661'/%3E%3Cpath d='M9 38 19 14l6 11-5 13z' fill='%230DC6FF'/%3E%3Cpath d='M22 12 38 38h-8l-8-14z' fill='%23FFB020'/%3E%3C/svg%3E">
+  <title>Avari Cluster — дизайн-система · Style Tile</title>
+  <link rel="stylesheet" href="tokens/tokens.css">
+  <link rel="stylesheet" href="components/brand.css">
+  <style>
+    @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@500;600;700&display=swap");
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--color-bg-canvas);
+      color: var(--color-text-primary);
+      font-family: var(--font-body);
+      font-size: var(--text-base);
+      line-height: var(--leading-normal);
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 250ms ease, color 250ms ease;
+    }
+    button, input { font: inherit; }
+    a { color: var(--color-text-link); }
+    :focus-visible {
+      outline: 2px solid var(--color-focus-ring);
+      outline-offset: 2px;
+    }
+    .wrap {
+      width: min(1320px, calc(100% - 80px));
+      margin-inline: auto;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: var(--z-sticky);
+      background: var(--color-glass-bg);
+      border-bottom: 1px solid var(--color-glass-border);
+      backdrop-filter: blur(18px);
+    }
+    .topbar .wrap {
+      min-height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .theme-switch { display: flex; padding: 4px; gap: 4px; background: var(--color-surface-raised); border: 1px solid var(--color-border-default); border-radius: var(--radius-full); }
+    .theme-switch button {
+      min-height: 36px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: var(--radius-full);
+      background: transparent;
+      color: var(--color-text-secondary);
+      cursor: pointer;
+      transition: background-color 200ms ease, color 200ms ease;
+    }
+    .theme-switch button[aria-pressed="true"] { background: var(--color-surface-selected); color: var(--color-text-primary); }
+    main { padding: 56px 0 96px; }
+    .hero { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, .7fr); gap: 48px; align-items: end; margin-bottom: 56px; }
+    .eyebrow { margin: 0 0 16px; color: var(--color-text-muted); font: 500 12px/16px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; }
+    h1, h2, h3 { font-family: var(--font-display); margin: 0; font-weight: 600; }
+    h1 { font-size: clamp(40px, 6vw, 72px); line-height: 1.02; letter-spacing: -0.045em; text-wrap: balance; }
+    h2 { font-size: clamp(26px, 3vw, 34px); line-height: 1.1; letter-spacing: -0.03em; }
+    h3 { font-size: 20px; line-height: 1.25; letter-spacing: -0.02em; }
+    .hero p { margin: 0; color: var(--color-text-secondary); font-size: 18px; line-height: 1.65; }
+    .section { margin-top: 64px; }
+    .section-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-bottom: 24px; }
+    .section-head p { margin: 8px 0 0; color: var(--color-text-muted); max-width: 62ch; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+    .grid-2 > *, .grid-3 > *, .panel { min-width: 0; }
+    .panel {
+      background: var(--color-surface-default);
+      border: 1px solid var(--color-border-default);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+    }
+    .panel.raised { background: var(--color-surface-raised); }
+    .muted { color: var(--color-text-muted); }
+    .small { font-size: var(--text-sm); }
+    .mono { font-family: var(--font-mono); font-size: 13px; }
+    .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .between { justify-content: space-between; }
+    .stack { display: grid; gap: 16px; }
+    .swatches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+    .swatch { overflow: hidden; border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--color-surface-default); }
+    .swatch-color { height: 72px; }
+    .swatch-meta { padding: 10px 12px; font-size: 12px; line-height: 1.4; }
+    .swatch-meta strong { display: block; font-size: 13px; }
+    .swatch-meta span { color: var(--color-text-muted); font-family: var(--font-mono); overflow-wrap: anywhere; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      min-height: var(--control-height-md); padding: 0 16px;
+      border-radius: var(--radius-md); border: 1px solid transparent;
+      font-weight: 600; font-size: var(--text-sm); cursor: pointer;
+      overflow-wrap: anywhere; word-break: normal; min-width: 0; max-width: 100%;
+      transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease, transform 120ms ease;
+    }
+    .btn-sm { min-height: 36px; padding: 0 12px; font-size: 13px; border-radius: var(--radius-sm); }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary { background: var(--color-action-primary); color: var(--color-action-on-primary); border-color: color-mix(in srgb, var(--color-fx-hover) 42%, transparent); }
+    .btn-primary:hover { background: var(--color-action-primary-hover); border-color: var(--color-fx-hover); box-shadow: 0 12px 28px -18px var(--color-fx-hover); }
+    @property --av-priority-angle {
+      syntax: "<angle>";
+      inherits: false;
+      initial-value: 0deg;
+    }
+    .btn-priority {
+      --av-priority-navy: var(--color-priority-navy);
+      --av-priority-cyan: var(--color-priority-cyan);
+      --av-priority-amber: var(--color-priority-amber);
+      --av-priority-angle: 0deg;
+      position: relative;
+      z-index: 0;
+      background: var(--color-action-primary);
+      color: var(--color-action-on-primary);
+      border-color: transparent;
+      box-shadow: none;
+    }
+    .btn-priority:hover { background: var(--color-action-primary); border-color: transparent; box-shadow: none; }
+    .btn-priority::before,
+    .btn-priority::after {
+      content: "";
+      position: absolute;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity var(--duration-slow) var(--ease-out);
+      animation: av-priority-spin var(--duration-spin) linear infinite;
+      animation-play-state: paused;
+    }
+    .btn-priority::before {
+      left: 3px; right: 3px; top: 8px; bottom: -8px;
+      z-index: -2;
+      border-radius: inherit;
+      background: conic-gradient(from var(--av-priority-angle) at 50% 50%, var(--av-priority-navy), var(--av-priority-cyan), var(--av-priority-amber), var(--av-priority-navy));
+      filter: blur(15px);
+    }
+    .btn-priority::after {
+      inset: -1px;
+      z-index: -1;
+      border-radius: inherit;
+      border: 1px solid transparent;
+      background-image:
+        linear-gradient(var(--color-action-primary), var(--color-action-primary)),
+        conic-gradient(
+          from var(--av-priority-angle) at 50% 50%,
+          color-mix(in srgb, var(--av-priority-navy) 72%, var(--color-action-primary-active)),
+          color-mix(in srgb, var(--av-priority-cyan) 72%, var(--color-action-primary-active)),
+          color-mix(in srgb, var(--av-priority-amber) 72%, var(--color-action-primary-active)),
+          color-mix(in srgb, var(--av-priority-navy) 72%, var(--color-action-primary-active))
+        );
+      background-origin: padding-box, border-box;
+      background-clip: padding-box, border-box;
+      background-repeat: no-repeat;
+    }
+    .btn-priority:hover::before,
+    .btn-priority:focus-visible::before { opacity: 0.55; animation-play-state: running; }
+    .btn-priority:hover::after,
+    .btn-priority:focus-visible::after { opacity: 1; animation-play-state: running; }
+    @keyframes av-priority-spin {
+      from { --av-priority-angle: 0deg; }
+      to { --av-priority-angle: 360deg; }
+    }
+    .btn-secondary { background: transparent; color: var(--color-text-primary); border-color: var(--color-border-strong); }
+    .btn-secondary:hover { background: var(--color-surface-hover); }
+    .btn-ghost { background: transparent; color: var(--color-text-secondary); }
+    .btn-ghost:hover { background: var(--color-surface-hover); color: var(--color-text-primary); }
+    .btn-danger { background: var(--color-status-danger-soft); color: var(--color-status-danger); border-color: var(--color-status-danger); }
+    .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+    .field > * { min-width: 0; }
+    .field label { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+    .field input {
+      min-height: 44px; width: 100%; max-width: 100%; padding: 0 14px;
+      background: var(--color-surface-input); color: var(--color-text-primary);
+      border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
+      transition: border-color 200ms ease, box-shadow 200ms ease;
+    }
+    .field input::placeholder { color: var(--color-text-muted); }
+    .field input:focus { outline: none; border-color: var(--color-border-focus); box-shadow: var(--shadow-focus); }
+    .field small { color: var(--color-text-muted); font-size: 13px; overflow-wrap: anywhere; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      min-height: 28px; max-width: 100%; padding: 0 12px; border-radius: var(--radius-full);
+      font-size: 12px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; word-break: normal; hyphens: manual;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+    .badge-success { background: var(--color-status-success-soft); color: var(--color-status-success); }
+    .badge-warning { background: var(--color-status-warning-soft); color: var(--color-status-warning); }
+    .badge-danger { background: var(--color-status-danger-soft); color: var(--color-status-danger); }
+    .badge-info { background: var(--color-status-info-soft); color: var(--color-status-info); }
+    .badge-neutral { background: var(--color-status-neutral-soft); color: var(--color-status-neutral); }
+    details.zone {
+      position: relative;
+      border: 1px solid var(--color-border-default);
+      border-left: 3px solid var(--zone-color);
+      border-radius: var(--radius-lg);
+      background: var(--color-surface-default);
+      overflow: hidden;
+      box-shadow:
+        -4px 0 10px -8px color-mix(in srgb, var(--zone-color) 85%, transparent),
+        -12px 0 26px -22px color-mix(in srgb, var(--zone-color) 70%, transparent);
+    }
+    details.zone + details.zone { margin-top: 12px; }
+    details.zone summary {
+      list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 18px 20px;
+      background: linear-gradient(180deg, var(--zone-surface-soft), color-mix(in srgb, var(--zone-color) 4%, var(--color-surface-default)));
+    }
+    details.zone summary::-webkit-details-marker { display: none; }
+    .zone-title { display: flex; align-items: center; gap: 12px; font-weight: 600; }
+    .zone-meta { color: var(--color-text-secondary); font-size: 14px; }
+    .zone-head-right { display: flex; align-items: center; gap: 14px; }
+    .zone-chevron { width: 9px; height: 9px; flex: none; border-right: 1.5px solid var(--zone-color); border-bottom: 1.5px solid var(--zone-color); transform: rotate(45deg) translateY(-2px); transition: transform var(--duration-slow) var(--ease-standard); }
+    details.zone[open] .zone-chevron { transform: rotate(-135deg) translateY(-2px); }
+    .zone-body {
+      padding: 16px 20px 20px; display: grid; gap: 12px;
+      background: linear-gradient(180deg, color-mix(in srgb, var(--zone-color) 4%, var(--color-surface-default)), var(--color-surface-default) 72px);
+    }
+    .zone-critical { --zone-color: var(--color-monitoring-critical); --zone-soft: var(--color-monitoring-critical-soft); }
+    .zone-warning { --zone-color: var(--color-monitoring-warning); --zone-soft: var(--color-monitoring-warning-soft); }
+    .zone-healthy { --zone-color: var(--color-monitoring-healthy); --zone-soft: var(--color-monitoring-healthy-soft); }
+    .zone-critical, .zone-warning, .zone-healthy { --zone-surface-soft: color-mix(in srgb, var(--zone-color) 10%, var(--color-surface-default)); }
+    .list-row { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--color-border-subtle); }
+    .list-row:first-child { border-top: 0; padding-top: 0; }
+    .list-row strong { display: block; font-weight: 500; }
+    .list-row span { color: var(--color-text-muted); font-size: 13px; }
+    .matrix { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .matrix th, .matrix td { padding: 12px; text-align: left; border-bottom: 1px solid var(--color-border-subtle); }
+    .matrix th { color: var(--color-text-muted); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+    .matrix td:not(:first-child), .matrix th:not(:first-child) { text-align: center; }
+    .matrix-box { position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; vertical-align: middle; }
+    .matrix-check { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: default; }
+    .matrix-box__ui {
+      width: 24px; height: 24px; display: grid; place-items: center;
+      border: 1px solid transparent; border-radius: 7px; pointer-events: none;
+      transition: background-color var(--duration-normal) var(--ease-out), border-color var(--duration-normal) var(--ease-out), box-shadow var(--duration-normal) var(--ease-out);
+    }
+    .matrix-box__ui::before { content: "—"; color: var(--color-text-disabled); font-size: 13px; font-weight: 600; line-height: 1; }
+    .matrix-check:checked + .matrix-box__ui::before { content: "✓"; color: var(--color-status-success); font-size: 16px; }
+    .matrix-panel.is-editing .matrix-check:not(:disabled) { cursor: pointer; }
+    .matrix-panel.is-editing .matrix-box__ui { border-color: var(--color-border-strong); background: var(--color-surface-raised); box-shadow: inset 0 1px 2px color-mix(in srgb, var(--color-bg-canvas) 45%, transparent); }
+    .matrix-panel.is-editing .matrix-check:not(:checked) + .matrix-box__ui::before { content: "✓"; color: var(--color-text-disabled); opacity: .4; font-size: 16px; transition: opacity var(--duration-normal) var(--ease-out), color var(--duration-normal) var(--ease-out); }
+    .matrix-panel.is-editing .matrix-check:checked + .matrix-box__ui { border-color: var(--color-status-success); background: var(--color-status-success-soft); box-shadow: inset 0 1px 2px color-mix(in srgb, var(--color-bg-canvas) 30%, transparent), 0 0 14px -8px color-mix(in srgb, var(--color-status-success) 55%, transparent); }
+    .matrix-panel.is-editing .matrix-check:not(:disabled):not(:checked):hover + .matrix-box__ui { border-color: var(--color-fx-hover); background: color-mix(in srgb, var(--color-fx-hover) 12%, var(--color-surface-raised)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-fx-hover) 14%, transparent), 0 0 20px -8px var(--color-fx-hover); }
+    .matrix-panel.is-editing .matrix-check:not(:disabled):not(:checked):hover + .matrix-box__ui::before { color: var(--color-fx-hover); opacity: .85; }
+    .matrix-panel.is-editing .matrix-check:not(:disabled):checked:hover + .matrix-box__ui { border-color: var(--color-status-success); background: color-mix(in srgb, var(--color-status-success-soft) 82%, var(--color-status-success) 8%); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-status-success) 14%, transparent), 0 0 20px -8px var(--color-status-success); }
+    .matrix-panel.is-editing .matrix-check:not(:disabled):focus-visible + .matrix-box__ui { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+    .check { color: var(--color-status-success); font-weight: 700; }
+    .dash { color: var(--color-text-disabled); }
+    .billing-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; margin: 12px 0 4px; min-width: 0; }
+    .billing-total strong { font-family: var(--font-display); font-size: clamp(40px, 5vw, 56px); line-height: 1; letter-spacing: -0.04em; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+    .currency { width: 1em; height: 1em; display: inline-block; vertical-align: -0.08em; color: var(--color-currency); }
+    .bar {
+      --segment-1: var(--color-chart-profile);
+      --segment-2: var(--color-action-secondary);
+      --segment-3: var(--color-text-muted);
+      position: relative; isolation: isolate;
+      display: grid; grid-template-columns: 37.5fr 37.5fr 25fr; gap: 0;
+      height: 12px; border-radius: 999px; overflow: visible; background: transparent; margin: 20px 0 12px;
+    }
+    .bar::before {
+      content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 999px; pointer-events: none;
+      background: linear-gradient(90deg,
+        color-mix(in srgb, var(--segment-1) 70%, transparent) 0 37.5%,
+        color-mix(in srgb, var(--segment-2) 70%, transparent) 37.5% 75%,
+        color-mix(in srgb, var(--segment-3) 70%, transparent) 75% 100%);
+      filter: blur(8px);
+    }
+    .bar span {
+      --segment-color: var(--segment-3);
+      min-width: 0;
+      background: linear-gradient(180deg, color-mix(in srgb, var(--segment-color) 76%, white 24%) 0%, var(--segment-color) 55%, color-mix(in srgb, var(--segment-color) 86%, var(--color-bg-canvas)) 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    }
+    .bar span:nth-child(1) { --segment-color: var(--segment-1); border-radius: 999px 0 0 999px; }
+    .bar span:nth-child(2) { --segment-color: var(--segment-2); }
+    .bar span:nth-child(3) { --segment-color: var(--segment-3); border-radius: 0 999px 999px 0; }
+    .legend { display: flex; flex-wrap: wrap; gap: 10px 16px; font-size: 13px; color: var(--color-text-secondary); }
+    .legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-right: 6px; }
+    .mode-switch { display: inline-flex; padding: 4px; gap: 4px; border-radius: var(--radius-full); background: var(--color-surface-raised); border: 1px solid var(--color-border-default); }
+    .mode-switch button { min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--color-text-secondary); cursor: pointer; }
+    .mode-switch button[aria-pressed="true"] { background: var(--color-action-primary); color: var(--color-action-on-primary); }
+    .lk-preview {
+      position: relative; overflow: hidden; border-radius: var(--radius-xl);
+      border: 1px solid var(--color-border-default); padding: 32px; min-height: 280px;
+      background:
+        radial-gradient(60% 80% at 15% 15%, var(--color-ambient-a), transparent 65%),
+        radial-gradient(50% 70% at 85% 20%, var(--color-ambient-b), transparent 65%),
+        radial-gradient(70% 90% at 60% 100%, var(--color-ambient-c), transparent 70%),
+        var(--color-surface-default);
+    }
+    .lk-preview .panel { background: color-mix(in srgb, var(--color-surface-default) 82%, transparent); backdrop-filter: blur(14px); }
+    .ambient-dot { position: absolute; width: 240px; height: 240px; border-radius: 50%; filter: blur(40px); opacity: .35; pointer-events: none; animation: drift 12s ease-in-out infinite alternate; }
+    .ambient-dot.one { top: -80px; right: 8%; background: var(--color-ambient-a); }
+    .ambient-dot.two { bottom: -100px; left: 12%; background: var(--color-ambient-b); animation-delay: -4s; }
+    @keyframes drift { to { transform: translate3d(24px, 18px, 0) scale(1.08); } }
+    .topbar .av-brand { min-width: 44px; min-height: 44px; justify-content: center; }
+    .footer a { display: inline-flex; align-items: center; min-height: 44px; }
+    .footer { margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--color-border-default); color: var(--color-text-muted); font-size: 14px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    @media (max-width: 1024px) {
+      .wrap { width: min(100% - 48px, 960px); }
+      .hero { grid-template-columns: 1fr; gap: 24px; }
+      .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .swatches { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    @media (max-width: 768px) {
+      main { padding-top: 36px; }
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+      .swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .topbar .wrap { min-height: 56px; }
+      .theme-switch button { min-height: 44px; padding: 0 12px; }
+      .btn-sm { min-height: 44px; }
+      .panel { padding: 20px; }
+    }
+    @media (max-width: 390px) {
+      .wrap { width: calc(100% - 32px); }
+      .av-brand__text { display: none; }
+      .theme-switch button { padding: 0 10px; font-size: 13px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+      .ambient-dot { animation: none; }
+      .btn-priority::before,
+      .btn-priority::after { animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="av-brand" href="brand.html" aria-label="Avari Keys v2.0 — логотип и Style Tile">
+        <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+        <span class="av-brand__text">
+          <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+          <small>v2.0 · Style Tile</small>
+        </span>
+      </a>
+      <div class="theme-switch" role="group" aria-label="Тема оформления">
+        <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
+        <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+        <button type="button" data-set-theme="fantasy" aria-pressed="false">Fantasy</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <p class="eyebrow">Дизайн-система · v1.0 · 20.12.2026</p>
+        <h1>Тихий интерфейс для сложного кластера</h1>
+      </div>
+      <p>Спокойный минимализм, тёмная тема по умолчанию, ясная иерархия и плавные переходы. Личный кабинет — воздушный и дружелюбный, админка — плотная и предсказуемая.</p>
+    </section>
+
+    <section class="section" aria-labelledby="palette-title">
+      <div class="section-head">
+        <div><h2 id="palette-title">Палитра и поверхности</h2><p>Семантические токены меняются вместе с темой; примитивы задают характер.</p></div>
+      </div>
+      <div class="swatches">
+        <div class="swatch"><div class="swatch-color" style="background: var(--color-bg-canvas)"></div><div class="swatch-meta"><strong>Canvas</strong><span>--color-bg-canvas</span></div></div>
+        <div class="swatch"><div class="swatch-color" style="background: var(--color-surface-default)"></div><div class="swatch-meta"><strong>Surface</strong><span>--color-surface-default</span></div></div>
+        <div class="swatch"><div class="swatch-color" style="background: var(--color-action-primary)"></div><div class="swatch-meta"><strong>Primary · Tide</strong><span>--color-action-primary</span></div></div>
+        <div class="swatch"><div class="swatch-color" style="background: var(--color-action-secondary)"></div><div class="swatch-meta"><strong>Cyan</strong><span>--color-action-secondary</span></div></div>
+        <div class="swatch"><div class="swatch-color" style="background: var(--color-status-success)"></div><div class="swatch-meta"><strong>Healthy</strong><span>--color-status-success</span></div></div>
+        <div class="swatch"><div class="swatch-color" style="background: var(--color-status-danger)"></div><div class="swatch-meta"><strong>Critical</strong><span>--color-status-danger</span></div></div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="controls-title">
+      <div class="section-head">
+        <div><h2 id="controls-title">Типографика, поля и действия</h2><p>Одно основное действие на шаг. Priority — только для одного очень важного действия. Label постоянный, ошибка — рядом с полем.</p></div>
+      </div>
+      <div class="grid-2">
+        <div class="panel stack">
+          <div>
+            <p class="eyebrow">Заголовок раздела</p>
+            <h3>Ноутбук · AmneziaWG · Direct</h3>
+            <p class="muted" style="margin:8px 0 0">Маршрут через узел-владелец B. Последнее подтверждение — 14:32.</p>
+          </div>
+          <div class="row">
+            <span class="badge badge-success"><span class="dot"></span>Применено</span>
+            <span class="badge badge-warning"><span class="dot"></span>Ожидает владельца</span>
+            <span class="badge badge-danger"><span class="dot"></span>Ошибка</span>
+            <span class="badge badge-info"><span class="dot"></span>В обработке</span>
+          </div>
+          <div class="row">
+            <button class="btn btn-priority" type="button">Подтвердить оплату</button>
+            <button class="btn btn-primary" type="button">Создать ключ</button>
+            <button class="btn btn-secondary" type="button">Экспертный режим</button>
+            <button class="btn btn-ghost" type="button">Отмена</button>
+            <button class="btn btn-danger" type="button">Отключить ключ</button>
+          </div>
+        </div>
+        <div class="panel stack">
+          <div class="grid-2" style="gap:16px">
+            <div class="field">
+              <label for="key-name">Имя ключа</label>
+              <input id="key-name" value="Ноутбук" autocomplete="off">
+              <small>Понятное имя, чтобы не путать устройства.</small>
+            </div>
+            <div class="field">
+              <label for="server">Сервер</label>
+              <input id="server" value="Финляндия · Exit B" readonly>
+              <small>Доступен по роли «Стандарт».</small>
+            </div>
+          </div>
+          <div class="row between">
+            <span class="small muted">Итоговая сумма к оплате</span>
+            <strong style="font-size:22px; font-variant-numeric: tabular-nums;">320 <svg class="currency" viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M10 10h44l-4 9H38v37H26V19H14z"/><path fill="currentColor" fill-opacity=".55" d="M10 52C20 34 36 24 56 16 44 27 30 39 20 55c-3-3-6-4-10-3z"/></svg></strong>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="monitoring-title">
+      <div class="section-head">
+        <div><h2 id="monitoring-title">Мониторинг: красная → оранжевая → зелёная</h2><p>Сначала важный минимум. Каждая зона сворачивается; детали раскрываются по запросу.</p></div>
+      </div>
+      <details class="zone zone-critical" open>
+        <summary><span class="zone-title"><span class="badge badge-danger">2</span>Проблемы и аварии</span><span class="zone-head-right"><span class="zone-meta">Требуют действия</span><span class="zone-chevron" aria-hidden="true"></span></span></summary>
+        <div class="zone-body">
+          <div class="list-row"><div><strong>Узел B недоступен</strong><span>Проверка из внешней сети · 14:31</span></div><button class="btn btn-secondary" type="button">Открыть узел</button></div>
+          <div class="list-row"><div><strong>Каскад A → C: нет активного Exit</strong><span>Fail Closed · 14:30</span></div><button class="btn btn-secondary" type="button">Переключить Exit</button></div>
+        </div>
+      </details>
+      <details class="zone zone-warning">
+        <summary><span class="zone-title"><span class="badge badge-warning">1</span>Потенциальные проблемы и блокировки</span><span class="zone-head-right"><span class="zone-meta">Наблюдать</span><span class="zone-chevron" aria-hidden="true"></span></span></summary>
+        <div class="zone-body">
+          <div class="list-row"><div><strong>Узел D: нестабильный UDP 443</strong><span>2 из 5 проверок с ошибкой · 14:28</span></div><button class="btn btn-secondary" type="button">Детали проверки</button></div>
+        </div>
+      </details>
+      <details class="zone zone-healthy">
+        <summary><span class="zone-title"><span class="badge badge-success">6</span>Работоспособные каскады и серверы</span><span class="zone-head-right"><span class="zone-meta">Данные свежие</span><span class="zone-chevron" aria-hidden="true"></span></span></summary>
+        <div class="zone-body">
+          <div class="list-row"><div><strong>Exit A · Entry A → Exit A</strong><span>Проверка пройдена · 14:32</span></div><button class="btn btn-ghost" type="button">Свернуть детали</button></div>
+        </div>
+      </details>
+    </section>
+
+    <section class="section" aria-labelledby="roles-title">
+      <div class="section-head">
+        <div><h2 id="roles-title">Роли, матрица серверов и ключ</h2><p>Эксклюзивный сервер доступен только эксклюзивам и админу; при совмещении ролей доступность объединяется.</p></div>
+      </div>
+      <div class="grid-2">
+        <div class="panel matrix-panel" id="matrix-panel">
+          <div class="row between" style="margin-bottom:8px; gap:12px; flex-wrap:wrap;">
+            <h3 style="margin:0;">Роли → серверы</h3>
+            <div class="row" style="gap:8px;">
+              <button class="btn btn-secondary btn-sm" type="button" id="matrix-edit" aria-pressed="false">Редактировать</button>
+              <button class="btn btn-primary btn-sm" type="button" id="matrix-save" hidden>Сохранить</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="matrix-cancel" hidden>Отмена</button>
+            </div>
+          </div>
+          <p class="small muted" id="matrix-status" aria-live="polite" style="margin:0 0 12px; min-height:20px;">Просмотр матрицы. Нажмите «Редактировать», чтобы изменить доступ ролей к серверам.</p>
+          <div style="overflow-x:auto">
+            <table class="matrix">
+              <thead><tr><th>Роль</th><th>Exit A</th><th>Exit B</th><th>Entry A</th><th>Эксклюзив</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td>Стандарт</td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Стандарт — Exit A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Стандарт — Exit B"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Стандарт — Entry A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" disabled aria-label="Стандарт — Эксклюзив"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                </tr>
+                <tr>
+                  <td>Премиум</td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Премиум — Exit A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Премиум — Exit B"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Премиум — Entry A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" disabled aria-label="Премиум — Эксклюзив"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                </tr>
+                <tr>
+                  <td>Эксклюзив</td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" disabled aria-label="Эксклюзив — Exit A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" disabled aria-label="Эксклюзив — Exit B"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" disabled aria-label="Эксклюзив — Entry A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Эксклюзив — Эксклюзив"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                </tr>
+                <tr>
+                  <td>Тест</td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Тест — Exit A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" disabled aria-label="Тест — Exit B"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" checked disabled aria-label="Тест — Entry A"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                  <td><label class="matrix-box"><input class="matrix-check" type="checkbox" disabled aria-label="Тест — Эксклюзив"><span class="matrix-box__ui" aria-hidden="true"></span></label></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="small muted" style="margin:16px 0 0">Эксклюзивный сервер бесплатный и не входит в расходы и начисления.</p>
+        </div>
+        <div class="panel raised stack">
+          <div class="row between">
+            <div class="mode-switch" role="group" aria-label="Режим выбора ключа">
+              <button type="button" aria-pressed="false">Авто</button>
+              <button type="button" aria-pressed="true">Эксперт</button>
+            </div>
+            <span class="badge badge-neutral">Черновик</span>
+          </div>
+          <div>
+            <h3>Для игр · Финляндия</h3>
+            <p class="muted small" style="margin:6px 0 0">Протокол AmneziaWG · низкая задержка · Exit B. Черновик сверх лимита ждёт ручного одобрения администратора.</p>
+          </div>
+          <div class="row">
+            <button class="btn btn-primary" type="button">Отправить на одобрение</button>
+            <button class="btn btn-ghost" type="button">Изменить параметры</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="billing-title">
+      <div class="section-head">
+        <div><h2 id="billing-title">Биллинг и валюта «Траффик»</h2><p>Бюджет = 1,50 × стоимость общих серверов. Раскладка 37,5 / 37,5 / 25. Округление до 10 ₮.</p></div>
+      </div>
+      <div class="grid-2">
+        <div class="panel">
+          <p class="eyebrow" style="margin-bottom:8px;">К оплате за месяц</p>
+          <div class="billing-total"><strong>320</strong><svg class="currency" viewBox="0 0 64 64" role="img" aria-label="Траффик"><path fill="currentColor" d="M10 10h44l-4 9H38v37H26V19H14z"/><path fill="currentColor" fill-opacity=".55" d="M10 52C20 34 36 24 56 16 44 27 30 39 20 55c-3-3-6-4-10-3z"/></svg></div>
+          <p class="small muted" style="margin:0 0 16px;">Баланс: −100 ₮ · следующее списание 1 января</p>
+          <div class="bar" aria-hidden="true"><span></span><span></span><span></span></div>
+          <div class="legend"><span><i style="background:var(--color-chart-profile)"></i>Профили 37,5%</span><span><i style="background:var(--color-action-secondary)"></i>Серверы 37,5%</span><span><i style="background:var(--color-text-muted)"></i>Трафик 25%</span></div>
+        </div>
+        <div class="lk-preview">
+          <span class="ambient-dot one" aria-hidden="true"></span><span class="ambient-dot two" aria-hidden="true"></span>
+          <div class="panel" style="position:relative;">
+            <p class="eyebrow" style="margin-bottom:8px;">Личный кабинет · фоновая атмосфера</p>
+            <h3>Мягкий свет и карточки-ленты</h3>
+            <p class="muted small" style="margin:8px 0 16px;">Фоновый эффект используется только в ЛК и на входе. В админке фон статичный.</p>
+            <div class="row"><span class="badge badge-success"><span class="dot"></span>Подключение активно</span><span class="badge badge-info">3 ключа</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Avari Keys v2.0 · дизайн-система Avari Cluster</span>
+      <span><a href="brand.html">Логотип и анимация</a> · Источник истины: design-system/MASTER.md</span>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      const buttons = Array.from(document.querySelectorAll('[data-set-theme]'));
+      const root = document.documentElement;
+      buttons.forEach((button) => {
+        button.addEventListener('click', () => {
+          const theme = button.dataset.setTheme;
+          root.dataset.theme = theme;
+          buttons.forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+          try { localStorage.setItem('avari-style-theme', theme); } catch (error) {}
+        });
+      });
+      try {
+        const saved = localStorage.getItem('avari-style-theme');
+        if (saved === 'dark' || saved === 'light' || saved === 'fantasy') {
+          root.dataset.theme = saved;
+          buttons.forEach((item) => item.setAttribute('aria-pressed', String(item.dataset.setTheme === saved)));
+        }
+      } catch (error) {}
+
+      const prefersReduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+      // Monitoring zones: smooth open / close instead of native details snap.
+      Array.from(document.querySelectorAll('details.zone')).forEach((details) => {
+        const summary = details.querySelector('summary');
+        const body = details.querySelector('.zone-body');
+        if (!summary || !body) return;
+        summary.addEventListener('click', (event) => {
+          event.preventDefault();
+          if (details.dataset.animating === '1') return;
+          if (prefersReduced) {
+            details.open = !details.open;
+            return;
+          }
+          details.dataset.animating = '1';
+          const body = details.querySelector('.zone-body');
+          const clearBody = () => {
+            body.style.overflow = '';
+            body.style.height = '';
+            body.style.opacity = '';
+            delete details.dataset.animating;
+          };
+          if (details.open) {
+            const startHeight = body.getBoundingClientRect().height;
+            body.style.overflow = 'hidden';
+            const anim = body.animate([
+              { height: startHeight + 'px', opacity: 1 },
+              { height: '0px', opacity: 0 }
+            ], { duration: 240, easing: 'cubic-bezier(0.4, 0, 1, 1)' });
+            let finished = false;
+            const finish = () => {
+              if (finished) return;
+              finished = true;
+              try { anim.cancel(); } catch (error) {}
+              details.open = false;
+              clearBody();
+            };
+            anim.onfinish = finish;
+            window.setTimeout(finish, 280);
+          } else {
+            details.open = true;
+            body.style.overflow = 'hidden';
+            body.style.height = '0px';
+            body.style.opacity = '0';
+            const targetHeight = body.scrollHeight;
+            const anim = body.animate([
+              { height: '0px', opacity: 0 },
+              { height: targetHeight + 'px', opacity: 1 }
+            ], { duration: 320, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+            let finished = false;
+            const finish = () => {
+              if (finished) return;
+              finished = true;
+              try { anim.cancel(); } catch (error) {}
+              clearBody();
+            };
+            anim.onfinish = finish;
+            window.setTimeout(finish, 360);
+          }
+        });
+      });
+
+      // Role matrix: view mode + editable checkboxes with save / cancel.
+      const matrixPanel = document.getElementById('matrix-panel');
+      if (matrixPanel) {
+        const checks = Array.from(matrixPanel.querySelectorAll('.matrix-check'));
+        const editButton = document.getElementById('matrix-edit');
+        const saveButton = document.getElementById('matrix-save');
+        const cancelButton = document.getElementById('matrix-cancel');
+        const status = document.getElementById('matrix-status');
+        let snapshot = [];
+
+        const setEditing = (editing) => {
+          matrixPanel.classList.toggle('is-editing', editing);
+          checks.forEach((check) => { check.disabled = !editing; });
+          editButton.hidden = editing;
+          saveButton.hidden = !editing;
+          cancelButton.hidden = !editing;
+          editButton.setAttribute('aria-pressed', String(editing));
+        };
+
+        editButton.addEventListener('click', () => {
+          snapshot = checks.map((check) => check.checked);
+          setEditing(true);
+          status.textContent = 'Режим редактирования: отметьте серверы, доступные каждой роли. Изменения вступят в силу после подтверждения.';
+          if (checks[0]) checks[0].focus();
+        });
+
+        cancelButton.addEventListener('click', () => {
+          checks.forEach((check, index) => { check.checked = snapshot[index]; });
+          setEditing(false);
+          status.textContent = 'Изменения отменены. Матрица возвращена к исходному состоянию.';
+          editButton.focus();
+        });
+
+        saveButton.addEventListener('click', () => {
+          setEditing(false);
+          status.textContent = 'Изменения матрицы сохранены в демо-режиме. В приложении потребуется подтверждение.';
+          editButton.focus();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

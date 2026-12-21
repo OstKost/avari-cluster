@@ -1,0 +1,21 @@
+{
+  "fixture": "tma-real-qa-matrix",
+  "note": "Synthetic QA plan only; no real bot tokens, real initData, real Telegram user ids, domains or credentials. Record actual results in tma-real-qa-evidence.template.json.",
+  "status": "blocked-external-qa",
+  "clients": [
+    {"id": "TMA-IOS", "client": "Telegram iOS", "os": "iOS (pilot version)", "required_capture": ["client_version", "bot_api_version", "signature_present", "auth_path"]},
+    {"id": "TMA-ANDROID", "client": "Telegram Android", "os": "Android (pilot version)", "required_capture": ["client_version", "bot_api_version", "signature_present", "auth_path"]},
+    {"id": "TMA-DESKTOP-MAC", "client": "Telegram Desktop macOS", "os": "macOS (pilot version)", "required_capture": ["client_version", "bot_api_version", "signature_present", "auth_path"]},
+    {"id": "TMA-DESKTOP-WIN", "client": "Telegram Desktop Windows", "os": "Windows (pilot version)", "required_capture": ["client_version", "bot_api_version", "signature_present", "auth_path"]},
+    {"id": "TMA-DESKTOP-LINUX", "client": "Telegram Desktop Linux", "os": "Linux (pilot version)", "required_capture": ["client_version", "bot_api_version", "signature_present", "auth_path"]},
+    {"id": "TMA-WEB", "client": "Telegram Web", "os": "browser (pilot version)", "required_capture": ["client_version", "bot_api_version", "signature_present", "auth_path"]},
+    {"id": "TMA-WEBVIEW", "client": "Telegram Mini App WebView", "os": "Android/iOS WebView (pilot version)", "required_capture": ["client_version", "bot_api_version", "signature_present", "auth_path"]}
+  ],
+  "scenarios": [
+    {"id": "P10-14", "title": "TMA Ed25519 initData", "required": ["signature_present", "signature_decodes_padded_and_unpadded", "ed25519_verified", "auth_date_checked", "user_id_bound", "replay_rejected", "no_token_or_initdata_leak"], "fallback_allowed": false},
+    {"id": "P10-15", "title": "TMA fallback auth service", "required": ["missing_signature_fallback_verified", "bot_token_stays_in_service", "fallback_confirmation_ttl", "invalid_signature_no_downgrade"], "fallback_allowed": true},
+    {"id": "P10-REAL-TMA-USER", "title": "TMA own profiles, create, Owner export", "required": ["only_own_profiles", "foreign_profile_403", "create_applied", "owner_export_no_store", "draft_survives", "no_admin_nav"]},
+    {"id": "P10-REAL-TMA-SWITCH", "title": "TMA API node loss and confirmed switch", "required": ["offline_banner", "confirm_switch_dialog", "no_implicit_switch", "reinit_telegram_on_new_node", "operation_id_preserved", "vpn_profile_unchanged"]},
+    {"id": "P10-REAL-TMA-RECOVERY", "title": "TMA recovery / start URL", "required": ["all_nodes_down_recovery_screen", "start_url_and_fallback_shown", "start_command_instruction", "botfather_operator_instruction", "retry_after_recovery"]}
+  ]
+}

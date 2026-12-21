@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23023661'/%3E%3Cpath d='M9 38 19 14l6 11-5 13z' fill='%230DC6FF'/%3E%3Cpath d='M22 12 38 38h-8l-8-14z' fill='%23FFB020'/%3E%3C/svg%3E">
+  <title>Логотип и анимация — Avari Keys v2.0</title>
+  <link rel="stylesheet" href="tokens/tokens.css">
+  <link rel="stylesheet" href="components/brand.css">
+  <style>
+    @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@500;600;700&display=swap");
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--color-bg-canvas);
+      color: var(--color-text-primary);
+      font-family: var(--font-body);
+      font-size: var(--text-base);
+      line-height: var(--leading-normal);
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 250ms ease, color 250ms ease;
+    }
+    button { font: inherit; color: inherit; }
+    a { color: var(--color-text-link); }
+    :focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+    h1, h2, h3 { margin: 0; font-family: var(--font-display); font-weight: 600; }
+    h1 { font-size: clamp(38px, 5.4vw, 64px); line-height: 1.02; letter-spacing: -0.045em; text-wrap: balance; }
+    h2 { font-size: clamp(26px, 3vw, 34px); line-height: 1.1; letter-spacing: -0.03em; }
+    h3 { font-size: 20px; line-height: 1.25; letter-spacing: -0.02em; }
+    p { margin: 0; }
+
+    .bb-wrap { width: min(1240px, calc(100% - 80px)); margin-inline: auto; }
+    .bb-topbar {
+      position: sticky; top: 0; z-index: var(--z-sticky);
+      background: var(--color-glass-bg);
+      border-bottom: 1px solid var(--color-glass-border);
+      backdrop-filter: blur(18px);
+    }
+    .bb-topbar__inner { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+    .bb-topbar__inner > .av-brand { --av-brand-mark-size: 34px; --av-brand-word-size: 20px; --av-brand-caption-size: 9px; flex: none; }
+    .bb-nav { display: flex; align-items: center; gap: 20px; margin-right: auto; padding-left: 12px; }
+    .bb-nav a { color: var(--color-text-secondary); font-size: var(--text-sm); text-decoration: none; white-space: nowrap; }
+    .bb-nav a:hover { color: var(--color-text-primary); }
+    .bb-topbar__actions { display: flex; align-items: center; gap: 12px; }
+    .bb-back { color: var(--color-text-secondary); font-size: var(--text-sm); text-decoration: none; white-space: nowrap; }
+    .bb-back:hover { color: var(--color-text-primary); }
+    .bb-theme-switch { display: flex; padding: 4px; gap: 4px; background: var(--color-surface-raised); border: 1px solid var(--color-border-default); border-radius: var(--radius-full); }
+    .bb-theme-switch button {
+      min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--radius-full);
+      background: transparent; color: var(--color-text-secondary); font-size: 13px; cursor: pointer;
+      transition: background-color 200ms ease, color 200ms ease;
+    }
+    .bb-theme-switch button:hover { color: var(--color-text-primary); }
+    .bb-theme-switch button[aria-pressed="true"] { background: var(--color-surface-selected); color: var(--color-text-primary); }
+
+    .bb-main { padding: 48px 0 80px; }
+    .bb-eyebrow {
+      margin-bottom: 14px; color: var(--color-text-muted);
+      font: 500 12px/16px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase;
+    }
+    .bb-hero { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); gap: 40px; align-items: center; margin-bottom: 60px; }
+    .bb-hero__copy > p:not(.bb-eyebrow) { margin-top: 20px; max-width: 54ch; color: var(--color-text-secondary); font-size: 18px; line-height: 1.65; }
+    .bb-hero__copy strong { color: var(--color-text-primary); font-weight: 600; }
+    .bb-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+    .bb-chip {
+      display: inline-flex; align-items: center; min-height: 28px; padding: 4px 12px;
+      border: 1px solid var(--color-border-default); border-radius: var(--radius-full);
+      color: var(--color-text-secondary); font: 500 11px/1.2 var(--font-mono); letter-spacing: 0.04em;
+    }
+    .bb-hero__stage {
+      position: relative; overflow: hidden; min-height: 320px;
+      display: grid; place-items: center; gap: 18px; padding: 40px 28px 28px;
+      border: 1px solid var(--color-border-default); border-radius: var(--radius-xl);
+      background:
+        radial-gradient(70% 90% at 16% 14%, var(--color-ambient-a), transparent 66%),
+        radial-gradient(64% 76% at 88% 20%, var(--color-ambient-b), transparent 72%),
+        var(--color-surface-default);
+    }
+    .bb-hero__stage::before {
+      content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.5;
+      background-image: radial-gradient(color-mix(in srgb, var(--color-text-primary) 16%, transparent) 1px, transparent 1px);
+      background-size: 22px 22px;
+      -webkit-mask-image: radial-gradient(72% 72% at 50% 46%, black 10%, transparent 78%);
+      mask-image: radial-gradient(72% 72% at 50% 46%, black 10%, transparent 78%);
+    }
+    .bb-hero__stage > * { position: relative; }
+    .bb-brand--hero {
+      --av-brand-mark-size: clamp(82px, 9vw, 112px);
+      --av-brand-word-size: clamp(42px, 5vw, 60px);
+      --av-brand-caption-size: 13px;
+      --av-brand-gap: clamp(16px, 2vw, 24px);
+      max-width: 100%;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .bb-stage-caption { color: var(--color-text-muted); font: 500 11px/1.4 var(--font-mono); letter-spacing: 0.05em; text-align: center; text-transform: uppercase; }
+
+    .bb-section { margin-top: 64px; scroll-margin-top: 88px; }
+    .bb-section__head { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-bottom: 22px; }
+    .bb-section__head p { margin-top: 8px; max-width: 68ch; color: var(--color-text-muted); }
+    .bb-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+    .bb-grid-2 > * { min-width: 0; }
+    .bb-panel {
+      min-width: 0; padding: 24px;
+      background: var(--color-surface-default); border: 1px solid var(--color-border-default); border-radius: var(--radius-lg);
+    }
+    .bb-panel__label { display: block; margin-bottom: 14px; color: var(--color-text-muted); font: 500 11px/1.3 var(--font-mono); letter-spacing: 0.05em; text-transform: uppercase; }
+    .bb-panel h3 { margin-bottom: 10px; }
+    .bb-panel p { color: var(--color-text-secondary); font-size: var(--text-sm); line-height: 1.6; }
+
+    .bb-anatomy { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 26px; align-items: center; }
+    .bb-anatomy .av-brand { --av-brand-mark-size: clamp(112px, 14vw, 152px); flex: none; }
+    .bb-points { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; counter-reset: point; }
+    .bb-points li { position: relative; padding-left: 34px; counter-increment: point; }
+    .bb-points li::before {
+      content: counter(point, decimal-leading-zero); position: absolute; left: 0; top: 1px;
+      width: 24px; height: 24px; display: grid; place-items: center;
+      border: 1px solid color-mix(in srgb, var(--color-fx-hover) 42%, var(--color-border-default));
+      border-radius: 8px; color: var(--color-brand-accent);
+      font: 500 10px/1 var(--font-mono);
+    }
+    .bb-points strong { display: block; margin-bottom: 2px; font-size: var(--text-sm); font-weight: 600; }
+    .bb-points span { display: block; color: var(--color-text-muted); font-size: 13px; line-height: 1.5; }
+
+    .bb-lockups { display: grid; gap: 18px; }
+    .bb-lockup-row {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 18px 28px;
+      padding: 20px 22px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md);
+      background: var(--color-surface-raised);
+    }
+    .bb-lockup-row__meta { color: var(--color-text-muted); font: 500 11px/1.4 var(--font-mono); letter-spacing: 0.04em; text-align: right; }
+    .bb-lockup-row__meta strong { display: block; color: var(--color-text-secondary); font-weight: 500; }
+    .bb-brand--md { --av-brand-mark-size: 48px; --av-brand-word-size: 30px; --av-brand-caption-size: 11px; --av-brand-gap: 14px; }
+    .bb-brand--sm { --av-brand-mark-size: 34px; --av-brand-word-size: 21px; --av-brand-caption-size: 10px; }
+    .bb-brand--compact { --av-brand-mark-size: 28px; --av-brand-word-size: 18px; --av-brand-caption-size: 9px; --av-brand-gap: 9px; }
+    .bb-mark-row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 22px; }
+    .bb-mark-sample { display: grid; justify-items: center; gap: 10px; }
+    .bb-mark-sample .av-brand { flex: none; }
+    .bb-mark-sample > span { color: var(--color-text-muted); font: 500 10px/1.2 var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; }
+    .bb-mark-26 .av-brand { --av-brand-mark-size: 26px; }
+    .bb-mark-34 .av-brand { --av-brand-mark-size: 34px; }
+    .bb-mark-48 .av-brand { --av-brand-mark-size: 48px; }
+    .bb-mark-64 .av-brand { --av-brand-mark-size: 64px; }
+
+    .bb-motion { display: grid; grid-template-columns: minmax(260px, 0.8fr) minmax(0, 1.2fr); gap: 28px; align-items: stretch; }
+    .bb-motion-stage {
+      display: grid; place-items: center; gap: 20px; min-height: 300px; padding: 28px;
+      border: 1px solid var(--color-border-subtle); border-radius: var(--radius-lg);
+      background:
+        radial-gradient(62% 68% at 50% 52%, var(--color-ambient-a), transparent 72%),
+        var(--color-surface-raised);
+    }
+    .bb-motion-stage .av-brand { --av-brand-mark-size: clamp(110px, 15vw, 156px); }
+    .bb-motion-stage.is-water-paused .av-brand__water,
+    .bb-motion-stage.is-water-paused .av-brand__name::after { animation-play-state: paused; }
+    .bb-motion__toggle {
+      display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px;
+      border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm);
+      background: var(--color-surface-default); color: var(--color-text-primary);
+      font-size: var(--text-sm); font-weight: 600; cursor: pointer;
+      transition: border-color var(--duration-normal) var(--ease-out), color var(--duration-normal) var(--ease-out), background-color var(--duration-normal) var(--ease-out);
+    }
+    .bb-motion__toggle:hover { border-color: var(--color-brand-accent); color: var(--color-brand-accent); }
+    .bb-motion__toggle:active { transform: translateY(1px); }
+    .bb-motion__toggle:disabled { cursor: default; color: var(--color-text-muted); border-color: var(--color-border-default); }
+    .bb-specs { display: grid; gap: 0; margin: 0; }
+    .bb-specs > div { display: grid; grid-template-columns: minmax(120px, 0.42fr) minmax(0, 1fr); gap: 14px; padding: 12px 0; border-top: 1px solid var(--color-border-subtle); }
+    .bb-specs > div:first-child { border-top: 0; padding-top: 0; }
+    .bb-specs dt { color: var(--color-text-muted); font: 500 11px/1.5 var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; }
+    .bb-specs dd { margin: 0; color: var(--color-text-secondary); font-size: var(--text-sm); line-height: 1.55; overflow-wrap: anywhere; }
+    .bb-specs code { color: var(--color-text-primary); font: 500 12px/1.4 var(--font-mono); }
+    .bb-wave-sample { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    .bb-wave-dot { display: inline-flex; align-items: center; gap: 8px; color: var(--color-text-muted); font: 500 11px/1.2 var(--font-mono); letter-spacing: 0.04em; }
+    .bb-wave-dot i { width: 12px; height: 12px; border-radius: 4px; border: 1px solid var(--color-border-default); flex: none; }
+
+    .bb-swatches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .bb-swatch { overflow: hidden; border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--color-surface-raised); }
+    .bb-swatch__color { height: 56px; }
+    .bb-swatch__meta { padding: 9px 11px; font-size: 12px; line-height: 1.35; }
+    .bb-swatch__meta strong { display: block; font-weight: 600; }
+    .bb-swatch__meta span { display: block; margin-top: 2px; color: var(--color-text-muted); font: 400 10px/1.35 var(--font-mono); overflow-wrap: anywhere; }
+
+    .bb-themes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .bb-theme-preview {
+      display: grid; gap: 16px; min-width: 0; padding: 18px;
+      background: var(--color-bg-canvas); color: var(--color-text-primary);
+      border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
+    }
+    .bb-theme-preview .av-brand { --av-brand-mark-size: 34px; --av-brand-word-size: 18px; --av-brand-caption-size: 9px; --av-brand-gap: 9px; }
+    .bb-theme-preview__name { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--color-text-muted); font: 500 10px/1.2 var(--font-mono); letter-spacing: 0.05em; text-transform: uppercase; }
+    .bb-theme-preview__name i { width: 8px; height: 8px; border-radius: 50%; background: var(--color-brand-accent); flex: none; }
+
+    .bb-rules { display: grid; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+    .bb-rules li { position: relative; padding-left: 26px; color: var(--color-text-secondary); font-size: var(--text-sm); line-height: 1.55; }
+    .bb-rules li::before {
+      position: absolute; left: 0; top: 0; width: 18px; height: 18px; display: grid; place-items: center;
+      border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 1;
+    }
+    .bb-rules--do li::before { content: "✓"; background: var(--color-status-success-soft); color: var(--color-status-success); }
+    .bb-rules--dont li::before { content: "—"; background: var(--color-status-danger-soft); color: var(--color-status-danger); }
+
+    .bb-code {
+      margin: 14px 0 0; padding: 16px; overflow-x: auto;
+      background: var(--color-bg-subtle); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md);
+      color: var(--color-text-secondary); font: 400 12px/1.7 var(--font-mono);
+      white-space: pre;
+    }
+    .bb-code .tok-tag { color: var(--color-brand-accent); }
+    .bb-code .tok-attr { color: var(--color-status-info); }
+    .bb-code .tok-str { color: var(--color-status-warning); }
+
+    .bb-footer {
+      margin-top: 64px; padding-top: 22px; border-top: 1px solid var(--color-border-default);
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px;
+      color: var(--color-text-muted); font-size: 13px;
+    }
+    .bb-topbar .av-brand { min-width: 44px; min-height: 44px; justify-content: center; }
+    .bb-footer a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; color: var(--color-text-secondary); }
+    .bb-footer a:hover { color: var(--color-text-primary); }
+
+    @media (max-width: 1100px) {
+      .bb-nav { display: none; }
+      .bb-hero { grid-template-columns: 1fr; gap: 28px; }
+      .bb-hero__copy > p:not(.bb-eyebrow) { max-width: 68ch; }
+      .bb-motion { grid-template-columns: 1fr; }
+      .bb-motion-stage { min-height: 260px; }
+    }
+    @media (max-width: 900px) {
+      .bb-wrap { width: min(100% - 48px, 760px); }
+      .bb-grid-2 { grid-template-columns: 1fr; }
+      .bb-themes { grid-template-columns: 1fr; }
+      .bb-theme-preview { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+      .bb-theme-preview__name { order: 2; }
+      .bb-anatomy { grid-template-columns: 1fr; justify-items: start; }
+    }
+    @media (max-width: 760px) {
+      .bb-main { padding-top: 32px; }
+      .bb-topbar .av-brand__text { display: none; }
+      .bb-back { display: none; }
+      .bb-section__head { display: block; }
+      .bb-swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .bb-panel { padding: 20px; }
+      .bb-hero__stage { min-height: 260px; padding: 32px 18px 22px; }
+      .bb-motion-stage { min-height: 240px; padding: 22px 16px; }
+      .bb-specs > div { grid-template-columns: 1fr; gap: 4px; }
+      .bb-lockup-row { align-items: flex-start; }
+      .bb-lockup-row__meta { text-align: left; }
+    }
+    @media (max-width: 480px) {
+      .bb-wrap { width: calc(100% - 32px); }
+      .bb-topbar__inner { flex-wrap: wrap; padding: 8px 0; gap: 8px 12px; }
+      .bb-theme-switch button { min-height: 44px; padding: 0 10px; font-size: 12px; }
+      .bb-hero__copy > p:not(.bb-eyebrow) { font-size: 16px; }
+      .bb-theme-preview { grid-template-columns: 1fr; }
+      .bb-theme-preview__name { order: 0; }
+      .bb-swatches { grid-template-columns: 1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+      .bb-motion__toggle { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="bb-topbar">
+    <div class="bb-wrap bb-topbar__inner">
+      <a class="av-brand" href="brand.html" aria-label="Avari Keys v2.0 — логотип и анимация">
+        <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+        <span class="av-brand__text">
+          <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+          <small>v2.0 · Логотип</small>
+        </span>
+      </a>
+      <nav class="bb-nav" aria-label="Разделы страницы логотипа">
+        <a href="#sign">Знак</a>
+        <a href="#sizes">Размеры</a>
+        <a href="#motion">Анимация</a>
+        <a href="#usage">Правила</a>
+      </nav>
+      <div class="bb-topbar__actions">
+        <a class="bb-back" href="style-tile.html">Style Tile</a>
+        <div class="bb-theme-switch" role="group" aria-label="Тема оформления">
+          <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
+          <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+          <button type="button" data-set-theme="fantasy" aria-pressed="false">Fantasy</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="bb-wrap bb-main">
+    <section class="bb-hero" aria-labelledby="brand-title">
+      <div class="bb-hero__copy">
+        <p class="bb-eyebrow">Avari Keys v2.0 · Фирменный знак</p>
+        <h1 id="brand-title">Буква A, в которой течёт вода</h1>
+        <p>Знак собран из трёх частей: бирюзового левого ребра с волной, янтарного паруса справа и скруглённой плитки цвета флотского синего. Вода движется внутри буквы и по слову <strong>Avari.Keys</strong> — тот же приём, что у Avari.Jobs, но в палитре Tide и спокойном характере Avari Keys.</p>
+        <div class="bb-chips" aria-label="Ключевые параметры знака">
+          <span class="bb-chip">Tide</span>
+          <span class="bb-chip">Manrope 700</span>
+          <span class="bb-chip">7,2 с · linear</span>
+          <span class="bb-chip">reduced-motion-safe</span>
+        </div>
+      </div>
+      <div class="bb-hero__stage">
+        <div class="av-brand bb-brand--hero" aria-label="Avari.Keys, версия 2.0, личный кабинет">
+          <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+          <span class="av-brand__text">
+            <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+            <small>v2.0 · Личный кабинет</small>
+          </span>
+        </div>
+        <p class="bb-stage-caption">Живой логотип · вода движется непрерывно</p>
+      </div>
+    </section>
+
+    <section class="bb-section" id="sign" aria-labelledby="sign-title">
+      <div class="bb-section__head">
+        <div>
+          <h2 id="sign-title">Знак и блокировка</h2>
+          <p>В основе — выбранный эскиз «A с волной-дугой»: левое ребро и дуга объединены в одну бирюзовую форму, правая грань отделена и стала янтарным парусом.</p>
+        </div>
+      </div>
+      <div class="bb-grid-2">
+        <div class="bb-panel">
+          <span class="bb-panel__label">Анатомия · 48 × 48</span>
+          <div class="bb-anatomy">
+            <div class="av-brand" aria-hidden="true">
+              <span class="av-brand__mark"><span class="av-brand__water"></span></span>
+            </div>
+            <ol class="bb-points">
+              <li>
+                <strong>Левое ребро и волна</strong>
+                <span>Одна форма: наклонный «плавник» переходит в дугу-основание. Градиент от светлой бирюзы к глубокой.</span>
+              </li>
+              <li>
+                <strong>Янтарный парус</strong>
+                <span>Отделённая правая грань буквы A. Даёт Tide-акцент и читается как самостоятельный элемент знака.</span>
+              </li>
+              <li>
+                <strong>Плитка</strong>
+                <span>Флотский синий с тонкой бирюзовой обводкой. Держит контраст знака на тёмной, светлой и fantasy-темах.</span>
+              </li>
+            </ol>
+          </div>
+        </div>
+        <div class="bb-panel bb-lockups">
+          <span class="bb-panel__label" style="margin-bottom:0">Логотип в интерфейсе</span>
+          <div class="bb-lockup-row">
+            <div class="av-brand bb-brand--md" aria-label="Avari.Keys, версия 2.0, личный кабинет">
+              <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+              <span class="av-brand__text">
+                <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+                <small>v2.0 · Личный кабинет</small>
+              </span>
+            </div>
+            <span class="bb-lockup-row__meta"><strong>Крупная блокировка</strong>48 px знак · 30 px слово</span>
+          </div>
+          <div class="bb-lockup-row">
+            <div class="av-brand bb-brand--sm" aria-label="Avari.Keys, версия 2.0, UI Kit">
+              <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+              <span class="av-brand__text">
+                <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+                <small>v2.0 · UI Kit</small>
+              </span>
+            </div>
+            <span class="bb-lockup-row__meta"><strong>Интерфейсная</strong>34 px знак · 21 px слово</span>
+          </div>
+          <div class="bb-lockup-row">
+            <div class="av-brand bb-brand--compact" aria-label="Avari.Keys, версия 2.0">
+              <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+              <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+            </div>
+            <span class="bb-lockup-row__meta"><strong>Компактная</strong>28 px знак · 18 px слово · без подписи</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="bb-section" id="sizes" aria-labelledby="sizes-title">
+      <div class="bb-section__head">
+        <div>
+          <h2 id="sizes-title">Размеры</h2>
+          <p>В интерфейсе знак используется от 22 px; ниже — только отдельная упрощённая иконка или favicon. Пропорции плитки и буквы не меняются.</p>
+        </div>
+      </div>
+      <div class="bb-grid-2">
+        <div class="bb-panel">
+          <span class="bb-panel__label">Только знак</span>
+          <div class="bb-mark-row">
+            <div class="bb-mark-sample bb-mark-26">
+              <div class="av-brand" aria-hidden="true"><span class="av-brand__mark"><span class="av-brand__water"></span></span></div>
+              <span>26 px · минимум</span>
+            </div>
+            <div class="bb-mark-sample bb-mark-34">
+              <div class="av-brand" aria-hidden="true"><span class="av-brand__mark"><span class="av-brand__water"></span></span></div>
+              <span>34 px · интерфейс</span>
+            </div>
+            <div class="bb-mark-sample bb-mark-48">
+              <div class="av-brand" aria-hidden="true"><span class="av-brand__mark"><span class="av-brand__water"></span></span></div>
+              <span>48 px · акцент</span>
+            </div>
+            <div class="bb-mark-sample bb-mark-64">
+              <div class="av-brand" aria-hidden="true"><span class="av-brand__mark"><span class="av-brand__water"></span></span></div>
+              <span>64 px · бренд-блок</span>
+            </div>
+          </div>
+          <p style="margin-top:18px">Для круглых аватаров и favicon используйте отдельный экспорт знака: <code style="font:500 12px var(--font-mono);color:var(--color-text-primary)">assets/avari-keys-mark.svg</code>.</p>
+        </div>
+        <div class="bb-panel">
+          <span class="bb-panel__label">Правила блокировки</span>
+          <ul class="bb-rules bb-rules--do">
+            <li>Знак и слово разделяет 10 px в интерфейсной версии; масштабируйте оба элемента вместе.</li>
+            <li>Подпись <code style="font:500 12px var(--font-mono);color:var(--color-text-primary)">v2.0 · Контекст</code> необязательна: она убирается в компактных шапках, но не заменяется другим текстом.</li>
+            <li>Слово <strong>Avari.Keys</strong> не переносится; на очень узких экранах остаётся только знак.</li>
+            <li>На тёмной, светлой и fantasy-темах меняется цвет слова и акцента <strong>.Keys</strong>; сам знак остаётся в палитре Tide.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="bb-section" id="motion" aria-labelledby="motion-title">
+      <div class="bb-section__head">
+        <div>
+          <h2 id="motion-title">Анимация воды</h2>
+          <p>Тот же принцип, что у Avari.Jobs: поверх буквы и слова движутся два волнистых слоя, замаскированные по контуру. Знак остаётся читаемым в любой фазе цикла.</p>
+        </div>
+      </div>
+      <div class="bb-panel bb-motion">
+        <div class="bb-motion-stage" data-motion-demo>
+          <div class="av-brand" aria-hidden="true">
+            <span class="av-brand__mark"><span class="av-brand__water"></span></span>
+          </div>
+          <button class="bb-motion__toggle" type="button" data-water-toggle aria-pressed="false">Пауза</button>
+        </div>
+        <div>
+          <dl class="bb-specs">
+            <div>
+              <dt>Цикл</dt>
+              <dd><code>7,2 с · linear · infinite</code> — бесшовный сдвиг на полную длину волны; токен <code>--duration-brand</code>.</dd>
+            </div>
+            <div>
+              <dt>Слои волны</dt>
+              <dd>Глубокий синий <code>#0054AD</code> (66%) и светящийся гребень <code>#D9FAFF</code> (72%) с белым контуром. Второй слой идёт навстречу первому.</dd>
+            </div>
+            <div>
+              <dt>Маска</dt>
+              <dd>Контур буквы A для знака и <code>background-clip: text</code> для слова. Вода не выходит за пределы формы и не перекрывает плитку.</dd>
+            </div>
+            <div>
+              <dt>Амплитуда</dt>
+              <dd>±7,5% размера знака по вертикали; на слове волна продолжает фазу знака со сдвигом.</dd>
+            </div>
+            <div>
+              <dt>Reduced motion</dt>
+              <dd><code>@media (prefers-reduced-motion: reduce)</code> отключает анимацию обоих слоёв; логотип остаётся статичным и читаемым.</dd>
+            </div>
+            <div>
+              <dt>Исключение</dt>
+              <dd>В админке бесконечные декоративные циклы запрещены, кроме фирменного знака: его вода — часть идентичности и отключается системной настройкой движения.</dd>
+            </div>
+          </dl>
+          <div class="bb-wave-sample" aria-hidden="true">
+            <span class="bb-wave-dot"><i style="background: var(--color-brand-water-deep)"></i>глубокий синий · 66%</span>
+            <span class="bb-wave-dot"><i style="background: var(--color-brand-water-crest)"></i>светящийся гребень · 72%</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="bb-section" id="usage" aria-labelledby="usage-title">
+      <div class="bb-section__head">
+        <div>
+          <h2 id="usage-title">Палитра, темы и правила</h2>
+          <p>Знак использует фиксированные токены <code>--color-brand-mark-*</code>; слово и акцент <code>.Keys</code> следуют теме через <code>--color-brand-word</code> и <code>--color-brand-accent</code>.</p>
+        </div>
+      </div>
+      <div class="bb-grid-2">
+        <div class="bb-panel">
+          <span class="bb-panel__label">Палитра знака</span>
+          <div class="bb-swatches">
+            <div class="bb-swatch"><div class="bb-swatch__color" style="background: var(--color-brand-mark-tile-from)"></div><div class="bb-swatch__meta"><strong>Плитка · старт</strong><span>--color-brand-mark-tile-from</span></div></div>
+            <div class="bb-swatch"><div class="bb-swatch__color" style="background: var(--color-brand-mark-tile-mid)"></div><div class="bb-swatch__meta"><strong>Плитка · центр</strong><span>--color-brand-mark-tile-mid</span></div></div>
+            <div class="bb-swatch"><div class="bb-swatch__color" style="background: var(--color-brand-mark-tile-to)"></div><div class="bb-swatch__meta"><strong>Плитка · край</strong><span>--color-brand-mark-tile-to</span></div></div>
+            <div class="bb-swatch"><div class="bb-swatch__color" style="background: var(--color-brand-mark-cyan-hi)"></div><div class="bb-swatch__meta"><strong>Гребень</strong><span>--color-brand-mark-cyan-hi</span></div></div>
+            <div class="bb-swatch"><div class="bb-swatch__color" style="background: var(--color-brand-mark-cyan)"></div><div class="bb-swatch__meta"><strong>Бирюза</strong><span>--color-brand-mark-cyan</span></div></div>
+            <div class="bb-swatch"><div class="bb-swatch__color" style="background: var(--color-brand-mark-cyan-lo)"></div><div class="bb-swatch__meta"><strong>Глубина</strong><span>--color-brand-mark-cyan-lo</span></div></div>
+            <div class="bb-swatch"><div class="bb-swatch__color" style="background: var(--color-brand-mark-blade-hi)"></div><div class="bb-swatch__meta"><strong>Парус · свет</strong><span>--color-brand-mark-blade-hi</span></div></div>
+            <div class="bb-swatch"><div class="bb-swatch__color" style="background: var(--color-brand-mark-blade)"></div><div class="bb-swatch__meta"><strong>Янтарь</strong><span>--color-brand-mark-blade</span></div></div>
+            <div class="bb-swatch"><div class="bb-swatch__color" style="background: var(--color-brand-mark-blade-lo)"></div><div class="bb-swatch__meta"><strong>Парус · тень</strong><span>--color-brand-mark-blade-lo</span></div></div>
+          </div>
+        </div>
+        <div class="bb-panel">
+          <span class="bb-panel__label">Адаптация к темам</span>
+          <div class="bb-themes">
+            <div class="bb-theme-preview" data-theme="dark">
+              <div class="av-brand" aria-label="Avari.Keys, тёмная тема">
+                <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+                <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+              </div>
+              <div class="bb-theme-preview__name"><span>Dark</span><i></i></div>
+            </div>
+            <div class="bb-theme-preview" data-theme="light">
+              <div class="av-brand" aria-label="Avari.Keys, светлая тема">
+                <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+                <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+              </div>
+              <div class="bb-theme-preview__name"><span>Light</span><i></i></div>
+            </div>
+            <div class="bb-theme-preview" data-theme="fantasy">
+              <div class="av-brand" aria-label="Avari.Keys, fantasy-тема">
+                <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+                <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+              </div>
+              <div class="bb-theme-preview__name"><span>Fantasy</span><i></i></div>
+            </div>
+          </div>
+          <p style="margin-top:16px">Акцент <strong>.Keys</strong>: в тёмной теме — <code style="font:500 12px var(--font-mono);color:var(--color-text-primary)">#0DC6FF</code>, в светлой — <code style="font:500 12px var(--font-mono);color:var(--color-text-primary)">#066B8A</code>, в fantasy — <code style="font:500 12px var(--font-mono);color:var(--color-text-primary)">#5FD0C4</code>. Знак при этом не перекрашивается.</p>
+        </div>
+      </div>
+
+      <div class="bb-grid-2" style="margin-top:20px">
+        <div class="bb-panel">
+          <span class="bb-panel__label">Можно</span>
+          <ul class="bb-rules bb-rules--do">
+            <li>Использовать готовые классы <code>.av-brand</code>, <code>.av-brand__mark</code>, <code>.av-brand__water</code>, <code>.av-brand__name</code> и <code>.av-brand__accent</code>.</li>
+            <li>Менять размер через <code>--av-brand-mark-size</code> и <code>--av-brand-word-size</code>; волна и отступы пересчитаются вместе.</li>
+            <li>Оставлять вокруг логотипа свободное поле не меньше половины высоты знака.</li>
+            <li>Проверять логотип в dark, light и fantasy, а также при <code>prefers-reduced-motion: reduce</code>.</li>
+          </ul>
+        </div>
+        <div class="bb-panel">
+          <span class="bb-panel__label">Нельзя</span>
+          <ul class="bb-rules bb-rules--dont">
+            <li>Перекрашивать парус, волну или плитку; менять направление и скорость потока точечно.</li>
+            <li>Растягивать, наклонять, вращать знак или отделять волну от контура буквы.</li>
+            <li>Ставить светлый знак на произвольный фон без плитки и терять контраст слова.</li>
+            <li>Оставлять бесконечную анимацию включённой при <code>prefers-reduced-motion: reduce</code>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="bb-panel" style="margin-top:20px">
+        <span class="bb-panel__label">Подключение</span>
+        <h3>Один стиль и один набор классов</h3>
+        <p>Страница подключает <code>components/brand.css</code> после токенов или после <code>ui-kit.css</code>. Знак не требует изображений и работает на CSS-масках.</p>
+        <pre class="bb-code"><code>&lt;<span class="tok-tag">link</span> <span class="tok-attr">rel</span>=<span class="tok-str">"stylesheet"</span> <span class="tok-attr">href</span>=<span class="tok-str">"components/brand.css"</span>&gt;
+&lt;<span class="tok-tag">a</span> <span class="tok-attr">class</span>=<span class="tok-str">"av-brand"</span> <span class="tok-attr">href</span>=<span class="tok-str">"/"</span> <span class="tok-attr">aria-label</span>=<span class="tok-str">"Avari Keys v2.0"</span>&gt;
+  &lt;<span class="tok-tag">span</span> <span class="tok-attr">class</span>=<span class="tok-str">"av-brand__mark"</span> <span class="tok-attr">aria-hidden</span>=<span class="tok-str">"true"</span>&gt;&lt;<span class="tok-tag">span</span> <span class="tok-attr">class</span>=<span class="tok-str">"av-brand__water"</span>&gt;&lt;/<span class="tok-tag">span</span>&gt;&lt;/<span class="tok-tag">span</span>&gt;
+  &lt;<span class="tok-tag">span</span> <span class="tok-attr">class</span>=<span class="tok-str">"av-brand__text"</span>&gt;
+    &lt;<span class="tok-tag">span</span> <span class="tok-attr">class</span>=<span class="tok-str">"av-brand__name"</span> <span class="tok-attr">data-text</span>=<span class="tok-str">"Avari.Keys"</span>&gt;Avari&lt;<span class="tok-tag">span</span> <span class="tok-attr">class</span>=<span class="tok-str">"av-brand__accent"</span>&gt;.Keys&lt;/<span class="tok-tag">span</span>&gt;&lt;/<span class="tok-tag">span</span>&gt;
+    &lt;<span class="tok-tag">small</span>&gt;v2.0 · Личный кабинет&lt;/<span class="tok-tag">small</span>&gt;
+  &lt;/<span class="tok-tag">span</span>&gt;
+&lt;/<span class="tok-tag">a</span>&gt;</code></pre>
+      </div>
+    </section>
+
+    <footer class="bb-footer">
+      <span>Avari Keys v2.0 · логотип и анимация · 21.12.2026</span>
+      <span><a href="style-tile.html">Style Tile</a> · <a href="ui-kit.html">UI Kit</a> · <a href="personal-cabinet.html">Личный кабинет</a> · <a href="admin.html">Админка</a></span>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var buttons = Array.prototype.slice.call(document.querySelectorAll('[data-set-theme]'));
+      function applyTheme(theme, persist) {
+        if (['dark', 'light', 'fantasy'].indexOf(theme) === -1) return;
+        root.dataset.theme = theme;
+        buttons.forEach(function (button) {
+          button.setAttribute('aria-pressed', String(button.dataset.setTheme === theme));
+        });
+        if (persist) {
+          try { localStorage.setItem('avari-theme', theme); } catch (error) {}
+        }
+      }
+      buttons.forEach(function (button) {
+        button.addEventListener('click', function () { applyTheme(button.dataset.setTheme, true); });
+      });
+      try {
+        var saved = localStorage.getItem('avari-theme');
+        if (saved) applyTheme(saved, false);
+      } catch (error) {}
+
+      var motionStage = document.querySelector('[data-motion-demo]');
+      var toggle = document.querySelector('[data-water-toggle]');
+      var reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+      function syncMotionButton() {
+        if (!toggle) return;
+        var reduced = !!(reduceMotion && reduceMotion.matches);
+        toggle.disabled = reduced;
+        if (reduced) {
+          toggle.textContent = 'Анимация отключена системой';
+          return;
+        }
+        var paused = motionStage && motionStage.classList.contains('is-water-paused');
+        toggle.setAttribute('aria-pressed', String(!!paused));
+        toggle.textContent = paused ? 'Продолжить воду' : 'Пауза';
+      }
+      if (toggle && motionStage) {
+        toggle.addEventListener('click', function () {
+          motionStage.classList.toggle('is-water-paused');
+          syncMotionButton();
+        });
+        if (reduceMotion) {
+          if (reduceMotion.addEventListener) reduceMotion.addEventListener('change', syncMotionButton);
+          else if (reduceMotion.addListener) reduceMotion.addListener(syncMotionButton);
+        }
+        syncMotionButton();
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,2 +1,11 @@
 .vps
 .DS_Store
+node_modules/
+**/node_modules/
+**/dist/
+**/dist-demo/
+**/coverage/
+tests/e2e/artifacts/
+tests/e2e/.tmp/
+*.tsbuildinfo
+.eslintcache

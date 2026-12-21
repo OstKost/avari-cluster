@@ -1,0 +1,5 @@
+/* Avari Cluster UI package — Mobile Client draft pattern entry.
+   Base (tokens + brand + core) + mobile shell draft (backlog; not part of the
+   current acceptance scope). */
+@import url("index.css");
+@import url("../components/mobile.css");

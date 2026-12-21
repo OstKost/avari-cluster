@@ -1,0 +1,754 @@
+<!doctype html>
+<html lang="ru" data-theme="dark" class="dt-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23023661'/%3E%3Cpath d='M9 38 19 14l6 11-5 13z' fill='%230DC6FF'/%3E%3Cpath d='M22 12 38 38h-8l-8-14z' fill='%23FFB020'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#0A0C12">
+  <title>Мониторинг — Desktop Admin Avari Keys v2.0</title>
+  <link rel="stylesheet" href="package/desktop.css">
+  <script defer src="package/core.js"></script>
+  <script defer src="components/desktop.js"></script>
+</head>
+<body class="dt-body">
+  <svg xmlns="http://www.w3.org/2000/svg" class="av-sr-only" aria-hidden="true" focusable="false">
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13 6.5 5h11L20 13v6H4z"/><path d="M4 13h5l2 3h2l2-3h5"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 5.5a3 3 0 0 1 0 5.8M17 14.2c2.3.6 4 2.8 4 5.8"/></symbol>
+    <symbol id="i-roles" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 7.5 7 10 4-2.5 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="14" cy="10" r="4"/><path d="M10.5 13.5 4 20v2h3v-2h2v-2h2l1-1"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><path d="M5 4h14v6H5zM5 14h14v6H5zM8 7h.01M8 17h.01M16 7h.01M16 17h.01"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5" cy="18" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="m6.8 16.2 3.8-8.2M13.4 8l3.8 8.2"/></symbol>
+    <symbol id="i-operations" viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h8"/><circle cx="18" cy="18" r="2.5"/><path d="M18 16.7V18l.9.6"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12v4M4 7v10a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1-2-2Z"/><path d="M15.5 13.5h2.5"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M4 12h4M12 12h8"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/><circle cx="10" cy="12" r="2"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 5 2 7H4c0-2 2-2 2-7ZM10 20a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 7.5 7 10 4-2.5 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3 20h18zM12 9v5M12 17h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM5 15V4h10"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+    <symbol id="i-panel-left" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 10l-2 2 2 2"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.7 9.2a2.4 2.4 0 1 1 3.5 2.1c-.8.5-1.2 1-1.2 1.9M12 16.5h.01"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="m3 3 18 18M8.5 8.7A11 11 0 0 1 20 9M5 12.5a11 11 0 0 1 2.4-1.6M8.5 16a6 6 0 0 1 7 0M12 20h.01"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6L4 9M4 4v5h5"/><path d="M12 8v4l3 2"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M10 6H5v13h13v-5"/></symbol>
+  </svg>
+
+  <div class="dt-app" data-dt-app>
+    <!-- ============================== ВНУТРЕННЯЯ ШАПКА ОКНА ============================== -->
+    <header class="dt-titlebar" aria-label="Шапка приложения Desktop Admin">
+      <div class="dt-titlebar__left">
+        <button class="dt-menu-btn" type="button" data-dt-mobile-nav aria-label="Открыть меню" aria-controls="dt-sidebar" aria-expanded="false">
+          <svg class="av-icon" aria-hidden="true"><use href="#i-menu"></use></svg>
+        </button>
+        <a class="av-brand dt-brand" href="#monitoring" data-dt-brand aria-label="Avari Keys v2.0, Desktop Admin">
+          <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+          <span class="av-brand__text">
+            <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+            <small>v2.0 · Desktop Admin</small>
+          </span>
+        </a>
+        <span class="dt-workspace-tag">Admin</span>
+
+        <div class="dt-node-wrap">
+          <button class="dt-node" type="button" data-dt-node-toggle aria-expanded="false" aria-controls="dt-node-menu" title="Выбор API-узла">
+            <span class="dt-status-dot" data-dt-node-dot aria-hidden="true"></span>
+            <span class="dt-node__name">API · <span data-dt-node-label>Узел A</span></span>
+            <span class="dt-node__meta" data-dt-node-meta>24 мс</span>
+            <span class="dt-node__pin" data-dt-node-pin hidden>закреплён</span>
+            <span class="dt-node__caret" aria-hidden="true"></span>
+          </button>
+          <div class="dt-popover" id="dt-node-menu" data-dt-node-menu hidden>
+            <p class="dt-popover__title">API-узел</p>
+            <div role="group" aria-label="Выбор API-узла">
+              <button class="dt-option" type="button" data-dt-node-auto>
+                <span class="dt-option__check" data-dt-auto-check aria-hidden="true">✓</span>
+                <span class="dt-option__body">
+                  <span class="dt-option__title">Авто · минимальный RTT</span>
+                  <span class="dt-option__meta">Лучший доступный узел; ручной выбор не закреплён</span>
+                </span>
+              </button>
+              <div data-dt-node-options></div>
+            </div>
+            <p class="dt-popover__note">Ручной выбор закрепляется и сохраняется. При отказе закреплённого узла автоматическое переключение не выполняется.</p>
+            <a class="dt-popover__link" href="#settings" data-dt-nav="settings">Настройки связи с API</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="dt-titlebar__center">
+        <button class="dt-command-trigger" type="button" data-dt-command-open aria-label="Открыть палитру команд">
+          <svg class="av-icon av-icon--sm dt-command-trigger__icon" aria-hidden="true"><use href="#i-search"></use></svg>
+          <span class="dt-command-trigger__text">Поиск или команда…</span>
+          <span class="dt-kbd" data-dt-kbd="mod">⌘</span><span class="dt-kbd">K</span>
+        </button>
+      </div>
+
+      <div class="dt-titlebar__right">
+        <a class="av-btn av-btn--icon av-btn--icon-info" href="#requests" data-dt-nav="requests" aria-label="Новые заявки" title="Новые заявки">
+          <svg class="av-icon" aria-hidden="true"><use href="#i-inbox"></use></svg>
+          <span class="dt-count" data-dt-requests-count>3</span>
+        </a>
+        <button class="av-btn av-btn--icon av-btn--icon-attention" type="button" data-dt-notifications aria-label="Уведомления" title="Уведомления">
+          <svg class="av-icon" aria-hidden="true"><use href="#i-bell"></use></svg>
+          <span class="dt-count" data-dt-unread-count>2</span>
+        </button>
+        <div class="dt-profile-wrap">
+          <button class="dt-profile-btn" type="button" data-dt-profile-toggle aria-expanded="false" aria-controls="dt-profile-menu" aria-label="Профиль администратора">
+            <span class="av-avatar av-avatar--sm" aria-hidden="true">А</span>
+            <span class="dt-profile-btn__name">Администратор</span>
+          </button>
+          <div class="dt-popover" id="dt-profile-menu" data-dt-profile-menu hidden>
+            <div class="dt-profile-card">
+              <span class="av-avatar av-avatar--sm" aria-hidden="true">А</span>
+              <div>
+                <div class="dt-profile-card__name">Администратор</div>
+                <div class="dt-profile-card__role">Полные полномочия · критический scope</div>
+              </div>
+            </div>
+            <button class="dt-option" type="button" data-dt-profile-action="settings">
+              <span class="dt-option__body"><span class="dt-option__title">Настройки</span></span>
+              <span class="dt-option__side"><span class="dt-kbd" data-dt-kbd="mod">⌘</span><span class="dt-kbd">,</span></span>
+            </button>
+            <button class="dt-option" type="button" data-dt-profile-action="hotkeys">
+              <span class="dt-option__body"><span class="dt-option__title">Горячие клавиши</span></span>
+              <span class="dt-option__side"><span class="dt-kbd">?</span></span>
+            </button>
+            <button class="dt-option" type="button" data-dt-profile-action="theme">
+              <span class="dt-option__body"><span class="dt-option__title">Сменить тему</span><span class="dt-option__meta">Dark → Light → Fantasy</span></span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ============================== РАБОЧАЯ ОБЛАСТЬ ============================== -->
+    <div class="dt-workspace">
+      <aside class="dt-sidebar" id="dt-sidebar" aria-label="Разделы Desktop Admin">
+        <div class="dt-sidebar__top">
+          <span class="dt-sidebar__title">Рабочая область</span>
+          <button class="dt-collapse-btn" type="button" data-dt-collapse aria-label="Свернуть боковую панель" aria-expanded="true" title="Свернуть панель (⌘B)">
+            <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-panel-left"></use></svg>
+          </button>
+        </div>
+
+        <nav class="dt-nav" aria-label="Разделы">
+          <p class="dt-nav-group">Кластер</p>
+          <a class="dt-nav__item" href="#monitoring" data-dt-nav="monitoring" aria-current="page" title="Мониторинг">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-monitor"></use></svg><span class="dt-nav__label">Мониторинг</span>
+          </a>
+          <a class="dt-nav__item" href="#requests" data-dt-nav="requests" title="Заявки">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-inbox"></use></svg><span class="dt-nav__label">Заявки</span><span class="dt-nav__badge" data-dt-requests-count>3</span>
+          </a>
+          <a class="dt-nav__item" href="#users" data-dt-nav="users" title="Пользователи">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-users"></use></svg><span class="dt-nav__label">Пользователи</span>
+          </a>
+          <a class="dt-nav__item" href="#roles" data-dt-nav="roles" title="Роли">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-roles"></use></svg><span class="dt-nav__label">Роли</span>
+          </a>
+
+          <p class="dt-nav-group">Ресурсы</p>
+          <a class="dt-nav__item" href="#keys" data-dt-nav="keys" title="Ключи и профили">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-key"></use></svg><span class="dt-nav__label">Ключи и профили</span>
+          </a>
+          <a class="dt-nav__item" href="#nodes" data-dt-nav="nodes" title="Узлы">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-server"></use></svg><span class="dt-nav__label">Узлы</span>
+          </a>
+          <a class="dt-nav__item" href="#cascades" data-dt-nav="cascades" title="Каскады">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-route"></use></svg><span class="dt-nav__label">Каскады</span>
+          </a>
+          <a class="dt-nav__item" href="#operations" data-dt-nav="operations" title="Операции">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-operations"></use></svg><span class="dt-nav__label">Операции</span><span class="dt-nav__badge is-attention" data-dt-ops-badge hidden>0</span>
+          </a>
+
+          <p class="dt-nav-group">Система</p>
+          <a class="dt-nav__item" href="#billing" data-dt-nav="billing" title="Биллинг">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-wallet"></use></svg><span class="dt-nav__label">Биллинг</span>
+          </a>
+          <a class="dt-nav__item" href="#settings" data-dt-nav="settings" title="Настройки">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-sliders"></use></svg><span class="dt-nav__label">Настройки</span>
+          </a>
+        </nav>
+
+        <div class="dt-sidebar__spacer"></div>
+        <div class="dt-sidebar__footer">
+          <button class="dt-sidebar__hotkeys" type="button" data-dt-hotkeys-open title="Горячие клавиши (?)">
+            <span class="dt-kbd" aria-hidden="true">?</span><span class="dt-nav__label">Горячие клавиши</span>
+          </button>
+          <div class="av-theme-switch dt-theme" role="group" aria-label="Тема оформления">
+            <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
+            <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+            <button type="button" data-set-theme="fantasy" aria-pressed="false">Fantasy</button>
+          </div>
+          <p class="dt-sidebar__version">Desktop Admin · v1.0</p>
+        </div>
+      </aside>
+
+      <div class="dt-sidebar-backdrop" data-dt-sidebar-backdrop hidden></div>
+
+      <div class="dt-main">
+        <div class="dt-banners" id="dt-banners" data-dt-banners hidden></div>
+
+        <main class="dt-content" id="dt-content" tabindex="-1">
+          <!-- ============================== МОНИТОРИНГ ============================== -->
+          <section class="dt-view" id="dt-view-monitoring" data-dt-view="monitoring" aria-labelledby="dt-monitoring-title">
+            <div class="dt-view-head">
+              <div>
+                <p class="av-eyebrow">Кластер / Мониторинг</p>
+                <h1 id="dt-monitoring-title" tabindex="-1">Мониторинг кластера</h1>
+                <p>Сначала аварии и проблемы, затем потенциальные блокировки и рабочие объекты. Выберите объект слева — диагностика откроется справа.</p>
+              </div>
+              <div class="dt-view-head__actions">
+                <span class="dt-freshness" data-dt-freshness><span class="dt-status-dot" aria-hidden="true"></span><span data-dt-sync-label>Данные свежие</span> · <span data-dt-sync-time>14:32:08</span></span>
+                <button class="av-btn av-btn--secondary" type="button" data-dt-refresh>
+                  <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg><span data-dt-refresh-label>Обновить</span>
+                </button>
+                <button class="av-btn av-btn--primary" type="button" data-dt-check-all>
+                  <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-shield"></use></svg><span data-dt-check-all-label>Проверить все</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="dt-result" data-dt-monitor-result role="status" tabindex="-1" hidden>
+              <svg class="av-icon" aria-hidden="true"><use href="#i-check"></use></svg>
+              <div class="dt-result__body"><strong data-dt-monitor-result-title></strong><span data-dt-monitor-result-text></span></div>
+            </div>
+
+            <div class="dt-monitor">
+              <div class="dt-monitor__list" data-dt-issues>
+                <details class="dt-zone dt-zone--critical" open data-dt-zone="critical">
+                  <summary>
+                    <span class="dt-zone__title"><span class="dt-zone__mark" aria-hidden="true"></span>Проблемы и аварии<span class="dt-zone__count" data-dt-zone-count="critical">1</span></span>
+                    <span class="dt-zone__meta">Требуют действия</span><span class="dt-zone__chevron" aria-hidden="true"></span>
+                  </summary>
+                  <div class="dt-zone__body" data-dt-zone-list="critical"></div>
+                  <p class="dt-zone__empty" data-dt-zone-empty="critical" hidden>Активных аварий нет.</p>
+                </details>
+                <details class="dt-zone dt-zone--warning" open data-dt-zone="warning">
+                  <summary>
+                    <span class="dt-zone__title"><span class="dt-zone__mark" aria-hidden="true"></span>Потенциальные проблемы<span class="dt-zone__count" data-dt-zone-count="warning">1</span></span>
+                    <span class="dt-zone__meta">Проверить и наблюдать</span><span class="dt-zone__chevron" aria-hidden="true"></span>
+                  </summary>
+                  <div class="dt-zone__body" data-dt-zone-list="warning"></div>
+                  <p class="dt-zone__empty" data-dt-zone-empty="warning" hidden>Потенциальных проблем нет.</p>
+                </details>
+                <details class="dt-zone dt-zone--healthy" open data-dt-zone="healthy">
+                  <summary>
+                    <span class="dt-zone__title"><span class="dt-zone__mark" aria-hidden="true"></span>Работают штатно<span class="dt-zone__count" data-dt-zone-count="healthy">4</span></span>
+                    <span class="dt-zone__meta">Нет активных действий</span><span class="dt-zone__chevron" aria-hidden="true"></span>
+                  </summary>
+                  <div class="dt-zone__body" data-dt-zone-list="healthy"></div>
+                  <p class="dt-zone__empty" data-dt-zone-empty="healthy" hidden>Нет данных о рабочих объектах.</p>
+                </details>
+              </div>
+
+              <div class="dt-inspector-backdrop" data-dt-inspector-close hidden></div>
+              <aside class="dt-inspector" data-dt-inspector aria-label="Детали выбранного объекта и операции" tabindex="-1">
+                <div data-dt-inspector-content></div>
+              </aside>
+            </div>
+          </section>
+
+          <!-- ============================== ЗАЯВКИ ============================== -->
+          <section class="dt-view" id="dt-view-requests" data-dt-view="requests" aria-labelledby="dt-requests-title" hidden>
+            <div class="dt-view-head">
+              <div>
+                <p class="av-eyebrow">Кластер / Заявки</p>
+                <h1 id="dt-requests-title" tabindex="-1">Заявки на доступ</h1>
+                <p>Новые заявки требуют решения. При одобрении роль выбирается вручную; по умолчанию предложена «Стандарт».</p>
+              </div>
+              <div class="dt-view-head__actions">
+                <span class="dt-freshness"><span class="dt-status-dot" aria-hidden="true"></span><span data-dt-sync-label>Данные свежие</span> · <span data-dt-sync-time>14:32:08</span></span>
+              </div>
+            </div>
+            <div class="dt-card">
+              <div class="dt-card__head">
+                <div><h2 class="dt-card__title">Очередь заявок</h2><p class="dt-card__sub">Счётчик новых заявок в шапке и меню обновляется после каждого решения.</p></div>
+                <span class="av-badge av-badge--info"><span class="av-badge__dot" aria-hidden="true"></span>Новых: <span data-dt-requests-new>3</span></span>
+              </div>
+              <div class="dt-list" data-dt-requests></div>
+            </div>
+          </section>
+
+          <!-- ============================== ПОЛЬЗОВАТЕЛИ ============================== -->
+          <section class="dt-view" id="dt-view-users" data-dt-view="users" aria-labelledby="dt-users-title" hidden>
+            <div class="dt-view-head">
+              <div>
+                <p class="av-eyebrow">Кластер / Пользователи</p>
+                <h1 id="dt-users-title" tabindex="-1">Пользователи</h1>
+                <p>Роль определяет доступ к серверам и лимит ключей. Смена роли пересматривает доступ и отключает несовместимые ключи без восстановления.</p>
+              </div>
+              <div class="dt-view-head__actions">
+                <span class="dt-freshness"><span class="dt-status-dot" aria-hidden="true"></span><span data-dt-sync-label>Данные свежие</span> · <span data-dt-sync-time>14:32:08</span></span>
+              </div>
+            </div>
+            <div class="dt-toolbar">
+              <div class="dt-search">
+                <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-search"></use></svg>
+                <label class="av-sr-only" for="dt-user-search">Поиск по пользователям</label>
+                <input class="av-input" id="dt-user-search" type="search" placeholder="Имя или @username" data-dt-search autocomplete="off">
+              </div>
+              <span class="dt-note" data-dt-users-count>5 пользователей</span>
+            </div>
+            <div class="dt-table-wrap" role="region" aria-label="Список пользователей" tabindex="0">
+              <table class="dt-table dt-table--responsive dt-table--compact">
+                <thead><tr><th>Пользователь</th><th>Роль</th><th>Ключи</th><th>Статус</th><th>Действие</th></tr></thead>
+                <tbody data-dt-users></tbody>
+              </table>
+            </div>
+            <p class="dt-note" style="margin-top:10px;">Исключение: роль «Админ» не является плательщиком. Эксклюзивные серверы бесплатны и не входят в расходы.</p>
+          </section>
+
+          <!-- ============================== РОЛИ ============================== -->
+          <section class="dt-view" id="dt-view-roles" data-dt-view="roles" aria-labelledby="dt-roles-title" hidden>
+            <div class="dt-view-head">
+              <div>
+                <p class="av-eyebrow">Кластер / Роли</p>
+                <h1 id="dt-roles-title" tabindex="-1">Роли и доступ к серверам</h1>
+                <p>Матрица показывает, какие серверы доступны ролям. Сервер, отмеченный у «Эксклюзива», блокируется для остальных ролей, кроме администратора, и считается бесплатным.</p>
+              </div>
+              <div class="dt-view-head__actions">
+                <button class="av-btn av-btn--secondary" type="button" data-dt-matrix-edit>Редактировать</button>
+                <button class="av-btn av-btn--ghost" type="button" data-dt-matrix-cancel hidden>Отменить</button>
+                <button class="av-btn av-btn--primary" type="button" data-dt-matrix-save hidden>Сохранить</button>
+              </div>
+            </div>
+            <div class="dt-card">
+              <div class="dt-card__head">
+                <div><h2 class="dt-card__title">Доступ ролей</h2><p class="dt-card__sub" data-dt-matrix-mode>Режим просмотра. Изменения требуют подтверждения.</p></div>
+                <span class="av-badge av-badge--neutral">Эксклюзивные серверы · бесплатно</span>
+              </div>
+              <div data-dt-matrix></div>
+            </div>
+          </section>
+
+          <!-- ============================== КЛЮЧИ И ПРОФИЛИ ============================== -->
+          <section class="dt-view" id="dt-view-keys" data-dt-view="keys" aria-labelledby="dt-keys-title" hidden>
+            <div class="dt-view-head">
+              <div>
+                <p class="av-eyebrow">Ресурсы / Ключи</p>
+                <h1 id="dt-keys-title" tabindex="-1">Ключи и профили</h1>
+                <p>Профиль принадлежит одному узлу-владельцу. Статусы «Ожидает узел-владелец» и «Черновик» не дают доступ к конфигурации до подтверждения.</p>
+              </div>
+              <div class="dt-view-head__actions">
+                <span class="dt-freshness"><span class="dt-status-dot" aria-hidden="true"></span><span data-dt-sync-label>Данные свежие</span> · <span data-dt-sync-time>14:32:08</span></span>
+              </div>
+            </div>
+            <div class="dt-toolbar">
+              <div class="dt-filter-group" role="group" aria-label="Фильтр ключей" data-dt-key-filters>
+                <button class="dt-filter-btn" type="button" data-dt-key-filter="all" aria-pressed="true">Все <span class="dt-filter-btn__count">8</span></button>
+                <button class="dt-filter-btn" type="button" data-dt-key-filter="active" aria-pressed="false">Активные <span class="dt-filter-btn__count">4</span></button>
+                <button class="dt-filter-btn" type="button" data-dt-key-filter="pending" aria-pressed="false">Ожидают <span class="dt-filter-btn__count">2</span></button>
+                <button class="dt-filter-btn" type="button" data-dt-key-filter="draft" aria-pressed="false">Черновик <span class="dt-filter-btn__count">1</span></button>
+                <button class="dt-filter-btn" type="button" data-dt-key-filter="archived" aria-pressed="false">Архив <span class="dt-filter-btn__count">1</span></button>
+              </div>
+            </div>
+            <div class="dt-table-wrap" role="region" aria-label="Список ключей и профилей" tabindex="0">
+              <table class="dt-table dt-table--responsive dt-table--compact">
+                <thead><tr><th>Профиль</th><th>Протокол</th><th>Узел-владелец</th><th>Пользователь</th><th>Статус</th></tr></thead>
+                <tbody data-dt-keys></tbody>
+              </table>
+            </div>
+            <div class="dt-card dt-empty" data-dt-keys-empty hidden><strong>В этом фильтре пока нет ключей</strong><span>Выберите другой фильтр или создайте ключ в личном кабинете пользователя.</span></div>
+          </section>
+
+          <!-- ============================== УЗЛЫ ============================== -->
+          <section class="dt-view" id="dt-view-nodes" data-dt-view="nodes" aria-labelledby="dt-nodes-title" hidden>
+            <div class="dt-view-head">
+              <div>
+                <p class="av-eyebrow">Ресурсы / Узлы</p>
+                <h1 id="dt-nodes-title" tabindex="-1">Узлы и серверы</h1>
+                <p>RTT измеряется до API-узла и не является задержкой VPN-трафика. Автоматический выбор API-узла не перемещает VPN-профиль и не меняет маршрут Entry → Exit.</p>
+              </div>
+              <div class="dt-view-head__actions">
+                <button class="av-btn av-btn--secondary" type="button" data-dt-refresh><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg>Обновить</button>
+              </div>
+            </div>
+            <div class="dt-table-wrap" role="region" aria-label="Узлы кластера" tabindex="0">
+              <table class="dt-table dt-table--responsive dt-table--compact">
+                <thead><tr><th>Узел</th><th>Роль</th><th>Адрес</th><th>Протоколы</th><th>Профили</th><th>Доступность</th><th>API RTT</th></tr></thead>
+                <tbody data-dt-nodes></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- ============================== КАСКАДЫ ============================== -->
+          <section class="dt-view" id="dt-view-cascades" data-dt-view="cascades" aria-labelledby="dt-cascades-title" hidden>
+            <div class="dt-view-head">
+              <div>
+                <p class="av-eyebrow">Ресурсы / Каскады</p>
+                <h1 id="dt-cascades-title" tabindex="-1">Каскады</h1>
+                <p>Один Entry, один протокол и список разрешённых Exit. Профиль Entry не меняется при смене Exit; активные TCP-сессии могут прерваться, выходной IP изменится.</p>
+              </div>
+              <div class="dt-view-head__actions">
+                <span class="dt-freshness"><span class="dt-status-dot" aria-hidden="true"></span><span data-dt-sync-label>Данные свежие</span> · <span data-dt-sync-time>14:32:08</span></span>
+              </div>
+            </div>
+            <div class="dt-result dt-result--warning" data-dt-cascade-reason role="status" hidden>
+              <svg class="av-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+              <div class="dt-result__body"><strong>Критическое действие сейчас недоступно</strong><span data-dt-cascade-reason-text></span></div>
+            </div>
+            <div class="dt-cards" data-dt-cascades></div>
+          </section>
+
+          <!-- ============================== ОПЕРАЦИИ ============================== -->
+          <section class="dt-view" id="dt-view-operations" data-dt-view="operations" aria-labelledby="dt-operations-title" hidden>
+            <div class="dt-view-head">
+              <div>
+                <p class="av-eyebrow">Система / Операции</p>
+                <h1 id="dt-operations-title" tabindex="-1">Операции</h1>
+                <p>Принятие намерения, репликация и применение — разные характеристики. «Применено» на Owner не означает, что все узлы уже получили результат.</p>
+              </div>
+              <div class="dt-view-head__actions">
+                <span class="dt-freshness"><span class="dt-status-dot" aria-hidden="true"></span><span data-dt-sync-label>Данные свежие</span> · <span data-dt-sync-time>14:32:08</span></span>
+              </div>
+            </div>
+            <div class="dt-toolbar">
+              <div class="dt-filter-group" role="group" aria-label="Фильтр операций">
+                <button class="dt-filter-btn" type="button" data-dt-op-filter="all" aria-pressed="true">Все <span class="dt-filter-btn__count" data-dt-op-count-filter="all">3</span></button>
+                <button class="dt-filter-btn" type="button" data-dt-op-filter="pending" aria-pressed="false">Ожидают <span class="dt-filter-btn__count" data-dt-op-count-filter="pending">1</span></button>
+                <button class="dt-filter-btn" type="button" data-dt-op-filter="conflict" aria-pressed="false">Конфликт <span class="dt-filter-btn__count" data-dt-op-count-filter="conflict">1</span></button>
+                <button class="dt-filter-btn" type="button" data-dt-op-filter="applied" aria-pressed="false">Применено <span class="dt-filter-btn__count" data-dt-op-count-filter="applied">1</span></button>
+              </div>
+            </div>
+            <div class="dt-ops-layout">
+              <div class="dt-ops-list" data-dt-ops-list></div>
+              <aside class="dt-card dt-op-detail" data-dt-op-detail tabindex="-1" aria-label="Детали операции"></aside>
+            </div>
+          </section>
+
+          <!-- ============================== БИЛЛИНГ ============================== -->
+          <section class="dt-view" id="dt-view-billing" data-dt-view="billing" aria-labelledby="dt-billing-title" hidden>
+            <div class="dt-view-head">
+              <div>
+                <p class="av-eyebrow">Система / Биллинг</p>
+                <h1 id="dt-billing-title" tabindex="-1">Биллинг и пополнения</h1>
+                <p>Пополнения проверяются вручную. Эквивалент валюты — Траффик, символ ₮; эксклюзивные серверы бесплатны и не входят в расходы.</p>
+              </div>
+              <div class="dt-view-head__actions">
+                <span class="dt-freshness"><span class="dt-status-dot" aria-hidden="true"></span><span data-dt-sync-label>Данные свежие</span> · <span data-dt-sync-time>14:32:08</span></span>
+              </div>
+            </div>
+            <div class="dt-stat-grid">
+              <div class="dt-stat"><div class="dt-stat__label">Баланс фонда</div><div class="dt-stat__value">2 480 ₮</div><div class="dt-stat__meta">Демо-данные · общий контур</div></div>
+              <div class="dt-stat"><div class="dt-stat__label">На проверке</div><div class="dt-stat__value" data-dt-topup-total>2 заявки</div><div class="dt-stat__meta">Ручное подтверждение администратором</div></div>
+              <div class="dt-stat"><div class="dt-stat__label">Ближайшее списание</div><div class="dt-stat__value">1 января</div><div class="dt-stat__meta">Отрицательный баланс отображается явно</div></div>
+            </div>
+            <div class="dt-settings-grid">
+              <div class="dt-settings-col">
+                <section class="dt-card" aria-labelledby="dt-topups-title">
+                  <div class="dt-card__head">
+                    <div><h2 class="dt-card__title" id="dt-topups-title">Пополнения на проверке</h2><p class="dt-card__sub">Подтверждение зачисляет сумму на виртуальный баланс; отклонение требует причины.</p></div>
+                  </div>
+                  <div class="dt-list" data-dt-topups></div>
+                </section>
+              </div>
+              <div class="dt-settings-col">
+                <section class="dt-card" aria-labelledby="dt-billing-history-title">
+                  <div class="dt-card__head">
+                    <div><h2 class="dt-card__title" id="dt-billing-history-title">История начислений</h2><p class="dt-card__sub">Последние операции общего контура</p></div>
+                  </div>
+                  <ul class="dt-log-list">
+                    <li><span><strong>@olga</strong> · пополнение подтверждено</span><time>20 дек, 12:10</time></li>
+                    <li><span><strong>@nikita</strong> · ежемесячное списание</span><time>19 дек, 09:00</time></li>
+                    <li><span>Корректировка до бюджета · шаг 10 ₮</span><time>18 дек, 16:40</time></li>
+                  </ul>
+                </section>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============================== НАСТРОЙКИ ============================== -->
+          <section class="dt-view" id="dt-view-settings" data-dt-view="settings" aria-labelledby="dt-settings-title" hidden>
+            <div class="dt-view-head">
+              <div>
+                <p class="av-eyebrow">Система / Настройки</p>
+                <h1 id="dt-settings-title" tabindex="-1">Настройки Desktop Admin</h1>
+                <p>Поведение Desktop-клиента при отказе API-узла, оформление и служебные параметры прототипа. Настройки FR-12 не меняют VPN-подключения и маршруты.</p>
+              </div>
+              <div class="dt-view-head__actions">
+                <button class="av-btn av-btn--secondary" type="button" data-dt-hotkeys-open><span class="dt-kbd" aria-hidden="true">?</span>Горячие клавиши</button>
+              </div>
+            </div>
+
+            <div class="dt-settings-grid">
+              <div class="dt-settings-col">
+                <section class="dt-card" aria-labelledby="dt-api-settings-title">
+                  <div class="dt-card__head">
+                    <div><h2 class="dt-card__title" id="dt-api-settings-title">Связь с API</h2><p class="dt-card__sub">RTT измеряется до API-узла и не является задержкой VPN-трафика.</p></div>
+                    <span class="av-badge av-badge--info" data-dt-settings-conn-badge><span class="av-badge__dot" aria-hidden="true"></span><span data-dt-settings-conn-text>Связь стабильна</span></span>
+                  </div>
+                  <dl class="dt-kv">
+                    <div><dt>Текущий узел</dt><dd data-dt-settings-node>API · Узел A</dd></div>
+                    <div><dt>Выбор</dt><dd data-dt-settings-pin>Автоматически / закрепление не задано</dd></div>
+                    <div><dt>API RTT</dt><dd data-dt-settings-rtt>24 мс</dd></div>
+                    <div><dt>Последняя синхронизация</dt><dd data-dt-settings-sync>14:32:08</dd></div>
+                  </dl>
+                  <div class="dt-pin-row">
+                    <span data-dt-pin-note>Ручной выбор не закреплён — узел может меняться по правилам режима.</span>
+                    <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-dt-unpin hidden>Снять закрепление</button>
+                  </div>
+
+                  <p id="dt-failover-label" class="dt-card__title" style="font-size:13px;">Переключение API-узла при отказе</p>
+                  <div class="dt-radio-list" role="radiogroup" aria-labelledby="dt-failover-label">
+                    <label class="dt-radio-card" data-dt-mode-card="auto">
+                      <input type="radio" name="dt-failover-mode" value="auto" data-dt-failover-radio>
+                      <span class="dt-radio-card__body">
+                        <span class="dt-radio-card__title">Автоматически при отказе</span>
+                        <span class="dt-radio-card__desc">Если текущий API-узел перестал отвечать, Desktop выберет доступный доверенный узел с минимальным RTT. Вы увидите постоянное уведомление; VPN-подключения и маршруты Entry → Exit не изменятся.</span>
+                      </span>
+                    </label>
+                    <label class="dt-radio-card" data-dt-mode-card="confirm">
+                      <input type="radio" name="dt-failover-mode" value="confirm" data-dt-failover-radio>
+                      <span class="dt-radio-card__body">
+                        <span class="dt-radio-card__title">С подтверждением</span>
+                        <span class="dt-radio-card__desc">Desktop покажет постоянный баннер с временем последней синхронизации и предложит резервный узел. Переключение произойдёт только после вашего подтверждения.</span>
+                      </span>
+                    </label>
+                  </div>
+                  <p class="dt-note" style="margin-top:10px;">Автоматическое переключение не возвращает клиент на прежний узел после восстановления. Ручной выбор сохраняется и блокирует автоматический уход с выбранного узла. Если недоступны все узлы, критические действия ограничены до восстановления связи.</p>
+                </section>
+
+                <section class="dt-card" aria-labelledby="dt-conn-log-title">
+                  <div class="dt-card__head">
+                    <div><h2 class="dt-card__title" id="dt-conn-log-title">Журнал переключений API</h2><p class="dt-card__sub">Ручные и автоматические переключения в рамках сессии прототипа.</p></div>
+                  </div>
+                  <ul class="dt-log-list" data-dt-switch-log></ul>
+                </section>
+
+                <section class="dt-card" aria-labelledby="dt-hotkeys-preview-title">
+                  <div class="dt-card__head">
+                    <div><h2 class="dt-card__title" id="dt-hotkeys-preview-title">Горячие клавиши</h2><p class="dt-card__sub">Глобальные клавиши не срабатывают в полях ввода и при открытых диалогах.</p></div>
+                  </div>
+                  <ul class="dt-shortcut-list">
+                    <li><span>Палитра команд</span><span class="dt-shortcut-list__keys"><span class="dt-kbd" data-dt-kbd="mod">⌘</span><span class="dt-kbd">K</span></span></li>
+                    <li><span>Переходы по разделам</span><span class="dt-shortcut-list__keys"><span class="dt-kbd">G</span> затем <span class="dt-kbd">M</span></span></li>
+                    <li><span>Справка по клавишам</span><span class="dt-shortcut-list__keys"><span class="dt-kbd">?</span></span></li>
+                  </ul>
+                  <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-dt-hotkeys-open style="margin-top:10px;">Открыть полную справку</button>
+                </section>
+              </div>
+
+              <div class="dt-settings-col">
+                <section class="dt-card" aria-labelledby="dt-theme-settings-title">
+                  <div class="dt-card__head">
+                    <div><h2 class="dt-card__title" id="dt-theme-settings-title">Оформление</h2><p class="dt-card__sub">Тема применяется ко всему приложению и сохраняется на этом устройстве.</p></div>
+                  </div>
+                  <div class="av-theme-switch dt-theme" role="group" aria-label="Тема оформления">
+                    <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
+                    <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+                    <button type="button" data-set-theme="fantasy" aria-pressed="false">Fantasy</button>
+                  </div>
+                </section>
+
+                <section class="dt-card" aria-labelledby="dt-trust-title">
+                  <div class="dt-card__head">
+                    <div><h2 class="dt-card__title" id="dt-trust-title">Доступ и доверие</h2><p class="dt-card__sub">Критические действия требуют актуального состояния доверия и подтверждённой связи с API.</p></div>
+                    <span class="av-badge av-badge--success" data-dt-trust-badge><span class="av-badge__dot" aria-hidden="true"></span>Доверие актуально</span>
+                  </div>
+                  <p class="dt-note">При устаревшем доверии критические операции недоступны с пояснением, просмотр и обычные операции сохраняются. Сроки и криптографическая схема в прототипе не моделируются — это открытая часть Security ADR.</p>
+                </section>
+
+                <section class="dt-card dt-demo" aria-labelledby="dt-demo-title">
+                  <div class="dt-card__head">
+                    <div><h2 class="dt-card__title" id="dt-demo-title">Демо-режим прототипа</h2><p class="dt-card__sub">Только для проверки сценариев. В продуктовом Desktop-клиенте этого блока нет.</p></div>
+                    <span class="av-badge av-badge--warning">Prototype</span>
+                  </div>
+                  <div class="dt-demo__actions">
+                    <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-dt-demo="fail-node-a">Отказ Узла A</button>
+                    <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-dt-demo="restore-node-a">Вернуть Узел A</button>
+                    <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-dt-demo="fail-all">Все API-узлы недоступны</button>
+                    <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-dt-demo="restore-all">Восстановить связь</button>
+                    <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-dt-demo="toggle-owner" aria-pressed="false">Owner недоступен</button>
+                    <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-dt-demo="toggle-conflict" aria-pressed="false">Конфликт версии при следующей операции</button>
+                    <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-dt-demo="toggle-trust" aria-pressed="false">Устаревшее доверие</button>
+                    <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-dt-demo="reset">Сбросить демо</button>
+                  </div>
+                  <p class="dt-demo__state">
+                    Состояние: <b data-dt-demo-state>Узел A доступен · Owner доступен · доверие актуально</b><br>
+                    <span data-dt-demo-hint>Отказ Узла A запускает выбранный режим FR-12. «Owner недоступен» влияет на следующую критическую операцию: она останется в статусе «Ожидает Owner».</span>
+                  </p>
+                </section>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <!-- ============================== СТАТУСНАЯ СТРОКА ============================== -->
+    <footer class="dt-statusbar" role="contentinfo">
+      <span class="dt-status-item" title="Текущий API-узел и состояние связи">
+        <span class="dt-status-dot" data-dt-status-dot aria-hidden="true"></span>
+        <span data-dt-status-conn>API · Узел A</span>
+      </span>
+      <span class="dt-status-item dt-status-sync">
+        <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-clock"></use></svg>
+        <span data-dt-sync-label>Данные свежие</span> · <span data-dt-sync-time>14:32:08</span>
+      </span>
+      <span class="dt-status-item dt-status-owner">Owner · <span data-dt-owner>Entry A</span></span>
+      <span class="dt-statusbar__spacer"></span>
+      <button class="dt-status-btn" type="button" data-dt-ops-jump title="Открыть журнал операций">
+        <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-operations"></use></svg>
+        <span data-dt-op-count>Нет активных операций</span>
+      </button>
+      <span class="dt-status-item dt-status-trust" data-dt-status-trust>
+        <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-shield"></use></svg>
+        <span class="dt-status-trust__text" data-dt-status-trust-text>Доверие актуально</span>
+      </span>
+      <button class="dt-status-btn dt-status-hotkeys" type="button" data-dt-hotkeys-open title="Горячие клавиши (?)">
+        <span class="dt-kbd" aria-hidden="true">?</span> Горячие клавиши
+      </button>
+      <span class="dt-status-item dt-status-version">Desktop Admin · v1.0</span>
+    </footer>
+
+    <!-- ============================== МОДАЛЬНОЕ ПОДТВЕРЖДЕНИЕ ============================== -->
+    <div class="dt-modal-layer" id="dt-confirm-modal" data-dt-modal="confirm" hidden>
+      <div class="dt-modal__backdrop" data-dt-modal-close></div>
+      <div class="dt-modal__panel" role="dialog" aria-modal="true" aria-labelledby="dt-confirm-title" aria-describedby="dt-confirm-text">
+        <div class="dt-modal__head">
+          <div>
+            <p class="av-eyebrow" data-dt-confirm-eyebrow>Подтверждение действия</p>
+            <h2 class="dt-modal__title" id="dt-confirm-title" data-dt-confirm-title>Подтвердить действие?</h2>
+          </div>
+          <button class="av-btn av-btn--icon av-btn--icon-info" type="button" data-dt-modal-close aria-label="Закрыть">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg>
+          </button>
+        </div>
+        <div class="dt-modal__body">
+          <p id="dt-confirm-text" data-dt-confirm-text></p>
+          <div class="dt-modal__target" data-dt-confirm-target hidden>
+            <span>Объект</span>
+            <strong data-dt-confirm-target-text></strong>
+          </div>
+          <ul class="dt-modal__impact" data-dt-confirm-impact hidden></ul>
+          <div data-dt-confirm-extra></div>
+        </div>
+        <div class="dt-modal__actions">
+          <button class="av-btn av-btn--ghost" type="button" data-dt-confirm-cancel data-autofocus>Отмена</button>
+          <button class="av-btn av-btn--primary" type="button" data-dt-confirm-submit>Подтвердить</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================== СМЕНА РОЛИ ============================== -->
+    <div class="dt-modal-layer" id="dt-role-modal" data-dt-modal="role" hidden>
+      <div class="dt-modal__backdrop" data-dt-modal-close></div>
+      <div class="dt-modal__panel" role="dialog" aria-modal="true" aria-labelledby="dt-role-title" aria-describedby="dt-role-text">
+        <div class="dt-modal__head">
+          <div>
+            <p class="av-eyebrow">Пользователи / Роль</p>
+            <h2 class="dt-modal__title" id="dt-role-title">Сменить роль пользователя</h2>
+          </div>
+          <button class="av-btn av-btn--icon av-btn--icon-info" type="button" data-dt-modal-close aria-label="Закрыть">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg>
+          </button>
+        </div>
+        <div class="dt-modal__body">
+          <div class="dt-modal__target">
+            <span>Пользователь</span>
+            <strong data-dt-role-user>@username</strong>
+          </div>
+          <p id="dt-role-text" style="margin-top:12px;">После смены роли доступ и лимиты пересматриваются. Ключи, ставшие недопустимыми, переходят в архив без возможности восстановления.</p>
+          <div class="dt-radio-list" role="radiogroup" aria-label="Новая роль">
+            <label class="dt-radio-card">
+              <input type="radio" name="dt-role-change" value="Стандарт" checked>
+              <span class="dt-radio-card__body"><span class="dt-radio-card__title">Стандарт</span><span class="dt-radio-card__desc">Серверы из списка · лимит 6 ключей</span></span>
+            </label>
+            <label class="dt-radio-card">
+              <input type="radio" name="dt-role-change" value="Премиум">
+              <span class="dt-radio-card__body"><span class="dt-radio-card__title">Премиум</span><span class="dt-radio-card__desc">Общие серверы · лимит 20 ключей</span></span>
+            </label>
+            <label class="dt-radio-card">
+              <input type="radio" name="dt-role-change" value="Эксклюзив">
+              <span class="dt-radio-card__body"><span class="dt-radio-card__title">Эксклюзив</span><span class="dt-radio-card__desc">Только назначенные серверы · без ограничения на них</span></span>
+            </label>
+            <label class="dt-radio-card">
+              <input type="radio" name="dt-role-change" value="Тест">
+              <span class="dt-radio-card__body"><span class="dt-radio-card__title">Тест</span><span class="dt-radio-card__desc">1 профиль в каскаде · 7 дней</span></span>
+            </label>
+            <label class="dt-radio-card">
+              <input type="radio" name="dt-role-change" value="Админ">
+              <span class="dt-radio-card__body"><span class="dt-radio-card__title">Админ</span><span class="dt-radio-card__desc">Все серверы · без ограничений · не плательщик</span></span>
+            </label>
+          </div>
+          <div class="av-notice av-notice--warning" style="margin-top:12px;">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+            <div><strong>Уведомление пользователю</strong><span>После подтверждения пользователь получит сообщение в Telegram, а несовместимые ключи будут отключены.</span></div>
+          </div>
+        </div>
+        <div class="dt-modal__actions">
+          <button class="av-btn av-btn--ghost" type="button" data-dt-modal-close data-autofocus>Отмена</button>
+          <button class="av-btn av-btn--primary" type="button" data-dt-role-submit>Сохранить роль</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================== ГОРЯЧИЕ КЛАВИШИ ============================== -->
+    <div class="dt-modal-layer" id="dt-hotkeys-modal" data-dt-modal="hotkeys" hidden>
+      <div class="dt-modal__backdrop" data-dt-modal-close></div>
+      <div class="dt-modal__panel dt-modal__panel--wide" role="dialog" aria-modal="true" aria-labelledby="dt-hotkeys-title">
+        <div class="dt-modal__head">
+          <div>
+            <p class="av-eyebrow">Desktop Admin / Клавиатура</p>
+            <h2 class="dt-modal__title" id="dt-hotkeys-title">Горячие клавиши</h2>
+            <p class="dt-modal__sub">Одиночные клавиши не работают в полях ввода. В открытом диалоге доступны только Escape и Tab.</p>
+          </div>
+          <button class="av-btn av-btn--icon av-btn--icon-info" type="button" data-dt-modal-close aria-label="Закрыть">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg>
+          </button>
+        </div>
+        <table class="dt-hotkeys-table">
+          <tbody>
+            <tr><td><span class="dt-kbd" data-dt-kbd="mod">⌘</span><span class="dt-kbd">K</span></td><td>Командная палитра: переходы, поиск, действия</td></tr>
+            <tr><td><span class="dt-kbd" data-dt-kbd="mod">⌘</span><span class="dt-kbd">F</span> или <span class="dt-kbd">/</span></td><td>Поиск в текущем разделе; если поиска нет — палитра команд</td></tr>
+            <tr><td><span class="dt-kbd" data-dt-kbd="mod">⌘</span><span class="dt-kbd">B</span></td><td>Свернуть или развернуть боковую панель</td></tr>
+            <tr><td><span class="dt-kbd" data-dt-kbd="mod">⌘</span><span class="dt-kbd">,</span></td><td>Открыть настройки</td></tr>
+            <tr><td><span class="dt-kbd">G</span> затем <span class="dt-kbd">M</span> / <span class="dt-kbd">Z</span> / <span class="dt-kbd">U</span> / <span class="dt-kbd">R</span> / <span class="dt-kbd">K</span> / <span class="dt-kbd">N</span> / <span class="dt-kbd">C</span> / <span class="dt-kbd">O</span> / <span class="dt-kbd">B</span> / <span class="dt-kbd">S</span></td><td>Переход: Мониторинг, Заявки, Пользователи, Роли, Ключи, Узлы, Каскады, Операции, Биллинг, Настройки</td></tr>
+            <tr><td><span class="dt-kbd">J</span> / <span class="dt-kbd">K</span> или <span class="dt-kbd">↑</span> / <span class="dt-kbd">↓</span></td><td>Следующий или предыдущий объект в списке</td></tr>
+            <tr><td><span class="dt-kbd">Enter</span></td><td>Перейти к деталям выбранного объекта</td></tr>
+            <tr><td><span class="dt-kbd">R</span></td><td>Обновить данные текущего раздела</td></tr>
+            <tr><td><span class="dt-kbd">?</span></td><td>Открыть эту справку</td></tr>
+            <tr><td><span class="dt-kbd">Esc</span></td><td>Закрыть палитру, диалог, панель или меню; отменить последовательность G</td></tr>
+          </tbody>
+        </table>
+        <p class="dt-note dt-hotkeys-note">Для подтверждения критического действия отдельной горячей клавиши нет: подтверждение выполняется только явным действием в диалоге. На macOS показывается ⌘, на других платформах — Ctrl.</p>
+        <div class="dt-modal__actions">
+          <button class="av-btn av-btn--secondary" type="button" data-dt-modal-close>Понятно</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================== ПАЛИТРА КОМАНД ============================== -->
+    <div class="dt-palette-layer" id="dt-palette" hidden>
+      <div class="dt-palette__backdrop" data-dt-palette-close></div>
+      <div class="dt-palette" role="dialog" aria-modal="true" aria-label="Палитра команд">
+        <div class="dt-palette__search">
+          <svg class="av-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+          <input class="dt-palette__input" id="dt-palette-input" type="text" role="combobox" aria-label="Поиск команд" aria-expanded="true" aria-controls="dt-palette-list" aria-activedescendant="" autocomplete="off" spellcheck="false" placeholder="Перейти или выполнить команду…">
+          <span class="dt-kbd">Esc</span>
+        </div>
+        <div class="dt-palette__list" id="dt-palette-list" role="listbox" aria-label="Команды"></div>
+        <div class="dt-palette__foot">
+          <span><span class="dt-kbd">↑</span><span class="dt-kbd">↓</span> выбор</span>
+          <span><span class="dt-kbd">Enter</span> выполнить</span>
+          <span><span class="dt-kbd">Tab</span> остаётся в поле</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="dt-toast" id="dt-toast" role="status" aria-live="polite" hidden></div>
+    <div class="av-sr-only" id="dt-live" role="status" aria-live="polite" aria-atomic="true"></div>
+  </div>
+</body>
+</html>

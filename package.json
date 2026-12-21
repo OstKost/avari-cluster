@@ -1,0 +1,38 @@
+{
+  "name": "avari-cluster-clients",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "tests/e2e"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "build:sdk": "npm run build -w @avari/client-sdk",
+    "build:apps": "npm run build -w @avari/web-admin && npm run build -w @avari/web-lk && npm run build -w @avari/tma-user",
+    "typecheck": "tsc -b --pretty false",
+    "lint": "eslint packages apps tests/e2e",
+    "test": "npm run test -w @avari/client-sdk && npm run test -w @avari/ui-react",
+    "test:sdk": "npm run test -w @avari/client-sdk",
+    "test:ui": "npm run test -w @avari/ui-react",
+    "e2e": "npm run e2e -w @avari/e2e",
+    "e2e:fixtures": "npm run e2e:fixtures -w @avari/e2e",
+    "e2e:real": "npm run e2e:real -w @avari/e2e",
+    "e2e:real:single": "npm run e2e:real:single -w @avari/e2e",
+    "verify": "npm run lint && npm run typecheck && npm run test && npm run build:apps",
+    "e2e:real:multinode": "npm run e2e:real:multinode -w @avari/e2e"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "eslint": "^9.39.1",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "eslint-plugin-react-refresh": "^0.4.24",
+    "typescript": "5.9.3",
+    "typescript-eslint": "^8.50.0"
+  }
+}

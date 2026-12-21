@@ -182,6 +182,19 @@ POC-010 проверяет на изолированном сетевом сте
 
 ---
 
+## 4.4. Уточнения реализации первого релиза (21.12.2026, поток B)
+
+Реализация клиентского контура выполнена в ветке `feat/client-release` от `origin/main`:
+
+- **SDK** `packages/client-sdk` (`@avari/client-sdk 0.1.0`): проверка подписанного registry и delegated key chain, отказ expired/rollback/fork/revoked/foreign cluster, RTT только после проверки `GET /api/v1/node` и совпадения identity, sticky + ручной pin, порог подтверждённого отказа 2, предложение смены только после подтверждения, 401 → повторный вход, 403 → отказ без автоповтора, `avari-session-command-v1` + grant v3, Operation Tracker по стабильному `OperationID`, черновики без секретов, прямой Owner export с проверкой `no-store`.
+- **Web Admin** `apps/web-admin`: логин/пароль (passkey — дополнительный клиент WebAuthn, включается при поддержке сервера), профили, пользователи/каталог, membership/trust/grants, критические действия с подтверждением и аудитом, заявки, роли, узлы, каскады, административный биллинг, операции/аудит, мониторинг E07-S05, потеря/смена API Node.
+- **Web ЛК** `apps/web-lk`: только собственные профили/доступность/операции, черновик и `OperationID` при reload/смене Node, прямой Owner export, восстановление после 401.
+- **TMA User** `apps/tma`: `Telegram.WebApp.initData` → `POST /api/v1/auth/tma` (Ed25519 на Node, fallback решает сервер без downgrade), только собственные профили, Owner export, отсутствие постоянного селекта API Node, подтверждаемое переключение с повторной Telegram-сессией, документированный экран восстановления стартового URL (`startUrl`/`fallbackStartUrl`, `/start`, BotFather/оператор, копирование URL).
+- **Границы:** Desktop Admin и Mobile Client не реализуются; v0.8 M19–M23 пользовательские экраны не добавлялись; административный биллинг оставлен по требованию Web Admin.
+- **Контракт:** тег `contracts/e06-v2` (`work/platform-release` `261d624`, merge `4d4dd47`); формат `POST /api/v1/session/commands` `{grant, command, payload}`, `GET /api/v1/session`, discovery/profiles/self/audit/Owner export по session — см. [e06-contract-freeze.md](release/e06-contract-freeze.md) и [client-contract-freeze.md](client-contract-freeze.md).
+- **Проверки:** 24 unit-теста SDK, 5 тестов UI-компонентов, 17 fixtures E2E сценариев (включая клавиатуру, контраст, фокус и отсутствие горизонтальной прокрутки), **14/14 реальных E2E против `avari-node` на `contracts/e06-v5`** (Web Admin, Web ЛК, TMA; CORS без proxy, grant v3/v5, discovery, login/CSRF, Pending→Applied, Conflict, 403, каталог, Owner export, аудит, rotate metadata/self-export, grant-проверки read и read-формы, Collector proxy available/down, block/unblock, TMA Ed25519/403, passkey register/login/step-up через Chromium CDP virtual authenticator, UI read-only/скрытие admin-мутаций вне релиза) и **5/5 реальных двухузловых E2E** (два реальных origin с Node CORS, RTT, автоматическая доставка `create` через Peers → Owner Applied, подтверждаемое переключение, 401 reauth, сохранение OperationID/статуса/черновика, Owner export/VPN-профиль). Отчёт — [poc-010-report.md](poc-010-report.md), свидетельства — [client-release-evidence.md](release/client-release-evidence.md) и [evidence/](release/evidence/), контракт v5 — [e06-contract-v5-notice.md](release/e06-contract-v5-notice.md), запрос v3 — [e06-contract-v3-request.md](release/e06-contract-v3-request.md).
+- **Остаётся:** реальные Telegram-клиенты/тестовый бот (внешний QA-блокер; [manual QA чеклист](release/tma-real-telegram-qa.md) и фикстуры готовы). Решением владельца 21.12.2026 admin-мутации админ-доменов и `expires_at`/предел длительной изоляции вынесены за первый релиз (post-RC); UI скрывает/помечает их как недоступные в первом релизе. Owner export на origin владельца подтверждён без delegation.
+
 ## 5. Следующие задачи
 
 - **E06-S01-T01:** выполнен — ADR-037 утверждён, OQ-08 закрыт по Web/TMA/Desktop, план POC-010 зафиксирован.

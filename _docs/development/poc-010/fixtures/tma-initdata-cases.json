@@ -1,13 +1,48 @@
 {
   "fixture": "tma-initdata-cases",
-  "note": "Synthetic placeholders only; real initData must never be committed.",
+  "note": "Synthetic placeholders only; real initData must never be committed. Expected statuses are for POST /api/v1/auth/tma on avari-node with configured Auth.TMA (Ed25519) and optional Auth.TMA.FallbackURL.",
   "cases": [
-    {"id": "valid", "expected": "accept"},
-    {"id": "padded-signature", "expected": "accept"},
-    {"id": "missing-signature", "expected": "fallback-or-reject"},
-    {"id": "expired-auth-date", "expected": "reject"},
-    {"id": "wrong-bot-id", "expected": "reject"},
-    {"id": "tampered-field", "expected": "reject"},
-    {"id": "invalid-signature-with-present-field", "expected": "reject-no-downgrade"}
+    {
+      "id": "valid",
+      "expected": "accept",
+      "expected_http_status": 200,
+      "server_expectation": "accepted; session issued"
+    },
+    {
+      "id": "padded-signature",
+      "expected": "accept",
+      "expected_http_status": 200,
+      "server_expectation": "base64url with padding accepted"
+    },
+    {
+      "id": "missing-signature",
+      "expected": "fallback-or-reject",
+      "expected_http_status": 200,
+      "server_expectation": "fallback auth service if configured; otherwise 403 fallback_unavailable"
+    },
+    {
+      "id": "expired-auth-date",
+      "expected": "reject",
+      "expected_http_status": 401,
+      "server_expectation": "invalid_init_data: init data expired"
+    },
+    {
+      "id": "wrong-bot-id",
+      "expected": "reject",
+      "expected_http_status": 403,
+      "server_expectation": "invalid_init_data (signature check fails for pinned BotID)"
+    },
+    {
+      "id": "tampered-field",
+      "expected": "reject",
+      "expected_http_status": 403,
+      "server_expectation": "invalid_init_data (signature mismatch)"
+    },
+    {
+      "id": "invalid-signature-with-present-field",
+      "expected": "reject-no-downgrade",
+      "expected_http_status": 403,
+      "server_expectation": "invalid_init_data; fallback is not called (no downgrade)"
+    }
   ]
 }

@@ -1,0 +1,140 @@
+{
+  "date": "2026-12-21",
+  "branch": "feat/client-release",
+  "contract_branch": "work/platform-release",
+  "contract_tag": "contracts/e06-v5",
+  "contract_sha": "a2113db111e9ad26e4b474305a69b98754a51e8b",
+  "merged_contract_commit": "6d70f36b6ab45244155587b6c46502a91f15fab3",
+  "os": "macOS-27.3-arm64-arm-64bit-Mach-O",
+  "node": "v26.8.2",
+  "npm": "11.19.1",
+  "chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "versions": {
+    "@avari/client-sdk": "0.1.0",
+    "@avari/ui-react": "0.1.0",
+    "@avari/web-admin": "0.1.0",
+    "@avari/web-lk": "0.1.0",
+    "@avari/tma-user": "0.1.0",
+    "@avari/ui": "1.0.0 (design-system/package)",
+    "react": "19.3.1",
+    "vite": "7.3.8",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  },
+  "checks": {
+    "lint": {
+      "command": "npm run lint",
+      "result": "pass (0 errors, 7 warnings react-refresh/exhaustive-deps)",
+      "log": "evidence/check-lint.log"
+    },
+    "typecheck": {
+      "command": "npm run typecheck",
+      "result": "pass",
+      "log": "evidence/check-typecheck.log"
+    },
+    "unit_sdk": {
+      "command": "npm run test:sdk",
+      "result": "pass 24/24",
+      "log": "evidence/check-test.log"
+    },
+    "unit_ui": {
+      "command": "npm run test:ui",
+      "result": "pass 5/5",
+      "log": "evidence/check-test.log"
+    },
+    "build": {
+      "command": "npm run build:apps",
+      "result": "pass",
+      "log": "evidence/check-build.log"
+    },
+    "e2e_fixtures": {
+      "command": "npm run e2e:fixtures",
+      "result": "pass 17/17",
+      "report": "evidence/fixtures-report.json"
+    },
+    "e2e_real_api": {
+      "command": "npm run e2e:real",
+      "result": "pass 14/14 single-node + 5/5 multi-node against real avari-node (contracts/e06-v5)",
+      "reports": [
+        "evidence/real-api-report.json",
+        "evidence/real-multinode-report.json"
+      ]
+    },
+    "e2e_real_multinode": {
+      "command": "npm run e2e:real:multinode",
+      "result": "pass 5/5: two real avari-node origins with Node CORS (no proxy), signed discovery, RTT, automatic Peers create delivery, failover, 401 reauth, OperationID/status/draft, Owner export",
+      "report": "evidence/real-multinode-report.json"
+    },
+    "e2e_real_passkey": {
+      "command": "node tests/e2e/run-real.mjs (P10-REAL-08)",
+      "result": "pass: Chromium CDP virtual authenticator WebAuthn register/login/step-up in Web Admin and Web LK; v4/v5 rotate metadata and user self-list/export after rotate",
+      "report": "evidence/real-api-report.json"
+    },
+    "tma_real_telegram": {
+      "status": "blocked (external QA)",
+      "checklist": "_docs/development/release/tma-real-telegram-qa.md",
+      "fixtures": [
+        "_docs/development/poc-010/fixtures/tma-real-qa-matrix.json",
+        "_docs/development/poc-010/fixtures/tma-real-qa-evidence.template.json"
+      ],
+      "note": "Real Telegram clients/test bot unavailable; not claimed as pass."
+    },
+    "ui_backend_limits": {
+      "command": "node tests/e2e/run-real.mjs (P10-REAL-09)",
+      "result": "pass: v5 read-only Trust/Roles/Nodes with disabled admin mutations, hidden Cascades/Requests/Billing out-of-release, Monitoring Collector proxy UI, settings limitations panel; block/unblock enabled and verified",
+      "report": "evidence/real-api-report.json"
+    },
+    "go_v4_focused": {
+      "command": "go test ./internal/node/storage ./internal/node/transport/httpapi ./internal/node/transport/trustgrpc ./internal/node/trust ./internal/node/auth/session",
+      "result": "pass (5 packages)",
+      "log": "evidence/backend-v4-tests.log"
+    },
+    "block_unblock": {
+      "command": "node tests/e2e/run-real.mjs (P10-REAL-10)",
+      "result": "pass: critical block/unblock with fresh trust, Blocked status, export challenge 403 and export disabled, unblock restores Applied/export; versions +1",
+      "report": "evidence/real-api-report.json"
+    },
+    "read_slices_collector": {
+      "command": "node tests/e2e/run-real.mjs (P10-REAL-11)",
+      "result": "pass: grant-checked reads membership/trust/grants/roles/nodes/cascades/requests/billing, Collector proxy available with sources/zones, Collector down -> 200 collector_available:false, token not exposed; user without membership:read -> 403 grant required",
+      "report": "evidence/real-api-report.json"
+    },
+    "go_v5_focused": {
+      "command": "go test ./internal/node/storage ./internal/node/transport/httpapi ./internal/node/transport/trustgrpc ./internal/node/trust ./internal/node/auth/session ./internal/node/ownerresult ./internal/node/profiles",
+      "result": "pass (7 packages)",
+      "log": "evidence/backend-v5-tests.log"
+    }
+  },
+  "builds": {
+    "web-admin": "apps/web-admin/dist",
+    "web-lk": "apps/web-lk/dist",
+    "tma": "apps/tma/dist",
+    "sdk": "packages/client-sdk/dist",
+    "sdk-demo": "packages/client-sdk/dist-demo"
+  },
+  "secrets": "Synthetic fixtures/PKI/accounts only. No real profiles, credentials, Bot Token, initData or infrastructure data.",
+  "base_merge_commit": "6d70f36b6ab45244155587b6c46502a91f15fab3",
+  "tested_working_tree": "feat/client-release after merge contracts/e06-v5 (v5 E2E block/read/Collector, UI admin-mutation scope fixes)",
+  "retained_contract_gaps": "Owner decision 21.12.2026: admin session mutations (membership:write, trust:checkpoint, grant:issue/revoke, role:assign, node:write, cascade:write, request:decide, billing:adjust, limit:write) and expires_at/durable isolation are post-RC, not in first release. Backend returns 400 unsupported_action; UI hides/marks them. Read cascades/requests/billing are empty forms (sections hidden). SLO 99.5% / 30 days approved for reference. Real Telegram QA remains external blocker.",
+  "client_adaptations_v4": "browser talks directly to real node origins via Node credentialed CORS (frontend static origin only); HttpTransport no longer sends request Cache-Control header; fixturegen uses RSA node TLS leaves for Chrome with Ed25519 CA/root/signing keys; Web Admin disables/marks unfinished backend sections instead of showing stubs",
+  "client_adaptations_v5": "Web Admin enables Monitoring via Node Collector proxy, block/unblock profile, and read-only Trust/Roles/Nodes with disabled mutation controls; hides Cascades/Requests/Billing nav with \"Вне релиза\" badge and explanation; hides OperationCard audit button without audit:read; E2E fixture starts fake Collector (token internal), adds read/mutation grants, verifies refresh/403/block/unblock/collector down",
+  "owner_scope_decision": {
+    "date": "2026-12-21",
+    "post_rc": [
+      "membership:write",
+      "trust:checkpoint",
+      "grant:issue",
+      "grant:revoke",
+      "role:assign",
+      "node:write",
+      "cascade:write",
+      "request:decide",
+      "billing:adjust",
+      "limit:write",
+      "expires_at",
+      "durable isolation limit"
+    ],
+    "first_release_slo": "99.5% / 30 days approved (for reference)",
+    "telegram_qa": "blocked (external QA)"
+  }
+}
