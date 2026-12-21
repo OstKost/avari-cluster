@@ -266,11 +266,12 @@ func writeSecretFile(t *testing.T, dir, name, value string) string {
 }
 
 type testEnv struct {
-	svc    *Service
-	server *httptest.Server
-	cfg    Config
-	gate   *fakeGate
-	dir    string
+	svc           *Service
+	server        *httptest.Server
+	cfg           Config
+	gate          *fakeGate
+	dir           string
+	adminPassword string
 }
 
 func newTestEnv(t *testing.T) *testEnv {
@@ -278,7 +279,8 @@ func newTestEnv(t *testing.T) *testEnv {
 	dir := t.TempDir()
 	gate := newFakeGate(t)
 	tokenFile := writeSecretFile(t, dir, "gate.token", gate.token)
-	passwordFile := writeSecretFile(t, dir, "admin.password", "admin-pass")
+	adminPassword := strings.Repeat("a", 16)
+	passwordFile := writeSecretFile(t, dir, "admin.password", adminPassword)
 	cfg := Config{
 		Listen:            "127.0.0.1:0",
 		AdminPasswordFile: passwordFile,
@@ -297,7 +299,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	}
 	server := httptest.NewServer(svc.Handler())
 	t.Cleanup(server.Close)
-	return &testEnv{svc: svc, server: server, cfg: cfg, gate: gate, dir: dir}
+	return &testEnv{svc: svc, server: server, cfg: cfg, gate: gate, dir: dir, adminPassword: adminPassword}
 }
 
 func (e *testEnv) request(t *testing.T, method, path, token string, body any) (*http.Response, []byte) {
@@ -334,7 +336,7 @@ func (e *testEnv) request(t *testing.T, method, path, token string, body any) (*
 
 func (e *testEnv) login(t *testing.T) string {
 	t.Helper()
-	resp, data := e.request(t, "POST", "/api/v1/auth/login", "", map[string]string{"password": "admin-pass"})
+	resp, data := e.request(t, "POST", "/api/v1/auth/login", "", map[string]string{"password": e.adminPassword})
 	if resp.StatusCode != 200 {
 		t.Fatalf("login %d %s", resp.StatusCode, data)
 	}
@@ -354,7 +356,7 @@ func TestAuthNodesAndCascades(t *testing.T) {
 	if resp.StatusCode != 401 || resp.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("unauthorized nodes: %d", resp.StatusCode)
 	}
-	resp, _ = env.request(t, "POST", "/api/v1/auth/login", "", map[string]string{"password": "wrong"})
+	resp, _ = env.request(t, "POST", "/api/v1/auth/login", "", map[string]string{"password": strings.Repeat("w", 16)})
 	if resp.StatusCode != 401 {
 		t.Fatalf("wrong password: %d", resp.StatusCode)
 	}
@@ -446,25 +448,28 @@ func TestFixedTokenAndOfflineNode(t *testing.T) {
 func TestUsersLifecycleExportAndRevocation(t *testing.T) {
 	env := newTestEnv(t)
 	token := env.login(t)
+	alicePassword := strings.Repeat("b", 16)
+	otherPassword := strings.Repeat("c", 16)
+	wrongPassword := strings.Repeat("d", 16)
 	resp, data := env.request(t, "GET", "/api/v1/users", token, nil)
 	if resp.StatusCode != 200 || !bytes.Contains(data, []byte(`"users":[]`)) || !bytes.Contains(data, []byte("per-user revocation")) {
 		t.Fatalf("empty users %d %s", resp.StatusCode, data)
 	}
-	created, data := env.request(t, "POST", "/api/v1/users", token, map[string]string{"name": "alice", "password": "alice-pass-123"})
-	if created.StatusCode != 201 || strings.Contains(string(data), "alice-pass-123") {
+	created, data := env.request(t, "POST", "/api/v1/users", token, map[string]string{"name": "alice", "password": alicePassword})
+	if created.StatusCode != 201 || strings.Contains(string(data), alicePassword) {
 		t.Fatalf("create %d %s", created.StatusCode, data)
 	}
 	if !bytes.Contains(data, []byte(`"mieru","awg","vless"`)) {
 		t.Fatalf("created protocols %s", data)
 	}
-	if env.gate.mieruUsers["alice"] != "alice-pass-123" || !env.gate.awgClients["alice"] || !env.gate.vless["alice"] {
+	if env.gate.mieruUsers["alice"] != alicePassword || !env.gate.awgClients["alice"] || !env.gate.vless["alice"] {
 		t.Fatal("missing gate user state")
 	}
 	resp, data = env.request(t, "GET", "/api/v1/users", token, nil)
 	if resp.StatusCode != 200 || !bytes.Contains(data, []byte(`"name":"alice"`)) || !bytes.Contains(data, []byte(`"protocols":["mieru","awg","vless"]`)) {
 		t.Fatalf("list %d %s", resp.StatusCode, data)
 	}
-	resp, _ = env.request(t, "POST", "/api/v1/users", token, map[string]string{"name": "alice", "password": "other-pass-123"})
+	resp, _ = env.request(t, "POST", "/api/v1/users", token, map[string]string{"name": "alice", "password": otherPassword})
 	if resp.StatusCode != 409 {
 		t.Fatalf("duplicate %d", resp.StatusCode)
 	}
@@ -472,7 +477,7 @@ func TestUsersLifecycleExportAndRevocation(t *testing.T) {
 	if resp.StatusCode != 200 || !bytes.Contains(data, []byte(`"profiles"`)) || !bytes.Contains(data, []byte("moria.example")) || resp.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("export %d %s", resp.StatusCode, data)
 	}
-	resp, data = env.request(t, "POST", "/api/v1/users/alice/profiles/export", token, map[string]string{"password": "wrong-password"})
+	resp, data = env.request(t, "POST", "/api/v1/users/alice/profiles/export", token, map[string]string{"password": wrongPassword})
 	if resp.StatusCode != 409 || !bytes.Contains(data, []byte("profile export rejected")) {
 		t.Fatalf("bad export %d %s", resp.StatusCode, data)
 	}
@@ -503,8 +508,9 @@ func TestCreateUserRollbackAndGeneratedPassword(t *testing.T) {
 	env.gate.mu.Lock()
 	env.gate.failAdd["awg"] = true
 	env.gate.mu.Unlock()
-	resp, data := env.request(t, "POST", "/api/v1/users", token, map[string]string{"name": "bob", "password": "bob-secret-pass"})
-	if resp.StatusCode != http.StatusBadGateway || !bytes.Contains(data, []byte(`"protocol":"awg"`)) || bytes.Contains(data, []byte("bob-secret-pass")) {
+	bobPassword := strings.Repeat("e", 16)
+	resp, data := env.request(t, "POST", "/api/v1/users", token, map[string]string{"name": "bob", "password": bobPassword})
+	if resp.StatusCode != http.StatusBadGateway || !bytes.Contains(data, []byte(`"protocol":"awg"`)) || bytes.Contains(data, []byte(bobPassword)) {
 		t.Fatalf("rollback response %d %s", resp.StatusCode, data)
 	}
 	env.gate.mu.Lock()
