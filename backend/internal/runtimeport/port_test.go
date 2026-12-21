@@ -146,6 +146,9 @@ func TestObserverCannotWriteOrExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 1}
+	if err := c.call(t.Context(), "profile-count", struct{}{}, http.StatusForbidden, nil); err != nil {
+		t.Fatal(err)
+	}
 	for _, method := range []string{"ensure", "export", "profile-count", "unknown", "%65nsure", "observe/../ensure"} {
 		var body any = p
 		if method != "export" {

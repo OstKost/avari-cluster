@@ -173,11 +173,20 @@ fence(){
  for resource in socket state; do
   local dir=contender path=second.sock
   if [[ $resource == socket ]]; then path=runtime.sock; else dir=state; fi
+  # In the combined Mieru scenario the primary writer already owns
+  # state/mieru.db. Require its inode to survive, or continued absence.
+  local before=absent
+  if [[ -e $dir/mieru.db ]]; then before=$(stat -c %d:%i "$dir/mieru.db"); fi
   rc=0
   timeout 4 ip netns exec server "$bin" -owner b -node-uid 65534 -vault-key "$base/key" \
    -mieru-listen 127.0.0.1:24445 -mieru-endpoint 127.0.0.1:24445 -mieru-allow 127.0.0.1/32 \
    -state "$base/$dir" -socket "$base/$path" >contender.log 2>&1 || rc=$?
-  [[ $rc == 1 && ! -e second.sock && ! -e $dir/mieru.db ]]
+  [[ $rc == 1 && ! -e second.sock ]]
+  if [[ $before == absent ]]; then
+   [[ ! -e $dir/mieru.db ]]
+  else
+   [[ $(stat -c %d:%i "$dir/mieru.db") == "$before" ]]
+  fi
   grep -q "runtime $resource writer unavailable$" contender.log
   call ready probe 1
  done
