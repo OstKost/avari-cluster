@@ -1,0 +1,29 @@
+[Unit]
+Description=Avari managed VPN runtime
+After=network.target avari-server-gate.service
+
+[Service]
+Type=exec
+EnvironmentFile=/etc/avari-runtime/runtime.env
+ExecCondition=/usr/local/libexec/avari/check-legacy
+ExecStart=/usr/local/libexec/avari/avari-runtime $AVARI_RUNTIME_ARGS
+StateDirectory=avari-runtime
+StateDirectoryMode=0700
+RuntimeDirectory=avari-runtime
+RuntimeDirectoryMode=0711
+UMask=0077
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target
