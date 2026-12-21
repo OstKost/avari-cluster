@@ -1,9 +1,10 @@
 // Package catalog stores identity metadata at the Catalog Owner. Callers must
-// check the active epoch and authorize commands before entering this layer.
+// authorize commands and bind the requested epoch to each command before entering this layer.
 package catalog
 
 import (
 	"context"
+	"crypto/ed25519"
 	"database/sql"
 	"errors"
 	"strings"
@@ -12,7 +13,11 @@ import (
 	"github.com/google/uuid"
 )
 
-type Catalog struct{ db *sql.DB }
+type Catalog struct {
+	db            *sql.DB
+	cluster, node string
+	operator      ed25519.PublicKey
+}
 type Import struct{ Source, LegacyID, Name string }
 type User struct {
 	ID, Name string
@@ -24,8 +29,12 @@ var (
 	ErrInvalid  = errors.New("invalid catalog input")
 )
 
-func Open(ctx context.Context, db *sql.DB) (*Catalog, error) {
+func Open(ctx context.Context, db *sql.DB, cluster, node string, operator ed25519.PublicKey) (*Catalog, error) {
+	if !valid(cluster) || !valid(node) || len(operator) != ed25519.PublicKeySize {
+		return nil, ErrInvalid
+	}
 	_, err := db.ExecContext(ctx, `
+ CREATE TABLE IF NOT EXISTS catalog_epoch(singleton INTEGER PRIMARY KEY CHECK(singleton=1),cluster TEXT NOT NULL,operator BLOB NOT NULL,epoch INTEGER NOT NULL,token TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS catalog_users(
  id TEXT PRIMARY KEY NOT NULL, source TEXT NOT NULL, legacy TEXT NOT NULL,
  imported_name TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL,
@@ -35,7 +44,7 @@ func Open(ctx context.Context, db *sql.DB) (*Catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Catalog{db}, nil
+	return &Catalog{db, cluster, node, append(ed25519.PublicKey(nil), operator...)}, nil
 }
 
 func valid(s string) bool {
@@ -43,7 +52,7 @@ func valid(s string) bool {
 }
 
 // Import returns the current record on exact replay without reverting later edits.
-func (c *Catalog) Import(ctx context.Context, in Import) (User, error) {
+func (c *Catalog) Import(ctx context.Context, epoch int64, in Import) (User, error) {
 	if !valid(in.Source) || !valid(in.LegacyID) || !valid(in.Name) {
 		return User{}, ErrInvalid
 	}
@@ -51,23 +60,34 @@ func (c *Catalog) Import(ctx context.Context, in Import) (User, error) {
 	if err != nil {
 		return User{}, err
 	}
+	tx, err := c.write(ctx, epoch)
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
 	var u User
-	err = c.db.QueryRowContext(ctx, `INSERT INTO catalog_users(id,source,legacy,imported_name,name,version)
+	err = tx.QueryRowContext(ctx, `INSERT INTO catalog_users(id,source,legacy,imported_name,name,version)
  VALUES(?,?,?,?,?,1) ON CONFLICT(source,legacy) DO UPDATE SET id=catalog_users.id
  WHERE imported_name=excluded.imported_name RETURNING id,name,version`,
 		id.String(), in.Source, in.LegacyID, in.Name, in.Name).Scan(&u.ID, &u.Name, &u.Version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrConflict
 	}
-	return u, err
+	if err != nil {
+		return User{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return User{}, err
+	}
+	return u, nil
 }
 
 // Rename records the operation and conditional update in the same transaction.
-func (c *Catalog) Rename(ctx context.Context, op, id string, expected int64, name string) (User, error) {
+func (c *Catalog) Rename(ctx context.Context, epoch int64, op, id string, expected int64, name string) (User, error) {
 	if !valid(op) || !valid(id) || !valid(name) || expected < 1 || expected == 1<<63-1 {
 		return User{}, ErrInvalid
 	}
-	tx, err := c.db.BeginTx(ctx, nil)
+	tx, err := c.write(ctx, epoch)
 	if err != nil {
 		return User{}, err
 	}
