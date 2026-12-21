@@ -14,9 +14,12 @@ import {
 import type {
   AccessRequest,
   CascadeInfo,
+  CascadePolicy,
   CatalogUser,
+  LimitRecord,
   MembershipRecord,
   MonitoringCheck,
+  NodeInfo,
   NodeSelectorSnapshot,
   OperationRecord,
   Profile,
@@ -509,7 +512,7 @@ export function UsersPage({ client, opsTick, askConfirm, reportOperation }: Page
 // ============================== Membership / Trust / Grants ==============================
 
 export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
-  const readOnly = !fixtureMode;
+  const readOnly = false;
   const { loading, data, error, reload } = useAsyncData(
     async () => {
       const [membership, trust, grants] = await Promise.all([client.api.getMembership(), client.api.getTrust(), client.api.listGrants()]);
@@ -538,7 +541,7 @@ export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOper
       danger: status === 'Revoked',
       requirePasskey: true,
       action: async () => {
-        const operation = await client.api.changeMembership({ subject, role: member.role, status });
+        const operation = await client.api.changeMembership({ subject, role: member.role, status, expectedVersion: member.version ?? 0 });
         reportOperation(operation);
         return operation;
       },
@@ -560,7 +563,7 @@ export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOper
       title: 'Выдать grant?',
       targetLabel: 'Grant',
       target: `${input.action} · ${input.actor_id} · роль ${input.role}`,
-      consequence: 'Выдача полномочия критическая. Grant будет проверяться Node и Owner независимо; отзыв действует на новые команды и ожидающие операции.',
+      consequence: 'Выдача полномочия критическая. Authority-подписанный grant/event проверяется Node; без подписи операция останется AcceptedLocally с signing request/handoff. Отзыв действует на новые команды и ожидающие операции.',
       confirmLabel: 'Выдать grant',
       requirePasskey: true,
       action: async () => {
@@ -585,9 +588,9 @@ export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOper
           </>
         }
       />
-      {readOnly ? (
-        <Notice variant="info" role="status" title="Только чтение" testId="readonly-trust">
-          Чтение membership, trust и grants доступно по grant v5. Изменения membership/trust/grants вынесены за первый релиз (post-RC, решение владельца): admin-мутации возвращают 400 unsupported_action.
+      {!fixtureMode ? (
+        <Notice variant="info" role="status" title="Authority-подпись handoff" testId="authority-handoff-notice">
+          Изменения membership, grants и trust checkpoint требуют authority-подписанного события. После подтверждения операция получает handoff (подписываемый payload/challenge) и остаётся AcceptedLocally, пока оператор не доставит подпись; статус и handoff показаны в карточке операции. Приватный authority-ключ на Node не хранится.
         </Notice>
       ) : null}
       <AsyncContent loading={loading} error={error} data={data} reload={reload}>
@@ -615,7 +618,7 @@ export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOper
                     title: 'Обновить trust checkpoint?',
                     targetLabel: 'Кластер',
                     target: trust.cluster,
-                    consequence: 'Сервер запросит свежий подписанный снимок истории. При устаревшем доверии критическое действие будет отклонено.',
+                    consequence: 'Сервер запросит challenge и свежий подписанный authority снимок истории. При устаревшем доверии критическое действие будет отклонено; при отсутствии подписи операция останется AcceptedLocally с handoff.',
                     confirmLabel: 'Обновить checkpoint',
                     requirePasskey: true,
                     action: async () => {
@@ -830,7 +833,7 @@ export function RolesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
       />
       {readOnly ? (
         <Notice variant="info" role="status" title="Только чтение" testId="readonly-roles">
-          Матрица ролей и серверов доступна для чтения. Изменение матрицы (role:assign) вынесено за первый релиз (post-RC, решение владельца): admin-мутация возвращает 400 unsupported_action.
+          Матрица ролей и серверов доступна для чтения. Назначение ролей (role:assign) входит в contracts/e06-v6 (поток A) и ожидает merge; в этом срезе действие недоступно.
         </Notice>
       ) : null}
       <AsyncContent loading={loading} error={error} data={data} reload={reload}>
@@ -854,7 +857,7 @@ export function RolesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
                 </div>
               </div>
               <p className="ad-matrix__status" role="status" aria-live="polite">
-                {readOnly ? 'Режим только для чтения: admin-мутации вынесены за первый релиз (post-RC).' : editing ? `Режим редактирования. Изменений: ${changes.length}. Сохранение требует подтверждения.` : 'Просмотр матрицы. Нажмите «Редактировать», чтобы изменить доступ ролей к серверам.'}
+                {readOnly ? 'Режим только для чтения: role:assign ожидает contracts/e06-v6 (поток A).' : editing ? `Режим редактирования. Изменений: ${changes.length}. Сохранение требует подтверждения.` : 'Просмотр матрицы. Нажмите «Редактировать», чтобы изменить доступ ролей к серверам.'}
               </p>
               {!canEdit ? <Notice variant="warning" title="Только просмотр">{noGrant('role:assign')}</Notice> : null}
               <div className="ad-matrix__scroll" tabIndex={0} role="region" aria-label="Матрица доступа ролей к серверам — прокрутите по горизонтали">
@@ -1163,11 +1166,14 @@ export function ProfilesPage({ client, opsTick, askConfirm, reportOperation }: P
 // ============================== Nodes ==============================
 
 export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
-  const readOnly = !fixtureMode;
   const { loading, data, error, reload } = useAsyncData(() => client.api.listNodes(), [client, opsTick]);
   const [addOpen, setAddOpen] = useState(false);
+  const [editNode, setEditNode] = useState<NodeInfo | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const canWrite = client.hasGrant('node:write');
+
+  const openCreate = () => { setEditNode(null); setFormError(null); setAddOpen(true); };
+  const openEdit = (node: NodeInfo) => { setEditNode(node); setFormError(null); setAddOpen(true); };
 
   const submitAdd = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1178,20 +1184,23 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
       address: String(form.get('address') ?? '').trim(),
       access: String(form.get('access') ?? 'public') as 'public' | 'exclusive' | 'admin',
       protocols: String(form.get('protocols') ?? '').split(',').map((item) => item.trim()).filter(Boolean),
+      expectedVersion: editNode?.version ?? 0,
     };
     if (!input.id || !input.address) { setFormError('Укажите ID и адрес узла'); return; }
+    if (input.protocols.length === 0) { setFormError('Укажите хотя бы один протокол'); return; }
     setFormError(null);
     setAddOpen(false);
     askConfirm({
-      title: 'Добавить узел?',
+      title: editNode ? 'Изменить узел?' : 'Добавить узел?',
       targetLabel: 'Узел',
       target: `${input.id} · ${input.role} · ${input.address} · ${input.access}`,
-      consequence: 'Узел начнёт проверку доступности и регистрацию identity. Критическое действие требует свежего доверия и аудита.',
-      confirmLabel: 'Добавить узел',
+      consequence: 'Изменение реестра узлов требует authority-подписи: без подписанного avari-node-record-v1 событие останется AcceptedLocally с handoff, после подписи metadata применится к реестру. Критическое действие требует свежего доверия и аудита.',
+      confirmLabel: editNode ? 'Сохранить узел' : 'Добавить узел',
       requirePasskey: true,
       action: async () => {
         const operation = await client.api.addNode(input);
         reportOperation(operation);
+        setEditNode(null);
         return operation;
       },
     });
@@ -1207,13 +1216,13 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
         actions={
           <>
             <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>
-            <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!canWrite || readOnly} title={readOnly ? READ_ONLY_REASON : !canWrite ? noGrant('node:write') : undefined} onClick={() => { setFormError(null); setAddOpen(true); }}>Добавить узел</button>
+            <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!canWrite} title={!canWrite ? noGrant('node:write') : undefined} onClick={openCreate}>Добавить узел</button>
           </>
         }
       />
-      {readOnly ? (
-        <Notice variant="info" role="status" title="Только чтение" testId="readonly-nodes">
-          Список узлов реестра и число профилей текущего узла доступны для чтения. Добавление узла (node:write) вынесено за первый релиз (post-RC, решение владельца): admin-мутация возвращает 400 unsupported_action.
+      {!fixtureMode ? (
+        <Notice variant="info" role="status" title="Authority-подпись метаданных узла" testId="nodes-authority-notice">
+          Добавление и изменение узла сохраняют authority-подписанные metadata (роль Entry/Exit/Owner, адрес без userinfo/zone/URI-мусора, протоколы). Без подписи операция остаётся AcceptedLocally с handoff; identity enrollment (TLS/result keys) и discovery-публикация остаются отдельным authority-контуром.
         </Notice>
       ) : null}
       {!canWrite ? <Notice variant="warning" title="Только просмотр">{noGrant('node:write')}</Notice> : null}
@@ -1221,7 +1230,7 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
         {(nodes) => nodes.length === 0 ? <EmptyState icon="nodes" title="Узлов пока нет" /> : (
           <div className="ad-table-wrap">
             <table className="ad-table ad-table--stack">
-              <thead><tr><th scope="col">Узел</th><th scope="col">Роль</th><th scope="col">Доступ</th><th scope="col">Протоколы</th><th scope="col">Профили</th><th scope="col">Статус</th><th scope="col" className="ad-num">API RTT</th></tr></thead>
+              <thead><tr><th scope="col">Узел</th><th scope="col">Роль</th><th scope="col">Доступ</th><th scope="col">Протоколы</th><th scope="col">Профили</th><th scope="col">Статус</th><th scope="col" className="ad-num">API RTT</th><th scope="col">Действие</th></tr></thead>
               <tbody>
                 {nodes.map((node) => (
                   <tr key={node.id}>
@@ -1230,8 +1239,11 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
                     <td data-label="Доступ">{node.access}</td>
                     <td data-label="Протоколы">{node.protocols.join(', ') || '—'}</td>
                     <td data-label="Профили">{node.profiles}</td>
-                    <td data-label="Статус"><StatusBadge status={node.online ? 'Active' : 'Unavailable'} label={node.online ? 'Доступен' : 'Недоступен'} />{node.error ? <div className="ad-table__hint">{node.error}</div> : null}</td>
+                    <td data-label="Статус"><StatusBadge status={node.online ? 'Active' : 'Unavailable'} label={node.status ?? (node.online ? 'Доступен' : 'Недоступен')} />{node.version ? <div className="ad-table__hint">v{node.version}</div> : null}{node.error ? <div className="ad-table__hint">{node.error}</div> : null}</td>
                     <td data-label="API RTT" className="ad-num">{node.api_rtt_ms != null ? `${node.api_rtt_ms} мс` : '—'}</td>
+                    <td data-label="Действие" className="ad-cell-actions">
+                      <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!canWrite} title={!canWrite ? noGrant('node:write') : undefined} onClick={() => openEdit(node)}>Изменить</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1239,14 +1251,14 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
           </div>
         )}
       </AsyncContent>
-      <Sheet open={addOpen} onClose={() => setAddOpen(false)} title="Добавить узел" subtitle="Начнётся с проверки доступности и регистрации identity">
-        <form className="av-stack" onSubmit={submitAdd}>
+      <Sheet open={addOpen} onClose={() => setAddOpen(false)} title={editNode ? 'Изменить узел' : 'Добавить узел'} subtitle={editNode ? `Версия ${editNode.version ?? 1}; изменение требует authority-подписи` : 'Metadata узла применяется после authority-подписи'}>
+        <form className="av-stack" key={editNode?.id ?? 'new-node'} onSubmit={submitAdd}>
           <div className="av-form-grid">
-            <div className="av-field"><label htmlFor="node-id">ID</label><input id="node-id" name="id" className="av-input" required placeholder="node-e" /></div>
-            <div className="av-field"><label htmlFor="node-role">Роль</label><select id="node-role" name="role" className="av-select" defaultValue="Exit"><option>Entry</option><option>Exit</option><option>Owner</option></select></div>
-            <div className="av-field"><label htmlFor="node-address">Адрес</label><input id="node-address" name="address" className="av-input" required placeholder="exit-e.synthetic.invalid" /></div>
-            <div className="av-field"><label htmlFor="node-access">Класс доступа</label><select id="node-access" name="access" className="av-select" defaultValue="public"><option value="public">public</option><option value="exclusive">exclusive</option><option value="admin">admin</option></select></div>
-            <div className="av-field"><label htmlFor="node-protocols">Протоколы (через запятую)</label><input id="node-protocols" name="protocols" className="av-input" placeholder="AmneziaWG, Hysteria 2" /></div>
+            <div className="av-field"><label htmlFor="node-id">ID</label><input id="node-id" name="id" className="av-input" required placeholder="node-e" defaultValue={editNode?.id ?? ''} readOnly={!!editNode} /></div>
+            <div className="av-field"><label htmlFor="node-role">Роль</label><select id="node-role" name="role" className="av-select" defaultValue={editNode?.role ?? 'Exit'}><option>Entry</option><option>Exit</option><option>Owner</option></select></div>
+            <div className="av-field"><label htmlFor="node-address">Адрес</label><input id="node-address" name="address" className="av-input" required placeholder="exit-e.synthetic.invalid" defaultValue={editNode?.address ?? ''} /></div>
+            <div className="av-field"><label htmlFor="node-access">Класс доступа</label><select id="node-access" name="access" className="av-select" defaultValue={editNode?.access ?? 'public'}><option value="public">public</option><option value="exclusive">exclusive</option><option value="admin">admin</option></select></div>
+            <div className="av-field"><label htmlFor="node-protocols">Протоколы (через запятую)</label><input id="node-protocols" name="protocols" className="av-input" required defaultValue={editNode?.protocols?.join(', ') ?? 'AmneziaWG'} placeholder="AmneziaWG, Hysteria 2" /></div>
           </div>
           {formError ? <Notice variant="danger" role="alert" title="Ошибка">{formError}</Notice> : null}
           <div className="av-sheet__actions">
@@ -1261,9 +1273,72 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
 
 // ============================== Cascades ==============================
 
-export function CascadesPage({ client, opsTick, askConfirm, reportOperation }: PageProps) {
+export function CascadesPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
   const { loading, data, error, reload } = useAsyncData(() => client.api.listCascades(), [client, opsTick]);
   const canWrite = client.hasGrant('cascade:write');
+  const [formOpen, setFormOpen] = useState(false);
+  const [editCascade, setEditCascade] = useState<CascadeInfo | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const openCreate = () => { setEditCascade(null); setFormError(null); setFormOpen(true); };
+  const openEdit = (cascade: CascadeInfo) => { setEditCascade(cascade); setFormError(null); setFormOpen(true); };
+
+  const submitForm = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const id = String(form.get('id') ?? '').trim();
+    const name = String(form.get('name') ?? '').trim();
+    const entry_id = String(form.get('entry_id') ?? '').trim();
+    const exit_id = String(form.get('exit_id') ?? '').trim();
+    const protocol = String(form.get('protocol') ?? 'AmneziaWG');
+    const mode = 'Double Hop';
+    if (!id || !name || !entry_id || !exit_id) { setFormError('Заполните ID, имя, Entry и Exit'); return; }
+    let policy: CascadePolicy | undefined;
+    const policyText = String(form.get('policy') ?? '').trim();
+    if (policyText) {
+      try {
+        const parsed = JSON.parse(policyText) as CascadePolicy;
+        if (!parsed || typeof parsed !== 'object' || typeof parsed.version !== 'number' || !Array.isArray(parsed.rules)) {
+          throw new Error('policy');
+        }
+        policy = parsed;
+      } catch {
+        setFormError('Политика должна быть JSON {version, rules:[{kind,value,action}]}; допустимые kind: domain, domain-suffix, ip-cidr, port, transport');
+        return;
+      }
+    }
+    let exits: { id: string; priority: number; enabled?: boolean }[] | undefined;
+    const exitsText = String(form.get('exits') ?? '').trim();
+    if (exitsText) {
+      exits = [];
+      let index = 1;
+      for (const part of exitsText.split(',')) {
+        const [exitIdRaw, priorityRaw] = part.split(':').map((item) => item.trim());
+        if (!exitIdRaw) { setFormError('Некорректный список Exit'); return; }
+        const priority = priorityRaw ? Number(priorityRaw) : index;
+        if (!Number.isInteger(priority) || priority < 1) { setFormError('Приоритет Exit должен быть положительным целым'); return; }
+        exits.push({ id: exitIdRaw, priority, enabled: true });
+        index += 1;
+      }
+    }
+    setFormError(null);
+    setFormOpen(false);
+    askConfirm({
+      title: editCascade ? 'Сохранить каскад?' : 'Создать каскад?',
+      targetLabel: 'Каскад',
+      target: `${name} · ${entry_id} → ${exit_id} · ${protocol}`,
+      consequence: 'Политика и пул Exit валидируются fail-closed (default Cascade; неизвестные правила/профили отклоняются). Изменение версионируется, runtime применяет через ApplyCascade и подтверждает только по ObserveCascade; при недоступности runtime операция остаётся Applying и сверяется reconciliation.',
+      confirmLabel: editCascade ? 'Сохранить каскад' : 'Создать каскад',
+      danger: true,
+      requirePasskey: true,
+      action: async () => {
+        const operation = await client.api.saveCascade({ id, name, entry_id, exit_id, protocol, mode, policy, exits, expectedVersion: editCascade?.version ?? 0 });
+        reportOperation(operation);
+        setEditCascade(null);
+        return operation;
+      },
+    });
+  };
 
   const switchExit = (cascade: CascadeInfo) => {
     if (!canWrite) return;
@@ -1273,7 +1348,7 @@ export function CascadesPage({ client, opsTick, askConfirm, reportOperation }: P
       subtitle: 'Действие влияет на доступ пользователей',
       targetLabel: 'Каскад',
       target: `${cascade.name} · ${cascade.protocol}`,
-      consequence: 'Каскад будет переведён на новый Exit после подтверждения Owner и runtime. Текущие подключения могут прерваться; автоматического возврата на прежний Exit нет.',
+      consequence: 'Каскад будет переведён на новый Exit после подтверждения Owner и runtime (только включённый и здоровый Exit; force — break-glass с подтверждением). Текущие подключения могут прерваться; автоматического возврата на прежний Exit нет.',
       confirmLabel: 'Переключить Exit',
       danger: true,
       requirePasskey: true,
@@ -1301,10 +1376,20 @@ export function CascadesPage({ client, opsTick, askConfirm, reportOperation }: P
         id="cascades-title"
         eyebrow="Админка / Каскады"
         title="Каскады"
-        description="Маршруты Entry → Exit, затронутые профили и переключение Exit. Переключение требует подтверждения и свежего доверия."
-        actions={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>}
+        description="Маршруты Entry → Exit, пул Exit, политика split routing и переключение Exit. Применение подтверждается только наблюдением runtime."
+        actions={
+          <>
+            <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>
+            <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!canWrite} title={!canWrite ? noGrant('cascade:write') : undefined} onClick={openCreate}>Создать каскад</button>
+          </>
+        }
       />
       {!canWrite ? <Notice variant="warning" title="Только просмотр">{noGrant('cascade:write')}</Notice> : null}
+      {!fixtureMode ? (
+        <Notice variant="info" role="status" title="Fail-closed и подтверждение runtime" testId="cascade-runtime-notice">
+          Default-политика — Cascade; неизвестный профиль или невалидная политика отклоняются. Изменение фиксирует durable intent, применяется через RuntimePort.ApplyCascade и становится Applied только после подтверждения ObserveCascade; при недоступности runtime статус остаётся Applying и сверяется восстановлением.
+        </Notice>
+      ) : null}
       <AsyncContent loading={loading} error={error} data={data} reload={reload} empty={<EmptyState icon="route" title="Каскадов пока нет" />}>
         {(cascades) => cascades.length === 0 ? <EmptyState icon="route" title="Каскадов пока нет" /> : (
           <div className="ad-card-grid">
@@ -1315,7 +1400,7 @@ export function CascadesPage({ client, opsTick, askConfirm, reportOperation }: P
                   <div className="av-card__head" style={{ marginBottom: 0 }}>
                     <div>
                       <h2 className="av-card__title">{cascade.name}</h2>
-                      <p className="av-card__sub">{cascade.protocol} · {cascade.mode} · {cascade.profiles_count} профилей</p>
+                      <p className="av-card__sub">{cascade.protocol} · {cascade.mode} · v{cascade.version ?? 1} · {cascade.profiles_count} профилей</p>
                     </div>
                     <StatusBadge status={cascade.status} />
                   </div>
@@ -1325,6 +1410,11 @@ export function CascadesPage({ client, opsTick, askConfirm, reportOperation }: P
                     <div><span>Профили</span><strong>{cascade.profiles_count}</strong></div>
                     <div><span>Последнее переключение</span><strong>{formatDate(cascade.last_switch_at)}</strong></div>
                   </div>
+                  {cascade.exits?.length ? (
+                    <div className="ad-inline-actions">
+                      {cascade.exits.map((exit) => <span key={exit.id} className="av-badge av-badge--info">{exit.id} · {exit.status}</span>)}
+                    </div>
+                  ) : null}
                   <div className="ad-inline-actions">
                     <button
                       type="button"
@@ -1335,6 +1425,7 @@ export function CascadesPage({ client, opsTick, askConfirm, reportOperation }: P
                     >
                       Переключить Exit
                     </button>
+                    <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={!canWrite} title={!canWrite ? noGrant('cascade:write') : undefined} onClick={() => openEdit(cascade)}>Изменить</button>
                     {alternatives.length === 0 ? <span className="ad-muted av-small">Резервный Exit не назначен — переключение недоступно.</span> : null}
                   </div>
                 </article>
@@ -1343,6 +1434,155 @@ export function CascadesPage({ client, opsTick, askConfirm, reportOperation }: P
           </div>
         )}
       </AsyncContent>
+      <Sheet open={formOpen} onClose={() => setFormOpen(false)} title={editCascade ? 'Изменить каскад' : 'Создать каскад'} subtitle="Версия каскада и policy версионируются; политика валидируется fail-closed">
+        <form className="av-stack" key={editCascade?.id ?? 'new-cascade'} onSubmit={submitForm}>
+          <div className="av-form-grid">
+            <div className="av-field"><label htmlFor="cascade-id">ID</label><input id="cascade-id" name="id" className="av-input" required defaultValue={editCascade?.id ?? 'cascade-1'} readOnly={!!editCascade} /></div>
+            <div className="av-field"><label htmlFor="cascade-name">Название</label><input id="cascade-name" name="name" className="av-input" required defaultValue={editCascade?.name ?? ''} placeholder="Entry A → Exit B" /></div>
+            <div className="av-field"><label htmlFor="cascade-entry">Entry</label><input id="cascade-entry" name="entry_id" className="av-input" required defaultValue={editCascade?.entry_id ?? 'node-a'} /></div>
+            <div className="av-field"><label htmlFor="cascade-exit">Активный Exit</label><input id="cascade-exit" name="exit_id" className="av-input" required defaultValue={editCascade?.exit_id ?? 'node-b'} /></div>
+            <div className="av-field"><label htmlFor="cascade-protocol">Протокол</label><select id="cascade-protocol" name="protocol" className="av-select" defaultValue={editCascade?.protocol ?? 'AmneziaWG'}><option>AmneziaWG</option><option>Hysteria 2</option><option>Mieru</option></select></div>
+            <div className="av-field"><label htmlFor="cascade-exits">Exit-пул (id:priority через запятую)</label><input id="cascade-exits" name="exits" className="av-input" defaultValue={(editCascade?.exits ?? []).map((exit, index) => `${exit.id}:${exit.priority ?? index + 1}`).join(', ')} placeholder="node-b:1, node-d:2" /></div>
+          </div>
+          <div className="av-field">
+            <label htmlFor="cascade-policy">Политика split routing (JSON, необязательно)</label>
+            <textarea id="cascade-policy" name="policy" className="av-input" rows={6} defaultValue={editCascade?.policy ? JSON.stringify(editCascade.policy, null, 2) : ''} placeholder={'{"version":1,"rules":[{"kind":"domain-suffix","value":"example.com","action":"Direct"},{"kind":"ip-cidr","value":"192.0.2.0/24","action":"Direct"},{"kind":"port","value":"443","action":"Cascade"},{"kind":"transport","value":"udp","action":"Cascade"}]}'} />
+            <span className="av-help">Допустимые kind: domain, domain-suffix, ip-cidr, port, transport; action Direct|Cascade. Невалидная политика отклоняется, default — Cascade.</span>
+          </div>
+          {formError ? <Notice variant="danger" role="alert" title="Ошибка">{formError}</Notice> : null}
+          <div className="av-sheet__actions">
+            <button type="submit" className="av-btn av-btn--primary">Продолжить</button>
+            <button type="button" className="av-btn av-btn--ghost" onClick={() => setFormOpen(false)}>Отмена</button>
+          </div>
+        </form>
+      </Sheet>
+    </section>
+  );
+}
+
+// ============================== Limits ==============================
+
+export function LimitsPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
+  const { loading, data, error, reload } = useAsyncData(() => client.api.listLimits(), [client, opsTick]);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editLimit, setEditLimit] = useState<LimitRecord | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const canWrite = client.hasGrant('limit:write');
+
+  const openCreate = () => { setEditLimit(null); setFormError(null); setFormOpen(true); };
+  const openEdit = (limit: LimitRecord) => { setEditLimit(limit); setFormError(null); setFormOpen(true); };
+
+  const submitForm = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const subjectType = String(form.get('subject_type') ?? 'role') as 'role' | 'user';
+    const subject = String(form.get('subject') ?? '').trim();
+    const limit_key = String(form.get('limit_key') ?? 'profiles');
+    const value = Number(form.get('value'));
+    if (!subject) { setFormError('Укажите роль или user_id'); return; }
+    if (!Number.isInteger(value) || value < 0) { setFormError('Значение лимита должно быть неотрицательным целым'); return; }
+    const input = {
+      ...(editLimit ? (editLimit.subject_type === 'user' ? { user_id: editLimit.subject } : { role: editLimit.subject }) : (subjectType === 'user' ? { user_id: subject } : { role: subject })),
+      limit_key: editLimit?.limit_key ?? limit_key,
+      value,
+      expectedVersion: editLimit?.version ?? 0,
+    };
+    setFormError(null);
+    setFormOpen(false);
+    askConfirm({
+      title: editLimit ? 'Изменить лимит?' : 'Добавить лимит?',
+      targetLabel: 'Лимит',
+      target: `${subjectType === 'role' ? editLimit?.role ?? subject : editLimit?.user_id ?? subject} · ${input.limit_key} = ${value}`,
+      consequence: 'Лимит применяется при создании профилей (ключи profiles/keys; персональный лимит может только сузить ролевой). Изменение критическое: версия проверяется оптимистично, требуется свежее доверие и аудит.',
+      confirmLabel: editLimit ? 'Сохранить лимит' : 'Добавить лимит',
+      requirePasskey: true,
+      action: async () => {
+        const operation = await client.api.writeLimit(input);
+        reportOperation(operation);
+        setEditLimit(null);
+        return operation;
+      },
+    });
+  };
+
+  return (
+    <section className="ad-panel" aria-labelledby="limits-title">
+      <PageHead
+        id="limits-title"
+        eyebrow="Админка / Лимиты"
+        title="Лимиты ролей и пользователей"
+        description="Версионированные лимиты (profiles/keys/requests) по ролям и пользователям. Применяются при создании профиля; фактические значения доступны пользователю через GET /api/v1/self/limits."
+        actions={
+          <>
+            <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>
+            <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!canWrite} title={!canWrite ? noGrant('limit:write') : undefined} onClick={openCreate}>Добавить лимит</button>
+          </>
+        }
+      />
+      {!canWrite ? <Notice variant="warning" title="Только просмотр">{noGrant('limit:write')}</Notice> : null}
+      {!fixtureMode ? (
+        <Notice variant="info" role="status" title="Где применяется лимит" testId="limits-enforcement-notice">
+          Ключи profiles и keys реально ограничивают число профилей пользователя (персональный лимит сужает ролевой, не расширяя его) при create/critical:create/self:profile:create; при превышении сервер отвечает 409 limit_exceeded и пишет аудит. requests зарезервирован под контракт заявок v6.
+        </Notice>
+      ) : null}
+      <AsyncContent loading={loading} error={error} data={data} reload={reload} empty={<EmptyState icon="sliders" title="Лимитов пока нет" />}>
+        {(limits) => limits.length === 0 ? <EmptyState icon="sliders" title="Лимитов пока нет" /> : (
+          <div className="ad-table-wrap">
+            <table className="ad-table ad-table--stack">
+              <thead><tr><th scope="col">Субъект</th><th scope="col">Лимит</th><th scope="col">Значение</th><th scope="col">Использовано</th><th scope="col">Версия</th><th scope="col">Обновлено</th><th scope="col">Действие</th></tr></thead>
+              <tbody>
+                {limits.map((limit) => (
+                  <tr key={`${limit.subject_type}-${limit.subject}-${limit.limit_key}`}>
+                    <td data-label="Субъект"><strong>{limit.subject}</strong><div className="ad-table__hint">{limit.subject_type === 'role' ? 'роль' : 'пользователь'}</div></td>
+                    <td data-label="Лимит" className="av-mono">{limit.limit_key}</td>
+                    <td data-label="Значение">{limit.value}</td>
+                    <td data-label="Использовано">{limit.used ?? '—'}</td>
+                    <td data-label="Версия">{limit.version}</td>
+                    <td data-label="Обновлено">{formatDate(limit.updated_at)}</td>
+                    <td data-label="Действие" className="ad-cell-actions">
+                      <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!canWrite} title={!canWrite ? noGrant('limit:write') : undefined} onClick={() => openEdit(limit)}>Изменить</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </AsyncContent>
+      <Sheet open={formOpen} onClose={() => setFormOpen(false)} title={editLimit ? 'Изменить лимит' : 'Добавить лимит'} subtitle="Изменение версионируется; ожидаемая версия должна совпадать">
+        <form className="av-stack" key={editLimit ? `${editLimit.subject_type}-${editLimit.subject}-${editLimit.limit_key}` : 'new-limit'} onSubmit={submitForm}>
+          <div className="av-form-grid">
+            <div className="av-field">
+              <label htmlFor="limit-subject-type">Тип субъекта</label>
+              <select id="limit-subject-type" name="subject_type" className="av-select" defaultValue={editLimit?.subject_type ?? 'role'} disabled={!!editLimit}>
+                <option value="role">Роль</option>
+                <option value="user">Пользователь (user_id)</option>
+              </select>
+            </div>
+            <div className="av-field">
+              <label htmlFor="limit-subject">Субъект</label>
+              <input id="limit-subject" name="subject" className="av-input" required defaultValue={editLimit?.subject ?? ''} readOnly={!!editLimit} placeholder="user или user-1" />
+            </div>
+            <div className="av-field">
+              <label htmlFor="limit-key">Ключ лимита</label>
+              <select id="limit-key" name="limit_key" className="av-select" defaultValue={editLimit?.limit_key ?? 'profiles'} disabled={!!editLimit}>
+                <option value="profiles">profiles</option>
+                <option value="keys">keys</option>
+                <option value="requests">requests</option>
+              </select>
+            </div>
+            <div className="av-field">
+              <label htmlFor="limit-value">Значение</label>
+              <input id="limit-value" name="value" type="number" min={0} step={1} className="av-input" required defaultValue={editLimit?.value ?? 1} />
+            </div>
+          </div>
+          {formError ? <Notice variant="danger" role="alert" title="Ошибка">{formError}</Notice> : null}
+          <div className="av-sheet__actions">
+            <button type="submit" className="av-btn av-btn--primary">Продолжить</button>
+            <button type="button" className="av-btn av-btn--ghost" onClick={() => setFormOpen(false)}>Отмена</button>
+          </div>
+        </form>
+      </Sheet>
     </section>
   );
 }
@@ -1650,10 +1890,9 @@ export function SettingsPage({
           </div>
         </section>
         <section className="av-card av-stack" data-testid="backend-limitations" style={{ gridColumn: '1 / -1' }}>
-          <h2 className="av-card__title">Ограничения первого релиза (post-RC, contracts/e06-v5)</h2>
+          <h2 className="av-card__title">Admin-мутации и смежные контракты (contracts/e06-v8)</h2>
           <p className="av-help">
-            {OWNER_SCOPE_DECISION} Реализовано в v5: block/unblock профиля, grant-проверки и read-формы membership/trust/grants/roles/nodes, Collector proxy для мониторинга.
-            Admin-мутации вне scope первого релиза возвращают 400 unsupported_action и отключены/скрыты, чтобы не показывать пустые формы как рабочие данные.
+            {OWNER_SCOPE_DECISION} В этом срезе реализованы membership, trust checkpoint (authority-signed handoff), grant issue/revoke, метаданные узлов, каскады с ApplyCascade/ObserveCascade и лимиты (с реальным применением при создании профиля).
             {fixtureMode ? ' В режиме fixtures разделы доступны только для демонстрации UI и не являются свидетельством готовности backend.' : ''}
           </p>
           <ul className="av-stack av-stack--sm av-small">
@@ -1661,9 +1900,9 @@ export function SettingsPage({
               <li key={item.id}><strong>Только чтение · {item.title}:</strong> {item.detail}</li>
             ))}
             {OUT_OF_RELEASE_SECTIONS.map((item) => (
-              <li key={item.id}><strong>Скрыто до следующего релиза · {item.title}:</strong> {item.detail}</li>
+              <li key={item.id}><strong>Ожидает смежный контракт · {item.title}:</strong> {item.detail}</li>
             ))}
-            <li><strong>Admin-мутации вне первого релиза (post-RC, 400 unsupported_action):</strong> <span className="av-mono">{OUT_OF_RELEASE_MUTATIONS.join(', ')}</span></li>
+            <li><strong>Смежные мутации (v6/v7):</strong> <span className="av-mono">{OUT_OF_RELEASE_MUTATIONS.join(', ')}</span></li>
           </ul>
         </section>
       </div>

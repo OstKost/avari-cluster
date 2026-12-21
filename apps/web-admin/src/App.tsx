@@ -25,6 +25,7 @@ import { OUT_OF_RELEASE_SECTION_BY_ID, type OutOfReleaseSection as OutOfReleaseS
 import {
   BillingPage,
   CascadesPage,
+  LimitsPage,
   MonitoringPage,
   NodesPage,
   OperationsPage,
@@ -45,6 +46,7 @@ type SectionId =
   | 'profiles'
   | 'nodes'
   | 'cascades'
+  | 'limits'
   | 'billing'
   | 'operations'
   | 'settings';
@@ -65,6 +67,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'profiles', label: 'Ключи и профили', icon: 'key', grants: ['profile:read', 'create', 'revoke', 'user:read'] },
   { id: 'nodes', label: 'Узлы', icon: 'nodes', grants: ['node:read', 'node:write'] },
   { id: 'cascades', label: 'Каскады', icon: 'route', grants: ['cascade:read', 'cascade:write'] },
+  { id: 'limits', label: 'Лимиты', icon: 'sliders', grants: ['limit:read', 'limit:write'] },
   { id: 'billing', label: 'Биллинг', icon: 'wallet', grants: ['billing:read', 'billing:adjust'] },
   { id: 'operations', label: 'Операции и аудит', icon: 'archive', grants: ['operation:read', 'audit:read'] },
   { id: 'settings', label: 'Настройки', icon: 'sliders' },
@@ -79,6 +82,7 @@ const SECTION_TITLES: Record<SectionId, string> = {
   profiles: 'Ключи и профили',
   nodes: 'Узлы',
   cascades: 'Каскады',
+  limits: 'Лимиты',
   billing: 'Биллинг',
   operations: 'Операции и аудит',
   settings: 'Настройки',
@@ -251,7 +255,7 @@ function AdminWorkspace({
         setRecentOperationId(operation.operationId);
         const summary: Record<string, { variant: 'success' | 'warning' | 'danger' | 'info'; title: string; text: string }> = {
           Applied: { variant: 'success', title: 'Операция применена', text: `OperationID ${operation.operationId}. Audit ID: ${operation.auditId ?? '—'}.` },
-          AcceptedLocally: { variant: 'warning', title: 'Команда принята локально', text: `Ожидает узел-владелец. OperationID ${operation.operationId} сохранён для повтора.` },
+          AcceptedLocally: { variant: 'warning', title: 'Команда принята локально', text: `Ожидает подтверждение (authority/Owner/runtime). OperationID ${operation.operationId} сохранён; статус и handoff доступны в карточке операции.` },
           Applying: { variant: 'warning', title: 'Операция применяется', text: `OperationID ${operation.operationId}. Ожидается подтверждение runtime.` },
           Conflict: { variant: 'danger', title: 'Конфликт версии', text: `Данные изменены. Обновите объект перед повтором. OperationID ${operation.operationId}.` },
           Forbidden: { variant: 'danger', title: 'Отказ прав', text: 'Сервер отклонил действие. Автоматический повтор не выполняется.' },
@@ -332,6 +336,7 @@ function AdminWorkspace({
       case 'profiles': return <ProfilesPage {...pageProps} />;
       case 'nodes': return <NodesPage {...pageProps} />;
       case 'cascades': return <CascadesPage {...pageProps} />;
+      case 'limits': return <LimitsPage {...pageProps} />;
       case 'billing': return <BillingPage {...pageProps} />;
       case 'operations': return <OperationsPage {...pageProps} operations={state.operations} drafts={state.drafts} />;
       case 'settings': return <SettingsPage {...pageProps} theme={theme} setTheme={setTheme} snapshot={state.snapshot} refresh={state.refresh} onLogout={async () => { await client.logout().catch(() => undefined); state.refresh(); }} />;
@@ -492,12 +497,12 @@ function OutOfReleaseSection({ limitation }: { limitation: OutOfReleaseSectionIn
       <div className="ad-page-head">
         <div>
           <p className="av-eyebrow">Админка / {limitation.title}</p>
-          <h1 id="out-of-release-title">{limitation.title}: раздел недоступен в первом релизе</h1>
+          <h1 id="out-of-release-title">{limitation.title}: ожидает смежный контракт</h1>
           <p className="av-secondary">{limitation.detail}</p>
         </div>
       </div>
-      <Notice variant="warning" title="Недоступно в первом релизе (post-RC)" testId="out-of-release-notice">
-        Решением владельца раздел и его session-мутации вынесены за первый релиз (post-RC). Admin-мутации возвращают 400 unsupported_action, read-форма пустая; раздел скрыт, чтобы не показывать заглушку как рабочие данные. Сводка ограничений доступна в «Настройках».
+      <Notice variant="warning" title="Ожидает merge смежного контракта" testId="out-of-release-notice">
+        Раздел подключится после merge contracts/e06-v6 (заявки/роли, поток A) или contracts/e06-v7 (биллинг, поток Billing). До этого read-форма не показывается как рабочая; сводка ограничений доступна в «Настройках».
       </Notice>
     </section>
   );

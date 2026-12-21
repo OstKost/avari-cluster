@@ -1,4 +1,4 @@
-export type OutOfReleaseSectionId = 'cascades' | 'requests' | 'billing';
+export type OutOfReleaseSectionId = 'cascades' | 'requests' | 'billing' | 'roles' | 'limits' | 'nodes' | 'trust';
 
 export interface OutOfReleaseSection {
   id: OutOfReleaseSectionId;
@@ -7,25 +7,21 @@ export interface OutOfReleaseSection {
 }
 
 /**
- * Sections hidden/disabled on real backend contracts/e06-v5: session
- * mutations are intentionally out of the first release (400 unsupported_action)
- * and read endpoints for these domains return empty forms without data source.
+ * Sections whose session mutations depend on adjacent contracts not present in
+ * this slice: requests/roles (contracts/e06-v6, stream A) and billing
+ * (contracts/e06-v7, Billing stream). They are marked as pending the merged
+ * contract instead of showing an empty form as working data.
  */
 export const OUT_OF_RELEASE_SECTIONS: OutOfReleaseSection[] = [
   {
     id: 'requests',
     title: 'Заявки',
-    detail: 'Session-мутация request:decide вынесена за первый релиз (post-RC, решение владельца, 400 unsupported_action); read /api/v1/requests возвращает пустую форму.',
-  },
-  {
-    id: 'cascades',
-    title: 'Каскады',
-    detail: 'Session-мутация cascade:write вынесена за первый релиз (post-RC, решение владельца, 400 unsupported_action); read /api/v1/cascades возвращает пустую форму.',
+    detail: 'Решение по заявкам (request:decide) входит в contracts/e06-v6 (поток A); в текущем срезе read /api/v1/requests остаётся пустой формой до merge v6.',
   },
   {
     id: 'billing',
     title: 'Биллинг',
-    detail: 'Session-мутации billing:adjust и limit:write вынесены за первый релиз (post-RC, решение владельца, 400 unsupported_action); read /api/v1/billing возвращает пустую сводку.',
+    detail: 'Корректировка биллинга (billing:adjust) входит в contracts/e06-v7 (поток Billing); до merge v7 read /api/v1/billing остаётся пустой сводкой.',
   },
 ];
 
@@ -35,35 +31,14 @@ export const OUT_OF_RELEASE_SECTION_BY_ID: Partial<Record<string, OutOfReleaseSe
 
 export const READ_ONLY_SECTIONS = [
   {
-    id: 'trust',
-    title: 'Доступ и доверие',
-    detail: 'Чтение membership/trust/grants по grant v5 доступно; изменения membership:write, trust:checkpoint, grant:issue/revoke вынесены за первый релиз (post-RC, решение владельца, 400 unsupported_action).',
-  },
-  {
     id: 'roles',
     title: 'Роли',
-    detail: 'Матрица ролей и серверов доступна только для чтения; role:assign вынесена за первый релиз (post-RC, решение владельца, 400 unsupported_action).',
-  },
-  {
-    id: 'nodes',
-    title: 'Узлы',
-    detail: 'Список узлов реестра доступен только для чтения; node:write вынесена за первый релиз (post-RC, решение владельца, 400 unsupported_action).',
+    detail: 'Матрица ролей и серверов доступна для чтения; назначение ролей (role:assign) входит в contracts/e06-v6 (поток A) и ожидает merge.',
   },
 ];
 
-export const READ_ONLY_REASON = 'Недоступно в первом релизе (post-RC, решение владельца): admin-мутация вне scope и возвращает 400 unsupported_action; раздел доступен только для чтения.';
+export const READ_ONLY_REASON = 'Доступен только просмотр: role:assign входит в contracts/e06-v6 (поток A) и появится после merge v6.';
 
-export const OWNER_SCOPE_DECISION = 'Решением владельца 21.12.2026 session-мутации админ-доменов и expires_at/предел длительной изоляции вынесены за первый релиз (post-RC).';
+export const OWNER_SCOPE_DECISION = 'Решение владельца: остальные admin-мутации входят в первый релиз (contracts/e06-v8 поверх v6/v7). membership, trust checkpoint, grants, узлы, каскады и лимиты реализованы в этом срезе; role:assign/request:decide (v6) и billing (v7) подключаются merge-ом смежных потоков.';
 
-export const OUT_OF_RELEASE_MUTATIONS = [
-  'membership:write',
-  'trust:checkpoint',
-  'grant:issue',
-  'grant:revoke',
-  'role:assign',
-  'node:write',
-  'cascade:write',
-  'request:decide',
-  'billing:adjust',
-  'limit:write',
-];
+export const OUT_OF_RELEASE_MUTATIONS = ['role:assign', 'request:decide', 'billing:adjust'];

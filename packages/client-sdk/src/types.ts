@@ -106,6 +106,7 @@ export interface OperationResponse {
   operation_id: string;
   status: 'AcceptedLocally' | 'Applying' | 'Applied' | 'Failed' | 'Conflict' | 'Rejected';
   user_result?: { user_id: string; version: number };
+  result?: Record<string, unknown>;
   audit_id?: string;
   error?: string;
 }
@@ -132,6 +133,7 @@ export interface OperationRecord {
   httpStatus?: number;
   auditId?: string;
   result?: { profileId?: string; version?: number; userId?: string };
+  serverResult?: Record<string, unknown>;
   error?: string;
   request?: StoredRequest;
 }
@@ -208,6 +210,8 @@ export interface MembershipRecord {
   role?: string;
   status: 'Active' | 'Pending' | 'Revoked' | 'Expired';
   key_fingerprint?: string;
+  note?: string;
+  version?: number;
   updated_at?: string;
   expires_at?: string;
   last_seen?: string;
@@ -260,7 +264,28 @@ export interface NodeInfo {
   profiles: number;
   online: boolean;
   api_rtt_ms?: number | null;
+  status?: string;
+  version?: number;
   error?: string;
+}
+
+export interface CascadePolicyRule {
+  kind: 'domain' | 'domain-suffix' | 'ip-cidr' | 'cidr' | 'port' | 'transport';
+  value: string;
+  action: 'Direct' | 'Cascade';
+}
+
+export interface CascadePolicy {
+  version: number;
+  rules: CascadePolicyRule[];
+}
+
+export interface CascadeExit {
+  id: string;
+  name: string;
+  priority?: number;
+  enabled?: boolean;
+  status: string;
 }
 
 export interface CascadeInfo {
@@ -270,10 +295,25 @@ export interface CascadeInfo {
   exit_id: string;
   protocol: string;
   mode: 'Direct' | 'Double Hop';
-  status: 'Active' | 'Reserve' | 'Unavailable';
+  status: 'Active' | 'Reserve' | 'Unavailable' | 'Pending';
   profiles_count: number;
   last_switch_at?: string;
-  exits?: { id: string; name: string; status: string }[];
+  version?: number;
+  policy_version?: number;
+  policy?: CascadePolicy;
+  exits?: CascadeExit[];
+}
+
+export interface LimitRecord {
+  subject_type: 'role' | 'user';
+  subject: string;
+  role?: string;
+  user_id?: string;
+  limit_key: string;
+  value: number;
+  version: number;
+  updated_at?: string;
+  used?: number;
 }
 
 export interface BillingSummary {
