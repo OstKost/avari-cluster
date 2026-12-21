@@ -74,7 +74,7 @@ func RegisterUserWrites(mux *http.ServeMux, submitter CatalogSubmitter) error {
 			}
 			switch err := submitter.AcceptSigned(r.Context(), cmd, base.Envelope); {
 			case err == nil:
-				w.Header().Set("Location", "/api/v1/operations/"+cmd.Operation)
+				w.Header().Set("Location", "/api/v1/operations/"+cmd.Operation+"?kind=catalog")
 				write(w, 202, response{OperationID: cmd.Operation})
 			case errors.Is(err, trust.ErrUnauthorized):
 				write(w, 403, response{Error: "forbidden"})

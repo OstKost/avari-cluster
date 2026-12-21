@@ -60,9 +60,10 @@ type revokeRequest struct {
 }
 
 type response struct {
-	OperationID string `json:"operation_id,omitempty"`
-	Status      string `json:"status,omitempty"`
-	Error       string `json:"error,omitempty"`
+	OperationID string      `json:"operation_id,omitempty"`
+	Status      string      `json:"status,omitempty"`
+	UserResult  *userResult `json:"user_result,omitempty"`
+	Error       string      `json:"error,omitempty"`
 }
 
 func (h *handler) create(w http.ResponseWriter, r *http.Request) {

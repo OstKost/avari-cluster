@@ -54,7 +54,7 @@ func TestCatalogWriteAdmission(t *testing.T) {
 		if out.Code != tc.status || calls != wantCalls {
 			t.Fatalf("%s %s: %d calls=%d", tc.method, tc.path, out.Code, calls)
 		}
-		if tc.status == 202 && out.Header().Get("Location") != "/api/v1/operations/op" {
+		if tc.status == 202 && out.Header().Get("Location") != "/api/v1/operations/op?kind=catalog" {
 			t.Fatal("missing operation URL")
 		}
 	}

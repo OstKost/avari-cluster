@@ -391,6 +391,10 @@ paths:
         аутентификации будет определён в Security ADR.
       parameters:
         - $ref: '#/components/parameters/OperationId'
+        - name: kind
+          in: query
+          description: Используйте kind=catalog из Location для операции каталога.
+          schema: {type: string, enum: [catalog]}
       responses:
         '200':
           description: Текущее локально известное состояние операции
