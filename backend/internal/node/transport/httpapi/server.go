@@ -153,6 +153,16 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 func validFields(body []byte, dst any) bool {
 	allowed := map[string]bool{"operation_id": true, "owner_id": true, "envelope": true}
 	switch dst.(type) {
+	case *catalogCreateRequest:
+		allowed["catalog_epoch"] = true
+		allowed["name"] = true
+	case *catalogRenameRequest:
+		allowed["catalog_epoch"] = true
+		allowed["name"] = true
+		allowed["expected_version"] = true
+	case *catalogDeleteRequest:
+		allowed["catalog_epoch"] = true
+		allowed["expected_version"] = true
 	case *createRequest:
 		allowed["profile_id"] = true
 		allowed["protocol"] = true
