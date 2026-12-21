@@ -112,14 +112,22 @@ func clientProxy(t *testing.T, path string, c Config, id string) netip.AddrPort 
 	if e != nil {
 		t.Fatal(e)
 	}
+	return exportedProxy(t, path, link)
+}
+func exportedProxy(t *testing.T, path, link string) netip.AddrPort {
+	t.Helper()
 	u, e := url.Parse(link)
 	if e != nil {
 		t.Fatal("invalid export")
 	}
+	endpoint, e := netip.ParseAddrPort(u.Host)
+	if e != nil {
+		t.Fatal("invalid endpoint")
+	}
 	q := u.Query()
 	socks := loopback(t)
 	type obj = map[string]any
-	out := obj{"protocol": "vless", "settings": obj{"address": u.Hostname(), "port": c.Reality.Endpoint.Port(), "id": u.User.Username(), "encryption": q.Get("encryption"), "flow": q.Get("flow")}, "streamSettings": obj{"network": q.Get("type"), "security": q.Get("security"), "realitySettings": obj{"serverName": q.Get("sni"), "fingerprint": q.Get("fp"), "publicKey": q.Get("pbk"), "shortId": q.Get("sid")}}}
+	out := obj{"protocol": "vless", "settings": obj{"address": u.Hostname(), "port": endpoint.Port(), "id": u.User.Username(), "encryption": q.Get("encryption"), "flow": q.Get("flow")}, "streamSettings": obj{"network": q.Get("type"), "security": q.Get("security"), "realitySettings": obj{"serverName": q.Get("sni"), "fingerprint": q.Get("fp"), "publicKey": q.Get("pbk"), "shortId": q.Get("sid")}}}
 	client, e := json.Marshal(obj{"inbounds": []obj{{"listen": "127.0.0.1", "port": socks.Port(), "protocol": "socks"}}, "outbounds": []obj{out}})
 	if e != nil {
 		t.Fatal(e)
