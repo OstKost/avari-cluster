@@ -60,10 +60,11 @@ type revokeRequest struct {
 }
 
 type response struct {
-	OperationID string      `json:"operation_id,omitempty"`
-	Status      string      `json:"status,omitempty"`
-	UserResult  *userResult `json:"user_result,omitempty"`
-	Error       string      `json:"error,omitempty"`
+	OperationID string          `json:"operation_id,omitempty"`
+	Status      string          `json:"status,omitempty"`
+	UserResult  *userResult     `json:"user_result,omitempty"`
+	Result      json.RawMessage `json:"result,omitempty"`
+	Error       string          `json:"error,omitempty"`
 }
 
 func (h *handler) create(w http.ResponseWriter, r *http.Request) {
@@ -117,6 +118,25 @@ func (h *handler) operation(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.readAuth.AuthorizeOperation(r.Context(), r, id); err != nil {
 		write(w, http.StatusForbidden, response{Error: "forbidden"})
+		return
+	}
+	if detail, ok := h.reader.(interface {
+		OperationResult(context.Context, string) (string, json.RawMessage, error)
+	}); ok {
+		status, result, err := detail.OperationResult(r.Context(), id)
+		if errors.Is(err, profiles.ErrNotFound) {
+			write(w, http.StatusNotFound, response{Error: "operation not found"})
+			return
+		}
+		if err != nil {
+			write(w, http.StatusInternalServerError, response{Error: "operation unavailable"})
+			return
+		}
+		code := http.StatusOK
+		if status == string(profiles.DecisionRejected) {
+			code = http.StatusUnprocessableEntity
+		}
+		write(w, code, response{OperationID: id, Status: status, Result: result})
 		return
 	}
 	status, err := h.reader.OperationStatus(r.Context(), id)

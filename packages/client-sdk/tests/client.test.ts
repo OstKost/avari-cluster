@@ -167,6 +167,30 @@ describe('AuthSession + Api (POC-010 P10-09/10/11/16)', () => {
     await expect(client.api.listProfiles()).rejects.toMatchObject({ kind: 'forbidden' });
   });
 
+  it('manages limits, node metadata edits and cascades with operation tracking', async () => {
+    const { client, fixture } = makeClient();
+    await client.connect();
+    await client.loginPassword('admin@avari', 'admin-pass');
+    const limits = await client.api.listLimits();
+    expect(limits.some((item) => item.role === 'user' && item.limit_key === 'profiles')).toBe(true);
+    const limitOp = await client.api.writeLimit({ role: 'user', limit_key: 'profiles', value: 3, expectedVersion: limits.find((item) => item.role === 'user')?.version ?? 0 });
+    const limitFinal = await client.tracker.pollUntilTerminal(limitOp.operationId, { intervalMs: 1, timeoutMs: 30 });
+    expect(limitFinal.status).toBe('Applied');
+    expect((await client.api.listLimits()).find((item) => item.role === 'user')?.value).toBe(3);
+
+    const nodes = await client.api.listNodes();
+    const nodeA = nodes.find((node) => node.id === 'node-a')!;
+    const nodeOp = await client.api.addNode({ id: 'node-a', role: 'Entry', address: 'entry-a.synthetic.invalid', access: 'public', protocols: ['AmneziaWG'], expectedVersion: nodeA.version ?? 1 });
+    await client.tracker.pollUntilTerminal(nodeOp.operationId, { intervalMs: 1, timeoutMs: 30 });
+    expect((await client.api.listNodes()).find((node) => node.id === 'node-a')?.version).toBeGreaterThan(nodeA.version ?? 1);
+
+    const cascadeOp = await client.api.saveCascade({ id: 'cascade-synthetic', name: 'Synthetic cascade', entry_id: 'node-a', exit_id: 'node-b', protocol: 'AmneziaWG', mode: 'Double Hop', policy: { version: 1, rules: [{ kind: 'domain-suffix', value: 'example.invalid', action: 'Direct' }] }, exits: [{ id: 'node-b', priority: 1 }, { id: 'node-a', priority: 2 }] });
+    const cascadeFinal = await client.tracker.pollUntilTerminal(cascadeOp.operationId, { intervalMs: 1, timeoutMs: 30 });
+    expect(cascadeFinal.status).toBe('Applied');
+    expect((await client.api.listCascades()).some((item) => item.id === 'cascade-synthetic' && item.version === 1)).toBe(true);
+    expect(fixture.controller.calls.some((call) => call.method === 'POST' && call.url.endsWith('/api/v1/session/commands'))).toBe(true);
+  });
+
   it('logs in TMA with synthetic initData and rejects invalid/expired without logging it', async () => {
     const { client } = makeClient();
     await client.connect();
@@ -175,6 +199,54 @@ describe('AuthSession + Api (POC-010 P10-09/10/11/16)', () => {
     const session = await client.loginTma('query_id=synthetic-valid');
     expect(session.role).toBe('user');
     expect(session.actorId).toBe('user-alexey');
+  });
+
+  it('runs the billing slice in fixtures: user status/pay/snooze, admin review/configure/manual', async () => {
+    const { client, fixture } = makeClient();
+    await client.connect();
+    await client.loginPassword('user@avari', 'user-pass');
+    const before = await client.api.getOwnBilling();
+    expect(before.owner_id).toBe('node-a');
+    expect(before.status).toBe('due');
+    expect(before.recommended_amount_kopecks).toBe(20000);
+    expect(before.requisites.sbp_phone).toContain('900');
+    expect(before.history.every((payment) => payment.actor_id === 'user-alexey')).toBe(true);
+
+    const snoozed = await client.api.snoozeOwnReminder({ days: 3 });
+    expect(snoozed.status).toBe('Applied');
+    expect((await client.api.getOwnBilling()).status).toBe('snoozed');
+
+    const paid = await client.api.submitOwnPayment({ amountKopecks: 20050, note: '<script>alert(1)</script>' });
+    expect(paid.status).toBe('Applied');
+    const pending = await client.api.getOwnBilling();
+    expect(pending.status).toBe('pending');
+    expect(pending.history[0]?.note).toBe('<script>alert(1)</script>');
+    const pendingId = pending.history[0]!.id;
+
+    await client.logout();
+    await client.loginPassword('admin@avari', 'admin-pass');
+    const overview = await client.api.getBilling();
+    expect(overview.owner_id).toBe('node-a');
+    expect(overview.summary.pending_count).toBeGreaterThanOrEqual(1);
+    expect(overview.settings.recommended_amount_kopecks).toBe(20000);
+
+    const configured = await client.api.updateBillingSettings({
+      currency: 'RUB',
+      recommendedAmountKopecks: 25000,
+      periodDays: 30,
+      sbpPhone: '+7 (901) 111-22-33',
+      sbpBank: 'Сбербанк',
+      paymentNote: 'Комментарий',
+    });
+    expect(configured.status).toBe('Applied');
+    const manual = await client.api.recordBillingPayment({ actorId: 'user-alexey', amountKopecks: 25000, note: 'наличные' });
+    expect(manual.status).toBe('Applied');
+    const approved = await client.api.reviewBillingPayment({ id: pendingId }, 'confirm');
+    expect(approved.status).toBe('Applied');
+    const audit = await client.api.getBillingAudit();
+    expect(audit.some((entry) => entry.action === 'billing:configure')).toBe(true);
+    expect(audit.some((entry) => entry.action === 'billing:review')).toBe(true);
+    expect(fixture.controller.calls.some((call) => call.url.endsWith('/api/v1/billing') && call.status === 200)).toBe(true);
   });
 });
 

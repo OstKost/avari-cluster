@@ -6,9 +6,14 @@ import type { FetchLike } from '../http';
 import type {
   AccessRequest,
   AuditEntry,
-  BillingSummary,
+  BillingAdminOverview,
+  BillingAuditEntry,
+  BillingPayment,
+  BillingSettings,
+  BillingStatus,
   CascadeInfo,
   CatalogUser,
+  LimitRecord,
   MembershipRecord,
   MonitoringOverview,
   NodeInfo,
@@ -17,7 +22,6 @@ import type {
   RoleMatrix,
   SessionGrant,
   TrustState,
-  TopupRequest,
 } from '../types';
 
 ed.etc.sha512Sync = (...messages: Uint8Array[]) => sha512(ed.etc.concatBytes(...messages));
@@ -51,16 +55,16 @@ const ADMIN_ACTIONS = [
   'user:read', 'user:write', 'request:read', 'request:decide',
   'membership:read', 'membership:write', 'trust:read', 'trust:checkpoint',
   'grant:read', 'grant:issue', 'grant:revoke', 'role:assign',
-  'audit:read', 'operation:read', 'billing:read', 'billing:adjust', 'limit:read', 'limit:write',
+  'audit:read', 'operation:read', 'billing:read', 'billing:adjust', 'billing:review', 'billing:configure', 'limit:read', 'limit:write',
 ];
 const USER_ACTIONS = [
   'self:profile:read', 'self:profile:create', 'self:profile:export',
-  'self:limit:read', 'self:balance:read', 'operation:read', 'profile:read',
+  'self:limit:read', 'self:balance:read', 'self:billing:pay', 'self:billing:snooze', 'operation:read', 'profile:read',
 ];
 const CRITICAL_ACTIONS = new Set([
   'critical:create', 'critical:rotate', 'critical:export', 'critical:revoke',
   'node:write', 'cascade:write', 'request:decide', 'membership:write', 'trust:checkpoint',
-  'grant:issue', 'grant:revoke', 'role:assign', 'billing:adjust', 'limit:write',
+  'grant:issue', 'grant:revoke', 'role:assign', 'billing:adjust', 'billing:review', 'billing:configure', 'limit:write',
 ]);
 
 interface FixtureSession {
@@ -82,7 +86,7 @@ interface FixtureOperation {
   status: 'AcceptedLocally' | 'Applying' | 'Applied' | 'Rejected' | 'Conflict' | 'Failed';
   pollCount: number;
   bodyDigest: string;
-  result?: { user_id?: string; version?: number; profile_id?: string };
+  result?: { user_id?: string; version?: number; profile_id?: string; payment_id?: number };
   auditId: string;
   createdAt: string;
 }
@@ -93,9 +97,16 @@ interface FixtureState {
   memberships: MembershipRecord[];
   requests: AccessRequest[];
   roles: RoleMatrix;
+  limits: LimitRecord[];
   nodes: NodeInfo[];
   cascades: CascadeInfo[];
-  billing: { summary: BillingSummary; topups: TopupRequest[] };
+  billing: {
+    settings: BillingSettings;
+    payments: BillingPayment[];
+    paidUntil: Record<string, string>;
+    snoozedUntil: Record<string, string>;
+    nextPaymentId: number;
+  };
   monitoring: MonitoringOverview;
   grants: SessionGrant[];
   operations: Record<string, FixtureOperation>;
@@ -219,6 +230,9 @@ function initialState(): FixtureState {
       { id: 'req-100', subject: '@sergey', username: '@sergey', kind: 'Заявка на доступ', status: 'Approved', created_at: iso(-86400000), decided_at: iso(-82000000), decided_by: 'admin-main', requested_role: 'standard' },
     ],
     roles: initialRoles(),
+    limits: [
+      { subject_type: 'role', subject: 'user', role: 'user', limit_key: 'profiles', value: 5, version: 1, updated_at: iso(-86400000) },
+    ],
     nodes: [
       { id: 'node-a', role: 'Entry', address: 'entry-a.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru', 'VLESS + REALITY'], profiles: 14, online: true, api_rtt_ms: 18 },
       { id: 'node-b', role: 'Exit', address: 'exit-b.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru', 'VLESS + REALITY'], profiles: 9, online: true, api_rtt_ms: 26 },
@@ -226,27 +240,55 @@ function initialState(): FixtureState {
       { id: 'node-d', role: 'Exit', address: 'exit-d.synthetic.invalid', access: 'exclusive', protocols: ['AmneziaWG'], profiles: 1, online: true, api_rtt_ms: 41 },
     ],
     cascades: [
-      { id: 'cascade-a-b-awg', name: 'Entry A → Exit B', entry_id: 'node-a', exit_id: 'node-b', protocol: 'AmneziaWG', mode: 'Double Hop', status: 'Active', profiles_count: 14, last_switch_at: iso(-86400000), exits: [{ id: 'node-b', name: 'Exit B · Финляндия', status: 'Active' }, { id: 'node-d', name: 'Exit D · Эксклюзив', status: 'Reserve' }, { id: 'node-c', name: 'Exit C · Германия', status: 'Unavailable' }] },
-      { id: 'cascade-a-c-awg', name: 'Entry A → Exit C', entry_id: 'node-a', exit_id: 'node-c', protocol: 'AmneziaWG', mode: 'Double Hop', status: 'Unavailable', profiles_count: 4, exits: [{ id: 'node-c', name: 'Exit C · Германия', status: 'Unavailable' }, { id: 'node-d', name: 'Exit D · Эксклюзив', status: 'Reserve' }] },
-      { id: 'cascade-a-b-hy2', name: 'Entry A → Exit B · Hysteria 2', entry_id: 'node-a', exit_id: 'node-b', protocol: 'Hysteria 2', mode: 'Double Hop', status: 'Active', profiles_count: 6, exits: [{ id: 'node-b', name: 'Exit B · Финляндия', status: 'Active' }] },
+      { id: 'cascade-a-b-awg', name: 'Entry A → Exit B', entry_id: 'node-a', exit_id: 'node-b', protocol: 'AmneziaWG', mode: 'Double Hop', status: 'Active', profiles_count: 14, version: 1, policy_version: 1, last_switch_at: iso(-86400000), exits: [{ id: 'node-b', name: 'Exit B · Финляндия', status: 'Active' }, { id: 'node-d', name: 'Exit D · Эксклюзив', status: 'Reserve' }, { id: 'node-c', name: 'Exit C · Германия', status: 'Unavailable' }] },
+      { id: 'cascade-a-c-awg', name: 'Entry A → Exit C', entry_id: 'node-a', exit_id: 'node-c', protocol: 'AmneziaWG', mode: 'Double Hop', status: 'Unavailable', profiles_count: 4, version: 1, policy_version: 1, exits: [{ id: 'node-c', name: 'Exit C · Германия', status: 'Unavailable' }, { id: 'node-d', name: 'Exit D · Эксклюзив', status: 'Reserve' }] },
+      { id: 'cascade-a-b-hy2', name: 'Entry A → Exit B · Hysteria 2', entry_id: 'node-a', exit_id: 'node-b', protocol: 'Hysteria 2', mode: 'Double Hop', status: 'Active', profiles_count: 6, version: 1, policy_version: 1, exits: [{ id: 'node-b', name: 'Exit B · Финляндия', status: 'Active' }] },
     ],
     billing: {
-      summary: {
-        balance: -100,
-        currency: 'TRY',
-        next_charge_at: iso(86400000 * 10),
-        next_charge_amount: 320,
-        breakdown: [
-          { label: 'Профили', percent: 37.5, amount: 120 },
-          { label: 'Серверы', percent: 37.5, amount: 120 },
-          { label: 'Трафик', percent: 25, amount: 80 },
-        ],
+      settings: {
+        currency: 'RUB',
+        recommended_amount_kopecks: 20000,
+        period_days: 30,
+        requisites: {
+          sbp_phone: '+7 (900) 000-00-00',
+          sbp_bank: 'Т-Банк',
+          payment_note: 'Переведите сумму взноса и отправьте подтверждение оплаты.',
+        },
+        updated_at: iso(-86400000),
+        updated_by: 'admin-main',
       },
-      topups: [
-        { id: 'topup-201', actor_id: 'user-alexey', amount: 500, status: 'Pending', created_at: iso(-2400000) },
-        { id: 'topup-202', actor_id: 'user-maria', amount: 200, status: 'Pending', created_at: iso(-5400000) },
-        { id: 'topup-200', actor_id: 'user-ilya', amount: 100, status: 'Approved', created_at: iso(-86400000), decided_at: iso(-82000000), decided_by: 'admin-main' },
+      payments: [
+        {
+          id: 3, operation_id: 'fixture-pay-3', owner_id: 'node-a', actor_id: 'user-alexey', submitted_by: 'user-alexey',
+          source: 'user', amount_kopecks: 20000, currency: 'RUB', period_days: 30, status: 'confirmed',
+          note: 'Взнос за прошлый период', created_at: iso(-86400000 * 5), reviewed_at: iso(-86400000 * 4),
+          reviewed_by: 'admin-main', rejection_reason: '', period_start: iso(-86400000 * 5), period_end: iso(86400000 * 25),
+        },
+        {
+          id: 2, operation_id: 'fixture-pay-2', owner_id: 'node-a', actor_id: 'user-maria', submitted_by: 'user-maria',
+          source: 'user', amount_kopecks: 20000, currency: 'RUB', period_days: 30, status: 'pending',
+          note: 'Оплата за месяц', created_at: iso(-2400000), reviewed_at: null,
+          reviewed_by: '', rejection_reason: '', period_start: null, period_end: null,
+        },
+        {
+          id: 4, operation_id: 'fixture-pay-4', owner_id: 'node-a', actor_id: 'user-ilya', submitted_by: 'user-ilya',
+          source: 'user', amount_kopecks: 20000, currency: 'RUB', period_days: 30, status: 'pending',
+          note: 'Повторная оплата', created_at: iso(-3600000), reviewed_at: null,
+          reviewed_by: '', rejection_reason: '', period_start: null, period_end: null,
+        },
+        {
+          id: 1, operation_id: 'fixture-pay-1', owner_id: 'node-a', actor_id: 'user-ilya', submitted_by: 'user-ilya',
+          source: 'user', amount_kopecks: 15000, currency: 'RUB', period_days: 30, status: 'rejected',
+          note: 'Оплата переводом', created_at: iso(-86400000 * 2), reviewed_at: iso(-86400000),
+          reviewed_by: 'admin-main', rejection_reason: 'Сумма не совпадает с переводом', period_start: null, period_end: null,
+        },
       ],
+      paidUntil: {
+        'user-alexey': iso(-86400000 * 2),
+        'user-maria': iso(86400000 * 10),
+      },
+      snoozedUntil: {},
+      nextPaymentId: 5,
     },
     monitoring: {
       collected_at: iso(-60000),
@@ -477,8 +519,221 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
   function kindForAction(action: string): 'profile' | 'catalog' | 'admin' | 'self' {
     if (['create', 'critical:create', 'revoke', 'critical:revoke', 'rotate', 'critical:rotate', 'block', 'unblock'].includes(action)) return 'profile';
     if (action === 'user:write') return 'catalog';
-    if (action === 'self:profile:create') return 'self';
+    if (action === 'self:profile:create' || action === 'self:billing:pay' || action === 'self:billing:snooze') return 'self';
     return 'admin';
+  }
+
+  function isBillingAction(action: string): boolean {
+    return ['billing:review', 'billing:adjust', 'billing:configure', 'self:billing:pay', 'self:billing:snooze'].includes(action);
+  }
+
+  function billingPaymentsFor(actorId: string): BillingPayment[] {
+    return state.billing.payments.filter((payment) => payment.actor_id === actorId).sort((a, b) => b.id - a.id);
+  }
+
+  function billingStatusFor(actorId: string, nodeId: string): BillingStatus {
+    const settings = state.billing.settings;
+    const history = billingPaymentsFor(actorId);
+    const now = Date.now();
+    const paidUntil = state.billing.paidUntil[actorId] ? new Date(state.billing.paidUntil[actorId]!) : null;
+    const snoozedUntil = state.billing.snoozedUntil[actorId] ? new Date(state.billing.snoozedUntil[actorId]!) : null;
+    const nextDue = paidUntil ?? new Date(now);
+    const daysRemaining = nextDue.getTime() > now ? Math.ceil((nextDue.getTime() - now) / 86400000) : 0;
+    const activeSnooze = snoozedUntil && snoozedUntil.getTime() > now ? snoozedUntil : null;
+    const hasPending = history.some((payment) => payment.status === 'pending');
+    const lastConfirmed = history.find((payment) => payment.status === 'confirmed');
+    let status: BillingStatus['status'] = 'paid';
+    let isDue = false;
+    if (hasPending) {
+      status = 'pending';
+    } else if (nextDue.getTime() <= now) {
+      if (activeSnooze) {
+        status = 'snoozed';
+      } else {
+        status = 'due';
+        isDue = true;
+      }
+    }
+    return {
+      owner_id: nodeId,
+      actor_id: actorId,
+      status,
+      is_due: isDue,
+      currency: settings.currency,
+      recommended_amount_kopecks: settings.recommended_amount_kopecks,
+      period_days: settings.period_days,
+      next_due_at: nextDue.toISOString(),
+      days_remaining: daysRemaining,
+      last_paid_at: lastConfirmed ? (lastConfirmed.reviewed_at ?? lastConfirmed.created_at) : null,
+      snoozed_until: activeSnooze ? activeSnooze.toISOString() : null,
+      requisites: { ...settings.requisites },
+      history,
+      checked_at: new Date(now).toISOString(),
+    };
+  }
+
+  function billingAdminOverview(nodeId: string): BillingAdminOverview {
+    const settings = state.billing.settings;
+    const payments = [...state.billing.payments].sort((a, b) => b.id - a.id);
+    const pending = payments.filter((payment) => payment.status === 'pending');
+    const confirmed = payments.filter((payment) => payment.status === 'confirmed');
+    const rejected = payments.filter((payment) => payment.status === 'rejected');
+    return {
+      owner_id: nodeId,
+      summary: {
+        balance: 0,
+        currency: settings.currency,
+        breakdown: [],
+        collected_kopecks: confirmed.reduce((sum, payment) => sum + payment.amount_kopecks, 0),
+        pending_count: pending.length,
+        confirmed_count: confirmed.length,
+        rejected_count: rejected.length,
+        total_payments: payments.length,
+        users_with_pending: new Set(pending.map((payment) => payment.actor_id)).size,
+        recommended_amount_kopecks: settings.recommended_amount_kopecks,
+        period_days: settings.period_days,
+      },
+      topups: [],
+      payments,
+      settings: { ...settings, requisites: { ...settings.requisites } },
+    };
+  }
+
+  function billingAuditEntries(): BillingAuditEntry[] {
+    return state.audits
+      .filter((entry) => entry.action.startsWith('billing:') || entry.action.startsWith('self:billing:'))
+      .slice(-100)
+      .map((entry, index) => ({
+        id: index + 1,
+        at: entry.at,
+        actor_id: entry.actor_id,
+        action: entry.action,
+        payment_id: null,
+        outcome: entry.result === 'Applied' ? 'Allowed' : entry.result,
+        detail: entry.target ? `target=${entry.target}` : '',
+      }));
+  }
+
+  function applyBillingMutation(
+    session: FixtureSession,
+    nodeId: string,
+    action: string,
+    payload: any,
+  ): { error?: Response; paymentId?: number; targetId?: string } {
+    const settings = state.billing.settings;
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const startOf = (actorId: string): Date => {
+      const current = state.billing.paidUntil[actorId] ? new Date(state.billing.paidUntil[actorId]!) : null;
+      return current && current.getTime() > now.getTime() ? current : now;
+    };
+    switch (action) {
+      case 'self:billing:pay': {
+        const amount = payload.amount_kopecks;
+        if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 100_000_000 || typeof payload.note !== 'string') {
+          return { error: errorResponse(400, 'invalid billing payload') };
+        }
+        if (state.billing.payments.some((payment) => payment.actor_id === session.actorId && payment.status === 'pending')) {
+          return { error: errorResponse(409, 'pending payment already exists') };
+        }
+        const id = state.billing.nextPaymentId++;
+        const payment: BillingPayment = {
+          id, operation_id: '', owner_id: nodeId, actor_id: session.actorId, submitted_by: session.actorId,
+          source: 'user', amount_kopecks: amount, currency: settings.currency, period_days: settings.period_days,
+          status: 'pending', note: payload.note.trim(), created_at: nowIso, reviewed_at: null,
+          reviewed_by: '', rejection_reason: '', period_start: null, period_end: null,
+        };
+        state.billing.payments.unshift(payment);
+        return { paymentId: id, targetId: String(id) };
+      }
+      case 'self:billing:snooze': {
+        const days = payload.days;
+        if (!Number.isSafeInteger(days) || days < 1 || days > 30) {
+          return { error: errorResponse(400, 'invalid billing payload') };
+        }
+        state.billing.snoozedUntil[session.actorId] = new Date(now.getTime() + days * 86400000).toISOString();
+        return { targetId: session.actorId };
+      }
+      case 'billing:review': {
+        const payment = state.billing.payments.find((item) => item.id === payload.payment_id);
+        if (!payment) return { error: errorResponse(404, 'payment not found') };
+        if (payment.status !== 'pending') return { error: errorResponse(409, 'payment already reviewed') };
+        if (payload.decision === 'confirm') {
+          if (typeof payload.reason !== 'string' || payload.reason.trim() !== '') {
+            return { error: errorResponse(400, 'invalid billing payload') };
+          }
+          const start = startOf(payment.actor_id);
+          const end = new Date(start.getTime() + payment.period_days * 86400000);
+          payment.status = 'confirmed';
+          payment.reviewed_at = nowIso;
+          payment.reviewed_by = session.actorId;
+          payment.rejection_reason = '';
+          payment.period_start = start.toISOString();
+          payment.period_end = end.toISOString();
+          state.billing.paidUntil[payment.actor_id] = end.toISOString();
+          delete state.billing.snoozedUntil[payment.actor_id];
+          return { paymentId: payment.id, targetId: String(payment.id) };
+        }
+        if (payload.decision === 'reject') {
+          const reason = typeof payload.reason === 'string' ? payload.reason.trim() : '';
+          if (!reason) return { error: errorResponse(400, 'invalid billing payload') };
+          payment.status = 'rejected';
+          payment.reviewed_at = nowIso;
+          payment.reviewed_by = session.actorId;
+          payment.rejection_reason = reason;
+          payment.period_start = null;
+          payment.period_end = null;
+          return { paymentId: payment.id, targetId: String(payment.id) };
+        }
+        return { error: errorResponse(400, 'invalid billing payload') };
+      }
+      case 'billing:adjust': {
+        const actorId = typeof payload.actor_id === 'string' ? payload.actor_id : '';
+        const amount = payload.amount_kopecks;
+        const periodDays = payload.period_days;
+        if (!actorId || !Number.isSafeInteger(amount) || amount <= 0 || amount > 100_000_000 ||
+          typeof payload.note !== 'string' || !Number.isSafeInteger(periodDays) || periodDays < 0 || periodDays > 365) {
+          return { error: errorResponse(400, 'invalid billing payload') };
+        }
+        const days = periodDays === 0 ? settings.period_days : periodDays;
+        const start = startOf(actorId);
+        const end = new Date(start.getTime() + days * 86400000);
+        const id = state.billing.nextPaymentId++;
+        const payment: BillingPayment = {
+          id, operation_id: '', owner_id: nodeId, actor_id: actorId, submitted_by: session.actorId,
+          source: 'admin', amount_kopecks: amount, currency: settings.currency, period_days: days,
+          status: 'confirmed', note: payload.note.trim(), created_at: nowIso, reviewed_at: nowIso,
+          reviewed_by: session.actorId, rejection_reason: '', period_start: start.toISOString(), period_end: end.toISOString(),
+        };
+        state.billing.payments.unshift(payment);
+        state.billing.paidUntil[actorId] = end.toISOString();
+        delete state.billing.snoozedUntil[actorId];
+        return { paymentId: id, targetId: String(id) };
+      }
+      case 'billing:configure': {
+        if (typeof payload.currency !== 'string' || !/^[A-Z]{3}$/.test(payload.currency) ||
+          !Number.isSafeInteger(payload.recommended_amount_kopecks) || payload.recommended_amount_kopecks <= 0 || payload.recommended_amount_kopecks > 100_000_000 ||
+          !Number.isSafeInteger(payload.period_days) || payload.period_days < 1 || payload.period_days > 365 ||
+          typeof payload.sbp_phone !== 'string' || typeof payload.sbp_bank !== 'string' || typeof payload.payment_note !== 'string') {
+          return { error: errorResponse(400, 'invalid billing payload') };
+        }
+        state.billing.settings = {
+          currency: payload.currency,
+          recommended_amount_kopecks: payload.recommended_amount_kopecks,
+          period_days: payload.period_days,
+          requisites: {
+            sbp_phone: payload.sbp_phone.trim(),
+            sbp_bank: payload.sbp_bank.trim(),
+            payment_note: payload.payment_note.trim(),
+          },
+          updated_at: nowIso,
+          updated_by: session.actorId,
+        };
+        return { targetId: 'settings' };
+      }
+      default:
+        return { error: errorResponse(400, 'invalid billing payload') };
+    }
   }
 
   function handleMutation(req: Request, nodeId: string, path: string, kind: 'profile' | 'catalog' | 'admin' | 'self'): Promise<Response> {
@@ -511,9 +766,30 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       const existing = state.operations[command.operation_id];
       if (existing) {
         if (existing.bodyDigest !== bodyDigest) return errorResponse(409, 'operation ID conflict');
-        return jsonResponse({ operation_id: existing.operationId, status: existing.status, audit_id: existing.auditId }, 202, {
+        const replayBody: Record<string, unknown> = { operation_id: existing.operationId, status: existing.status, audit_id: existing.auditId };
+        if (existing.result?.payment_id) replayBody.payment_id = existing.result.payment_id;
+        if (isBillingAction(command.action)) return jsonResponse(replayBody, 200);
+        return jsonResponse(replayBody, 202, {
           Location: `/api/v1/operations/${existing.operationId}${kind === 'catalog' ? '?kind=catalog' : ''}`,
         });
+      }
+      if (isBillingAction(command.action)) {
+        const applied = applyBillingMutation(session, nodeId, command.action, payload);
+        if (applied.error) return applied.error;
+        const auditId = `audit-${randomId('x')}`;
+        const operation: FixtureOperation = {
+          operationId: command.operation_id, nodeId, kind, action: command.action,
+          targetId: applied.targetId ?? command.profile_id, ownerId: command.owner_id,
+          expectedVersion: command.expected_version, status: 'Applied', pollCount: 0,
+          bodyDigest, auditId, createdAt: iso(),
+          result: applied.paymentId ? { payment_id: applied.paymentId } : undefined,
+        };
+        state.operations[command.operation_id] = operation;
+        recordAudit(command.operation_id, session.actorId, command.action, String(operation.targetId ?? '-'), 'Applied', auditId);
+        saveState();
+        const body: Record<string, unknown> = { operation_id: command.operation_id, status: 'Applied', audit_id: auditId };
+        if (applied.paymentId) body.payment_id = applied.paymentId;
+        return jsonResponse(body, 200);
       }
       // Version check for profile operations.
       const targetProfile = state.profiles.find((profile) => profile.id === command.profile_id) ??
@@ -650,9 +926,9 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
         const index = state.memberships.findIndex((item) => (item.actor_id ?? item.node_id) === payload.subject);
         if (index >= 0) {
           const current = state.memberships[index]!;
-          state.memberships[index] = { ...current, status: payload.status ?? current.status, role: payload.role ?? current.role, updated_at: iso() };
+          state.memberships[index] = { ...current, status: payload.status ?? current.status, role: payload.role || current.role, note: payload.note ?? current.note, updated_at: iso(), version: (current.version ?? 1) + 1 };
         } else {
-          state.memberships.push({ actor_id: payload.subject, subject: payload.subject, role: payload.role ?? 'web-admin', status: payload.status ?? 'Pending', updated_at: iso() });
+          state.memberships.push({ actor_id: payload.subject, subject: payload.subject, role: payload.role || 'web-admin', status: payload.status ?? 'Pending', note: payload.note, updated_at: iso(), version: 1 });
         }
         operation.targetId = payload.subject;
         break;
@@ -671,7 +947,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
         break;
       }
       case 'grant:revoke': {
-        const grant = state.grants.find((item) => item.grant_id === command.profile_id);
+        const grant = state.grants.find((item) => item.grant_id === (payload.grant_id ?? command.profile_id));
         if (grant) grant.revoked = true;
         break;
       }
@@ -690,20 +966,61 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
         break;
       }
       case 'node:write': {
-        state.nodes.push({
-          id: payload.id, role: payload.role, address: payload.address, access: payload.access,
-          protocols: payload.protocols ?? [], profiles: 0, online: false, api_rtt_ms: null, error: 'ожидает проверки',
-        });
+        const existing = state.nodes.find((node) => node.id === payload.id);
+        if (existing) {
+          Object.assign(existing, {
+            role: payload.role, address: payload.address, access: payload.access,
+            protocols: payload.protocols ?? [], version: (existing.version ?? 1) + 1, status: 'Applied', error: undefined,
+          });
+        } else {
+          state.nodes.push({
+            id: payload.id, role: payload.role, address: payload.address, access: payload.access,
+            protocols: payload.protocols ?? [], profiles: 0, online: false, api_rtt_ms: null,
+            version: 1, status: 'Applied', error: 'ожидает проверки identity',
+          });
+        }
         break;
       }
       case 'cascade:write': {
         const cascade = state.cascades.find((item) => item.id === command.profile_id);
-        if (cascade) {
+        if (cascade && (payload.name || payload.protocol || payload.policy || payload.exits)) {
+          Object.assign(cascade, {
+            name: payload.name ?? cascade.name,
+            entry_id: payload.entry_id ?? cascade.entry_id,
+            exit_id: payload.exit_id ?? cascade.exit_id,
+            protocol: payload.protocol ?? cascade.protocol,
+            mode: payload.mode === 'Direct' ? 'Direct' : 'Double Hop',
+            version: (cascade.version ?? 1) + 1,
+            policy_version: payload.policy?.version ?? cascade.policy_version ?? 1,
+            policy: payload.policy ?? cascade.policy,
+            last_switch_at: iso(),
+          });
+          if (Array.isArray(payload.exits)) {
+            cascade.exits = payload.exits.map((exit: any) => ({
+              id: exit.id, name: exit.id, priority: exit.priority,
+              enabled: exit.enabled !== false,
+              status: exit.id === cascade.exit_id ? 'Active' : 'Reserve',
+            }));
+          }
+        } else if (!cascade && payload.name && payload.entry_id && payload.exit_id) {
+          const id = command.profile_id && command.profile_id !== '-' ? command.profile_id : randomId('cascade');
+          state.cascades.push({
+            id, name: payload.name, entry_id: payload.entry_id, exit_id: payload.exit_id,
+            protocol: payload.protocol ?? 'AmneziaWG', mode: payload.mode === 'Direct' ? 'Direct' : 'Double Hop',
+            status: 'Active', profiles_count: 0, version: 1, policy_version: payload.policy?.version ?? 1,
+            policy: payload.policy, last_switch_at: iso(),
+            exits: (payload.exits ?? [{ id: payload.exit_id, priority: 1, enabled: true }]).map((exit: any) => ({
+              id: exit.id, name: exit.id, priority: exit.priority,
+              enabled: exit.enabled !== false,
+              status: exit.id === payload.exit_id ? 'Active' : 'Reserve',
+            })),
+          });
+        } else if (cascade) {
           cascade.exit_id = payload.exit_id;
           cascade.last_switch_at = iso();
           cascade.status = 'Active';
+          cascade.version = (cascade.version ?? 1) + 1;
           const exit = state.nodes.find((node) => node.id === payload.exit_id);
-          cascade.exit_id = payload.exit_id;
           cascade.name = `Entry A → ${exit ? exit.address : payload.exit_id}`;
           cascade.exits = cascade.exits?.map((item) => ({
             ...item,
@@ -712,14 +1029,20 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
         }
         break;
       }
-      case 'billing:adjust': {
-        const topup = state.billing.topups.find((item) => item.id === command.profile_id);
-        if (topup) {
-          topup.status = payload.decision === 'approve' ? 'Approved' : 'Rejected';
-          topup.decided_at = iso();
-          topup.decided_by = 'admin-main';
-          topup.reason = payload.reason;
-          if (topup.status === 'Approved') state.billing.summary.balance += topup.amount;
+      case 'limit:write': {
+        const userSpecific = typeof payload.user_id === 'string' && payload.user_id.length > 0;
+        const subjectType: 'role' | 'user' = userSpecific ? 'user' : 'role';
+        const subject = String(userSpecific ? payload.user_id : payload.role);
+        const existing = state.limits.find((item) => item.subject_type === subjectType && item.subject === subject && item.limit_key === payload.limit_key);
+        if (existing) {
+          existing.value = payload.value;
+          existing.version += 1;
+          existing.updated_at = iso();
+        } else {
+          state.limits.push({
+            subject_type: subjectType, subject, ...(userSpecific ? { user_id: subject } : { role: subject }),
+            limit_key: payload.limit_key, value: payload.value, version: 1, updated_at: iso(),
+          });
         }
         break;
       }
@@ -756,6 +1079,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       audit_id: operation.auditId,
     };
     if (operation.result?.user_id) body.user_result = { user_id: operation.result.user_id, version: operation.result.version ?? 1 };
+    if (operation.result) body.result = operation.result;
     if (operation.status === 'Rejected') return jsonResponse(body, 422);
     return jsonResponse(body, 200);
   }
@@ -1010,11 +1334,17 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       return jsonResponse(state.roles);
     }
     if (method === 'PUT' && path === '/api/v1/roles/matrix') return handleMutation(req, nodeId, path, 'admin');
+    if (method === 'GET' && path === '/api/v1/limits') {
+      if (!session) return errorResponse(401, 'reauthentication required');
+      return jsonResponse({ limits: state.limits, stale: false });
+    }
+    if (method === 'PUT' && path === '/api/v1/limits') return handleMutation(req, nodeId, path, 'admin');
     if (method === 'GET' && path === '/api/v1/nodes') {
       const nodes = state.nodes.map((node) => {
-        if (node.id === 'node-a') return { ...node, online: !failedNodes.has('node-a'), api_rtt_ms: failedNodes.has('node-a') ? null : 18 };
-        if (node.id === 'node-b') return { ...node, online: !failedNodes.has('node-b'), api_rtt_ms: failedNodes.has('node-b') ? null : 26 };
-        return node;
+        const base = { status: 'Applied', version: 1, ...node };
+        if (node.id === 'node-a') return { ...base, online: !failedNodes.has('node-a'), api_rtt_ms: failedNodes.has('node-a') ? null : 18 };
+        if (node.id === 'node-b') return { ...base, online: !failedNodes.has('node-b'), api_rtt_ms: failedNodes.has('node-b') ? null : 26 };
+        return base;
       });
       return jsonResponse({ nodes });
     }
@@ -1022,11 +1352,36 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     if (method === 'GET' && path === '/api/v1/cascades') {
       return jsonResponse({ cascades: state.cascades });
     }
+    if ((method === 'POST' || method === 'PUT') && path === '/api/v1/cascades') return handleMutation(req, nodeId, path, 'admin');
     if (method === 'POST' && /^\/api\/v1\/cascades\/[^/]+\/switch$/.test(path)) return handleMutation(req, nodeId, path, 'admin');
     if (method === 'GET' && path === '/api/v1/billing') {
-      return jsonResponse(state.billing);
+      if (!session) return errorResponse(401, 'reauthentication required');
+      if (session.role !== 'web-admin' && session.role !== 'desktop-admin') return errorResponse(403, 'forbidden');
+      if (!session.grants.some((grant) => grant.action === 'billing:read' || grant.action === '*')) return errorResponse(403, 'forbidden');
+      return jsonResponse(billingAdminOverview(nodeId));
     }
-    if (method === 'POST' && /^\/api\/v1\/billing\/topups\/[^/]+\/decide$/.test(path)) return handleMutation(req, nodeId, path, 'admin');
+    if (method === 'GET' && path === '/api/v1/billing/audit') {
+      if (!session) return errorResponse(401, 'reauthentication required');
+      if (session.role !== 'web-admin' && session.role !== 'desktop-admin') return errorResponse(403, 'forbidden');
+      if (!session.grants.some((grant) => grant.action === 'billing:read' || grant.action === '*')) return errorResponse(403, 'forbidden');
+      return jsonResponse({ owner_id: nodeId, entries: billingAuditEntries() });
+    }
+    const billingPaymentMatch = path.match(/^\/api\/v1\/billing\/payments\/([^/]+)$/);
+    if (method === 'GET' && billingPaymentMatch) {
+      if (!session) return errorResponse(401, 'reauthentication required');
+      const id = Number(decodeURIComponent(billingPaymentMatch[1]!));
+      if (!Number.isSafeInteger(id) || id <= 0) return errorResponse(400, 'invalid request');
+      const payment = state.billing.payments.find((item) => item.id === id);
+      if (!payment) return errorResponse(404, 'payment not found');
+      const admin = session.role === 'web-admin' || session.role === 'desktop-admin';
+      if (admin) {
+        if (!session.grants.some((grant) => grant.action === 'billing:read' || grant.action === '*')) return errorResponse(403, 'forbidden');
+      } else {
+        if (!session.grants.some((grant) => grant.action === 'self:balance:read' || grant.action === '*')) return errorResponse(403, 'forbidden');
+        if (payment.actor_id !== session.actorId) return errorResponse(403, 'forbidden');
+      }
+      return jsonResponse(payment);
+    }
     if (method === 'GET' && path === '/api/v1/monitoring/overview') {
       const collectorDown = currentScenario === 'collector-unavailable';
       const overview: MonitoringOverview = {
@@ -1049,6 +1404,12 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     }
 
     // Self resources
+    if (method === 'GET' && path === '/api/v1/self/billing') {
+      if (!session) return errorResponse(401, 'reauthentication required');
+      if (session.role !== 'user') return errorResponse(403, 'forbidden');
+      if (!session.grants.some((grant) => grant.action === 'self:balance:read' || grant.action === '*')) return errorResponse(403, 'forbidden');
+      return jsonResponse(billingStatusFor(session.actorId, nodeId));
+    }
     if (method === 'GET' && path === '/api/v1/self/profiles') {
       if (!session) return errorResponse(401, 'reauthentication required');
       return jsonResponse({ owner_id: nodeId, stale: false, profiles: ownProfiles(session.actorId), synced_at: iso(-30000) });
@@ -1063,6 +1424,13 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       if (!profile) return errorResponse(404, 'not found');
       if (profile.user_id !== session.actorId) return errorResponse(403, 'forbidden');
       return jsonResponse(profile);
+    }
+    if (method === 'GET' && path === '/api/v1/self/limits') {
+      if (!session) return errorResponse(401, 'reauthentication required');
+      const limits = state.limits
+        .filter((item) => (item.subject_type === 'user' && item.subject === session.actorId) || (item.subject_type === 'role' && item.subject === session.role))
+        .map((item) => ({ ...item, ...(item.limit_key === 'profiles' || item.limit_key === 'keys' ? { used: ownProfiles(session.actorId).filter((profile) => profile.status !== 'Revoked').length } : {}) }));
+      return jsonResponse({ limits, stale: false });
     }
     if (method === 'GET' && path === '/api/v1/self/availability') {
       if (!session) return errorResponse(401, 'reauthentication required');

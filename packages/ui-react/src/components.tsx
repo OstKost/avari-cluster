@@ -191,6 +191,12 @@ const STATUS_LABELS: Record<string, { label: string; variant: 'success' | 'warni
   New: { label: 'Новая', variant: 'info' },
   Checking: { label: 'Проверка', variant: 'info' },
   PendingReview: { label: 'На проверке', variant: 'warning' },
+  due: { label: 'Требуется оплата', variant: 'danger' },
+  paid: { label: 'Оплачено', variant: 'success' },
+  pending: { label: 'На проверке', variant: 'warning' },
+  confirmed: { label: 'Подтверждён', variant: 'success' },
+  rejected: { label: 'Отклонён', variant: 'danger' },
+  snoozed: { label: 'Напоминание отложено', variant: 'warning' },
 };
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
@@ -533,6 +539,13 @@ export function ConnectionBanner({
   );
 }
 
+function pendingAuthority(result: Record<string, unknown> | undefined): unknown {
+  if (!result || typeof result !== 'object') return null;
+  const pending = result.pending_authority;
+  if (!pending || typeof pending !== 'object') return null;
+  return pending;
+}
+
 export function OperationCard({
   client,
   operation,
@@ -602,8 +615,14 @@ export function OperationCard({
       </div>
       {operation.error ? <Notice variant={operation.status === 'AcceptedLocally' || operation.status === 'Applying' ? 'warning' : 'danger'} title="Сообщение"><span>{operation.error}</span></Notice> : null}
       {operation.status === 'AcceptedLocally' || operation.status === 'Applying' ? (
-        <Notice variant="warning" title={operation.status === 'AcceptedLocally' ? 'Ожидает узел-владелец' : 'Применяется'}>
-          Команда принята локально. Статус обновится после подтверждения Owner и runtime. Повтор с тем же OperationID безопасен.
+        <Notice variant="warning" title={operation.status === 'AcceptedLocally' ? 'Ожидает подтверждение' : 'Применяется'}>
+          Команда принята локально. Статус обновится после подтверждения authority/Owner/runtime. Повтор с тем же OperationID безопасен.
+        </Notice>
+      ) : null}
+      {pendingAuthority(operation.serverResult) ? (
+        <Notice variant="info" title="Ожидает подписи authority" testId="pending-authority-notice">
+          <p>Операция сохранена. Передайте handoff оператору authority; после доставки подписанного события статус станет Applied.</p>
+          <pre data-testid="authority-handoff" style={{ overflowX: 'auto', fontSize: 11, margin: 0 }}>{JSON.stringify(pendingAuthority(operation.serverResult), null, 2)}</pre>
         </Notice>
       ) : null}
       {operation.status === 'Conflict' ? (

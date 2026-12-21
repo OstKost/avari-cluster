@@ -41,7 +41,7 @@ const (
 )
 
 type Rule struct {
-	Kind   string `json:"kind"` // domain-suffix, ip-cidr, port, transport
+	Kind   string `json:"kind"` // domain, domain-suffix, ip-cidr, port, transport
 	Value  string `json:"value"`
 	Action Action `json:"action"`
 }
@@ -82,13 +82,14 @@ func (p Policy) Validate() error {
 			return ErrInvalid
 		}
 		switch r.Kind {
-		case "domain-suffix":
+		case "domain-suffix", "domain":
 			v := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(r.Value), "."))
-			if v == "" || len(v) > 253 || strings.ContainsAny(v, " /\\\t\r\n\x00") {
+			if !validDomain(v) {
 				return ErrInvalid
 			}
 		case "ip-cidr":
-			if _, err := netip.ParsePrefix(strings.TrimSpace(r.Value)); err != nil {
+			prefix, err := netip.ParsePrefix(strings.TrimSpace(r.Value))
+			if err != nil || prefix.Masked() != prefix || prefix.Addr().Zone() != "" || prefix.Addr().Is4In6() {
 				return ErrInvalid
 			}
 		case "port":
@@ -105,6 +106,23 @@ func (p Policy) Validate() error {
 		}
 	}
 	return nil
+}
+
+func validDomain(value string) bool {
+	if value == "" || len(value) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(value, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func parsePortRange(value string) (uint16, uint16, error) {
@@ -137,6 +155,11 @@ func (p Policy) Match(f Flow) Action {
 		case "domain-suffix":
 			suffix := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(r.Value), "."))
 			if domain != "" && (domain == suffix || strings.HasSuffix(domain, "."+suffix)) {
+				return r.Action
+			}
+		case "domain":
+			exact := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(r.Value), "."))
+			if domain != "" && domain == exact {
 				return r.Action
 			}
 		case "ip-cidr":
@@ -307,6 +330,7 @@ func Evaluate(cfg Config, prev State, results []HealthResult, now time.Time) (St
 	state.PolicyVersion = cfg.PolicyVersion
 	state.Protocol = cfg.Protocol
 	state.ConfigDigest = cfg.Digest()
+	state.OperationID = cfg.OperationID
 	state.UpdatedAt = now
 	byID := map[string]*ExitState{}
 	state.Exits = make([]ExitState, 0, len(cfg.Exits))
@@ -549,7 +573,22 @@ func (s *SQLiteStore) SaveState(ctx context.Context, st State) error {
 
 // LatestAppliedIntent returns the most recent applied intent for a cascade ID.
 func (s *SQLiteStore) LatestAppliedIntent(ctx context.Context, cascadeID string) (Intent, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT intent_json FROM cascade_intents WHERE status='Applied' ORDER BY rowid DESC")
+	intent, err := s.latestIntent(ctx, cascadeID, true)
+	return intent, err
+}
+
+// LatestIntent returns the most recently recorded intent for a cascade ID,
+// including a pending intent that may not have reached the datapath yet.
+func (s *SQLiteStore) LatestIntent(ctx context.Context, cascadeID string) (Intent, error) {
+	return s.latestIntent(ctx, cascadeID, false)
+}
+
+func (s *SQLiteStore) latestIntent(ctx context.Context, cascadeID string, appliedOnly bool) (Intent, error) {
+	query := "SELECT intent_json FROM cascade_intents ORDER BY rowid DESC"
+	if appliedOnly {
+		query = "SELECT intent_json FROM cascade_intents WHERE status='Applied' ORDER BY rowid DESC"
+	}
+	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
 		return Intent{}, err
 	}

@@ -16,7 +16,7 @@ import (
 
 var invalid = errors.New("invalid or incomplete offline backup")
 
-var databases = []string{"node/operations.db", "node/trust.db", "node/auth.db", "runtime/runtime.db", "runtime/hy2.db", "runtime/mieru.db", "runtime/vless.db"}
+var databases = []string{"node/operations.db", "node/trust.db", "node/auth.db", "runtime/runtime.db", "runtime/hy2.db", "runtime/mieru.db", "runtime/vless.db", "runtime/cascade.db"}
 
 func entries() []string {
 	files := []string{"node/node.id"}

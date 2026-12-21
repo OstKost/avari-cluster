@@ -90,19 +90,24 @@ func newAuthFixture(t *testing.T) *authFixture {
 	if err := store.Create(context.Background(), accounts.Account{ActorID: "locked-1", Login: "locked", PasswordHash: hash, Role: "web-admin"}); err != nil {
 		t.Fatal(err)
 	}
-	mgr, err := session.NewManager(session.Config{ClusterID: "lab", NodeID: "node-a", IdleTTL: 30 * time.Minute, AbsoluteTTL: 8 * time.Hour, Store: session.NewMemoryStore(), Now: func() time.Time { return now }})
+	rootPub, rootPriv, _ := ed25519.GenerateKey(rand.Reader)
+	f := &authFixture{t: t, store: store, now: now, root: rootPriv, active: map[string]string{}}
+	mgr, err := session.NewManager(session.Config{ClusterID: "lab", NodeID: "node-a", IdleTTL: 30 * time.Minute, AbsoluteTTL: 8 * time.Hour, Store: session.NewMemoryStore(), Now: func() time.Time { return f.now }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth := &httpapi.AuthService{Accounts: store, Sessions: mgr, Origins: map[string]struct{}{testOrigin: {}}, IdleTTL: 30 * time.Minute, Now: func() time.Time { return now }}
+	auth := &httpapi.AuthService{Accounts: store, Sessions: mgr, Origins: map[string]struct{}{testOrigin: {}}, IdleTTL: 30 * time.Minute, Now: func() time.Time { return f.now }}
 	opStore, err := storage.Open(filepath.Join(t.TempDir(), "node.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { opStore.Close() })
-	rootPub, rootPriv, _ := ed25519.GenerateKey(rand.Reader)
-	f := &authFixture{t: t, store: store, auth: auth, storage: opStore, now: now, root: rootPriv, active: map[string]string{}}
-	v, err := trust.New("lab", rootPub, fixtureRegistry{f}, func() time.Time { return now })
+	auth.NodeID = "node-a"
+	auth.ClusterID = "lab"
+	auth.Store = opStore
+	f.auth = auth
+	f.storage = opStore
+	v, err := trust.New("lab", rootPub, fixtureRegistry{f}, func() time.Time { return f.now })
 	if err != nil {
 		t.Fatal(err)
 	}

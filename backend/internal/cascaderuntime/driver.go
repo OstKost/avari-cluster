@@ -67,6 +67,17 @@ func runCommandInput(ctx context.Context, input string, name string, args ...str
 	return nil
 }
 
+func commandOutput(ctx context.Context, name string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(out.String()))
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
 func parsePortSpec(value string) (string, error) {
 	value = strings.TrimSpace(value)
 	if lo, hi, ok := strings.Cut(value, "-"); ok {
@@ -132,23 +143,23 @@ func parsePrefix(value string) (string, error) {
 	return value, nil
 }
 
-func (d *LinuxDriver) applyPolicy(ctx context.Context, policy cascade.Policy) error {
-	raw, _ := json.Marshal(policy)
-	key := string(raw)
-	if d.policyKey == key {
-		return nil
-	}
+func (d *LinuxDriver) policyScript(policy cascade.Policy, mark int) string {
 	var b strings.Builder
+	// Keep the replace in one nft transaction: if loading the new table
+	// fails, the kernel keeps the previous table intact instead of leaving
+	// cascade traffic unmarked (which would fail open to WAN).
+	b.WriteString("table inet " + cascadeTableName + " {}\n")
+	b.WriteString("delete table inet " + cascadeTableName + "\n")
 	b.WriteString("table inet " + cascadeTableName + " {\n")
 	b.WriteString(" set domain_direct_v4 { type ipv4_addr; flags timeout; }\n")
 	b.WriteString(" set domain_cascade_v4 { type ipv4_addr; flags timeout; }\n")
 	b.WriteString(" chain classify {\n")
 	b.WriteString("  ip daddr @domain_direct_v4 meta mark set 0 return\n")
-	b.WriteString("  ip daddr @domain_cascade_v4 meta mark set " + strconv.Itoa(d.mark) + " return\n")
-	for _, rule := range d.policyRules(policy, d.mark) {
+	b.WriteString("  ip daddr @domain_cascade_v4 meta mark set " + strconv.Itoa(mark) + " return\n")
+	for _, rule := range d.policyRules(policy, mark) {
 		b.WriteString("  " + rule + "\n")
 	}
-	b.WriteString("  meta mark set " + strconv.Itoa(d.mark) + " return\n")
+	b.WriteString("  meta mark set " + strconv.Itoa(mark) + " return\n")
 	b.WriteString(" }\n")
 	b.WriteString(" chain prerouting {\n")
 	b.WriteString("  type filter hook prerouting priority mangle; policy accept;\n")
@@ -167,15 +178,102 @@ func (d *LinuxDriver) applyPolicy(ctx context.Context, policy cascade.Policy) er
 	b.WriteString("  jump output_guard\n")
 	b.WriteString(" }\n")
 	b.WriteString("}\n")
-	_ = exec.CommandContext(ctx, "nft", "delete", "table", "inet", cascadeTableName).Run()
-	if err := runCommandInput(ctx, b.String(), "nft", "-f", "-"); err != nil {
+	return b.String()
+}
+
+func parseRuleMark(raw string) (int, bool) {
+	raw = strings.TrimSpace(strings.SplitN(raw, "/", 2)[0])
+	value, err := strconv.ParseInt(raw, 0, 64)
+	if err != nil {
+		return 0, false
+	}
+	return int(value), true
+}
+
+func rulePresent(output string, mark, table int) bool {
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		hasMark, hasLookup := false, false
+		for i := 0; i+1 < len(fields); i++ {
+			switch fields[i] {
+			case "fwmark":
+				if v, ok := parseRuleMark(fields[i+1]); ok && v == mark {
+					hasMark = true
+				}
+			case "lookup":
+				if fields[i+1] == strconv.Itoa(table) {
+					hasLookup = true
+				}
+			}
+		}
+		if hasMark && hasLookup {
+			return true
+		}
+	}
+	return false
+}
+
+// ensureRule adds the rule only when it is absent. It never deletes the old
+// rule first, so a failure or crash cannot leave marked traffic unclassified.
+func (d *LinuxDriver) ensureRule(ctx context.Context, mark, table, priority int) error {
+	out, err := commandOutput(ctx, "ip", "-4", "rule", "show")
+	if err == nil && rulePresent(out, mark, table) {
+		return nil
+	}
+	return runCommand(ctx, "ip", "-4", "rule", "add", "fwmark", strconv.Itoa(mark), "lookup", strconv.Itoa(table), "priority", strconv.Itoa(priority))
+}
+
+func (d *LinuxDriver) applyPolicy(ctx context.Context, policy cascade.Policy) error {
+	raw, _ := json.Marshal(policy)
+	key := string(raw)
+	if d.policyKey != key {
+		if err := runCommandInput(ctx, d.policyScript(policy, d.mark), "nft", "-f", "-"); err != nil {
+			return err
+		}
+		d.policyKey = key
+	}
+	return d.ensureRule(ctx, d.mark, d.table, d.priority)
+}
+
+// Verify checks the kernel datapath against the confirmed state. On mismatch
+// it invalidates the cached policy so the next apply reinstalls the table.
+func (d *LinuxDriver) Verify(ctx context.Context, activeExit string, exit ExitConfig, policy cascade.Policy) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return nil
+	}
+	raw, _ := json.Marshal(policy)
+	if d.policyKey != string(raw) {
+		d.policyKey = ""
+		return errors.New("cascade policy is not installed")
+	}
+	fail := func(err error) error {
+		d.policyKey = ""
 		return err
 	}
-	d.policyKey = key
-	// Install the fwmark rule idempotently.
-	_ = exec.CommandContext(ctx, "ip", "-4", "rule", "del", "fwmark", strconv.Itoa(d.mark), "lookup", strconv.Itoa(d.table)).Run()
-	if err := runCommand(ctx, "ip", "-4", "rule", "add", "fwmark", strconv.Itoa(d.mark), "lookup", strconv.Itoa(d.table), "priority", strconv.Itoa(d.priority)); err != nil {
-		return err
+	if _, err := commandOutput(ctx, "nft", "list", "table", "inet", cascadeTableName); err != nil {
+		return fail(err)
+	}
+	rules, err := commandOutput(ctx, "ip", "-4", "rule", "show")
+	if err != nil || !rulePresent(rules, d.mark, d.table) {
+		if err == nil {
+			err = errors.New("cascade mark rule is missing")
+		}
+		return fail(err)
+	}
+	routes, err := commandOutput(ctx, "ip", "-4", "route", "show", "table", strconv.Itoa(d.table))
+	if err != nil {
+		return fail(err)
+	}
+	if activeExit == "" || exit.ID == "" {
+		if !strings.Contains(routes, "blackhole") || !strings.Contains(routes, "default") {
+			return fail(errors.New("cascade fail-closed route is missing"))
+		}
+		return nil
+	}
+	if exit.Interface == "" || strings.Contains(routes, "blackhole") || !strings.Contains(routes, "default") || !strings.Contains(routes, "dev "+exit.Interface) {
+		return fail(errors.New("cascade active exit route is missing"))
 	}
 	return nil
 }
@@ -195,8 +293,7 @@ func (d *LinuxDriver) configureProbeRoutes(ctx context.Context) error {
 			continue
 		}
 		table := 2000 + i + 1
-		_ = exec.CommandContext(ctx, "ip", "-4", "rule", "del", "fwmark", strconv.Itoa(ex.ProbeMark), "lookup", strconv.Itoa(table)).Run()
-		if err := runCommand(ctx, "ip", "-4", "rule", "add", "fwmark", strconv.Itoa(ex.ProbeMark), "lookup", strconv.Itoa(table), "priority", strconv.Itoa(900+i)); err != nil {
+		if err := d.ensureRule(ctx, ex.ProbeMark, table, 900+i); err != nil {
 			return err
 		}
 		if err := runCommand(ctx, "ip", "-4", "route", "replace", ip.To4().String()+"/32", "dev", ex.Interface, "table", strconv.Itoa(table)); err != nil {

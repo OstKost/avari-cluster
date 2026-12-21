@@ -111,3 +111,38 @@ RC-блокеры):**
    post-RC, TMA release-time QA, E08-S09 отменён — вне scope RC).
 2. Подтвердить план действий при незакрытых к дате RC блокерах: перенос RC
    или явное сужение scope с фиксацией в evidence/go-no-go.
+
+
+## Актуализация решения владельца по admin-мутациям (22.12.2026)
+
+Ранее зафиксированное вынесение admin-мутаций за первый релиз (post-RC)
+изменено решением владельца: `membership:write`, `trust:checkpoint`,
+`grant:issue/revoke`, `node:write`, `cascade:write`, `limit:write` и read
+`/limits`/`/self/limits` входят в первый релиз через `contracts/e06-v8`
+(поток Admin, поверх v6/v7); `request:decide`/`role:assign` — через v6 (A),
+`billing:adjust` — через v7 (Billing, обновлённый тег `50b684f`). Реализация v8
+опубликована тегом `contracts/e06-v8` поверх полного v7; `expires_at`/предел
+длительной изоляции остаются post-RC (не входят в v8). Детали:
+[admin-scope-first-release.md](admin-scope-first-release.md),
+[e06-contract-v8-notice.md](e06-contract-v8-notice.md). Исторические строки
+выше сохранены как снимок предыдущего решения.
+
+## Дополнение по аудиту надёжности Node/runtime (2026-12-22, включая E05)
+
+Независимый аудит и матрица свойств относительно `avari-server-gate`, включая
+смерженный E05 (#147, `460b205`):
+[nodes-runtime-reliability-audit.md](nodes-runtime-reliability-audit.md).
+В ветке `feat/nodes-reliability` исправлены recovery/fail-closed дефекты
+Mieru/VLESS и cascade intent (`7adb6a2`), атомарность nft/наблюдение datapath/
+секреты cascade config (`8887203`), allowlist Direct и fail-fast DNS bind
+(`d7f9b46`). Локальные проверки (`go test -race ./...`, vet, boundaries,
+gitleaks, harness) и VM (`AWG Cascade VM OK`, `Hy2 Cascade VM OK`,
+`Mieru Cascade VM OK`, `Release deploy OK`) — PASS.
+
+Дополнительные условия к go/no-go: повторить полный VM-набор
+(Direct/combined/upgrade/reboot) на финальном merged SHA; Node control-plane
+каскадов (`cascade:write`) реализован в v8 (`contracts/e06-v8`), при этом
+операторский local-config режим для RC сохранён; автоматический rollback
+failed-start upgrade и расширенная observability — post-RC/по решению
+владельца. Внешние блокеры (POC-006 30 дней, реальный Telegram QA TMA)
+не сняты.

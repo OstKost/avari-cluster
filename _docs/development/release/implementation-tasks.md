@@ -102,3 +102,18 @@ runbook не создаются, `internal/importusers` не подключае�
 | E08-S09-T03 · **отменено, вне scope** | ~~Отрепетировать импорт и привязку входа, выдачу и подключение по новому профилю, повтор и восстановление. Описать переход и поддержку пользователей~~ — пользователи Avari Keys регистрируются в v2 заново | Ops + QA · E08-S09-T02, E03-S02/05, E08-S03 |
 | E08-S07-T01 | Собрать отчёты RC по каждому обязательному FR, Story, PoC, клиенту и паре протокол × режим. На тех же артефактах пройти полный smoke и отказные сценарии. Оформить go/no-go | QA + владелец релиза · E01–E07, E08-S01–S04 |
 | E08-S08-T01 | Опубликовать подписанные артефакты и release notes, развернуть согласованную сборку на контрольной группе, проверить регистрацию Web ЛК → одобрение Web Admin → вход → выдачу новых профилей. В release notes указать, что пользователям Avari Keys нужно зарегистрироваться в v2 заново; старые профили/ключи/пароли не переносятся, импорт/экспорт не выполняется. Условия остановки, отката и расширения задаёт отчёт RC | Ops + владелец релиза · E08-S07 |
+
+
+## Уточнение по admin-мутациям (v8, поток Admin)
+
+`contracts/e06-v6` (регистрация и `request:decide`) смержен в ветку
+`feat/admin-mutations`; остальные admin-мутации решения владельца вошли в
+`contracts/e06-v8` (поток Admin): `membership:write`, `trust:checkpoint`,
+`grant:issue/revoke`, `node:write`, `cascade:write`, `limit:write` и read
+`/limits`/`/self/limits` с authority handoff, аудитом, runtime-подтверждением
+каскадов и enforcement лимитов профилей. полный `contracts/e06-v6`
+(включая `role:assign`) смержен в ветку; `billing:adjust` — за
+`contracts/e06-v7` (поток Billing). Тег `contracts/e06-v8` опубликован поверх полного
+`contracts/e06-v7` после merge-проверки регрессий. Детали:
+[e06-contract-v8-notice.md](e06-contract-v8-notice.md),
+[admin-scope-first-release.md](admin-scope-first-release.md).

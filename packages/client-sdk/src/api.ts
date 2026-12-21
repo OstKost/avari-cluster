@@ -4,9 +4,14 @@ import type { OperationRecord } from './types';
 import type {
   AccessRequest,
   AuditEntry,
-  BillingSummary,
+  BillingAdminOverview,
+  BillingAuditEntry,
+  BillingAuditList,
+  BillingPayment,
+  BillingStatus,
   CascadeInfo,
   CatalogUser,
+  LimitRecord,
   MembershipRecord,
   MonitoringOverview,
   NodeInfo,
@@ -17,7 +22,6 @@ import type {
   RoleMatrix,
   SessionGrant,
   TrustState,
-  TopupRequest,
   UserPageResponse,
 } from './types';
 
@@ -197,17 +201,32 @@ export class AvariApi {
     return { memberships: response.memberships ?? [], stale: response.stale ?? false };
   }
 
-  async changeMembership(input: { subject: string; role?: string; status: MembershipRecord['status']; note?: string }): Promise<OperationRecord> {
+  async changeMembership(input: {
+    subject: string;
+    role?: string;
+    status: MembershipRecord['status'];
+    note?: string;
+    nodeId?: string;
+    expiresAt?: number;
+    expectedVersion?: number;
+  }): Promise<OperationRecord> {
     return this.client.mutate({
       action: 'membership:write',
       method: 'POST',
       path: '/api/v1/membership',
       kind: 'admin',
       title: `Изменение membership ${input.subject}`,
-      targetId: 'membership',
+      targetId: input.subject,
       ownerId: 'cluster',
-      expectedVersion: 0,
-      payload: input,
+      expectedVersion: input.expectedVersion ?? 0,
+      payload: {
+        subject: input.subject,
+        role: input.role ?? '',
+        status: input.status,
+        ...(input.note ? { note: input.note } : {}),
+        ...(input.nodeId ? { node_id: input.nodeId } : {}),
+        ...(input.expiresAt ? { expires_at: input.expiresAt } : {}),
+      },
     });
   }
 
@@ -215,17 +234,17 @@ export class AvariApi {
     return this.client.request<TrustState>('GET', '/api/v1/trust');
   }
 
-  async refreshTrustCheckpoint(): Promise<OperationRecord> {
+  async refreshTrustCheckpoint(input: { checkpoint?: string } = {}): Promise<OperationRecord> {
     return this.client.mutate({
       action: 'trust:checkpoint',
       method: 'POST',
       path: '/api/v1/trust/checkpoint',
       kind: 'admin',
       title: 'Обновление trust checkpoint',
-      targetId: 'trust',
+      targetId: 'trust-checkpoint',
       ownerId: 'cluster',
       expectedVersion: 0,
-      payload: {},
+      payload: input.checkpoint ? { checkpoint: input.checkpoint } : {},
     });
   }
 
@@ -234,14 +253,23 @@ export class AvariApi {
     return { grants: response.grants ?? [] };
   }
 
-  async issueGrant(input: { actor_id: string; action: string; role: string; owner_id?: string; profile_id?: string; not_after?: number }): Promise<OperationRecord> {
+  async issueGrant(input: {
+    actor_id: string;
+    action: string;
+    role: string;
+    owner_id?: string;
+    profile_id?: string;
+    not_after?: number;
+    ttl_seconds?: number;
+    grant_id?: string;
+  }): Promise<OperationRecord> {
     return this.client.mutate({
       action: 'grant:issue',
       method: 'POST',
       path: '/api/v1/grants',
       kind: 'admin',
       title: `Выдача grant ${input.action} для ${input.actor_id}`,
-      targetId: 'grant',
+      targetId: input.grant_id ?? 'grant',
       ownerId: input.owner_id ?? 'cluster',
       expectedVersion: 0,
       payload: input,
@@ -306,17 +334,60 @@ export class AvariApi {
     return response.nodes ?? [];
   }
 
-  async addNode(input: { id: string; role: string; address: string; access: NodeInfo['access']; protocols: string[] }): Promise<OperationRecord> {
+  async addNode(input: {
+    id: string;
+    role: string;
+    address: string;
+    access: NodeInfo['access'];
+    protocols: string[];
+    expectedVersion?: number;
+  }): Promise<OperationRecord> {
+    const editing = (input.expectedVersion ?? 0) > 0;
     return this.client.mutate({
       action: 'node:write',
-      method: 'POST',
+      method: editing ? 'PUT' : 'POST',
       path: '/api/v1/nodes',
       kind: 'admin',
-      title: `Добавление узла ${input.id}`,
+      title: editing ? `Изменение узла ${input.id}` : `Добавление узла ${input.id}`,
       targetId: input.id,
       ownerId: 'cluster',
-      expectedVersion: 0,
-      payload: input,
+      expectedVersion: input.expectedVersion ?? 0,
+      payload: { id: input.id, role: input.role, address: input.address, access: input.access, protocols: input.protocols },
+    });
+  }
+
+  async listLimits(): Promise<LimitRecord[]> {
+    const response = await this.client.request<{ limits?: LimitRecord[] }>('GET', '/api/v1/limits');
+    return response.limits ?? [];
+  }
+
+  async listOwnLimits(): Promise<LimitRecord[]> {
+    const response = await this.client.request<{ limits?: LimitRecord[] }>('GET', '/api/v1/self/limits');
+    return response.limits ?? [];
+  }
+
+  async writeLimit(input: {
+    role?: string;
+    user_id?: string;
+    limit_key: string;
+    value: number;
+    expectedVersion?: number;
+  }): Promise<OperationRecord> {
+    return this.client.mutate({
+      action: 'limit:write',
+      method: 'PUT',
+      path: '/api/v1/limits',
+      kind: 'admin',
+      title: `Лимит ${input.limit_key} для ${input.user_id ?? input.role ?? '—'}`,
+      targetId: '-',
+      ownerId: 'cluster',
+      expectedVersion: input.expectedVersion ?? 0,
+      payload: {
+        ...(input.role ? { role: input.role } : {}),
+        ...(input.user_id ? { user_id: input.user_id } : {}),
+        limit_key: input.limit_key,
+        value: input.value,
+      },
     });
   }
 
@@ -325,7 +396,7 @@ export class AvariApi {
     return response.cascades ?? [];
   }
 
-  async switchCascadeExit(cascade: CascadeInfo, exitId: string): Promise<OperationRecord> {
+  async switchCascadeExit(cascade: CascadeInfo, exitId: string, force = false): Promise<OperationRecord> {
     return this.client.mutate({
       action: 'cascade:write',
       method: 'POST',
@@ -334,27 +405,123 @@ export class AvariApi {
       title: `Переключение Exit каскада ${cascade.name}`,
       targetId: cascade.id,
       ownerId: 'cluster',
-      expectedVersion: 0,
-      payload: { exit_id: exitId },
+      expectedVersion: cascade.version ?? 0,
+      payload: force ? { exit_id: exitId, force: true } : { exit_id: exitId },
     });
   }
 
-  async getBilling(): Promise<{ summary: BillingSummary; topups: TopupRequest[] }> {
-    const response = await this.client.request<{ summary: BillingSummary; topups?: TopupRequest[] }>('GET', '/api/v1/billing');
-    return { summary: response.summary, topups: response.topups ?? [] };
+  async saveCascade(input: {
+    id: string;
+    name: string;
+    entry_id: string;
+    exit_id: string;
+    protocol: string;
+    mode?: 'Double Hop' | 'Direct';
+    policy?: import('./types').CascadePolicy;
+    exits?: { id: string; priority: number; enabled?: boolean }[];
+    expectedVersion?: number;
+  }): Promise<OperationRecord> {
+    const editing = (input.expectedVersion ?? 0) > 0;
+    return this.client.mutate({
+      action: 'cascade:write',
+      method: editing ? 'PUT' : 'POST',
+      path: '/api/v1/cascades',
+      kind: 'admin',
+      title: editing ? `Изменение каскада ${input.name}` : `Создание каскада ${input.name}`,
+      targetId: input.id,
+      ownerId: 'cluster',
+      expectedVersion: input.expectedVersion ?? 0,
+      payload: {
+        name: input.name,
+        entry_id: input.entry_id,
+        exit_id: input.exit_id,
+        protocol: input.protocol,
+        mode: input.mode ?? 'Double Hop',
+        ...(input.policy ? { policy: input.policy } : {}),
+        ...(input.exits ? { exits: input.exits } : {}),
+      },
+    });
   }
 
-  async decideTopup(topup: TopupRequest, decision: 'approve' | 'reject', reason?: string): Promise<OperationRecord> {
+  async getBilling(): Promise<BillingAdminOverview> {
+    return this.client.request<BillingAdminOverview>('GET', '/api/v1/billing');
+  }
+
+  async getBillingAudit(): Promise<BillingAuditEntry[]> {
+    const response = await this.client.request<BillingAuditList>('GET', '/api/v1/billing/audit');
+    return Array.isArray(response.entries) ? response.entries : [];
+  }
+
+  async getBillingPayment(id: number): Promise<BillingPayment> {
+    return this.client.request<BillingPayment>('GET', `/api/v1/billing/payments/${encodeURIComponent(String(id))}`);
+  }
+
+  private billingOwnerId(): string {
+    return this.client.auth.session?.nodeId ?? 'cluster';
+  }
+
+  async reviewBillingPayment(
+    payment: Pick<BillingPayment, 'id'>,
+    decision: 'confirm' | 'reject',
+    reason = '',
+  ): Promise<OperationRecord> {
+    return this.client.mutate({
+      action: 'billing:review',
+      method: 'POST',
+      path: '/api/v1/session/commands',
+      kind: 'admin',
+      title: decision === 'confirm' ? `Подтверждение оплаты #${payment.id}` : `Отклонение оплаты #${payment.id}`,
+      targetId: String(payment.id),
+      ownerId: this.billingOwnerId(),
+      expectedVersion: 0,
+      payload: { payment_id: payment.id, decision, reason },
+    });
+  }
+
+  async recordBillingPayment(input: { actorId: string; amountKopecks: number; note?: string; periodDays?: number }): Promise<OperationRecord> {
     return this.client.mutate({
       action: 'billing:adjust',
       method: 'POST',
-      path: `/api/v1/billing/topups/${encodeURIComponent(topup.id)}/decide`,
+      path: '/api/v1/session/commands',
       kind: 'admin',
-      title: decision === 'approve' ? `Подтверждение пополнения ${topup.id}` : `Отклонение пополнения ${topup.id}`,
-      targetId: topup.id,
-      ownerId: 'cluster',
+      title: `Ручная запись платежа ${input.actorId}`,
+      targetId: input.actorId,
+      ownerId: this.billingOwnerId(),
       expectedVersion: 0,
-      payload: { decision, reason },
+      payload: {
+        actor_id: input.actorId,
+        amount_kopecks: input.amountKopecks,
+        note: input.note ?? '',
+        period_days: input.periodDays ?? 0,
+      },
+    });
+  }
+
+  async updateBillingSettings(input: {
+    currency: string;
+    recommendedAmountKopecks: number;
+    periodDays: number;
+    sbpPhone: string;
+    sbpBank: string;
+    paymentNote: string;
+  }): Promise<OperationRecord> {
+    return this.client.mutate({
+      action: 'billing:configure',
+      method: 'POST',
+      path: '/api/v1/session/commands',
+      kind: 'admin',
+      title: 'Настройка реквизитов и стоимости взноса',
+      targetId: 'billing',
+      ownerId: this.billingOwnerId(),
+      expectedVersion: 0,
+      payload: {
+        currency: input.currency,
+        recommended_amount_kopecks: input.recommendedAmountKopecks,
+        period_days: input.periodDays,
+        sbp_phone: input.sbpPhone,
+        sbp_bank: input.sbpBank,
+        payment_note: input.paymentNote,
+      },
     });
   }
 
@@ -390,6 +557,40 @@ export class AvariApi {
 
   async getOwnAvailability(): Promise<OwnAvailability> {
     return this.client.request<OwnAvailability>('GET', '/api/v1/self/availability');
+  }
+
+  async getOwnBilling(): Promise<BillingStatus> {
+    return this.client.request<BillingStatus>('GET', '/api/v1/self/billing');
+  }
+
+  async submitOwnPayment(input: { amountKopecks: number; note?: string; operationId?: string }): Promise<OperationRecord> {
+    return this.client.mutate({
+      action: 'self:billing:pay',
+      method: 'POST',
+      path: '/api/v1/session/commands',
+      kind: 'self',
+      title: 'Отправка подтверждения оплаты',
+      targetId: '-',
+      ownerId: this.billingOwnerId(),
+      expectedVersion: 0,
+      payload: { amount_kopecks: input.amountKopecks, note: input.note ?? '' },
+      operationId: input.operationId,
+    });
+  }
+
+  async snoozeOwnReminder(input: { days: number; operationId?: string }): Promise<OperationRecord> {
+    return this.client.mutate({
+      action: 'self:billing:snooze',
+      method: 'POST',
+      path: '/api/v1/session/commands',
+      kind: 'self',
+      title: `Откладывание напоминания на ${input.days} дн.`,
+      targetId: '-',
+      ownerId: this.billingOwnerId(),
+      expectedVersion: 0,
+      payload: { days: input.days },
+      operationId: input.operationId,
+    });
   }
 }
 

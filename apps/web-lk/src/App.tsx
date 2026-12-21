@@ -22,12 +22,14 @@ import {
 } from '@avari/ui-react';
 import { isAvariError, type NodeSelectorSnapshot, type OperationRecord, type Profile } from '@avari/client-sdk';
 import { useAsyncData } from './hooks';
+import { BillingSection } from './BillingSection';
 
-type LkSection = 'overview' | 'keys' | 'availability' | 'operations' | 'settings';
+type LkSection = 'overview' | 'keys' | 'billing' | 'availability' | 'operations' | 'settings';
 
-const SECTIONS: { id: LkSection; label: string; icon: 'home' | 'key' | 'server' | 'archive' | 'sliders' }[] = [
+const SECTIONS: { id: LkSection; label: string; icon: 'home' | 'key' | 'wallet' | 'server' | 'archive' | 'sliders' }[] = [
   { id: 'overview', label: 'Обзор', icon: 'home' },
   { id: 'keys', label: 'Мои ключи', icon: 'key' },
+  { id: 'billing', label: 'Оплата', icon: 'wallet' },
   { id: 'availability', label: 'Доступность', icon: 'server' },
   { id: 'operations', label: 'Операции', icon: 'archive' },
   { id: 'settings', label: 'Профиль', icon: 'sliders' },
@@ -284,6 +286,7 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
                 setSearch={setSearch}
               />
             ) : null}
+            {section === 'billing' ? <BillingSection client={client} /> : null}
             {section === 'availability' ? <AvailabilitySection client={client} opsTick={opsTick} offline={state.snapshot.state !== 'connected'} /> : null}
             {section === 'operations' ? (
               <OperationsSection client={client} operations={state.operations} drafts={state.drafts} />
@@ -738,6 +741,8 @@ function SettingsSection({
   const state = snapshot;
   const [message, setMessage] = useState<string | null>(null);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const canReadLimits = client.hasGrant('self:limit:read');
+  const limitsState = useAsyncData(() => (canReadLimits ? client.api.listOwnLimits() : Promise.resolve([])), [client, canReadLimits]);
   return (
     <div className="lk-page-stack" aria-labelledby="lk-settings-title">
       <div className="lk-section-head">
@@ -783,6 +788,35 @@ function SettingsSection({
           <span className="av-badge av-badge--info">{client.auth.hasPasskeyCredential ? 'Passkey зарегистрирован' : passkeyEnabled ? 'Passkey доступен' : 'Passkey недоступен'}</span>
         </div>
       </section>
+      {canReadLimits ? (
+        <section className="av-card lk-card-list" aria-labelledby="lk-limits-title">
+          <h2 className="av-card__title" id="lk-limits-title">Мои лимиты</h2>
+          <p className="av-help">Лимиты, применимые к учётной записи и роли (GET /api/v1/self/limits). Создание профиля сверяется с минимальным из ролевого и персонального лимита.</p>
+          {limitsState.error ? (
+            <Notice variant="warning" role="status" title="Лимиты недоступны">{describe(limitsState.error)}</Notice>
+          ) : limitsState.loading && limitsState.data === undefined ? (
+            <Skeleton label="Загрузка лимитов" />
+          ) : (limitsState.data ?? []).length === 0 ? (
+            <p className="av-muted av-small">Для роли и учётной записи лимиты не заданы.</p>
+          ) : (
+            <div className="ad-table-wrap">
+              <table className="ad-table ad-table--stack">
+                <thead><tr><th scope="col">Лимит</th><th scope="col">Область</th><th scope="col">Значение</th><th scope="col">Использовано</th></tr></thead>
+                <tbody>
+                  {(limitsState.data ?? []).map((limit) => (
+                    <tr key={`${limit.subject_type}-${limit.subject}-${limit.limit_key}`}>
+                      <td data-label="Лимит" className="av-mono">{limit.limit_key}</td>
+                      <td data-label="Область">{limit.subject_type === 'role' ? `роль ${limit.subject}` : 'персональный'}</td>
+                      <td data-label="Значение">{limit.value}</td>
+                      <td data-label="Использовано">{limit.used ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : null}
       <section className="av-card lk-card-list">
         <h2 className="av-card__title">Оформление</h2>
         <ThemeSwitch theme={theme} onChange={setTheme} />

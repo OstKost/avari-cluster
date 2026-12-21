@@ -15,11 +15,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/admin"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/passkey"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/session"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/tma"
 	"github.com/OstKost/avari-cluster/backend/internal/node/catalog"
+	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 )
 
@@ -37,13 +39,25 @@ type AuthService struct {
 	Now         func() time.Time
 	limiter     *loginLimiter
 	limiterMu   sync.Mutex
+	billingMu   sync.Mutex
+	billingHits map[string]billingAttempt
+	// BillingRateLimit/BillingRateWindow tune the payment submission limiter.
+	BillingRateLimit  int
+	BillingRateWindow time.Duration
 	// Optional composition used by session commands and client read routes.
+	Store       *storage.Store
 	Catalog     *catalog.Catalog
 	Registry    *trust.SignedRegistry
 	Freshness   *trust.Freshness
 	NodeID      string
 	ClusterID   string
 	VerifyGrant func(context.Context, string, trust.SessionCommand, string) error
+	// Admin domain store and profile reader used by session mutations and
+	// profile-limit enforcement. Production composition always sets both.
+	Admin    *admin.Store
+	Profiles interface {
+		ListProfileViewsForUser(context.Context, string) ([]storage.ProfileView, error)
+	}
 	// IssueBaselineGrants is configured by the Node composition with an
 	// authority key and signs the baseline self-service grants on approval.
 	IssueBaselineGrants func(context.Context, string, time.Time) error

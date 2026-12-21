@@ -17,6 +17,11 @@ var RegistrationBaselineActions = []string{
 	"self:profile:create",
 	"self:profile:export",
 	"self:limit:read",
+	// v7 billing baseline: an approved self-registered user can view their
+	// dues status, submit a pending payment confirmation and snooze a reminder.
+	"self:balance:read",
+	"self:billing:pay",
+	"self:billing:snooze",
 }
 
 // RegistrationGrantID returns the deterministic grant ID for a baseline
