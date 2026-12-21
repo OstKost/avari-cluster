@@ -174,3 +174,41 @@ go test -race ./internal/monitoring
 недоступность Collector с ограниченной очередью и восстановлением с видимым
 пробелом в истории. Отказ Collector во время каскадного failover и развёртывание
 на чистых Linux VM проверяются отдельными свидетельствами E05/E07/E08-S01.
+
+## Каскады E05: политика, sticky failover и RuntimePort cascade
+
+Пакет `internal/cascade` реализует решения ADR-036 без секретов:
+- `Policy`/`Rule` поддерживают упорядоченные правила `domain-suffix`,
+  `ip-cidr`, `port` (включая диапазон) и `transport` (TCP/UDP) с действиями
+  `Direct`/`Cascade`; первое совпадение выигрывает, default — `Cascade`.
+  DNS и UDP матчатся теми же правилами. Невалидная политика, неизвестный
+  профиль или несовпавшая версия политики дают fail closed (`Cascade`), а не
+  неявный Direct.
+- `Engine.ApplyCascade` сохраняет durable intent до вызова Gate, затем
+  подтверждает результат только через `ObserveCascade`. Повтор того же
+  `operation_id` и содержимого идемпотентен; другое содержимое под тем же ID —
+  конфликт; устаревшая версия отклоняется. Потеря ответа/рестарт оставляет
+  `Pending`, `Recover` повторно наблюдает без второй мутации; состояние хранится
+  в памяти или SQLite (`OpenSQLiteStore`).
+- `Evaluate`/`ApplyHealth` выполняют локальный health-check с порогами,
+  cooldown и sticky failover без автоматического failback; при отсутствии
+  здорового Exit состояние `unavailable` (fail closed только для Cascade-класса).
+  Ручное переключение разрешено только на включённый и здоровый Exit; `force`
+  явно фиксируется в аудите. Collector в решении не участвует.
+- RuntimePort расширен совместимо: `Capabilities.Cascade`, эндпоинты
+  `POST /runtime/v1/cascade/apply` и `POST /runtime/v1/cascade/observe`
+  (клиент `ApplyCascade`/`ObserveCascade`). Существующий `/runtime/v1` не
+  изменён; observer-сервер не открывает мутацию.
+
+Проверки:
+
+```sh
+go test -race ./internal/cascade ./internal/runtimeport
+```
+
+Синтетические тесты подтверждают version fencing, идемпотентность, recovery
+после потери ответа/рестарта, TCP/UDP/DNS split, sticky failover без failback,
+fail closed, ручное переключение с аудитом и независимость от Collector.
+Реальный Linux VM datapath POC-001–005 (AWG/Hy2/Mieru Double Hop, фактический
+egress, split на маршрутах, Collector down во время failover) остаётся
+обязательным свидетельством RC и не подменяется этими тестами.
