@@ -38,14 +38,14 @@
 
  RUN  v3.2.4 /Users/ostkost/orca/workspaces/avari-cluster/Billing/packages/client-sdk
 
- ✓ tests/registry.test.ts (7 tests) 32ms
- ✓ tests/node-selector.test.ts (6 tests) 839ms
- ✓ tests/client.test.ts (12 tests) 1210ms
+ ✓ tests/registry.test.ts (7 tests) 63ms
+ ✓ tests/node-selector.test.ts (6 tests) 855ms
+ ✓ tests/client.test.ts (12 tests) 1283ms
 
  Test Files  3 passed (3)
       Tests  25 passed (25)
-   Start at  00:30:21
-   Duration  1.76s (transform 151ms, setup 0ms, collect 417ms, tests 2.08s, environment 0ms, prepare 276ms)
+   Start at  00:37:16
+   Duration  2.60s (transform 409ms, setup 0ms, collect 1.33s, tests 2.20s, environment 0ms, prepare 444ms)
 
 
 > avari-cluster-clients@0.1.0 test:ui
@@ -58,12 +58,12 @@
 
  RUN  v3.2.4 /Users/ostkost/orca/workspaces/avari-cluster/Billing/packages/ui-react
 
- ✓ tests/components.test.tsx (5 tests) 171ms
+ ✓ tests/components.test.tsx (5 tests) 371ms
 
  Test Files  1 passed (1)
       Tests  5 passed (5)
-   Start at  00:30:24
-   Duration  1.48s (transform 211ms, setup 187ms, collect 273ms, tests 171ms, environment 482ms, prepare 54ms)
+   Start at  00:37:20
+   Duration  2.19s (transform 325ms, setup 216ms, collect 428ms, tests 371ms, environment 648ms, prepare 98ms)
 
 
 > avari-cluster-clients@0.1.0 build:apps
@@ -82,7 +82,7 @@ dist/index.html                     0.48 kB │ gzip:   0.31 kB
 dist/assets/index-eQocgHgI.css    105.58 kB │ gzip:  18.20 kB
 dist/assets/fixtures-CGu4aAya.js   39.77 kB │ gzip:  11.41 kB
 dist/assets/index-2FL4Hnsd.js     427.37 kB │ gzip: 123.78 kB
-✓ built in 1.20s
+✓ built in 1.37s
 
 > @avari/web-lk@0.1.0 build
 > vite build
@@ -96,7 +96,7 @@ dist/index.html                     0.50 kB │ gzip:   0.34 kB
 dist/assets/index-CDSp7j2O.css     72.30 kB │ gzip:  13.79 kB
 dist/assets/fixtures-fHWqHA0q.js   39.77 kB │ gzip:  11.41 kB
 dist/assets/index-Dqxbquyg.js     370.44 kB │ gzip: 111.64 kB
-✓ built in 923ms
+✓ built in 1.19s
 
 > @avari/tma-user@0.1.0 build
 > vite build
@@ -110,4 +110,4 @@ dist/index.html                     0.60 kB │ gzip:   0.37 kB
 dist/assets/index-BhEOTkcN.css     88.49 kB │ gzip:  16.03 kB
 dist/assets/fixtures-LsTJ7gWt.js   39.77 kB │ gzip:  11.42 kB
 dist/assets/index-BrDH7LS-.js     353.70 kB │ gzip: 107.72 kB
-✓ built in 601ms
+✓ built in 786ms
