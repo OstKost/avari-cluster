@@ -139,8 +139,9 @@ func run() error {
 	var cascadeGate *cascaderuntime.Gate
 	var cascadeFile cascaderuntime.FileConfig
 	if *cascadeConfig != "" {
-		raw, err := readIdentity(*cascadeConfig, false)
-		if err != nil {
+		// The cascade config may contain local exit tunnel credentials.
+		raw, err := readIdentity(*cascadeConfig, true)
+		if err != nil || !outsideState(*state, *cascadeConfig) {
 			return errors.New("unsafe cascade config file")
 		}
 		cascadeFile, err = cascaderuntime.ParseConfig(raw)
@@ -306,7 +307,9 @@ func run() error {
 		return err
 	}
 	if cascadeGate != nil {
-		cascadeGate.Start(ctx)
+		if err = cascadeGate.Start(ctx); err != nil {
+			return err
+		}
 	}
 	done := make(chan error, 2)
 	if *observer != -1 {

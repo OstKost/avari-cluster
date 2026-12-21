@@ -330,6 +330,7 @@ func Evaluate(cfg Config, prev State, results []HealthResult, now time.Time) (St
 	state.PolicyVersion = cfg.PolicyVersion
 	state.Protocol = cfg.Protocol
 	state.ConfigDigest = cfg.Digest()
+	state.OperationID = cfg.OperationID
 	state.UpdatedAt = now
 	byID := map[string]*ExitState{}
 	state.Exits = make([]ExitState, 0, len(cfg.Exits))
@@ -572,7 +573,22 @@ func (s *SQLiteStore) SaveState(ctx context.Context, st State) error {
 
 // LatestAppliedIntent returns the most recent applied intent for a cascade ID.
 func (s *SQLiteStore) LatestAppliedIntent(ctx context.Context, cascadeID string) (Intent, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT intent_json FROM cascade_intents WHERE status='Applied' ORDER BY rowid DESC")
+	intent, err := s.latestIntent(ctx, cascadeID, true)
+	return intent, err
+}
+
+// LatestIntent returns the most recently recorded intent for a cascade ID,
+// including a pending intent that may not have reached the datapath yet.
+func (s *SQLiteStore) LatestIntent(ctx context.Context, cascadeID string) (Intent, error) {
+	return s.latestIntent(ctx, cascadeID, false)
+}
+
+func (s *SQLiteStore) latestIntent(ctx context.Context, cascadeID string, appliedOnly bool) (Intent, error) {
+	query := "SELECT intent_json FROM cascade_intents ORDER BY rowid DESC"
+	if appliedOnly {
+		query = "SELECT intent_json FROM cascade_intents WHERE status='Applied' ORDER BY rowid DESC"
+	}
+	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
 		return Intent{}, err
 	}

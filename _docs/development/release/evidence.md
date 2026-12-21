@@ -312,7 +312,39 @@ pre-existing warnings), `npm run typecheck` PASS, `npm test` (26 SDK + 5 UI
 `sh scripts/check-proto.sh` не выполнен из-за отсутствия `protoc` в окружении
 (изменений proto нет). Полный `contracts/e06-v6` (включая `role:assign`) и
 полный `contracts/e06-v7` (биллинг) опубликованы, смержены и перепроверены
-(`c1353e8`); тег `contracts/e06-v8` опубликован поверх v7, notice обновлён. Реальный E2E на
+(`50b684f`); тег `contracts/e06-v8` опубликован поверх v7, notice обновлён. Реальный E2E на
 `avari-node` с живым runtime/VM для каскадов и внешний authority-контур в этом
 окружении не перепрогонялись (unit/integration с реальным trust-реестром,
 Freshness и HTTP-слоем + fake runtime gate).
+
+## Аудит надёжности Node/runtime (2026-12-22, включая E05)
+
+Независимый аудит `avari-node`/`avari-runtime` относительно standalone
+`avari-server-gate` выполнен в ветке `feat/nodes-reliability` поверх
+`origin/main` = `460b205` (E05 #147 смержен; ветка синхронизирована merge
+`5127830`). Полная матрица свойств, аудит E05-кода и RC-гейты:
+[nodes-runtime-reliability-audit.md](nodes-runtime-reliability-audit.md).
+
+Исправления ветки: `7adb6a2` (recovery/fail-closed Mieru/VLESS/cascade intent,
+`cascade.db` в backup), `8887203` (атомарная замена nft-таблицы, проверка
+фактического datapath/`LinuxDriver.Verify`, `cascade.json` как secret 0600 вне
+state), `d7f9b46` (allowlist Direct для Hy2/Mieru router, fail-fast при ошибке
+DNS bind). Контракты RuntimePort/API не менялись.
+
+Проверки на ветке после merge (синтетика, macOS arm64 Go 1.27.5 + Debian 13
+ARM64 QEMU 11.2.0): `go test -race -count=1 ./...`, `go vet ./...`,
+`sh scripts/check-boundaries.sh`, `gitleaks` — PASS; release/lab harness
+5/15/3/2 PASS; `go run ./cmd/avari-lab` PASS. VM на SHA ветки: `AWG Cascade VM
+OK`, `Hy2 Cascade VM OK`, `Mieru Cascade VM OK`, `Release deploy OK` (runtime
+SHA-256 `21a3a074…` для cascade и `0c841cfe…` в release bundle). Ранее на
+ветке до merge E05 прошли `Mieru Direct OK`, `AWG Direct SAVED/RESTORED`;
+Hy2/VLESS Direct/combined/upgrade/reboot на финальном SHA — **UNVERIFIED для
+финальной ветки** (опираемся на отчёты main/2026-12-21).
+
+Остаточные условия/рекомендации (не дефекты Node/runtime после исправлений):
+Node control-plane `ApplyCascade`/политика/аудит каскадов реализованы в v8
+(`feat/admin-mutations`, `contracts/e06-v8`); для RC также сохранён
+операторский local-config режим; автоматический rollback failed-start upgrade и
+расширенная observability — post-RC/по решению владельца; обязательный
+полный VM-прогон на финальном merged SHA; внешние блокеры POC-006 30 дней и
+реальный Telegram QA TMA остаются.
