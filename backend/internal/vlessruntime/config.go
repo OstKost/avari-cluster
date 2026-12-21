@@ -14,6 +14,7 @@ import (
 // Config describes one managed Direct inbound. Never log the private key
 // or the generated JSON. Pass the latter to Xray exclusively via stdin.
 type Config struct {
+	Owner          string
 	Listen, Target netip.AddrPort
 	Reality        Reality
 	PrivateKey     *ecdh.PrivateKey

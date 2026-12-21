@@ -2,8 +2,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/ecdh"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"log"
@@ -22,6 +25,7 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/managed"
 	"github.com/OstKost/avari-cluster/backend/internal/mieruruntime"
 	"github.com/OstKost/avari-cluster/backend/internal/runtimeport"
+	"github.com/OstKost/avari-cluster/backend/internal/vlessruntime"
 )
 
 func main() {
@@ -52,7 +56,17 @@ func run() error {
 	miListen := flag.String("mieru-listen", "", "Mieru TCP bind IP:port")
 	miEndpoint := flag.String("mieru-endpoint", "", "Mieru advertised IP:port")
 	miRoutes := flag.String("mieru-allow", "", "comma-separated allowed destination prefixes")
+	vlListen := flag.String("vless-listen", "", "VLESS TCP bind IP:port")
+	vlEndpoint := flag.String("vless-endpoint", "", "VLESS advertised IP:port")
+	vlTarget := flag.String("vless-target", "", "REALITY TLS target IP:port")
+	vlSNI := flag.String("vless-sni", "", "REALITY server name")
+	vlShort := flag.String("vless-short-id", "", "REALITY short ID (16 lowercase hex digits)")
+	vlKey := flag.String("vless-key", "", "separate binary X25519 private key file")
+	vlRoutes := flag.String("vless-allow", "", "comma-separated allowed destination prefixes")
 	flag.Parse()
+	if *vlListen == "" && (*vlEndpoint != "" || *vlTarget != "" || *vlSNI != "" || *vlShort != "" || *vlKey != "" || *vlRoutes != "") {
+		return errors.New("missing VLESS listen address")
+	}
 	if os.Geteuid() != 0 || *uid <= 0 || *uid >= 1<<31 || !filepath.IsAbs(*socket) || !filepath.IsAbs(*state) || !filepath.IsAbs(*keyPath) {
 		return errors.New("need root, a distinct node UID and absolute paths")
 	}
@@ -64,7 +78,7 @@ func run() error {
 	if *miListen == "" && (*miEndpoint != "" || *miRoutes != "") {
 		return errors.New("missing Mieru listen address")
 	}
-	if cli.Interface == "" && *hyListen == "" && *miListen == "" {
+	if cli.Interface == "" && *hyListen == "" && *miListen == "" && *vlListen == "" {
 		return errors.New("no runtime protocol configured")
 	}
 	if cli.Interface != "" {
@@ -109,6 +123,41 @@ func run() error {
 		gate.Adapters["awg"] = awg
 	} else {
 		defer gate.Close()
+	}
+	if *vlListen != "" {
+		vc := vlessruntime.Config{Owner: c.Owner, Reality: vlessruntime.Reality{SNI: *vlSNI, ShortID: *vlShort}}
+		if vc.Listen, e = netip.ParseAddrPort(*vlListen); e != nil {
+			return errors.New("invalid VLESS listen address")
+		}
+		if vc.Reality.Endpoint, e = netip.ParseAddrPort(*vlEndpoint); e != nil {
+			return errors.New("invalid VLESS endpoint")
+		}
+		if vc.Target, e = netip.ParseAddrPort(*vlTarget); e != nil {
+			return errors.New("invalid REALITY target")
+		}
+		for _, raw := range strings.Split(*vlRoutes, ",") {
+			r, e := netip.ParsePrefix(raw)
+			if e != nil {
+				return errors.New("invalid VLESS destination prefix")
+			}
+			vc.Routes = append(vc.Routes, r)
+		}
+		private, err := readIdentity(*vlKey, true)
+		defer clear(private)
+		if err != nil || !outsideState(*state, *vlKey) || bytes.Equal(private, key) || len(private) != 32 || bytes.Equal(private, make([]byte, 32)) {
+			return errors.New("unsafe REALITY identity")
+		}
+		vc.PrivateKey, e = ecdh.X25519().NewPrivateKey(private)
+		clear(private)
+		if e != nil {
+			return errors.New("invalid REALITY identity")
+		}
+		vc.Reality.PublicKey = base64.RawURLEncoding.EncodeToString(vc.PrivateKey.PublicKey().Bytes())
+		vl, e := vlessruntime.Open(filepath.Join(*state, "vless.db"), key, vc)
+		if e != nil {
+			return e
+		}
+		gate.Adapters["vless"] = vl
 	}
 	if *miListen != "" {
 		mc := mieruruntime.Config{Owner: c.Owner}

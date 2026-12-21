@@ -98,7 +98,7 @@ class LabTests(unittest.TestCase):
 
     def test_xray_scenario(self):
         for args in (["--xray", "x"], ["--xray-test", "t"],
-                     ["--xray", "x", "--xray-test", "t", "--runtime", "rt"]):
+                     ["--xray", "x", "--xray-test", "t", "--runtime", "rt", "--reboot"]):
             result = subprocess.run([sys.executable, "-B", run.__file__, "missing",
                                      "--sha512", "a"*128, *args], capture_output=True)
             self.assertEqual(result.returncode, 2)
