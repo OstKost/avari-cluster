@@ -11,7 +11,10 @@ info:
     Получивший команду Node сохраняет её для передачи Owner.
     Результат Owner синхронизируется с принявшим Node. Подтверждённые карточки
     реплицируются с Owner проверяемыми страницами; при неизвестной актуальности
-    локальной реплики stale=true.
+    локальной реплики stale=true. Для Web Admin/Web ЛК/TMA первого релиза
+    сессия Node-локальна и передаётся cookie __Host-avari_session; команда
+    дополняется CSRF-заголовком и avari-session-command-v1 с authority grant
+    avari-grant-v3. Сервисные команды сохраняют avari-command-v1/avari-grant-v2.
 paths:
   /api/v1/node:
     get:
@@ -51,6 +54,241 @@ paths:
                   signature: {type: string, format: byte}
         '503':
           description: No current verified registry
+  /api/v1/auth/password/login:
+    post:
+      operationId: loginPassword
+      summary: Вход по логину и паролю
+      description: >-
+        Создаёт Node-локальную opaque-сессию. Успех выставляет cookie
+        __Host-avari_session (Secure, HttpOnly, SameSite=Lax, Path=/) и
+        возвращает CSRF-токен. Пароль не логируется; действует rate limit.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordLogin'
+      responses:
+        '200':
+          description: Сессия создана
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionIssued'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/v1/auth/tma:
+    post:
+      operationId: loginTma
+      summary: Вход TMA по Telegram initData
+      description: >-
+        Сервер проверяет Ed25519-подпись initData, auth_date, одноразовость
+        query_id и привязку user.id. При отсутствии signature допускается
+        fallback через выделенный auth-сервис; неверная signature не вызывает
+        downgrade. Bot Token не передаётся Node.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TmaLogin'
+      responses:
+        '200':
+          description: Сессия создана
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionIssued'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+  /api/v1/auth/logout:
+    post:
+      operationId: logoutSession
+      summary: Завершить текущую сессию
+      security:
+        - SessionCookie: []
+          CSRFHeader: []
+      responses:
+        '204':
+          description: Сессия отозвана
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+  /api/v1/auth/passkey/login/challenge:
+    post:
+      operationId: passkeyLoginChallenge
+      summary: Выдать одноразовый WebAuthn challenge для входа по passkey
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [login]
+              properties:
+                login: {type: string, minLength: 1, maxLength: 128}
+      responses:
+        '200':
+          description: Challenge выдан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyChallenge'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/v1/auth/passkey/login:
+    post:
+      operationId: passkeyLogin
+      summary: Войти по passkey (дополнительный способ)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyLogin'
+      responses:
+        '200':
+          description: Сессия создана
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionIssued'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+  /api/v1/auth/passkey/register/challenge:
+    post:
+      operationId: passkeyRegisterChallenge
+      summary: Выдать challenge для регистрации passkey
+      security:
+        - SessionCookie: []
+          CSRFHeader: []
+      responses:
+        '200':
+          description: Challenge выдан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyChallenge'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+  /api/v1/auth/passkey/register:
+    post:
+      operationId: passkeyRegister
+      summary: Зарегистрировать passkey для текущего аккаунта
+      security:
+        - SessionCookie: []
+          CSRFHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [challenge_id, client_data_json, attestation_object]
+              properties:
+                challenge_id: {type: string, minLength: 1}
+                client_data_json: {type: string, minLength: 1}
+                attestation_object: {type: string, minLength: 1}
+      responses:
+        '201':
+          description: Passkey зарегистрирован
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [credential_id]
+                properties:
+                  credential_id: {type: string}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+  /api/v1/session/commands:
+    post:
+      operationId: submitSessionCommand
+      summary: Принять команду Web Admin/Web ЛК/TMA в сессии
+      description: >-
+        Требует Node-локальную сессию, CSRF-заголовок и доверенный Origin.
+        Authority grant avari-grant-v3 проверяется независимо на приёме и
+        Owner. Канонический запрос avari-session-command-v1 содержит
+        operation_id, actor_id, grant_id, action, owner_id, profile_id,
+        expected_version и payload_sha256. Ответ 202 означает локальный приём;
+        повтор с тем же operation_id и тем же payload идемпотентен, другое
+        содержимое даёт 409 Conflict.
+      security:
+        - SessionCookie: []
+          CSRFHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionCommandRequest'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
   /api/v1/users/challenge:
     post:
       operationId: catalogReadChallenge
@@ -391,8 +629,11 @@ paths:
       operationId: getOperation
       summary: Получить статус операции
       description: >-
-        Требует независимой авторизации чтения для конкретной операции. Механизм
-        аутентификации будет определён в Security ADR.
+        Требует независимой авторизации чтения для конкретной операции (операторский
+        mTLS или Node-сессия). Статус Pending соответствует AcceptedLocally/Applying
+        до подтверждения Owner/runtime; Conflict — явный конфликт версии или
+        OperationID; Failed — терминальный отказ (в том числе Rejected 422).
+        Стабильный operation_id сохраняется при повторе и смене API Node.
       parameters:
         - $ref: '#/components/parameters/OperationId'
         - name: kind
@@ -448,6 +689,18 @@ components:
       in: header
       name: Authorization
       description: Avari и подписанный конверт в base64url без заполнения
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-avari_session
+      description: >-
+        Node-локальная opaque-сессия Web Admin/Web ЛК/TMA. Не является
+        глобальным bearer-токеном; после смены API Node требуется повторный вход.
+    CSRFHeader:
+      type: apiKey
+      in: header
+      name: X-Avari-CSRF
+      description: CSRF-токен, привязанный к текущей сессии
   parameters:
     ProfileId:
       name: id
@@ -462,6 +715,104 @@ components:
       schema:
         $ref: '#/components/schemas/Identifier'
   schemas:
+    PasswordLogin:
+      type: object
+      additionalProperties: false
+      required: [login, password]
+      properties:
+        login: {type: string, minLength: 1, maxLength: 128}
+        password: {type: string, format: password, minLength: 1, maxLength: 1024}
+    TmaLogin:
+      type: object
+      additionalProperties: false
+      required: [init_data]
+      properties:
+        init_data: {type: string, minLength: 1, maxLength: 16384}
+    SessionIssued:
+      type: object
+      additionalProperties: false
+      required: [actor_id, role, csrf_token]
+      properties:
+        actor_id: {$ref: '#/components/schemas/Identifier'}
+        role:
+          type: string
+          enum: [web-admin, desktop-admin, user]
+        csrf_token: {type: string, minLength: 32, maxLength: 128}
+    PasskeyChallenge:
+      type: object
+      additionalProperties: false
+      required: [challenge_id, challenge, rp_id]
+      properties:
+        challenge_id: {type: string, minLength: 1}
+        challenge: {type: string, minLength: 16}
+        rp_id: {type: string, minLength: 1}
+    PasskeyLogin:
+      type: object
+      additionalProperties: false
+      required: [challenge_id, credential_id, client_data_json, authenticator_data, signature]
+      properties:
+        challenge_id: {type: string, minLength: 1}
+        credential_id: {type: string, minLength: 1}
+        client_data_json: {type: string, minLength: 1}
+        authenticator_data: {type: string, minLength: 1}
+        signature: {type: string, minLength: 1}
+        user_handle: {type: string}
+    GrantV3:
+      type: object
+      additionalProperties: false
+      required: [typ, cluster, grant_id, actor_id, owner_id, profile_id, action, role, not_before, not_after]
+      properties:
+        typ: {type: string, enum: [avari-grant-v3]}
+        cluster: {type: string, minLength: 1}
+        grant_id: {$ref: '#/components/schemas/Identifier'}
+        actor_id: {$ref: '#/components/schemas/Identifier'}
+        owner_id: {$ref: '#/components/schemas/Identifier'}
+        profile_id: {$ref: '#/components/schemas/Identifier'}
+        action:
+          type: string
+          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, self:profile:read, self:profile:create, self:profile:export, self:limit:read, self:request:create, self:request:read]
+        role: {type: string, enum: [web-admin, desktop-admin, user]}
+        not_before: {type: integer, minimum: 1}
+        not_after: {type: integer, minimum: 1}
+    SessionCommand:
+      type: object
+      additionalProperties: false
+      required: [v, cluster, operation_id, actor_id, grant_id, action, owner_id, profile_id, expected_version, payload_sha256]
+      properties:
+        v: {type: string, enum: [avari-session-command-v1]}
+        cluster: {type: string, minLength: 1}
+        operation_id: {$ref: '#/components/schemas/Identifier'}
+        actor_id: {$ref: '#/components/schemas/Identifier'}
+        grant_id: {$ref: '#/components/schemas/Identifier'}
+        action:
+          type: string
+          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, self:profile:read, self:profile:create, self:profile:export, self:limit:read, self:request:create, self:request:read]
+        owner_id: {$ref: '#/components/schemas/Identifier'}
+        profile_id: {$ref: '#/components/schemas/Identifier'}
+        expected_version: {type: integer, minimum: 0, maximum: 18446744073709551615}
+        payload_sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+    SessionCommandRequest:
+      type: object
+      additionalProperties: false
+      required: [grant, command, payload]
+      properties:
+        grant: {type: string, minLength: 1, maxLength: 65536}
+        command: {$ref: '#/components/schemas/SessionCommand'}
+        payload:
+          type: object
+          description: Канонический JSON payload; SHA-256 его точных байтов равен command.payload_sha256.
+    AuthError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: {type: string}
+            message: {type: string}
     UserId:
       type: string
       format: uuid
@@ -613,7 +964,7 @@ components:
           $ref: '#/components/schemas/Identifier'
         status:
           type: string
-          enum: [AcceptedLocally, Applying, Applied, Conflict]
+          enum: [AcceptedLocally, Applying, Applied, Failed, Conflict]
         user_result:
           type: object
           description: UUID и подтверждённая версия при Applied для операции каталога. Доступны в пределах прав чтения.
@@ -629,6 +980,24 @@ components:
         error:
           type: string
   responses:
+    AuthUnauthorized:
+      description: Требуется вход или сессия недействительна/истекла
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthForbidden:
+      description: Отказ по Origin, CSRF, правам или привязке аккаунта
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    TooManyRequests:
+      description: Превышен лимит попыток входа или запросов
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
     Accepted:
       description: Команда принята на данном Node
       headers:
