@@ -84,6 +84,21 @@ func openState(ctx context.Context, db *sql.DB, cluster, node string, operator e
 	if err != nil {
 		return nil, err
 	}
+	// Existing epoch-1 owners predate the handoff confirmation marker.
+	var epochToken string
+	var epoch int64
+	err = db.QueryRowContext(ctx, "SELECT token,epoch FROM catalog_epoch WHERE singleton=1 AND cluster=? AND operator=?", cluster, []byte(operator)).Scan(&epochToken, &epoch)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return nil, err
+	default:
+		if owner, n, verifyErr := trust.VerifyCatalogEpoch(epochToken, cluster, operator); verifyErr == nil && n == epoch && n == 1 && owner == node {
+			if _, err := db.ExecContext(ctx, "INSERT OR IGNORE INTO catalog_owner_ready(owner,epoch) VALUES(?,?)", owner, n); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return &Catalog{db, cluster, node, append(ed25519.PublicKey(nil), operator...)}, nil
 }
 

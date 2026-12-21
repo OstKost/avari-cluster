@@ -455,3 +455,46 @@ func TestCatalogProjectionHandoffRequiresOwnerConfirmation(t *testing.T) {
 		t.Fatal(published)
 	}
 }
+
+func TestCatalogOwnerReadyUpgradeBackfill(t *testing.T) {
+	ctx := t.Context()
+	_, root, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ownerKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operator := root.Public().(ed25519.PublicKey)
+	keys := map[string]ed25519.PublicKey{"a": ownerKey.Public().(ed25519.PublicKey)}
+	path := filepath.Join(t.TempDir(), "owner.db")
+	c, db := openProjectionNode(t, ctx, path, "lab", "a", operator, keys)
+	if err := c.ApplyEpoch(ctx, decision(t, root, "lab", "a", 1)); err != nil {
+		t.Fatal(err)
+	}
+	user, err := c.Create(ctx, 1, "create-ana", "Ana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("DELETE FROM catalog_owner_ready"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, _ := openProjectionNode(t, ctx, path, "lab", "a", operator, keys)
+	scope := ReadScope{Cluster: "lab", Owner: "a", Epoch: 1, All: true}
+	page, err := upgraded.List(ctx, scope, "", 10)
+	if err != nil || page.Stale || len(page.Users) != 1 || page.Users[0] != user {
+		t.Fatal(page, err)
+	}
+	token, err := upgraded.PublishPage(ctx, 0, 0, PageLimit, ownerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	published := decodeProjectionPage(t, token, ownerKey.Public().(ed25519.PublicKey))
+	if published.Owner != "a" || published.Epoch != 1 || len(published.Rows) != 1 || published.Rows[0].ID != user.ID {
+		t.Fatal(published)
+	}
+}
