@@ -8,6 +8,7 @@
 - [POC-010 отчёт по Web/TMA](development/poc-010-report.md) — сценарии переключения API Node, OperationID, ошибки, блокеры.
 - [Пакет клиентских свидетельств E08-S07/S08](development/release/client-release-evidence.md) — сборки, окружение, E2E на `contracts/e06-v5` (14/14 1 узел + 5/5 2 узла, block/unblock, grant-проверки, Collector proxy, passkey, CORS без proxy), доступность и блокеры.
 - [Уведомление о контракте v5](development/release/e06-contract-v5-notice.md) — что исправлено потоком A и что осталось вне первого релиза.
+- [Чеклист релиза и pull-обновления](development/release/release-checklist.md) — автоматические проверки CI, действия владельца перед релизом и на серверах, обязанности агента при подготовке тега.
 - [Запрос контракта v3 потоку A](development/release/e06-contract-v3-request.md) — exact method/path/body/status/permissions по backend-пробелам и найденным дефектам.
 - [Manual QA TMA на реальных Telegram-клиентах](development/release/tma-real-telegram-qa.md) — воспроизводимый чеклист и фикстуры (внешний QA-блокер).
 - [Шаблон Task Contract](development/task-template.md) — контекст на одну задачу и форма передачи результата.
