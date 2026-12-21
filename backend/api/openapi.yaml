@@ -1109,7 +1109,8 @@ paths:
         Требует независимой авторизации чтения для конкретной операции (операторский
         mTLS или Node-сессия). Статус Pending соответствует AcceptedLocally/Applying
         до подтверждения Owner/runtime; Conflict — явный конфликт версии или
-        OperationID; Failed — терминальный отказ (в том числе Rejected 422).
+        OperationID; терминальный отказ Owner — Rejected (422). Значение Failed
+        зарезервировано клиентским состоянием и не расширяет v1 enum ответа 200.
         Стабильный operation_id сохраняется при повторе и смене API Node.
       parameters:
         - $ref: '#/components/parameters/OperationId'
@@ -1580,7 +1581,7 @@ components:
           $ref: '#/components/schemas/Identifier'
         status:
           type: string
-          enum: [AcceptedLocally, Applying, Applied, Failed, Conflict]
+          enum: [AcceptedLocally, Applying, Applied, Conflict]
         user_result:
           type: object
           description: UUID и подтверждённая версия при Applied для операции каталога. Доступны в пределах прав чтения.

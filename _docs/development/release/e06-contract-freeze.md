@@ -261,3 +261,14 @@ E2E прошёл:**
 cascades/requests/billing (нужны соответствующие доменные модули/ADR), реальный
 прокси Collector для `monitoring/overview` (Collector API уже отдельный), и
 полный UI-сценарий E2E на реальных Telegram-клиентах.
+
+
+## Ревизия v3 (совместимость OpenAPI)
+
+CI `oasdiff` отклонил добавление `Failed` в существующий `enum` ответа
+`GET /api/v1/operations/{id}` (200) как breaking change для клиентов v1.
+Контракт возвращён к базовому enum `AcceptedLocally|Applying|Applied|Conflict`;
+терминальный отказ Owner по-прежнему `422 {"operation_id","status":"Rejected"}`.
+`Failed` остаётся клиентским/локальным состоянием SDK и не приходит в ответе
+200. Новые поля/маршруты/схемы (session/self/admin/Profile.status) аддитивны и
+совместимость не нарушают.
