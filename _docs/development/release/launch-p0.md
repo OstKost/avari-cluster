@@ -12,7 +12,7 @@
 | P0-3 | Реализовать минимальный admin-сервис | Логин по паролю или фиксированный Bearer token, CORS, `GET /api/v1/nodes`, карточка ноды и каскады, понятные коды ошибок | Готово, покрыто unit-тестами |
 | P0-4 | Реализовать управление ограниченными пользователями | Создание пользователя на Entry с выдачей Mieru/AWG/VLESS, список, экспорт профилей, отзыв; пароль Mieru хранится в state-файле `0600`; частичный сбой откатывается | Готово, покрыто unit-тестами; Hysteria 2 добавлена в экспорт как общий серверный профиль (Gate читает `/etc/hysteria/config.yaml` → symlink на `/etc/cv2/hysteria/direct.yaml`), per-user отзыв Hysteria недоступен |
 | P0-5 | Подготовить сборку и установку | Бинарник `avari-admin`, systemd unit, пример конфига, install-скрипт, инструкция подключения к трём Gate-нодам через SSH-туннели | Готово в `backend/deploy/avari-admin` |
-| P0-6 | Проверить на реальных трёх нодах | `GET /nodes` показывает entry + 2 exit online; создание тестового пользователя, экспорт bundle, подключение по выданным профилям, отзыв; перезапуск сервиса не ломает Gate | Частично: smoke с m1nas на moria/narsil/bree прошёл (3 online, создание, экспорт Mieru/Hysteria2/AWG/VLESS, отзыв). Hysteria 2 включена через symlink конфига Gate на всех трёх нодах; реальное подключение клиентом — проверить на устройстве. Целевой каскадный профиль остаётся вне Gate API |
+| P0-6 | Проверить на реальных трёх нодах | `GET /nodes` показывает entry + 2 exit online; создание тестового пользователя, экспорт bundle, подключение по выданным профилям, отзыв; перезапуск сервиса не ломает Gate | Частично: smoke с m1nas прошёл на всех 5 известных нодах (moria entry + 4 exit: narsil, bree, fangorn, angmar): 5 online, создание, экспорт Mieru/Hysteria2/AWG/VLESS, отзыв. Hysteria 2 включена через symlink конфига Gate на всех нодах; реальное подключение клиентом — проверить на устройстве. Целевой каскадный профиль остаётся вне Gate API |
 | P0-7 | Выполнить чистую установку и smoke | На чистом хосте установлен admin-сервис, подключены три ноды, smoke-скрипт проходит; описаны откат и переустановка | Готово: `avari-admin` установлен на `m1nas.avari.dev`, слушает `127.0.0.1:18090`, три SSH-туннеля к Gate активны, smoke прошёл |
 | P0-8 | Открыть Admin API приложениям | HTTPS/домен или reverse proxy, доступный Web Admin; проверить вход и сценарий из браузера | Готово: `https://keys-test.avari.dev` через OpenResty на m1nas с Let's Encrypt; healthz, вход, `/nodes`, smoke создания/экспорта/отзыва прошли |
 
@@ -49,6 +49,15 @@ Admin-сервис не требует публиковать Gate API нару�
 `19081`, `19082`, `19083`; токены копируются из `/etc/avari-server-gate/token`
 каждой ноды в отдельные файлы `0600`. В конфиге нод указываются локальные
 адреса туннелей и файлы токенов.
+
+## Добавление новой ноды
+
+1. Добавить публичный SSH-ключ `/etc/avari-admin/tunnel_key.pub` (с ограничением `restrict,port-forwarding,permitopen="127.0.0.1:9081"`) в `/root/.ssh/authorized_keys` ноды; для relay-ноды используется отдельный `jump_key` с `permitopen` только на её SSH-порт.
+2. Скопировать `/etc/avari-server-gate/token` ноды в `/etc/avari-admin/gate-<id>.token` (`0600`, владелец `avari-admin`).
+3. Если Hysteria 2 запущена из `/etc/cv2/hysteria/direct.yaml`, создать symlink `/etc/hysteria/config.yaml`.
+4. Добавить host key ноды в `/etc/avari-admin/known_hosts` (для недоступных по прямому маршруту — через relay/`ProxyCommand`).
+5. Создать `avari-admin-tunnel-<id>.service` с локальным портом `1908N → 127.0.0.1:9081`, включить и проверить `systemctl is-active`.
+6. Добавить ноду в `/etc/avari-admin/config.json` (`id`, `role`, `gate_url`, `token_file`, при необходимости `server_host`), перезапустить `avari-admin` и прогнать smoke.
 
 ## Ограничения запуска
 
