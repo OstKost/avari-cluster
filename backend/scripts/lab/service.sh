@@ -7,6 +7,7 @@ unit=avari-runtime.service
 lib=/usr/local/libexec/avari
 if [[ ! -d /root/avari-reboot ]]; then
  install -D -m 755 /run/lab-seed/runtime "$lib/avari-runtime"
+ install -m 755 /run/lab-seed/maintenance "$lib/maintenance"
  install -m 755 /run/lab-seed/check-legacy "$lib/check-legacy"
  install -m 644 /run/lab-seed/runtime.service "/etc/systemd/system/$unit"
  install -d -m 700 /etc/avari-runtime
@@ -49,4 +50,27 @@ r=c.getresponse()
 if r.status!=200 or json.load(r)["protocols"]!=["mieru"]:
  raise RuntimeError("runtime not ready")
 PY
+"$lib/maintenance" pause
+systemctl start "$unit"
+[[ $(systemctl show "$unit" -p ActiveState --value) == inactive ]]
+[[ ! -S /run/avari-runtime/runtime.sock ]]
+"$lib/maintenance" release-after-verification
+[[ $(systemctl show "$unit" -p ActiveState --value) == inactive ]]
+systemctl start "$unit"
+for i in {1..100}; do
+ [[ -S /run/avari-runtime/runtime.sock ]] && break
+ sleep .1
+done
+[[ -S /run/avari-runtime/runtime.sock ]]
 systemctl stop "$unit"
+# A manual writer can outlive the service. Hold the same directory lock
+# via a separate open file description while the helper runs.
+(
+ exec 7</var/lib/avari-runtime
+ flock -n 7
+ if "$lib/maintenance" pause; then exit 1; fi
+ [[ -d /var/lib/avari-runtime/maintenance ]]
+ if "$lib/maintenance" release-after-verification; then exit 1; fi
+ [[ -d /var/lib/avari-runtime/maintenance ]]
+)
+"$lib/maintenance" release-after-verification

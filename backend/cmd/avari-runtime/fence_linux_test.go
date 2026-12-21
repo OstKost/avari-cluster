@@ -87,3 +87,34 @@ func TestUnmarkedStaleSocketRequiresMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMaintenanceBlocksWriter(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "maintenance")
+	if err := os.Mkdir(marker, 0700); err != nil {
+		t.Fatal(err)
+	}
+	denied := func() {
+		t.Helper()
+		if f, err := lockState(dir); err == nil {
+			f.Close()
+			t.Fatal("writer accepted during maintenance")
+		}
+	}
+	denied()
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing", marker); err != nil {
+		t.Fatal(err)
+	}
+	denied()
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	f, err := lockState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+}

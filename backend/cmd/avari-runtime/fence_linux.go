@@ -29,7 +29,17 @@ func trustedDirectory(path string, private bool) bool {
 
 // All adapters share one profile namespace, even with disjoint DB files.
 func lockState(path string) (*os.File, error) {
-	return exclusive(path, syscall.O_DIRECTORY)
+	f, err := exclusive(path, syscall.O_DIRECTORY)
+	if err != nil {
+		return nil, err
+	}
+	// Maintenance owns this directory until an operator explicitly releases
+	// it. Only a confirmed absence permits recovery or adapter startup.
+	if _, err := os.Lstat(filepath.Join(path, "maintenance")); !os.IsNotExist(err) {
+		f.Close()
+		return nil, os.ErrPermission
+	}
+	return f, nil
 }
 
 func exclusive(path string, flags int) (*os.File, error) {
