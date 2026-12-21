@@ -106,6 +106,40 @@ func TestSignedCatalogQueue(t *testing.T) {
 	if _, err := peer.Decide(ctx, "create"); !errors.Is(err, ErrEpoch) {
 		t.Fatal(err)
 	}
+	remoteReg, err := trust.OpenRegistry(filepath.Join(t.TempDir(), "owner.db"), "lab", root.Public().(ed25519.PublicKey))
+	check(err)
+	defer remoteReg.Close()
+	history, err := reg.TrustHistory(ctx)
+	check(err)
+	for _, event := range history {
+		check(remoteReg.ApplySigned(ctx, event))
+	}
+	remote, err := Open(ctx, remoteReg, "a")
+	check(err)
+	check(remote.ApplyEpoch(ctx, decision(t, root, "lab", "a", 1)))
+	if _, err := peer.PendingForOwner(ctx, "b", "", 1); !errors.Is(err, ErrEpoch) {
+		t.Fatal(err)
+	}
+	page, err := peer.PendingForOwner(ctx, "a", "", 1)
+	check(err)
+	if len(page) != 1 || page[0].Operation != "create" {
+		t.Fatal("missing intent")
+	}
+	if err := peer.AcceptForwarded(ctx, page[0].Envelope); !errors.Is(err, trust.ErrUnauthorized) {
+		t.Fatal(err)
+	}
+	check(remote.AcceptForwarded(ctx, page[0].Envelope))
+	check(remote.AcceptForwarded(ctx, page[0].Envelope))
+	remoteResult, err := remote.Decide(ctx, "create")
+	check(err)
+	if remoteResult.Status != "Applied" || remoteResult.ID == "" {
+		t.Fatal(remoteResult)
+	}
+	tail, err := peer.PendingForOwner(ctx, "a", page[0].Operation, 1)
+	check(err)
+	if len(tail) != 0 {
+		t.Fatal("cursor repeated an intent")
+	}
 	check(reg.Close())
 	reg, c = open()
 	peer, err = Open(ctx, reg, "b")
