@@ -31,6 +31,21 @@ func TestCatalogIssuerMigrationAndCompetingAssignments(t *testing.T) {
 	if _, err := legacy.db.Exec("DROP TABLE issuer_catalog; ALTER TABLE membership_issuer DROP COLUMN catalog_head"); err != nil {
 		t.Fatal(err)
 	}
+	// Force CREATE TABLE to fail after ALTER TABLE, then inspect the old schema.
+	if _, err := legacy.db.Exec("CREATE VIEW issuer_catalog AS SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+	if broken, err := OpenMembershipIssuer(path, "lab", pub); err == nil {
+		broken.Close()
+		t.Fatal("unexpected migration success")
+	}
+	var columns int
+	if err := legacy.db.QueryRow("SELECT count(*) FROM pragma_table_info('membership_issuer') WHERE name='catalog_head'").Scan(&columns); err != nil || columns != 0 {
+		t.Fatal("partial migration", columns, err)
+	}
+	if _, err := legacy.db.Exec("DROP VIEW issuer_catalog"); err != nil {
+		t.Fatal(err)
+	}
 	legacy.Close()
 	a, b := open(), open()
 	tokens := make([]string, 2)
