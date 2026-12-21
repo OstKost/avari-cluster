@@ -349,6 +349,7 @@ func TestOfflineMembership(t *testing.T) {
 			if err := restored.ApplySigned(ctx, revoke.Event); err != nil {
 				t.Fatal(err)
 			}
+			reject("issue-catalog-grant", flags...)
 			if ok, err := restored.GrantActive(ctx, "test", id, grant.Grant); err != nil || ok {
 				t.Fatal(err)
 			}

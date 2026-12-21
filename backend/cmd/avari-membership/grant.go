@@ -35,6 +35,9 @@ func (g grantOptions) run(ctx context.Context, reg *trust.SignedRegistry, key ed
 		return errors.New("catalog options require issue-catalog-grant")
 	}
 	if action == "issue-grant" || catalog {
+		if catalog && !trust.ValidCatalogScope(g.role, g.scope, g.user) {
+			return trust.ErrUnauthorized
+		}
 		if catalog && (g.profile != "" || g.epoch < 1) {
 			return errors.New("expected catalog epoch without profile")
 		}
@@ -88,7 +91,7 @@ func (g grantOptions) run(ctx context.Context, reg *trust.SignedRegistry, key ed
 			return err
 		}
 	}
-	if action == "issue-grant" {
+	if action == "issue-grant" || catalog {
 		record.Grant, record.Event, record.Revoked, err = reg.GrantRecord(ctx, g.id)
 		if err != nil {
 			return err

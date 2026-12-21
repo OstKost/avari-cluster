@@ -31,23 +31,26 @@ func parseCatalogGrant(token string, root ed25519.PublicKey) (catalogGrant, erro
 	if !ok || !decode(fields[0], &typ) || typ != CatalogGrantType || !decode(fields[1], &g.cluster) || !decode(fields[2], &g.id) || !decode(fields[3], &g.subject) || !decode(fields[4], &g.owner) || !decode(fields[5], &g.epoch) || !decode(fields[6], &g.user) || !decode(fields[7], &g.action) || !decode(fields[8], &g.start) || !decode(fields[9], &g.end) || !decode(fields[10], &g.role) {
 		return catalogGrant{}, ErrUnauthorized
 	}
-	if g.cluster == "" || g.id == "" || g.owner == "" || g.epoch < 1 || len(g.subject) != ed25519.PublicKeySize || g.start <= 0 || g.end <= g.start || (g.role != "desktop-admin" && g.role != "web-admin") {
-		return catalogGrant{}, ErrUnauthorized
-	}
-	switch g.action {
-	case "list", "create":
-		if g.user != "" {
-			return catalogGrant{}, ErrUnauthorized
-		}
-	case "get", "rename", "delete":
-		id, err := uuid.Parse(g.user)
-		if err != nil || id.String() != g.user {
-			return catalogGrant{}, ErrUnauthorized
-		}
-	default:
+	if g.cluster == "" || g.id == "" || g.owner == "" || g.epoch < 1 || len(g.subject) != ed25519.PublicKeySize || g.start <= 0 || g.end <= g.start || !ValidCatalogScope(g.role, g.action, g.user) {
 		return catalogGrant{}, ErrUnauthorized
 	}
 	return g, nil
+}
+
+// ValidCatalogScope is shared by the offline signer and receiving registries.
+func ValidCatalogScope(role, action, user string) bool {
+	if role != "desktop-admin" && role != "web-admin" {
+		return false
+	}
+	switch action {
+	case "list", "create":
+		return user == ""
+	case "get", "rename", "delete":
+		id, err := uuid.Parse(user)
+		return err == nil && id.String() == user
+	default:
+		return false
+	}
 }
 
 // Issuance shares the assignment transaction lock. Replicas may receive
