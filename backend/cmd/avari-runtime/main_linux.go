@@ -135,7 +135,7 @@ func run() error {
 		}
 		defer fence.Close()
 		defer gate.Close()
-		awg, e := awgruntime.Open(filepath.Join(*state, "runtime.db"), key, c, cli)
+		awg, e := awgruntime.Open(filepath.Join(*state, databases["awg"]), key, c, cli)
 		if e != nil {
 			return e
 		}
@@ -172,7 +172,7 @@ func run() error {
 			return errors.New("invalid REALITY identity")
 		}
 		vc.Reality.PublicKey = base64.RawURLEncoding.EncodeToString(vc.PrivateKey.PublicKey().Bytes())
-		vl, e := vlessruntime.Open(filepath.Join(*state, "vless.db"), key, vc)
+		vl, e := vlessruntime.Open(filepath.Join(*state, databases["vless"]), key, vc)
 		if e != nil {
 			return e
 		}
@@ -193,7 +193,7 @@ func run() error {
 			}
 			mc.Routes = append(mc.Routes, r)
 		}
-		mi, e := mieruruntime.Open(filepath.Join(*state, "mieru.db"), key, mc)
+		mi, e := mieruruntime.Open(filepath.Join(*state, databases["mieru"]), key, mc)
 		if e != nil {
 			return e
 		}
@@ -228,7 +228,7 @@ func run() error {
 			}
 			hc.Routes = append(hc.Routes, r)
 		}
-		hy, e := hy2runtime.Open(filepath.Join(*state, "hy2.db"), key, hc)
+		hy, e := hy2runtime.Open(filepath.Join(*state, databases["hy2"]), key, hc)
 		if e != nil {
 			return e
 		}
@@ -256,7 +256,7 @@ func run() error {
 		return e
 	}
 	defer l.Close()
-	srv := runtimeport.NewServer(gate, runtimeport.AllowUID(uint32(*uid)))
+	srv := runtimeport.NewServer(trackStores(gate, *state), runtimeport.AllowUID(uint32(*uid)))
 	// On a shutdown timeout, cancel remaining requests before closing the
 	// adapter group. Group.Close serializes with active adapter calls.
 	defer srv.Close()

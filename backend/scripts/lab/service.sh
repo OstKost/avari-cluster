@@ -50,6 +50,28 @@ r=c.getresponse()
 if r.status!=200 or json.load(r)["protocols"]!=["mieru"]:
  raise RuntimeError("runtime not ready")
 PY
+count_status(){
+ setpriv --reuid=65534 --regid=65534 --clear-groups python3 -I - "$1" <<'PY'
+import http.client,socket,sys
+c=http.client.HTTPConnection("localhost")
+c.sock=socket.socket(socket.AF_UNIX)
+c.sock.settimeout(4)
+c.sock.connect("/run/avari-runtime/runtime.sock")
+c.request("POST","/runtime/v1/profile-count","{}")
+r=c.getresponse()
+if r.status!=int(sys.argv[1]) or r.read().strip()!=(b"0" if r.status==200 else b""):
+ raise RuntimeError("unexpected inventory response")
+PY
+}
+count_status 200
+# An inactive adapter's database must prevent a false clean inventory.
+orphan=/var/lib/avari-runtime/hy2.db
+[[ ! -e $orphan ]]
+printf synthetic >"$orphan"
+count_status 503
+[[ $(cat "$orphan") == synthetic ]]
+rm "$orphan"
+count_status 200
 "$lib/maintenance" pause
 systemctl start "$unit"
 [[ $(systemctl show "$unit" -p ActiveState --value) == inactive ]]
