@@ -21,6 +21,7 @@ import (
 type NodeConfig struct {
 	ID         string `json:"id"`
 	Role       string `json:"role"`
+	Access     string `json:"access,omitempty"`
 	GateURL    string `json:"gate_url"`
 	TokenFile  string `json:"token_file"`
 	ServerHost string `json:"server_host,omitempty"`
@@ -165,6 +166,12 @@ func New(cfg Config) (*Service, error) {
 		}
 	}
 	for _, nc := range cfg.Nodes {
+		if nc.Access == "" {
+			nc.Access = "public"
+		}
+		if nc.Access != "public" && nc.Access != "exclusive" && nc.Access != "admin" {
+			return nil, errors.New("invalid node access")
+		}
 		if !nodeIDPattern.MatchString(nc.ID) || (nc.Role != "entry" && nc.Role != "exit") || nc.ServerHost != "" && strings.ContainsAny(nc.ServerHost, " \t\r\n/") {
 			return nil, errors.New("invalid node config")
 		}
@@ -391,6 +398,7 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 type nodeView struct {
 	ID                string          `json:"id"`
 	Role              string          `json:"role"`
+	Access            string          `json:"access"`
 	Online            bool            `json:"online"`
 	Protocols         []string        `json:"protocols,omitempty"`
 	Capabilities      *Capabilities   `json:"capabilities,omitempty"`
@@ -403,7 +411,7 @@ type nodeView struct {
 }
 
 func (s *Service) fetchNode(ctx context.Context, n *node, withCascades bool) nodeView {
-	view := nodeView{ID: n.cfg.ID, Role: n.cfg.Role}
+	view := nodeView{ID: n.cfg.ID, Role: n.cfg.Role, Access: n.cfg.Access}
 	status, err := n.gate.Status(ctx)
 	if err != nil {
 		view.Error, view.ErrorCode = gateMessage(err), gateCode(err)

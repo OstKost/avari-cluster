@@ -456,6 +456,9 @@ func TestAuthNodesAndCascades(t *testing.T) {
 	if nodes.Nodes[0].Capabilities == nil || nodes.Nodes[0].Capabilities.Cascade != 1 {
 		t.Fatalf("capabilities %+v", nodes.Nodes[0])
 	}
+	if nodes.Nodes[0].Access != "public" || nodes.Nodes[1].Access != "public" {
+		t.Fatalf("default access %+v", nodes.Nodes)
+	}
 	resp, data := env.request(t, "GET", "/api/v1/nodes/entry-a", token, nil)
 	if resp.StatusCode != 200 || !bytes.Contains(data, []byte(`"active_exit":"exit-a"`)) || !bytes.Contains(data, []byte(`"generation":2`)) {
 		t.Fatalf("node detail %d %s", resp.StatusCode, data)
