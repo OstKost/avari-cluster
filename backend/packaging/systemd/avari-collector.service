@@ -1,0 +1,28 @@
+[Unit]
+Description=Avari Monitoring Collector
+After=network.target
+
+[Service]
+Type=exec
+User=avari-collector
+Group=avari-collector
+StateDirectory=avari-collector
+StateDirectoryMode=0700
+UMask=0077
+EnvironmentFile=/etc/avari-collector/collector.env
+ExecStart=/usr/local/libexec/avari/avari-collector $AVARI_COLLECTOR_ARGS
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target
