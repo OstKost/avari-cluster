@@ -50,6 +50,12 @@ type config struct {
 	Peers                                                             []struct{ ID, Address, ServerName string }
 	Auth                                                              *authConfig
 	Discovery                                                         *discoveryConfig
+	Monitoring                                                        *monitoringConfig
+}
+
+type monitoringConfig struct {
+	CollectorURL   string
+	CollectorToken string
 }
 
 type discoveryConfig struct {
@@ -392,7 +398,12 @@ func run(ctx context.Context, c config) error {
 	if err := httpapi.RegisterSessionCommands(mux, service, authSvc); err != nil {
 		return err
 	}
-	if err := httpapi.RegisterClientRoutes(mux, &httpapi.ClientAPI{Auth: authSvc, Store: store, Catalog: users, Registry: reg, Freshness: freshness, NodeID: id, ClusterID: c.Cluster, OperatorAllowed: func(r *http.Request) bool { return auth.AuthorizeOperation(r.Context(), r, "") == nil }}); err != nil {
+	clientAPI := &httpapi.ClientAPI{Auth: authSvc, Store: store, Catalog: users, Registry: reg, Freshness: freshness, NodeID: id, ClusterID: c.Cluster, OperatorAllowed: func(r *http.Request) bool { return auth.AuthorizeOperation(r.Context(), r, "") == nil }}
+	if c.Monitoring != nil {
+		clientAPI.CollectorURL = c.Monitoring.CollectorURL
+		clientAPI.CollectorToken = c.Monitoring.CollectorToken
+	}
+	if err := httpapi.RegisterClientRoutes(mux, clientAPI); err != nil {
 		return err
 	}
 	mux.HandleFunc("POST /admin/v1/discovery", func(w http.ResponseWriter, r *http.Request) {

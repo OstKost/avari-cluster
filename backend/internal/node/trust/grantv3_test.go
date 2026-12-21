@@ -180,3 +180,31 @@ func TestSessionCommandCreateMetadataVerification(t *testing.T) {
 		t.Fatal("tampered metadata accepted")
 	}
 }
+
+func TestHasActiveGrantAndNodeProjection(t *testing.T) {
+	ctx := context.Background()
+	root, rootPriv, _ := ed25519.GenerateKey(rand.Reader)
+	reg, err := OpenRegistry(t.TempDir()+"/trust.db", "lab", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reg.Close()
+	now := time.Unix(1_700_000_000, 0)
+	g := GrantV3{Typ: GrantV3Type, Cluster: "lab", GrantID: "g-read", ActorID: "admin-1", OwnerID: "*", ProfileID: "*", Action: "membership:read", Role: "web-admin", NotBefore: now.Add(-time.Minute).Unix(), NotAfter: now.Add(time.Hour).Unix()}
+	token, err := SignGrantV3(rootPriv, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.ApplyGrantEvent(ctx, signTestGrantEvent(t, rootPriv, "g-read", "issue", token, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := reg.HasActiveGrant(ctx, "admin-1", "membership:read", now); err != nil || !ok {
+		t.Fatalf("active grant: %v %v", ok, err)
+	}
+	if ok, err := reg.HasActiveGrant(ctx, "admin-1", "trust:read", now); err != nil || ok {
+		t.Fatalf("unexpected action grant: %v %v", ok, err)
+	}
+	if ok, err := reg.HasActiveGrant(ctx, "admin-1", "membership:read", now.Add(2*time.Hour)); err != nil || ok {
+		t.Fatalf("expired grant: %v %v", ok, err)
+	}
+}

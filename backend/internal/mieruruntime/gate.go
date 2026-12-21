@@ -201,7 +201,7 @@ func (g *Gate) publish(next map[string]string) {
 	g.tr.replace(users)
 }
 func (g *Gate) matches(r record) bool {
-	if r.Profile.Revoked {
+	if r.Profile.Revoked || r.Profile.Blocked {
 		return g.active[r.Profile.ID] == ""
 	}
 	g.tr.mu.Lock()
@@ -284,7 +284,7 @@ func (g *Gate) apply(r record) {
 	p := r.Profile
 	next := maps.Clone(g.active)
 	delete(next, p.ID)
-	if !p.Revoked {
+	if !p.Revoked && !p.Blocked {
 		next[r.Profile.ID] = r.Token
 	}
 	g.publish(next)
@@ -310,7 +310,7 @@ func (g *Gate) Export(ctx context.Context, p profiles.Profile) ([]byte, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	r, e := g.load(ctx, p.ID)
-	if e != nil || !g.healthy() || p != r.Profile || p.Revoked || !g.matches(r) {
+	if e != nil || !g.healthy() || p != r.Profile || p.Revoked || p.Blocked || !g.matches(r) {
 		return nil, ErrState
 	}
 	return protojson.Marshal(&pb.ClientProfile{ProfileName: proto.String(p.ID), User: &pb.User{Name: proto.String(r.name()), Password: &r.Token}, Servers: []*pb.ServerEndpoint{{IpAddress: proto.String(g.cfg.Endpoint.Addr().String()), PortBindings: bindings(g.cfg.Endpoint)}}})

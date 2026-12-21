@@ -18,14 +18,23 @@ import (
 // ClientAPI exposes the session-authenticated Web Admin/Web ЛК/TMA read and
 // self routes required by the client SDK. Mutations go through
 // POST /api/v1/session/commands.
+type ClientReadRegistry interface {
+	ListGrantV3(context.Context, string, string) ([]trust.GrantV3Record, error)
+	ListNodes(context.Context) ([]trust.NodeRecord, error)
+	HasActiveGrant(context.Context, string, string, time.Time) (bool, error)
+}
+
 type ClientAPI struct {
 	Auth            *AuthService
 	Store           *storage.Store
 	Catalog         *catalog.Catalog
-	Registry        *trust.SignedRegistry
+	Registry        ClientReadRegistry
 	Freshness       *trust.Freshness
 	NodeID          string
 	ClusterID       string
+	CollectorURL    string
+	CollectorToken  string
+	HTTPClient      *http.Client
 	Now             func() time.Time
 	OperatorAllowed func(*http.Request) bool
 }
@@ -49,6 +58,27 @@ func writeClientJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// requireGrant enforces an active session grant action for read routes. The
+// Registry is always configured in production composition; nil is tolerated
+// only by focused unit fixtures.
+func (c *ClientAPI) requireGrant(w http.ResponseWriter, r *http.Request, s session.Session, actions ...string) bool {
+	if c.Registry == nil {
+		return true
+	}
+	for _, action := range actions {
+		ok, err := c.Registry.HasActiveGrant(r.Context(), s.ActorID, action, c.now())
+		if err != nil {
+			writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "grant store unavailable")
+			return false
+		}
+		if ok {
+			return true
+		}
+	}
+	writeAuthError(w, http.StatusForbidden, "forbidden", "grant required")
+	return false
 }
 
 func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
@@ -100,6 +130,9 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 			writeAuthError(w, http.StatusForbidden, "forbidden", "forbidden")
 			return
 		}
+		if !c.requireGrant(w, r, s, "profile:read") {
+			return
+		}
 		views, err := c.Store.ListProfileViews(r.Context())
 		if err != nil {
 			writeAuthError(w, http.StatusInternalServerError, "unavailable", "profiles unavailable")
@@ -118,6 +151,9 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 	mux.HandleFunc("GET /api/v1/self/profiles", func(w http.ResponseWriter, r *http.Request) {
 		s, ok := c.session(w, r)
 		if !ok {
+			return
+		}
+		if !c.requireGrant(w, r, s, "self:profile:read", "profile:read") {
 			return
 		}
 		views, err := c.Store.ListProfileViewsForUser(r.Context(), s.ActorID)
@@ -140,6 +176,9 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 		if !ok {
 			return
 		}
+		if !c.requireGrant(w, r, s, "self:profile:read", "profile:read") {
+			return
+		}
 		view, err := c.Store.ProfileView(r.Context(), r.PathValue("id"))
 		if errors.Is(err, storage.ErrNotFound) {
 			writeAuthError(w, http.StatusNotFound, "not_found", "profile not found")
@@ -156,7 +195,11 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 		writeClientJSON(w, http.StatusOK, view)
 	})
 	mux.HandleFunc("GET /api/v1/self/availability", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := c.session(w, r); !ok {
+		s, ok := c.session(w, r)
+		if !ok {
+			return
+		}
+		if !c.requireGrant(w, r, s, "self:profile:read", "profile:read") {
 			return
 		}
 		now := c.now().UTC()
@@ -170,7 +213,11 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 		})
 	})
 	mux.HandleFunc("GET /api/v1/audit", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := c.session(w, r); !ok {
+		s, ok := c.session(w, r)
+		if !ok {
+			return
+		}
+		if !c.requireGrant(w, r, s, "audit:read") {
 			return
 		}
 		opID := r.URL.Query().Get("operation_id")
@@ -208,7 +255,11 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 		writeClientJSON(w, http.StatusOK, map[string]any{"entries": entries})
 	})
 	mux.HandleFunc("GET /api/v1/membership", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := c.session(w, r); !ok {
+		s, ok := c.session(w, r)
+		if !ok {
+			return
+		}
+		if !c.requireGrant(w, r, s, "membership:read") {
 			return
 		}
 		memberships := []trust.NodeRecord{}
@@ -225,23 +276,28 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 		writeClientJSON(w, http.StatusOK, map[string]any{"memberships": memberships, "stale": false})
 	})
 	mux.HandleFunc("GET /api/v1/trust", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := c.session(w, r); !ok {
+		s, ok := c.session(w, r)
+		if !ok {
 			return
 		}
-		fresh := false
-		if c.Freshness != nil {
-			fresh = c.Freshness.RequireFresh(r.Context()) == nil
+		if !c.requireGrant(w, r, s, "trust:read") {
+			return
 		}
 		now := c.now().UTC()
-		valid := now
+		fresh, valid, version := false, now, int64(0)
+		if c.Freshness != nil {
+			if f, until, count, err := c.Freshness.Status(r.Context()); err == nil {
+				fresh, valid, version = f, until, count
+			}
+		}
 		staleReason := "trust checkpoint required"
 		if fresh {
-			valid = now.Add(5 * time.Minute)
 			staleReason = ""
 		}
 		resp := map[string]any{
 			"cluster": c.ClusterID, "fresh": fresh,
 			"checked_at": now.Format(time.RFC3339), "valid_until": valid.Format(time.RFC3339),
+			"checkpoint_version": version, "authority": c.ClusterID,
 		}
 		if staleReason != "" {
 			resp["stale_reason"] = staleReason
@@ -253,9 +309,16 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 		if !ok {
 			return
 		}
+		if !c.requireGrant(w, r, s, "grant:read") {
+			return
+		}
 		grants := []trust.GrantV3Record{}
 		if c.Registry != nil {
-			list, err := c.Registry.ListGrantV3(r.Context(), s.ActorID, "")
+			actorID := s.ActorID
+			if adminRole(s.Role) {
+				actorID = ""
+			}
+			list, err := c.Registry.ListGrantV3(r.Context(), actorID, "")
 			if err != nil {
 				writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "grants unavailable")
 				return
@@ -275,31 +338,114 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 			writeAuthError(w, http.StatusForbidden, "forbidden", "forbidden")
 			return
 		}
-		writeClientJSON(w, http.StatusOK, map[string]any{"nodes": []map[string]any{{
-			"id": c.NodeID, "role": "Owner", "address": c.NodeID, "access": "admin",
-			"protocols": []string{"awg", "hy2", "mieru", "vless+reality"}, "profiles": 0, "online": true,
-		}}})
+		if !c.requireGrant(w, r, s, "node:read") {
+			return
+		}
+		profileCount := 0
+		if views, err := c.Store.ListProfileViews(r.Context()); err == nil {
+			profileCount = len(views)
+		}
+		nodes := []map[string]any{}
+		seen := map[string]bool{}
+		if c.Registry != nil {
+			records, err := c.Registry.ListNodes(r.Context())
+			if err != nil {
+				writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "nodes unavailable")
+				return
+			}
+			for _, rec := range records {
+				id := rec.NodeID
+				if id == "" {
+					id = rec.Subject
+				}
+				if id == "" || seen[id] {
+					continue
+				}
+				seen[id] = true
+				role := "Node"
+				access := "public"
+				protocols := []string{}
+				profiles := 0
+				if id == c.NodeID {
+					role = "Owner"
+					access = "admin"
+					protocols = []string{"awg", "hy2", "mieru", "vless+reality"}
+					profiles = profileCount
+				}
+				online := rec.Status == "Active"
+				node := map[string]any{"id": id, "role": role, "address": id, "access": access, "protocols": protocols, "profiles": profiles, "online": online}
+				if !online {
+					node["error"] = "membership revoked"
+				}
+				nodes = append(nodes, node)
+			}
+		}
+		if !seen[c.NodeID] && c.NodeID != "" {
+			nodes = append([]map[string]any{{
+				"id": c.NodeID, "role": "Owner", "address": c.NodeID, "access": "admin",
+				"protocols": []string{"awg", "hy2", "mieru", "vless+reality"}, "profiles": profileCount, "online": true,
+			}}, nodes...)
+		}
+		writeClientJSON(w, http.StatusOK, map[string]any{"nodes": nodes})
 	})
 	mux.HandleFunc("GET /api/v1/cascades", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := c.session(w, r); !ok {
+		s, ok := c.session(w, r)
+		if !ok {
+			return
+		}
+		if !c.requireGrant(w, r, s, "cascade:read") {
 			return
 		}
 		writeClientJSON(w, http.StatusOK, map[string]any{"cascades": []any{}})
 	})
 	mux.HandleFunc("GET /api/v1/requests", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := c.session(w, r); !ok {
+		s, ok := c.session(w, r)
+		if !ok {
+			return
+		}
+		if !c.requireGrant(w, r, s, "request:read") {
 			return
 		}
 		writeClientJSON(w, http.StatusOK, map[string]any{"requests": []any{}})
 	})
 	mux.HandleFunc("GET /api/v1/roles", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := c.session(w, r); !ok {
+		s, ok := c.session(w, r)
+		if !ok {
 			return
 		}
-		writeClientJSON(w, http.StatusOK, map[string]any{"roles": []any{}, "servers": []any{}})
+		if !c.requireGrant(w, r, s, "user:read", "role:assign") {
+			return
+		}
+		servers := []map[string]any{}
+		serverIDs := []string{}
+		if c.Registry != nil {
+			if records, err := c.Registry.ListNodes(r.Context()); err == nil {
+				for _, rec := range records {
+					id := rec.NodeID
+					if id == "" {
+						id = rec.Subject
+					}
+					if id == "" {
+						continue
+					}
+					serverIDs = append(serverIDs, id)
+					servers = append(servers, map[string]any{"id": id, "name": id})
+				}
+			}
+		}
+		roles := []map[string]any{
+			{"id": "web-admin", "name": "Web Admin", "description": "Администратор Web Admin", "servers": serverIDs, "limits": map[string]any{}},
+			{"id": "desktop-admin", "name": "Desktop Admin", "description": "Администратор Desktop", "servers": serverIDs, "limits": map[string]any{}},
+			{"id": "user", "name": "Пользователь", "description": "Web ЛК и TMA", "servers": serverIDs, "limits": map[string]any{}},
+		}
+		writeClientJSON(w, http.StatusOK, map[string]any{"roles": roles, "servers": servers, "stale": false})
 	})
 	mux.HandleFunc("GET /api/v1/billing", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := c.session(w, r); !ok {
+		s, ok := c.session(w, r)
+		if !ok {
+			return
+		}
+		if !c.requireGrant(w, r, s, "billing:read") {
 			return
 		}
 		writeClientJSON(w, http.StatusOK, map[string]any{
@@ -308,15 +454,14 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 		})
 	})
 	mux.HandleFunc("GET /api/v1/monitoring/overview", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := c.session(w, r); !ok {
+		s, ok := c.session(w, r)
+		if !ok {
 			return
 		}
-		now := c.now().UTC()
-		writeClientJSON(w, http.StatusOK, map[string]any{
-			"collected_at": now.Format(time.RFC3339), "stale": true, "partial": true,
-			"collector_available": false, "collector_error": "Collector API is separate",
-			"sources": []any{}, "zones": []any{},
-		})
+		if !c.requireGrant(w, r, s, "node:read", "audit:read") {
+			return
+		}
+		writeClientJSON(w, http.StatusOK, c.monitoringOverview(r.Context()))
 	})
 	return nil
 }

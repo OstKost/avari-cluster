@@ -25,6 +25,7 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/session"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/tma"
 	"github.com/OstKost/avari-cluster/backend/internal/node/commands"
+	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
 	"github.com/OstKost/avari-cluster/backend/internal/node/transport/httpapi"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
@@ -541,5 +542,191 @@ func TestTrustedOriginCORSAndPreflight(t *testing.T) {
 	})
 	if login.Code != http.StatusOK || login.Header().Get("Access-Control-Allow-Origin") != testOrigin || login.Header().Get("Access-Control-Allow-Credentials") != "true" {
 		t.Fatalf("trusted login CORS: %d %+v", login.Code, login.Header())
+	}
+}
+
+func TestSessionCommandsBlockUnblockProfile(t *testing.T) {
+	f := newAuthFixture(t)
+	if err := httpapi.RegisterClientRoutes(f.mux, &httpapi.ClientAPI{Auth: f.auth, Store: f.storage, NodeID: "node-b", ClusterID: "lab", Now: func() time.Time { return f.now }}); err != nil {
+		t.Fatal(err)
+	}
+	_, cookie, csrf := f.login("admin", "correct horse battery staple")
+	if cookie == nil {
+		t.Fatal("login failed")
+	}
+	create := profiles.Command{OperationID: "op-create-b", ProfileID: "p-b", OwnerID: "node-b", Protocol: "awg", Kind: profiles.Create, Name: "Blocked candidate", Route: "Direct", UserID: "user-1", ServerID: "node-b"}
+	if _, err := f.storage.Accept(context.Background(), create); err != nil {
+		t.Fatal(err)
+	}
+	decision, err := f.storage.Decide(context.Background(), "node-b", create.OperationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.storage.ConfirmRuntime(context.Background(), create.OperationID, *decision.Profile); err != nil {
+		t.Fatal(err)
+	}
+	body := func(grant string, cmd trust.SessionCommand, payload string) string {
+		raw, _ := json.Marshal(map[string]any{"grant": grant, "command": cmd, "payload": json.RawMessage(payload)})
+		return string(raw)
+	}
+	send := func(action, opID string, version uint64, payload string, fresh bool) *httptest.ResponseRecorder {
+		f.t.Helper()
+		g := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-" + action + "-" + opID, ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-b", Action: action, Role: "web-admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
+		token, err := trust.SignGrantV3(f.root, g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.active[g.GrantID] = token
+		sum := sha256.Sum256([]byte(payload))
+		cmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: opID, ActorID: "admin-1", GrantID: g.GrantID, Action: action, OwnerID: "node-b", ProfileID: "p-b", ExpectedVersion: version, PayloadSHA256: hex.EncodeToString(sum[:])}
+		f.fresh = fresh
+		return f.do(http.MethodPost, "/api/v1/session/commands", body(token, cmd, payload), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": csrf}, cookie)
+	}
+	// Stale trust rejects the critical block action without changing state.
+	if w := send("block", "op-block-stale", 1, `{"access":"blocked"}`, false); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"stale_trust"`) {
+		t.Fatalf("stale block: %d %s", w.Code, w.Body.String())
+	}
+	if w := send("block", "op-block", 1, `{"access":"blocked"}`, true); w.Code != http.StatusAccepted {
+		t.Fatalf("block: %d %s", w.Code, w.Body.String())
+	}
+	decision, err = f.storage.Decide(context.Background(), "node-b", "op-block")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.storage.ConfirmRuntime(context.Background(), "op-block", *decision.Profile); err != nil {
+		t.Fatal(err)
+	}
+	w := f.do(http.MethodGet, "/api/v1/profiles", "", nil, cookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"p-b"`) || !strings.Contains(w.Body.String(), `"status":"Blocked"`) || !strings.Contains(w.Body.String(), `"version":2`) {
+		t.Fatalf("blocked profile view: %d %s", w.Code, w.Body.String())
+	}
+	if w := send("unblock", "op-unblock", 2, `{"access":"active"}`, true); w.Code != http.StatusAccepted {
+		t.Fatalf("unblock: %d %s", w.Code, w.Body.String())
+	}
+	decision, err = f.storage.Decide(context.Background(), "node-b", "op-unblock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.storage.ConfirmRuntime(context.Background(), "op-unblock", *decision.Profile); err != nil {
+		t.Fatal(err)
+	}
+	w = f.do(http.MethodGet, "/api/v1/profiles", "", nil, cookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"Applied"`) || !strings.Contains(w.Body.String(), `"version":3`) {
+		t.Fatalf("unblocked profile view: %d %s", w.Code, w.Body.String())
+	}
+	// Invalid access payload is rejected before admission.
+	if w := send("block", "op-bad-payload", 3, `{"access":"active"}`, true); w.Code != http.StatusBadRequest {
+		t.Fatalf("bad block payload: %d %s", w.Code, w.Body.String())
+	}
+}
+
+type fakeClientRegistry struct {
+	active map[string]bool
+	grants []trust.GrantV3Record
+	nodes  []trust.NodeRecord
+}
+
+func (r *fakeClientRegistry) ListGrantV3(_ context.Context, actorID, role string) ([]trust.GrantV3Record, error) {
+	var out []trust.GrantV3Record
+	for _, grant := range r.grants {
+		if actorID != "" && grant.GrantID != actorID && grant.Role != role {
+			continue
+		}
+		out = append(out, grant)
+	}
+	return out, nil
+}
+
+func (r *fakeClientRegistry) ListNodes(context.Context) ([]trust.NodeRecord, error) {
+	return r.nodes, nil
+}
+
+func (r *fakeClientRegistry) HasActiveGrant(_ context.Context, actorID, action string, _ time.Time) (bool, error) {
+	return r.active[actorID+"|"+action], nil
+}
+
+func TestClientReadSlicesRequireGrantsAndReturnShapes(t *testing.T) {
+	f := newAuthFixture(t)
+	registry := &fakeClientRegistry{
+		active: map[string]bool{},
+		grants: []trust.GrantV3Record{
+			{GrantID: "g-1", Action: "membership:read", Role: "web-admin"},
+			{GrantID: "g-2", Action: "trust:read", Role: "web-admin"},
+		},
+		nodes: []trust.NodeRecord{{NodeID: "node-a", Subject: "node-a", Role: "node", Status: "Active", KeyFingerprint: "SHA256:abc"}},
+	}
+	if err := httpapi.RegisterClientRoutes(f.mux, &httpapi.ClientAPI{Auth: f.auth, Store: f.storage, Registry: registry, NodeID: "node-a", ClusterID: "lab", Now: func() time.Time { return f.now }}); err != nil {
+		t.Fatal(err)
+	}
+	_, cookie, _ := f.login("admin", "correct horse battery staple")
+	if cookie == nil {
+		t.Fatal("login failed")
+	}
+	if w := f.do(http.MethodGet, "/api/v1/membership", "", nil, cookie); w.Code != http.StatusForbidden {
+		t.Fatalf("membership without grant: %d %s", w.Code, w.Body.String())
+	}
+	registry.active["admin-1|membership:read"] = true
+	w := f.do(http.MethodGet, "/api/v1/membership", "", nil, cookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"key_fingerprint":"SHA256:abc"`) || !strings.Contains(w.Body.String(), `"node_id":"node-a"`) {
+		t.Fatalf("membership with grant: %d %s", w.Code, w.Body.String())
+	}
+	registry.active["admin-1|trust:read"] = true
+	w = f.do(http.MethodGet, "/api/v1/trust", "", nil, cookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"checkpoint_version":0`) || !strings.Contains(w.Body.String(), `"authority":"lab"`) {
+		t.Fatalf("trust read: %d %s", w.Code, w.Body.String())
+	}
+	registry.active["admin-1|grant:read"] = true
+	w = f.do(http.MethodGet, "/api/v1/grants", "", nil, cookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"g-1"`) || !strings.Contains(w.Body.String(), `"g-2"`) {
+		t.Fatalf("grants read: %d %s", w.Code, w.Body.String())
+	}
+	registry.active["admin-1|node:read"] = true
+	w = f.do(http.MethodGet, "/api/v1/nodes", "", nil, cookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"node-a"`) || !strings.Contains(w.Body.String(), `"role":"Owner"`) {
+		t.Fatalf("nodes read: %d %s", w.Code, w.Body.String())
+	}
+	registry.active["admin-1|user:read"] = true
+	w = f.do(http.MethodGet, "/api/v1/roles", "", nil, cookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"web-admin"`) || !strings.Contains(w.Body.String(), `"id":"user"`) {
+		t.Fatalf("roles read: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestMonitoringOverviewProxiesCollector(t *testing.T) {
+	f := newAuthFixture(t)
+	const token = "collector-api-token"
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/monitoring/status":
+			now := f.now.UTC().Format(time.RFC3339)
+			_, _ = w.Write([]byte(`{"probes":[{"probe_id":"probe-local-1","node_id":"node-a","point":"local","status":"Up","freshness":"Fresh","last_seen":"` + now + `","last_observed":"` + now + `","checks":[{"point":"local","type":"Connectivity","target":"http://127.0.0.1:8091/healthz","status":"Up","freshness":"Fresh","observed_at":"` + now + `"}]}]}`))
+		case "/api/v1/monitoring/connectivity":
+			_, _ = w.Write([]byte(`{"cells":[]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer collector.Close()
+	api := &httpapi.ClientAPI{Auth: f.auth, Store: f.storage, NodeID: "node-a", ClusterID: "lab", CollectorURL: collector.URL, CollectorToken: token, Now: func() time.Time { return f.now }}
+	if err := httpapi.RegisterClientRoutes(f.mux, api); err != nil {
+		t.Fatal(err)
+	}
+	_, cookie, _ := f.login("admin", "correct horse battery staple")
+	if cookie == nil {
+		t.Fatal("login failed")
+	}
+	w := f.do(http.MethodGet, "/api/v1/monitoring/overview", "", nil, cookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"collector_available":true`) || !strings.Contains(w.Body.String(), `"probe-local-1"`) || !strings.Contains(w.Body.String(), `"healthy"`) {
+		t.Fatalf("monitoring overview: %d %s", w.Code, w.Body.String())
+	}
+	collector.Close()
+	w = f.do(http.MethodGet, "/api/v1/monitoring/overview", "", nil, cookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"collector_available":false`) || strings.Contains(w.Body.String(), token) {
+		t.Fatalf("monitoring overview collector down: %d %s", w.Code, w.Body.String())
 	}
 }

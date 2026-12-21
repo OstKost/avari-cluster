@@ -33,6 +33,11 @@ type createProfilePayload struct {
 	ServerID  string `json:"server_id"`
 }
 
+type accessPayload struct {
+	ProfileID string `json:"profile_id,omitempty"`
+	Access    string `json:"access"`
+}
+
 type catalogPayload struct {
 	Name         string `json:"name"`
 	CatalogEpoch int64  `json:"catalog_epoch"`
@@ -132,10 +137,28 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 		case "rotate", "critical:rotate":
 			cmd.Kind = profiles.Rotate
 		case "block", "unblock":
-			writeAuthError(w, http.StatusBadRequest, "unsupported_action", "block/unblock is not implemented in this release backend")
-			return
+			var payload accessPayload
+			wantAccess := "blocked"
+			if input.Command.Action == "unblock" {
+				wantAccess = "active"
+			}
+			if !decodeStrict(input.Payload, &payload) || payload.Access != wantAccess || payload.ProfileID != "" && payload.ProfileID != cmd.ProfileID {
+				writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid block/unblock payload")
+				return
+			}
+			if input.Command.Action == "block" {
+				cmd.Kind = profiles.Block
+			} else {
+				cmd.Kind = profiles.Unblock
+			}
 		default:
-			writeAuthError(w, http.StatusBadRequest, "invalid_request", "unsupported session action")
+			switch input.Command.Action {
+			case "membership:write", "trust:checkpoint", "grant:issue", "grant:revoke", "role:assign",
+				"node:write", "cascade:write", "request:decide", "billing:adjust", "limit:write":
+				writeAuthError(w, http.StatusBadRequest, "unsupported_action", "domain mutation is not available in this release backend")
+			default:
+				writeAuthError(w, http.StatusBadRequest, "invalid_request", "unsupported session action")
+			}
 			return
 		}
 		commandJSON, err := json.Marshal(input.Command)

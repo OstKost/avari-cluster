@@ -256,6 +256,23 @@ func (v *Verifier) verifySessionScoped(ctx context.Context, cmd profiles.Command
 		if sc.Action != "critical:rotate" && sc.Action != "rotate" {
 			return [32]byte{}, ErrUnauthorized
 		}
+	case profiles.Block, profiles.Unblock:
+		wantAction, wantAccess := "block", "blocked"
+		if cmd.Kind == profiles.Unblock {
+			wantAction, wantAccess = "unblock", "active"
+		}
+		if sc.Action != wantAction {
+			return [32]byte{}, ErrUnauthorized
+		}
+		var payload struct {
+			ProfileID string `json:"profile_id,omitempty"`
+			Access    string `json:"access"`
+		}
+		pd := json.NewDecoder(strings.NewReader(tokens[2]))
+		pd.DisallowUnknownFields()
+		if pd.Decode(&payload) != nil || pd.Decode(new(any)) == nil || payload.Access != wantAccess || payload.ProfileID != "" && payload.ProfileID != cmd.ProfileID {
+			return [32]byte{}, ErrUnauthorized
+		}
 	case "export":
 		if sc.Action != "critical:export" && sc.Action != "self:profile:export" {
 			return [32]byte{}, ErrUnauthorized
@@ -264,7 +281,7 @@ func (v *Verifier) verifySessionScoped(ctx context.Context, cmd profiles.Command
 		return [32]byte{}, ErrUnauthorized
 	}
 	if _, err := VerifySessionCommand(ctx, v.registry, v.root, v.cluster, tokens[0], sc, v.now()); err != nil {
-		return [32]byte{}, ErrUnauthorized
+		return [32]byte{}, err
 	}
 	return sha256.Sum256([]byte(g.ActorID)), nil
 }

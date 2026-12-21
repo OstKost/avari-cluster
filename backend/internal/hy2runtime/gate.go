@@ -184,7 +184,7 @@ func (g *Gate) apply(r record) {
 		g.access.disable(old)
 		delete(g.active, id)
 	}
-	if !r.Profile.Revoked {
+	if !r.Profile.Revoked && !r.Profile.Blocked {
 		g.active[id] = g.access.enable(r.Token)
 	}
 }
@@ -221,7 +221,7 @@ func (g *Gate) Recover(ctx context.Context) error {
 }
 func (g *Gate) matches(r record) bool {
 	id, ok := g.active[r.Profile.ID]
-	if r.Profile.Revoked {
+	if r.Profile.Revoked || r.Profile.Blocked {
 		return !ok
 	}
 	valid, actual := g.access.Authenticate(nil, r.Token, 0)
@@ -317,7 +317,7 @@ func (g *Gate) Export(ctx context.Context, p profiles.Profile) ([]byte, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	r, e := g.load(ctx, p.ID)
-	if e != nil || !g.healthy() || p != r.Profile || p.Revoked || !g.matches(r) {
+	if e != nil || !g.healthy() || p != r.Profile || p.Revoked || p.Blocked || !g.matches(r) {
 		return nil, ErrState
 	}
 	return json.Marshal(map[string]any{"server": g.cfg.Endpoint.String(), "auth": r.Token, "tls": map[string]string{"sni": g.cfg.ServerName}})

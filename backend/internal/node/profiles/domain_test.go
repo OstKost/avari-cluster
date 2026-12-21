@@ -83,3 +83,30 @@ func TestDecideRejectsVersionOverflow(t *testing.T) {
 		t.Fatalf("expected overflow conflict, got %v", err)
 	}
 }
+
+func TestDecideBlockUnblockLifecycle(t *testing.T) {
+	ctx := Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 1}
+	block := Command{OperationID: "block", ProfileID: "p", OwnerID: "b", Kind: Block, ExpectedVersion: 1}
+	blocked, err := Decide("b", &ctx, block)
+	if err != nil || blocked.Version != 2 || !blocked.Blocked || blocked.Revoked || !blocked.ValidConfirmed() {
+		t.Fatalf("block: %+v %v", blocked, err)
+	}
+	if _, err := Decide("b", &blocked, Command{OperationID: "block2", ProfileID: "p", OwnerID: "b", Kind: Block, ExpectedVersion: 2}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("double block: %v", err)
+	}
+	if _, err := Decide("b", &blocked, Command{OperationID: "rot", ProfileID: "p", OwnerID: "b", Kind: Rotate, ExpectedVersion: 2}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("rotate blocked: %v", err)
+	}
+	unblock := Command{OperationID: "unblock", ProfileID: "p", OwnerID: "b", Kind: Unblock, ExpectedVersion: 2}
+	active, err := Decide("b", &blocked, unblock)
+	if err != nil || active.Version != 3 || active.Blocked || !active.ValidConfirmed() {
+		t.Fatalf("unblock: %+v %v", active, err)
+	}
+	if _, err := Decide("b", &active, Command{OperationID: "unblock2", ProfileID: "p", OwnerID: "b", Kind: Unblock, ExpectedVersion: 3}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("double unblock: %v", err)
+	}
+	revoked, err := Decide("b", &blocked, Command{OperationID: "revoke", ProfileID: "p", OwnerID: "b", Kind: Revoke, ExpectedVersion: 2})
+	if err != nil || !revoked.Revoked || revoked.Version != 3 || !revoked.ValidConfirmed() {
+		t.Fatalf("revoke blocked: %+v %v", revoked, err)
+	}
+}

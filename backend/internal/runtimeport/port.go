@@ -134,7 +134,7 @@ func newServer(gate runtime.Gate, allow func(*net.UnixConn) bool, observer bool)
 			return
 		}
 		exporter, ok := gate.(exporter)
-		if !ok || !expected.ValidConfirmed() || expected.Revoked {
+		if !ok || !expected.ValidConfirmed() || expected.Revoked || expected.Blocked {
 			w.WriteHeader(503)
 			return
 		}
