@@ -661,7 +661,7 @@ func buildAuthService(c config, path, nodeID string) (*httpapi.AuthService, erro
 	if err != nil {
 		return fail(err)
 	}
-	svc := &httpapi.AuthService{Accounts: store, Sessions: manager, Origins: map[string]struct{}{}, IdleTTL: 30 * time.Minute}
+	svc := &httpapi.AuthService{Accounts: store, Sessions: manager, Origins: map[string]struct{}{}, IdleTTL: 30 * time.Minute, AbsoluteTTL: 8 * time.Hour}
 	if c.Auth != nil {
 		for _, o := range c.Auth.TrustedOrigins {
 			if o != "" {

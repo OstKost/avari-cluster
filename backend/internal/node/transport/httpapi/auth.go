@@ -24,16 +24,17 @@ import (
 // AuthService wires Web Admin/Web ЛК/TMA authentication endpoints. It never
 // logs passwords, session tokens, CSRF tokens or Telegram initData.
 type AuthService struct {
-	Accounts  *accounts.Store
-	Sessions  *session.Manager
-	TMA       *tma.Verifier
-	Fallback  *tma.FallbackClient
-	Passkeys  *passkey.Manager
-	Origins   map[string]struct{}
-	IdleTTL   time.Duration
-	Now       func() time.Time
-	limiter   *loginLimiter
-	limiterMu sync.Mutex
+	Accounts    *accounts.Store
+	Sessions    *session.Manager
+	TMA         *tma.Verifier
+	Fallback    *tma.FallbackClient
+	Passkeys    *passkey.Manager
+	Origins     map[string]struct{}
+	IdleTTL     time.Duration
+	AbsoluteTTL time.Duration
+	Now         func() time.Time
+	limiter     *loginLimiter
+	limiterMu   sync.Mutex
 }
 
 type authErrorBody struct {
@@ -241,7 +242,10 @@ func (a *AuthService) issueSession(ctx context.Context, w http.ResponseWriter, a
 	if err != nil {
 		return "", err
 	}
-	maxAge := a.IdleTTL
+	maxAge := a.AbsoluteTTL
+	if maxAge <= 0 {
+		maxAge = a.IdleTTL
+	}
 	if maxAge <= 0 {
 		maxAge = 30 * time.Minute
 	}
