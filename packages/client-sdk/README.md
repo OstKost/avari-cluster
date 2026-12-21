@@ -15,9 +15,9 @@
 | `buildSessionCommand` | канонический `avari-session-command-v1` + SHA-256 точных JSON-байт payload; тело `POST /api/v1/session/commands`: `{grant, command, payload}` |
 | `OperationTracker`, `DraftStore` | стабильный `OperationID`, локальная запись операций и черновиков без секретов (`stripSecrets`), Pending/Conflict/Forbidden/StaleTrust/AuthRequired/Rejected, повтор с тем же ID, опрос `GET /api/v1/operations/{id}` (`?kind=catalog`), `resumeAfterSwitch`, аудит |
 | `OwnerExportClient` | прямой запрос конфигурации к доверенному origin Owner (`challenge` → `config`), проверка `Cache-Control: no-store`, явные `421`/`403`/`503`; никогда не проксирует через не-Owner и не кэширует байты |
-| `AvariApi` | типизированные вызовы профилей, каталога, membership/trust/grants, заявок/ролей/узлов/каскадов/биллинга, мониторинга, self-профилей и self-availability |
+| `AvariApi` | типизированные вызовы профилей, каталога, membership/trust/grants, заявок/ролей/узлов/каскадов, мониторинга, биллинга (`getOwnBilling`, `submitOwnPayment`, `snoozeOwnReminder`, `getBilling`, `getBillingAudit`, `getBillingPayment`, `reviewBillingPayment`, `recordBillingPayment`, `updateBillingSettings`), self-профилей и self-availability |
 | `AvariClient` | фасад: конфиг, `connect`, сессия, passkey (`registerPasskey`, `stepUpWithPasskey`), смена/закрепление Node, `mutate`, `resumePendingOperations`, экспорт, подписки |
-| `@avari/client-sdk/fixtures` | синтетический fixture-fetch для demo/UI/E2E на fixtures: два Node, реестр, сессии, операции, ошибки, сценарии `stale-trust`, `conflict`, `forbidden`, `owner-unavailable`, `collector-unavailable`, `all-down`. **Не свидетельство готовности.** |
+| `@avari/client-sdk/fixtures` | синтетический fixture-fetch для demo/UI/E2E на fixtures: два Node, реестр, сессии, операции, биллинг v7 (requisites/settings/payments/статусы), ошибки, сценарии `stale-trust`, `conflict`, `forbidden`, `owner-unavailable`, `collector-unavailable`, `all-down`. **Не свидетельство готовности.** |
 
 ## Использование
 
@@ -88,13 +88,22 @@ npm run preview:demo -w @avari/client-sdk   # http://127.0.0.1:4180/
 ## Проверки
 
 ```sh
-npm run test:sdk      # 24 unit-теста: registry/fixtures/ошибки, NodeSelector/RTT/switch, auth/CSRF, OperationTracker, Owner export
+npm run test:sdk      # 25 unit-тестов: registry/fixtures/ошибки, NodeSelector/RTT/switch, auth/CSRF, OperationTracker, Owner export, billing fixtures
 npm run typecheck
 npm run build:sdk
 ```
+
+Биллинг v7 (черновик контракта, ожидает v6 для тега `contracts/e06-v7`):
+`getOwnBilling` → `GET /api/v1/self/billing`; `submitOwnPayment` /
+`snoozeOwnReminder` → session-команды `self:billing:pay` / `self:billing:snooze`
+(`200 Applied`); `getBilling` / `getBillingAudit` / `getBillingPayment` /
+`reviewBillingPayment` / `recordBillingPayment` / `updateBillingSettings` —
+admin-срез (`billing:review`/`billing:adjust`/`billing:configure` критические
+с `fresh trust`). Суммы — целые копейки (`amount_kopecks`). Детали:
+[e06-contract-v7-notice.md](../../_docs/development/release/e06-contract-v7-notice.md).
 
 Покрытые сценарии POC-010: P10-01–04 (registry/identity/revoke/key rotation), P10-05–07 (обрыв/подтверждение/offline), P10-09–11 (OperationID/401/403), P10-12–13 (Owner export/no secrets), P10-14–16 (TMA/сессия Node-local). Результаты: [_docs/development/poc-010-report.md](../../_docs/development/poc-010-report.md).
 
 ## Реальные API-зависимости (поток A)
 
-SDK выровнен по контракту **`contracts/e06-v5`** (`work/platform-release` `a2113db`; см. [_docs/development/release/e06-contract-v5-notice.md](../../_docs/development/release/e06-contract-v5-notice.md), [_docs/development/release/e06-contract-freeze.md](../../_docs/development/release/e06-contract-freeze.md) и [_docs/development/client-contract-freeze.md](../../_docs/development/client-contract-freeze.md)). Реальный E2E `npm run e2e:real` проходит **14/14** одноузловой (CORS без proxy, discovery/RTT, password login/cookie/CSRF, `GET /api/v1/session`, grant v3/v5 `POST /api/v1/session/commands`, Pending→Applied, Conflict, 403, каталог, Owner export, rotate metadata/self-export, grant-проверки read и read-формы, Collector proxy available/down, block/unblock, TMA Ed25519, passkey register/login/step-up через Chromium CDP virtual authenticator, UI limits) и **5/5** двухузловой (`run-real-multinode.mjs`: реальные origin + Node CORS, RTT, автоматическая доставка `create` через Peers, подтверждаемое переключение, 401 reauth, сохранение OperationID/статуса/черновика, Owner export/VPN). Остаются реальный Telegram (внешний QA-блокер, чеклист/фикстуры готовы); решением владельца 21.12.2026 admin-мутации админ-доменов и `expires_at`/предел длительной изоляции вынесены за первый релиз (post-RC) — [_docs/development/release/e06-contract-v3-request.md](../../_docs/development/release/e06-contract-v3-request.md).
+SDK выровнен по контракту **`contracts/e06-v5`** (`work/platform-release` `a2113db`) и billing-срезу-кандидату **`contracts/e06-v7`** (поверх будущего v6; см. [v7 notice](../../_docs/development/release/e06-contract-v7-notice.md), [v5 notice](../../_docs/development/release/e06-contract-v5-notice.md), [billing evidence](../../_docs/development/release/billing-release-evidence.md)). Реальный E2E `npm run e2e:real` проходит **15/15** одноузловой (включая `P10-REAL-12` биллинг: реквизиты→pending→confirm/reject→история/аудит/повтор/чужой 403/XSS; также CORS без proxy, discovery/RTT, password login/cookie/CSRF, Pending→Applied, Conflict, 403, каталог, Owner export, rotate metadata/self-export, grant-проверки read, Collector proxy, block/unblock, TMA Ed25519, passkey CDP) и **5/5** двухузловой (`run-real-multinode.mjs`: реальные origin + Node CORS, RTT, автоматическая доставка `create` через Peers, подтверждаемое переключение, 401 reauth, сохранение OperationID/статуса/черновика, Owner export/VPN). Остаются реальный Telegram (внешний QA-блокер, чеклист/фикстуры готовы), ожидание `contracts/e06-v6` для публикации тега v7 и связки register→approve→login→billing; остальные admin-мутации вне первого релиза (кроме billing v7) — `400 unsupported_action`.

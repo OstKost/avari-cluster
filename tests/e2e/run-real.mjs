@@ -1470,12 +1470,12 @@ async function main() {
   const report = await runner.writeReport({
     build: {
       commit: (() => { try { return run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
-      contract_tag: 'contracts/e06-v5',
+      contract_tag: 'contracts/e06-v5 (+ billing v7 draft; contracts/e06-v6/v7 pending)',
       contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v5'], { cwd: repoRoot }); } catch { return 'a2113db'; } })(),
-      environment: 'local macOS isolated real avari-node + fake Unix runtime + separate HTTPS static frontend origin; browser calls real node origin cross-origin via Node credentialed CORS (no API/CORS proxy); synthetic Auth.Accounts, TMA test key, Auth.Passkey (Chromium CDP virtual authenticator), grant v3/v4, signed discovery, synthetic profiles/config only',
+      environment: 'local macOS isolated real avari-node + fake Unix runtime + separate HTTPS static frontend origin; browser calls real node origin cross-origin via Node credentialed CORS (no API/CORS proxy); synthetic Auth.Accounts, TMA test key, Auth.Passkey (Chromium CDP virtual authenticator), grant v3/v5/v7, signed discovery, synthetic profiles/config/billing only',
       backend_dir: process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend'),
     },
-    note: 'Real avari-node E2E on contracts/e06-v5: trusted-origin CORS and untrusted 403 preflight, password login, cookie+CSRF, grant v3/v5 session commands, Grant-checked read slices and full read forms (membership/trust/grants/roles/nodes), Collector proxy for monitoring/overview (available and Collector-down 200 without token leak), block/unblock profile with critical grant/fresh trust, Blocked export 403 and unblock, rotate metadata and self-list/export after admin rotate, TMA Ed25519 initData, passkey WebAuthn register/login/step-up; admin mutations out of first release are hidden/read-only marked in UI (no stub pages); real Telegram clients remain external QA blocker.',
+    note: 'Real avari-node E2E on contracts/e06-v5 + billing v7 draft: trusted-origin CORS and untrusted 403 preflight, password login, cookie+CSRF, grant v3/v5 session commands, Grant-checked read slices and full read forms (membership/trust/grants/roles/nodes), Collector proxy for monitoring/overview (available and Collector-down 200 without token leak), block/unblock profile with critical grant/fresh trust, Blocked export 403 and unblock, rotate metadata and self-list/export after admin rotate, billing v7 P10-REAL-12 (admin requisites/settings, user due/snooze/pending, repeat 200 and conflict 409, admin confirm/reject with reason, manual payment, history/audit without secrets, foreign 403, XSS rendered as text, a11y), TMA Ed25519 initData, passkey WebAuthn register/login/step-up. Remaining admin mutations outside first release are hidden/read-only marked in UI (no stub pages); real Telegram clients remain external QA blocker; contracts/e06-v6 registration/roles and v7 tag/merge over v6 are pending stream A.',
   });
   if (report.summary.fail > 0) process.exitCode = 1;
 }
