@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/catalog"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 )
 
@@ -146,10 +147,25 @@ func TestOfflineMembership(t *testing.T) {
 	if err := json.Unmarshal(invoke("export"), &members); err != nil {
 		t.Fatal(err)
 	}
+	users, err := catalog.Open(ctx, replica, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := users.ApplyEpoch(ctx, strings.TrimSpace(string(first))); err != nil {
+		t.Fatal(err)
+	}
+	input := catalog.Import{Source: "keys", LegacyID: "1", Name: "Ana"}
+	if _, err := users.Import(ctx, 1, input); err != trust.ErrUnauthorized {
+		t.Fatal("unregistered writer", err)
+	}
 	for _, event := range members {
 		if err := replica.ApplyMembership(ctx, event); err != nil {
 			t.Fatal(err)
 		}
+	}
+	user, err := users.Import(ctx, 1, input)
+	if err != nil {
+		t.Fatal(err)
 	}
 	gate, err := trust.NewFreshness(replica, "a", time.Minute, time.Now)
 	if err != nil {
@@ -217,6 +233,15 @@ func TestOfflineMembership(t *testing.T) {
 	}
 	if len(events) != 3 {
 		t.Fatalf("events: %d", len(events))
+	}
+	if err := replica.ApplyMembership(ctx, events[2]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := users.Import(ctx, 1, input); err != trust.ErrUnauthorized {
+		t.Fatal("revoked import", err)
+	}
+	if _, err := users.Rename(ctx, 1, "edit", user.ID, 1, "changed"); err != trust.ErrUnauthorized {
+		t.Fatal("revoked edit", err)
 	}
 	reg, err := trust.OpenRegistry(filepath.Join(dir, "node.db"), "test", root.Public().(ed25519.PublicKey))
 	if err != nil {

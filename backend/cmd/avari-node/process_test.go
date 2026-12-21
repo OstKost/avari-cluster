@@ -323,10 +323,17 @@ func TestDistributedReplay(t *testing.T) {
 	nodes[2].Grants = nodes[0].Grants
 	stopA := launch(0)
 	stopC := launch(2)
+	const catalogPath = "/admin/v1/catalog/epoch"
+	initial := []byte(invoke("assign-catalog", "-node", "a", "-version", "1"))
+	request(0, catalogPath, 503, "")
+	post(0, catalogPath, "application/jose", []byte("bad"), 403)
+	post(0, catalogPath, "application/jose", initial, 204)
+	request(0, catalogPath, 200, `"owner_id":"a"`)
 	post(0, api, "application/json", body, 202)
 	request(0, status, 200, "AcceptedLocally")
 	stopA(true)
 	stopA = launch(0)
+	request(0, catalogPath, 200, `"epoch":1`)
 	request(0, status, 200, "AcceptedLocally")
 	launch(1)
 	select {
@@ -499,8 +506,19 @@ func TestDistributedReplay(t *testing.T) {
 	if verify(nodes[1]) == nil {
 		t.Fatal("verified running owner")
 	}
-	stopC(true)
 	stopA(true)
+	next := []byte(invoke("assign-catalog", "-node", "c", "-version", "2", "-fenced-owner", "a", "-reconciled"))
+	for _, i := range []int{1, 2} {
+		post(i, catalogPath, "application/jose", next, 204)
+		post(i, catalogPath, "application/jose", next, 204)
+		post(i, catalogPath, "application/jose", initial, 409)
+		request(i, catalogPath, 200, `"owner_id":"c"`)
+	}
+	stopC(true)
+	retired := invoke("revoke", "-node", "c", "-version", "2")
+	post(1, "/admin/v1/membership", "application/jose", []byte(retired), 204)
+	request(1, catalogPath, 503, "")
+	post(1, catalogPath, "application/jose", initial, 409)
 	stopB(true)
 	if vm == "" {
 		check(verify(nodes[1]))

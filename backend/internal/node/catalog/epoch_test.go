@@ -52,7 +52,7 @@ func TestEpochFence(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { db.Close() })
-		c, err := Open(ctx, db, "test", node, pub)
+		c, err := openFixture(t, ctx, db, "test", node, pub)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -128,7 +128,7 @@ func TestTransferInvalidatesOpenWriteSnapshot(t *testing.T) {
 	if err := db.QueryRow("PRAGMA journal_mode=WAL").Scan(&mode); err != nil || mode != "wal" {
 		t.Fatal(mode, err)
 	}
-	c, err := Open(ctx, db, "test", "a", pub)
+	c, err := openFixture(t, ctx, db, "test", "a", pub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,4 +153,12 @@ func TestTransferInvalidatesOpenWriteSnapshot(t *testing.T) {
 	if !errors.As(err, &sqliteErr) || sqliteErr.Code() != busySnapshot {
 		t.Fatalf("expected SQLITE_BUSY_SNAPSHOT, got %v", err)
 	}
+}
+
+func openFixture(t *testing.T, ctx context.Context, db *sql.DB, cluster, node string, pub ed25519.PublicKey) (*Catalog, error) {
+	t.Helper()
+	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS nodes(node_id TEXT PRIMARY KEY,signing_key BLOB,revoked INTEGER); INSERT OR IGNORE INTO nodes VALUES('a',zeroblob(32),0),('b',zeroblob(32),0)"); err != nil {
+		t.Fatal(err)
+	}
+	return openState(ctx, db, cluster, node, pub)
 }
