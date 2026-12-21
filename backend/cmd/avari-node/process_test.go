@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/OstKost/avari-cluster/backend/internal/lab/fakegate"
+	"github.com/OstKost/avari-cluster/backend/internal/node/catalog"
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	"github.com/OstKost/avari-cluster/backend/internal/node/runtime"
 	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
@@ -513,6 +514,83 @@ func TestDistributedReplay(t *testing.T) {
 		post(i, catalogPath, "application/jose", next, 204)
 		post(i, catalogPath, "application/jose", initial, 409)
 		request(i, catalogPath, 200, `"owner_id":"c"`)
+	}
+	// Seed the current Owner offline. The other replica has no user rows yet.
+	stopC(true)
+	catalogReg, e := trust.OpenRegistry(filepath.Join(nodes[2].DataDir, "trust.db"), "lab", root.Public().(ed25519.PublicKey))
+	check(e)
+	users, e := catalog.Open(t.Context(), catalogReg, "c")
+	check(e)
+	imported, e := users.Import(t.Context(), 2, catalog.Import{Source: "keys", LegacyID: "private-source-id", Name: "Ana"})
+	check(e)
+	check(catalogReg.Close())
+	sensitive = append(sensitive, []byte("private-source-id"))
+	stopC = launch(2)
+	reader := 1
+	const usersPath = "/api/v1/users"
+	userID := imported.ID
+	readProof := func(grant issued, id, target string) string {
+		res, e := client.Post("https://"+nodes[reader].HTTPS+usersPath+"/challenge", "application/json", nil)
+		check(e)
+		defer res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatalf("catalog challenge %d", res.StatusCode)
+		}
+		var challenge struct{ Nonce string }
+		check(json.NewDecoder(res.Body).Decode(&challenge))
+		sig := sign(user, "avari-catalog-read-v1", ids[reader], id, challenge.Nonce, "GET", target)
+		return "Avari " + base64.RawURLEncoding.EncodeToString(marshal([]string{challenge.Nonce, grant.Grant, sig}))
+	}
+	readUsers := func(target, proof string, want int) {
+		t.Helper()
+		req, e := http.NewRequest("GET", "https://"+nodes[reader].HTTPS+target, nil)
+		check(e)
+		if proof != "" {
+			req.Header.Set("Authorization", proof)
+		}
+		res, e := client.Do(req)
+		check(e)
+		defer res.Body.Close()
+		data, e := io.ReadAll(res.Body)
+		check(e)
+		assertClean(data)
+		if res.StatusCode != want || res.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("catalog read: got %d want %d", res.StatusCode, want)
+		}
+		if want == 200 && (!bytes.Contains(data, []byte(`"stale":true`)) || reader == 1 && !bytes.Contains(data, []byte(`"users":[]`)) || reader == 2 && !bytes.Contains(data, []byte(`"name":"Ana"`))) {
+			t.Fatal("unexpected page")
+		}
+	}
+	readUsers(usersPath, "", 403)
+	for _, role := range []string{"web-admin", "desktop-admin"} {
+		for _, action := range []string{"list", "get"} {
+			id := role + "-" + action
+			target := usersPath + "?limit=1"
+			flags := []string{"-grant", id, "-node", "c", "-catalog-epoch", "2", "-role", role, "-scope", action, "-subject", subjectPath, "-ttl", "10m"}
+			reader = 1
+			want := 200
+			if action == "get" {
+				target = usersPath + "/" + userID
+				flags = append(flags, "-user", userID)
+				reader = 2
+			}
+			var issuedRead issued
+			check(json.Unmarshal([]byte(invoke("issue-catalog-grant", flags...)), &issuedRead))
+			sensitive = append(sensitive, []byte(issuedRead.Grant))
+			readUsers(target, readProof(issuedRead, id, target), 403)
+			post(reader, "/admin/v1/grants", "application/jose", []byte(issuedRead.Event), 204)
+			readUsers(usersPath, readProof(issuedRead, id, target), 403)
+			if action == "get" {
+				readUsers(usersPath, readProof(issuedRead, id, usersPath), 403)
+			}
+			proof := readProof(issuedRead, id, target)
+			readUsers(target, proof, want)
+			readUsers(target, proof, 403)
+			var withdrawn issued
+			check(json.Unmarshal([]byte(invoke("revoke-grant", "-grant", id)), &withdrawn))
+			post(reader, "/admin/v1/grants", "application/jose", []byte(withdrawn.Event), 204)
+			readUsers(target, readProof(issuedRead, id, target), 403)
+		}
 	}
 	stopC(true)
 	retired := invoke("revoke", "-node", "c", "-version", "2")

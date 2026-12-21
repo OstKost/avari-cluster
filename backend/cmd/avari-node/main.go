@@ -313,6 +313,9 @@ func run(ctx context.Context, c config) error {
 	var failures atomic.Uint64
 	mux := http.NewServeMux()
 	mux.Handle("/", api)
+	if err := httpapi.RegisterSignedUserReads(mux, users, id, verifier); err != nil {
+		return err
+	}
 	httpapi.RegisterExport(mux, id, store, verifier, gate)
 	mux.HandleFunc("GET /admin/v1/confirmed/{owner}/{id}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
