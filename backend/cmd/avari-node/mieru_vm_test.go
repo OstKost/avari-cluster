@@ -77,12 +77,22 @@ func TestServiceConnection(t *testing.T) {
 	if phase == "" {
 		t.Skip("guest only")
 	}
-	if os.Geteuid() == 0 || (phase != "save" && phase != "restored" && phase != "revoked") {
+	if os.Geteuid() == 0 || (phase != "save" && phase != "restored" && phase != "revoked" && phase != "lost" && phase != "fresh" && phase != "retired") {
 		t.Fatal("invalid probe")
 	}
 	port := runtimeport.NewClient("/run/avari-runtime/runtime.sock")
 	want := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "mieru", Version: 1}
-	revoked := phase == "revoked"
+	file := "client.json"
+	switch phase {
+	case "lost", "retired":
+		want.ID = "lost"
+		file = "lost-client.json"
+	case "fresh":
+		want.ID = "fresh"
+		want.OwnerID = "c"
+		file = "fresh-client.json"
+	}
+	revoked := phase == "revoked" || phase == "retired"
 	current, err := port.Export(t.Context(), want)
 	if revoked {
 		if err == nil || len(current) != 0 {
@@ -93,12 +103,12 @@ func TestServiceConnection(t *testing.T) {
 	} else if err != nil {
 		t.Fatal("missing export")
 	}
-	actual, err := port.Observe(t.Context(), "p")
-	if err != nil || actual == nil || *actual != want {
+	actual, err := port.Observe(t.Context(), want.ID)
+	if err != nil || (phase == "retired" && actual != nil) || (phase != "retired" && (actual == nil || *actual != want)) {
 		t.Fatal("unexpected generation")
 	}
-	if phase == "save" {
-		f, err := os.OpenFile("client.json", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if phase == "save" || phase == "lost" || phase == "fresh" {
+		f, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,13 +119,20 @@ func TestServiceConnection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	data, err := os.ReadFile("client.json")
+	data, err := os.ReadFile(file)
 	if err != nil || (!revoked && !bytes.Equal(data, current)) {
 		t.Fatal("credential changed")
 	}
 	var p pb.ClientProfile
-	if protojson.Unmarshal(data, &p) != nil || p.GetProfileName() != "p" || len(p.Servers) != 1 || p.Servers[0].GetIpAddress() != "127.0.0.1" || len(p.Servers[0].PortBindings) != 1 || p.Servers[0].PortBindings[0].GetPort() != 24445 {
+	if protojson.Unmarshal(data, &p) != nil || p.GetProfileName() != want.ID || len(p.Servers) != 1 || p.Servers[0].GetIpAddress() != "127.0.0.1" || len(p.Servers[0].PortBindings) != 1 || p.Servers[0].PortBindings[0].GetPort() != 24445 {
 		t.Fatal("unexpected endpoint")
+	}
+	if phase == "fresh" {
+		old, e := os.ReadFile("lost-client.json")
+		var previous pb.ClientProfile
+		if e != nil || protojson.Unmarshal(old, &previous) != nil || p.GetUser().GetPassword() == "" || p.GetUser().GetPassword() == previous.GetUser().GetPassword() {
+			t.Fatal("credential not renewed")
+		}
 	}
 	echo, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {

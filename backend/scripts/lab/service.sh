@@ -18,17 +18,23 @@ def request(method,path,body=None):
  finally:
   c.close()
 revoke=sys.argv[1]=="revoke"
+phase=sys.argv[1]
+op={"revoke":"del","lost":"lost","fresh":"fresh"}.get(phase,"op")
 for i in range(100):
  try:
-  status,data=request("GET","/api/v1/operations/"+("del" if revoke else "op"))
+  status,data=request("GET","/api/v1/operations/"+op)
   if status==200 and json.loads(data)["status"]=="Applied":
    break
   if status==404 and revoke:
    status,_=request("DELETE","/api/v1/profiles/p",open("revoke.json","rb").read())
    if status!=202:
     sys.exit(200)
-  if status==404 and sys.argv[1]=="create":
-   status,_=request("POST","/api/v1/profiles",open("create.json","rb").read())
+  if status==404 and phase in ("create","lost","fresh"):
+   if phase=="fresh":
+    denied,_=request("POST","/api/v1/profiles",open("lost.json","rb").read())
+    if denied!=403:
+     sys.exit(201)
+   status,_=request("POST","/api/v1/profiles",open(phase+".json","rb").read())
    if status!=202:
     sys.exit(status%100+100)
  except ConnectionRefusedError:
@@ -181,6 +187,8 @@ probe restored
 if [[ -d /root/avari-reboot ]]; then
  node_check revoke
  probe revoked
+ node_check lost
+ probe lost
 fi
 systemctl stop "$unit"
 # A manual writer can outlive the service. Hold the same directory lock
@@ -203,4 +211,30 @@ if [[ -d /root/avari-reboot ]]; then
  if rmdir "$lab/stale/runtime/maintenance"; then exit 1; fi
 fi
 "$lib/maintenance" release-after-verification
+if [[ -d /root/avari-reboot ]]; then
+ # Model external fencing and loss. Replacement gets no old state or key.
+ for unit_name in avari-node.service avari-runtime.service; do
+  [[ $(systemctl show "$unit_name" -p ActiveState --value) == inactive ]]
+ done
+ for pair in node runtime; do
+  mv "/var/lib/avari-$pair" "$lab/lost-$pair"
+  mv "/etc/avari-$pair" "$lab/lost-config-$pair"
+ done
+ (
+  cd "$lab"
+  AVARI_SERVICE_FIXTURE=yes AVARI_LOST_OWNER=yes ./replay -test.run '^TestServiceFixture$'
+  install -d -m 750 -g avari-node /etc/avari-node
+  install -m 640 -g avari-node replacement.json /etc/avari-node/node.json
+  install -m 640 -g avari-node replacement.key replacement.crt new-result.key ca.crt operator.crt /etc/avari-node/
+ )
+ install -d -m 700 /etc/avari-runtime
+ head -c 32 /dev/urandom >/etc/avari-runtime/key
+ echo 'AVARI_RUNTIME_ARGS="-owner c -node-uid '"$(id -u avari-node)"' -observer-uid 65533 -mieru-listen 127.0.0.1:24445 -mieru-endpoint 127.0.0.1:24445 -mieru-allow 127.0.0.1/32"' >/etc/avari-runtime/runtime.env
+ systemctl reset-failed avari-node.service avari-runtime.service
+ systemctl start avari-runtime.service avari-node.service
+ node_check fresh
+ probe fresh
+ probe retired
+ systemctl stop avari-node.service avari-runtime.service
+fi
 trap 'failed=$LINENO' ERR

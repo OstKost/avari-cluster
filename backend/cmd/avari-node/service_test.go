@@ -51,6 +51,68 @@ func TestServiceFixture(t *testing.T) {
 		write(name+".pub", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pub}))
 		return k
 	}
+	invoke := func(action string, extra ...string) string {
+		args := []string{action, "-db", "offline.db", "-cluster", "lab", "-authority", "root.key"}
+		out, e := exec.Command("./avari-membership", append(args, extra...)...).Output()
+		if e != nil {
+			t.Fatal(action, e)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	type issued struct{ Grant, Event string }
+	issue := func(id, profile, owner string) issued {
+		var g issued
+		check(json.Unmarshal([]byte(invoke("issue-grant", "-grant", id, "-node", owner, "-profile", profile, "-role", "web-admin", "-scope", "create", "-subject", "actor.pub", "-ttl", "10m")), &g))
+		return g
+	}
+	create := func(actor ed25519.PrivateKey, name, owner string, g issued) {
+		const typ = "avari-command-v1"
+		signer, e := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: actor}, (&jose.SignerOptions{}).WithType(typ))
+		check(e)
+		signed, e := signer.Sign(encode([]any{typ, "lab", name, name, name, owner, "mieru", 0, "create"}))
+		check(e)
+		sig, e := signed.CompactSerialize()
+		check(e)
+		write(name+".json", encode(map[string]any{"operation_id": name, "profile_id": name, "owner_id": owner, "protocol": "mieru", "envelope": encode([]string{g.Grant, sig})}))
+	}
+	if os.Getenv("AVARI_LOST_OWNER") == "yes" {
+		read := func(name string) []byte { raw, e := os.ReadFile(name); check(e); return raw }
+		load := func(name string) ed25519.PrivateKey {
+			der, e := readPEM(name+".key", "PRIVATE KEY")
+			check(e)
+			k, e := x509.ParsePKCS8PrivateKey(der)
+			check(e)
+			return k.(ed25519.PrivateKey)
+		}
+		var c config
+		check(json.Unmarshal(read("node.json"), &c))
+		c.Membership = append(c.Membership, invoke("revoke", "-node", "b", "-version", "2"))
+		for _, id := range []string{"g", "remove", "lost"} {
+			var r issued
+			check(json.Unmarshal([]byte(invoke("revoke-grant", "-grant", id)), &r))
+			c.Grants = append(c.Grants, r.Event)
+		}
+		der, e := readPEM("ca.crt", "CERTIFICATE")
+		check(e)
+		ca, e := x509.ParseCertificate(der)
+		check(e)
+		leaf := &x509.Certificate{SerialNumber: big.NewInt(4), Subject: pkix.Name{CommonName: "replacement"}, DNSNames: []string{"localhost"}, KeyUsage: x509.KeyUsageDigitalSignature, NotBefore: ca.NotBefore, NotAfter: ca.NotAfter}
+		tlsKey := key("replacement")
+		key("new-result")
+		cert, e := x509.CreateCertificate(rand.Reader, leaf, ca, tlsKey.Public(), load("ca"))
+		check(e)
+		write("replacement.crt", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert}))
+		c.Node = "c"
+		c.Certificate = "/etc/avari-node/replacement.crt"
+		c.TLSKey = "/etc/avari-node/replacement.key"
+		c.SigningKey = "/etc/avari-node/new-result.key"
+		c.Membership = append(c.Membership, invoke("enroll", "-node", "c", "-version", "1", "-cert", "replacement.crt", "-result", "new-result.pub"))
+		fresh := issue("fresh", "fresh", "c")
+		c.Grants = append(c.Grants, fresh.Event)
+		write("replacement.json", encode(c))
+		create(load("actor"), "fresh", "c", fresh)
+		return
+	}
 	recovery, err := age.GenerateX25519Identity()
 	check(err)
 	write("recovery.key", []byte(recovery.String()))
@@ -74,22 +136,16 @@ func TestServiceFixture(t *testing.T) {
 		}
 		write(name+".crt", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 	}
-	invoke := func(action string, extra ...string) string {
-		args := []string{action, "-db", "offline.db", "-cluster", "lab", "-authority", "root.key"}
-		out, e := exec.Command("./avari-membership", append(args, extra...)...).Output()
-		if e != nil {
-			t.Fatal(action, e)
-		}
-		return strings.TrimSpace(string(out))
-	}
 	invoke("init")
 	member := invoke("enroll", "-node", "b", "-version", "1", "-cert", "node.crt", "-result", "result.pub")
 	var grant struct{ Grant, Event string }
 	check(json.Unmarshal([]byte(invoke("issue-grant", "-grant", "g", "-node", "b", "-profile", "p", "-role", "web-admin", "-scope", "create", "-subject", "actor.pub", "-ttl", "10m")), &grant))
 	var removal struct{ Grant, Event string }
 	check(json.Unmarshal([]byte(invoke("issue-grant", "-grant", "remove", "-node", "b", "-profile", "p", "-role", "web-admin", "-scope", "revoke", "-subject", "actor.pub", "-ttl", "10m")), &removal))
+	lost := issue("lost", "lost", "b")
+	create(user, "lost", "b", lost)
 	path := func(name string) string { return filepath.Join("/etc/avari-node", name) }
-	write("node.json", encode(config{TrustMaxAge: "1m", Cluster: "lab", Node: "b", Root: root.Public().(ed25519.PublicKey), DataDir: "/var/lib/avari-node", HTTPS: "127.0.0.1:28443", GRPC: "127.0.0.1:28444", Socket: "/run/avari-runtime/runtime.sock", PeerCA: path("ca.crt"), OperatorCA: path("ca.crt"), OperatorCert: path("operator.crt"), Certificate: path("node.crt"), TLSKey: path("node.key"), SigningKey: path("result.key"), Membership: []string{member}, Grants: []string{grant.Event, removal.Event}}))
+	write("node.json", encode(config{TrustMaxAge: "1m", Cluster: "lab", Node: "b", Root: root.Public().(ed25519.PublicKey), DataDir: "/var/lib/avari-node", HTTPS: "127.0.0.1:28443", GRPC: "127.0.0.1:28444", Socket: "/run/avari-runtime/runtime.sock", PeerCA: path("ca.crt"), OperatorCA: path("ca.crt"), OperatorCert: path("operator.crt"), Certificate: path("node.crt"), TLSKey: path("node.key"), SigningKey: path("result.key"), Membership: []string{member}, Grants: []string{grant.Event, removal.Event, lost.Event}}))
 	const typ = "avari-command-v1"
 	signer, e := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: user}, (&jose.SignerOptions{}).WithType(typ))
 	check(e)
