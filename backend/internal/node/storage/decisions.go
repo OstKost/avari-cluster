@@ -107,6 +107,9 @@ func (s *Store) Decide(ctx context.Context, nodeID, operationID string) (Decisio
 		if err != nil {
 			return Decision{}, fmt.Errorf("write profile: %w", err)
 		}
+		if err := upsertProfileMetadata(ctx, conn, cmd); err != nil {
+			return Decision{}, err
+		}
 		_, err = conn.ExecContext(ctx, "INSERT INTO runtime_jobs (operation_id, profile_json, status) VALUES (?, ?, ?)", operationID, string(profileJSON), JobPending)
 		if err != nil {
 			return Decision{}, fmt.Errorf("write runtime job: %w", err)

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/auth/session"
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 )
 
@@ -26,19 +27,29 @@ type exporter interface {
 	Export(context.Context, profiles.Profile) ([]byte, error)
 }
 type challenge struct {
-	profile profiles.Profile
-	caller  [32]byte
-	expires time.Time
+	profile      profiles.Profile
+	caller       [32]byte
+	expires      time.Time
+	sessionActor string
 }
 
-// RegisterExport runs behind the operator mTLS guard. No peer transport is
-// available here. Each challenge is local to this process and consumed once.
-func RegisterExport(mux *http.ServeMux, owner string, store exportStore, auth exportVerifier, gate exporter) {
+type profileUserReader interface {
+	ProfileUserID(context.Context, string) (string, error)
+}
+
+// RegisterExport runs behind the operator mTLS guard. When an AuthService is
+// supplied, Web Admin/Web ЛК/TMA sessions may also request a direct Owner
+// export with the same no-store/single-use challenge and ownership checks.
+func RegisterExport(mux *http.ServeMux, owner string, store exportStore, auth exportVerifier, gate exporter, sessions ...*AuthService) {
+	var sess *AuthService
+	if len(sessions) > 0 {
+		sess = sessions[0]
+	}
 	var mu sync.Mutex
 	pending := map[string]challenge{}
 	active := func(ctx context.Context, p profiles.Profile) bool {
 		desired, e := store.Profile(ctx, p.ID)
-		if e != nil || desired != p || p.OwnerID != owner || p.Revoked {
+		if e != nil || desired != p || p.OwnerID != owner || p.Revoked || p.Blocked {
 			return false
 		}
 		observed, e := store.Confirmed(ctx, owner, p.ID)
@@ -53,7 +64,25 @@ func RegisterExport(mux *http.ServeMux, owner string, store exportStore, auth ex
 				w.WriteHeader(400)
 				return
 			}
-			if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 {
+			operatorTLS := r.TLS != nil && len(r.TLS.VerifiedChains) > 0 && len(r.TLS.PeerCertificates) > 0
+			var sessionActor, sessionRole string
+			var caller [32]byte
+			if operatorTLS {
+				caller = sha256.Sum256(r.TLS.PeerCertificates[0].Raw)
+			} else if sess != nil {
+				var s session.Session
+				var ok bool
+				if issue {
+					s, _, ok = sess.AuthorizeSession(w, r, true)
+				} else {
+					s, _, ok = sess.AuthorizeSession(w, r, false)
+				}
+				if !ok {
+					return
+				}
+				sessionActor, sessionRole = s.ActorID, s.Role
+				caller = sha256.Sum256([]byte("session:" + s.ActorID))
+			} else {
 				w.WriteHeader(403)
 				return
 			}
@@ -61,7 +90,17 @@ func RegisterExport(mux *http.ServeMux, owner string, store exportStore, auth ex
 				w.WriteHeader(421)
 				return
 			}
-			caller := sha256.Sum256(r.TLS.PeerCertificates[0].Raw)
+			allowedProfile := func(p profiles.Profile) bool {
+				if operatorTLS || sessionRole == "web-admin" || sessionRole == "desktop-admin" {
+					return true
+				}
+				reader, ok := store.(profileUserReader)
+				if !ok {
+					return false
+				}
+				uid, err := reader.ProfileUserID(r.Context(), p.ID)
+				return err == nil && uid != "" && uid == sessionActor
+			}
 			if issue {
 				p, e := store.Profile(r.Context(), id)
 				if errors.Is(e, profiles.ErrNotFound) {
@@ -76,12 +115,12 @@ func RegisterExport(mux *http.ServeMux, owner string, store exportStore, auth ex
 					w.WriteHeader(421)
 					return
 				}
-				if !p.ValidConfirmed() || p.Revoked {
+				if !p.ValidConfirmed() || p.Revoked || p.Blocked {
 					w.WriteHeader(403)
 					return
 				}
-				if !active(r.Context(), p) {
-					w.WriteHeader(503)
+				if !active(r.Context(), p) || !allowedProfile(p) {
+					w.WriteHeader(403)
 					return
 				}
 				nonce := rand.Text()
@@ -97,7 +136,7 @@ func RegisterExport(mux *http.ServeMux, owner string, store exportStore, auth ex
 					w.WriteHeader(429)
 					return
 				}
-				pending[nonce] = challenge{p, caller, now.Add(30 * time.Second)}
+				pending[nonce] = challenge{profile: p, caller: caller, expires: now.Add(30 * time.Second), sessionActor: sessionActor}
 				mu.Unlock()
 				w.Header().Set("Content-Type", "application/json")
 				json.NewEncoder(w).Encode(struct {
@@ -106,7 +145,11 @@ func RegisterExport(mux *http.ServeMux, owner string, store exportStore, auth ex
 				}{nonce, p.Version})
 				return
 			}
-			if r.Method != "GET" || len(r.Header.Values("Authorization")) != 1 || len(r.Header.Values("X-Avari-Challenge")) != 1 {
+			if r.Method != "GET" || len(r.Header.Values("X-Avari-Challenge")) != 1 {
+				w.WriteHeader(403)
+				return
+			}
+			if operatorTLS && len(r.Header.Values("Authorization")) != 1 {
 				w.WriteHeader(403)
 				return
 			}
@@ -115,16 +158,29 @@ func RegisterExport(mux *http.ServeMux, owner string, store exportStore, auth ex
 			c, ok := pending[nonce]
 			delete(pending, nonce)
 			mu.Unlock()
-			raw, prefix := strings.CutPrefix(r.Header.Get("Authorization"), "Avari ")
-			if !ok || !prefix || len(raw) > 90000 || c.profile.ID != id || c.caller != caller {
+			if !ok || c.profile.ID != id || c.caller != caller || c.sessionActor != sessionActor {
 				w.WriteHeader(403)
 				return
 			}
-			proof, err := base64.RawURLEncoding.DecodeString(raw)
-			allowed := func() bool {
-				return time.Now().Before(c.expires) && auth.VerifyExport(r.Context(), owner, id, nonce, c.profile.Version, proof) == nil
+			var proof []byte
+			allowed := func() bool { return time.Now().Before(c.expires) }
+			if operatorTLS {
+				raw, prefix := strings.CutPrefix(r.Header.Get("Authorization"), "Avari ")
+				if !prefix || len(raw) > 90000 {
+					w.WriteHeader(403)
+					return
+				}
+				var err error
+				proof, err = base64.RawURLEncoding.DecodeString(raw)
+				allowed = func() bool {
+					return time.Now().Before(c.expires) && auth.VerifyExport(r.Context(), owner, id, nonce, c.profile.Version, proof) == nil
+				}
+				if err != nil || len(proof) == 0 || len(proof) > 65536 || !allowed() {
+					w.WriteHeader(403)
+					return
+				}
 			}
-			if err != nil || len(proof) == 0 || len(proof) > 65536 || !allowed() {
+			if !allowedProfile(c.profile) {
 				w.WriteHeader(403)
 				return
 			}

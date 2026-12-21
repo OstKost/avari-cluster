@@ -97,3 +97,176 @@ curl --fail --silent --show-error --unix-socket /run/avari-runtime/runtime.sock.
 ### Сверка количества записей RuntimePort v1
 
 На основном сокете Node запрос `POST /runtime/v1/profile-count` с телом `{}` возвращает HTTP 200 и одно неотрицательное целое JSON. Суммируются активные и отозванные записи подключённых адаптеров, без журнала операций. При недоступности подсчёта сервер возвращает 503, диагностический сокет отвечает 403. Для `-verify-runtime` сначала обновите runtime. При отсутствии метода у старой сборки проверка завершается ошибкой. [Условия проверки](packaging/systemd/README.md).
+
+## Аутентификация Web Admin/Web ЛК/TMA (E06)
+
+Маршруты аутентификации подключены в `cmd/avari-node/main.go` и используют
+Node-локальную SQLite `auth.db` (аккаунты, passkeys, аудит входов, одноразовые
+TMA replay-маркеры) и `sessions.db` (хеши opaque-сессий). Пароли хранятся только
+как Argon2id с версией параметров; получить хеш для конфигурации можно командой
+`go run ./cmd/avari-auth -hash-password` (пароль читается из stdin). Секреты,
+пароли, session/CSRF-токены и initData не пишутся в логи и аудит.
+
+- `POST /api/v1/auth/password/login` — вход по логину/паролю, rate limit по
+  аккаунту и адресу, cookie `__Host-avari_session` (`Secure`, `HttpOnly`,
+  `SameSite=Lax`, `Path=/`), ответ `{actor_id, role, csrf_token}`.
+- `POST /api/v1/auth/tma` — проверка Telegram `initData` по Ed25519 на Node
+  (production/test публичный ключ, `auth_date`, одноразовость `query_id`).
+  При отсутствии `signature` используется только выделенный fallback-сервис
+  `cmd/avari-auth` (HMAC Bot Token, подписанное Ed25519 краткоживущее
+  подтверждение); неверная `signature` не вызывает downgrade.
+- `POST /api/v1/auth/logout` — требует сессию, доверенный `Origin` и заголовок
+  `X-Avari-CSRF`, отзывает сессию и очищает cookie.
+- `POST /api/v1/auth/passkey/login/challenge` и
+  `POST /api/v1/auth/passkey/login` — passkey как дополнительный способ входа
+  (WebAuthn assertion, ES256/EdDSA, RP ID, trusted origin, challenge one-time,
+  проверка счётчика). Регистрация passkey для авторизованной сессии —
+  `/api/v1/auth/passkey/register/challenge` и `/api/v1/auth/passkey/register`.
+- `POST /api/v1/session/commands` — команда Web/TMA в авторизованной сессии:
+  cookie + `X-Avari-CSRF` + trusted `Origin`, authority grant `avari-grant-v3`
+  и канонический `avari-session-command-v1` с `payload_sha256`. Сервер сверяет
+  `actor_id` сессии, grant, роль/scope, срок, отзыв и свежесть критического
+  действия; отказ не меняет состояние, а OperationID остаётся стабильным
+  (повтор того же payload идемпотентен, другой payload — `409 Conflict`).
+- В конфигурации `avari-node` блок `Auth` задаёт `Accounts` (ActorID, Login,
+  PasswordHash, Role, TelegramUserID), `TrustedOrigins`, `TMA` (BotID,
+  PublicKey, MaxAge, FallbackURL, FallbackPublicKey) и `Passkey` (RPID,
+  Origins). Без `Auth` маршруты существуют, но вход невозможен до настройки
+  аккаунтов/доверенных origin.
+
+Проверки E06:
+
+```sh
+go test -race ./internal/node/auth/... ./internal/node/transport/httpapi ./internal/node/trust
+go test -race ./cmd/avari-node
+```
+
+Контрактные тесты проверяют OpenAPI ответов login/ошибок, cookie/CSRF/Origin,
+TMA Ed25519/fallback/replay, passkey, grant v3 и отсутствие секретов в аудите.
+
+## Наблюдаемость E07: Probe и Collector
+
+Реализованы отдельные `cmd/avari-collector` и `cmd/avari-probe` на пакете
+`internal/monitoring`. Collector хранит историю в SQLite с retention, принимает
+пакеты наблюдений и heartbeat с отдельным токеном Probe (только отчётность) и
+отдаёт read-only API по отдельному токену: `/api/v1/monitoring/status`,
+`/connectivity`, `/history`, `/alerts`. Наблюдение содержит `probe_id`, `point`,
+`type`, `target`, `observed_at`, `status`, `latency_ms`/`detail` без секретов.
+Повтор `id` идемпотентен (дедупликация). Retention удаляет старые наблюдения.
+
+- `Fresh` — последнее наблюдение/heartbeat моложе `stale-after`; `Down` в этом
+  окне — подтверждённый отказ. `Stale` — данные устарели (сохраняется
+  `last_known_status`). `Unknown` — подтверждённого наблюдения ещё нет.
+- Алерт открывается после `alert-threshold` последовательных `Down` и
+  закрывается при `Up`; история алертов доступна в `/alerts`.
+- Probe использует ограниченную очередь (по умолчанию 100): при недоступности
+  Collector старые наблюдения вытесняются, а после восстановления отправляется
+  явный маркер `type=gap` с числом потерянных; `/history` возвращает `gaps`.
+  VPN/runtime и локальный failover не обращаются к Collector и продолжают работу.
+
+Проверки:
+
+```sh
+go test -race ./internal/monitoring
+```
+
+Синтетические тесты покрывают дедупликацию, retention, Stale/Unknown, алерты,
+недоступность Collector с ограниченной очередью и восстановлением с видимым
+пробелом в истории. Отказ Collector во время каскадного failover и развёртывание
+на чистых Linux VM проверяются отдельными свидетельствами E05/E07/E08-S01.
+
+## Каскады E05: политика, sticky failover и RuntimePort cascade
+
+Пакет `internal/cascade` реализует решения ADR-036 без секретов:
+- `Policy`/`Rule` поддерживают упорядоченные правила `domain-suffix`,
+  `ip-cidr`, `port` (включая диапазон) и `transport` (TCP/UDP) с действиями
+  `Direct`/`Cascade`; первое совпадение выигрывает, default — `Cascade`.
+  DNS и UDP матчатся теми же правилами. Невалидная политика, неизвестный
+  профиль или несовпавшая версия политики дают fail closed (`Cascade`), а не
+  неявный Direct.
+- `Engine.ApplyCascade` сохраняет durable intent до вызова Gate, затем
+  подтверждает результат только через `ObserveCascade`. Повтор того же
+  `operation_id` и содержимого идемпотентен; другое содержимое под тем же ID —
+  конфликт; устаревшая версия отклоняется. Потеря ответа/рестарт оставляет
+  `Pending`, `Recover` повторно наблюдает без второй мутации; состояние хранится
+  в памяти или SQLite (`OpenSQLiteStore`).
+- `Evaluate`/`ApplyHealth` выполняют локальный health-check с порогами,
+  cooldown и sticky failover без автоматического failback; при отсутствии
+  здорового Exit состояние `unavailable` (fail closed только для Cascade-класса).
+  Ручное переключение разрешено только на включённый и здоровый Exit; `force`
+  явно фиксируется в аудите. Collector в решении не участвует.
+- RuntimePort расширен совместимо: `Capabilities.Cascade`, эндпоинты
+  `POST /runtime/v1/cascade/apply` и `POST /runtime/v1/cascade/observe`
+  (клиент `ApplyCascade`/`ObserveCascade`). Существующий `/runtime/v1` не
+  изменён; observer-сервер не открывает мутацию.
+
+Проверки:
+
+```sh
+go test -race ./internal/cascade ./internal/runtimeport
+```
+
+Синтетические тесты подтверждают version fencing, идемпотентность, recovery
+после потери ответа/рестарта, TCP/UDP/DNS split, sticky failover без failback,
+fail closed, ручное переключение с аудитом и независимость от Collector.
+Реальный Linux VM datapath POC-001–005 (AWG/Hy2/Mieru Double Hop, фактический
+egress, split на маршрутах, Collector down во время failover) остаётся
+обязательным свидетельством RC и не подменяется этими тестами.
+
+## Импорт пользователей Avari Keys E08-S09
+
+Пакет `internal/importusers` реализует синтетическую репетицию импорта:
+- `ParseExport` принимает только белый список полей (`source`,
+  `legacy_user_id`, `name`, `login`, `telegram_user_id`). Любые лишние поля
+  (`profiles`, `credentials`, права/роли/токены и т.п.) помечают строку
+  `Invalid` с именем поля и никогда не импортируются; значения не попадают в
+  отчёт и аудит.
+- `Service.DryRun` не меняет состояние и классифицирует строки `New`,
+  `Existing`, `Duplicate`, `Conflict` (несовпадение имени/удалённая карточка,
+  занятый логин/Telegram, дубликат legacy ID в партии) и `Invalid`.
+- `Service.Apply` по умолчанию отказывает при `Invalid`/`Conflict`; явные
+  `SkipInvalid`/`KeepExistingOnConflict` разрешают контролируемое продолжение с
+  сохранением отчёта. Импорт карточки идемпотентен (source + legacy_user_id),
+  привязывает локальный аккаунт (`login`/`telegram_user_id`, роль `user`) и
+  выдаёт **новый** профиль через `NodeProfileIssuer` (реальные `commands`,
+  `storage`, reconciler и FakeGate в синтетической репетиции) со стабильным
+  OperationID. Повторный импорт не создаёт второй профиль и не меняет
+  существующие данные; партии сохраняются в SQLite-аудите без секретов.
+
+Проверка синтетической репетиции (dry-run, конфликты, дубликаты, лишние поля,
+повторный импорт, привязка аккаунта и выдача нового профиля):
+
+```sh
+go test -race -v ./internal/importusers
+```
+
+Профили, credentials и прежние права в переносимых данных отсутствуют по
+построению; реальная выгрузка Avari Keys и переход пользователей выполняются по
+runbook E08-S09 на изолированном стенде (см. release-документацию).
+
+## Клиентские session/admin/self маршруты (ревизия v2)
+
+Подключено в `cmd/avari-node/main.go`:
+`GET /api/v1/node`, `GET /api/v1/discovery` (проверенный подписанный registry из
+`Discovery` конфигурации или `POST /admin/v1/discovery`), `GET /api/v1/session`
+(actor/role/node/cluster/grants), `GET /api/v1/operations/session-probe`,
+`GET /api/v1/profiles`, `GET /api/v1/self/profiles[/{id}]`,
+`GET /api/v1/self/availability`, `GET /api/v1/audit?operation_id=`,
+`GET /api/v1/users[/{id}]` (session admin или прежний signed catalog),
+`GET /api/v1/{membership,trust,grants,nodes,cascades,requests,roles,billing,monitoring/overview}`.
+
+`POST /api/v1/session/commands` принимает `{grant, command, payload}`; расширенный
+payload профиля `{protocol, name?, route?, owner_id?, user_id?, profile_id?,
+server_id?}` поддержан для `create`/`critical:create`/`self:profile:create`;
+`revoke`/`critical:revoke`, `rotate`/`critical:rotate` и `user:write`
+(каталог через session) также поддержаны. Owner export
+`/api/v1/profiles/{id}/config/{challenge,}` работает по session cookie
+(web-admin/desktop-admin — любой профиль, user — только свой) и по прежнему
+operator mTLS+proof.
+
+Конфигурация стенда: `Auth.TrustedOrigins`, `Auth.Accounts` (Argon2id-хеш через
+`go run ./cmd/avari-auth -hash-password`), `Grants` (события
+`avari-membership issue-session-grant`), `Discovery` (подписанный registry).
+Подробности и ограничения: `_docs/development/release/e06-contract-freeze.md`
+(ревизия v2). Проверки: `go test -race ./internal/node/transport/httpapi
+./internal/node/trust ./cmd/avari-node`.

@@ -36,6 +36,16 @@ INSERT INTO sqlite_sequence(name,seq) SELECT 'operation_audit',seq FROM sqlite_s
 DROP TABLE audit_v6;
 PRAGMA user_version=7;`
 
+const auditAccessSchema = `
+ALTER TABLE operation_audit RENAME TO audit_v8;
+DROP INDEX audit_lookup;
+` + auditStart + "'create','revoke','rotate','block','unblock'" + auditEnd + `
+INSERT INTO operation_audit SELECT * FROM audit_v8;
+DELETE FROM sqlite_sequence WHERE name='operation_audit';
+INSERT INTO sqlite_sequence(name,seq) SELECT 'operation_audit',seq FROM sqlite_sequence WHERE name='audit_v8';
+DROP TABLE audit_v8;
+PRAGMA user_version=9;`
+
 type AuditEvent struct {
 	Sequence  int64  `json:"sequence"`
 	At        string `json:"at"`

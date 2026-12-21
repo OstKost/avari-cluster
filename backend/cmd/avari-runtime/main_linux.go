@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/OstKost/avari-cluster/backend/internal/awgruntime"
+	"github.com/OstKost/avari-cluster/backend/internal/cascade"
+	"github.com/OstKost/avari-cluster/backend/internal/cascaderuntime"
 	"github.com/OstKost/avari-cluster/backend/internal/hy2runtime"
 	"github.com/OstKost/avari-cluster/backend/internal/managed"
 	"github.com/OstKost/avari-cluster/backend/internal/mieruruntime"
@@ -64,6 +66,7 @@ func run() error {
 	vlShort := flag.String("vless-short-id", "", "REALITY short ID (16 lowercase hex digits)")
 	vlKey := flag.String("vless-key", "", "separate binary X25519 private key file")
 	vlRoutes := flag.String("vless-allow", "", "comma-separated allowed destination prefixes")
+	cascadeConfig := flag.String("cascade-config", "", "optional absolute path to cascade runtime JSON config")
 	flag.Parse()
 	if *vlListen == "" && (*vlEndpoint != "" || *vlTarget != "" || *vlSNI != "" || *vlShort != "" || *vlKey != "" || *vlRoutes != "") {
 		return errors.New("missing VLESS listen address")
@@ -84,6 +87,9 @@ func run() error {
 	}
 	if cli.Interface == "" && *hyListen == "" && *miListen == "" && *vlListen == "" {
 		return errors.New("no runtime protocol configured")
+	}
+	if *cascadeConfig != "" && (!filepath.IsAbs(*cascadeConfig) || filepath.Clean(*cascadeConfig) != *cascadeConfig) {
+		return errors.New("cascade config path must be absolute")
 	}
 	if cli.Interface != "" {
 		if c.Endpoint, err = netip.ParseAddrPort(*endpoint); err != nil {
@@ -126,6 +132,14 @@ func run() error {
 		defer readLock.Close()
 	}
 	gate := &managed.Group{Adapters: make(map[string]managed.Adapter)}
+	var managedGate *runtimeGate
+	defer func() {
+		if managedGate != nil {
+			_ = managedGate.Close()
+		} else {
+			_ = gate.Close()
+		}
+	}()
 	if cli.Interface != "" {
 		// Abstract Linux sockets are scoped by network namespace and released
 		// on process death, even if a different state path is selected.
@@ -134,14 +148,11 @@ func run() error {
 			return errors.New("AWG interface writer unavailable")
 		}
 		defer fence.Close()
-		defer gate.Close()
 		awg, e := awgruntime.Open(filepath.Join(*state, databases["awg"]), key, c, cli)
 		if e != nil {
 			return e
 		}
 		gate.Adapters["awg"] = awg
-	} else {
-		defer gate.Close()
 	}
 	if *vlListen != "" {
 		vc := vlessruntime.Config{Owner: c.Owner, Reality: vlessruntime.Reality{SNI: *vlSNI, ShortID: *vlShort}}
@@ -234,11 +245,30 @@ func run() error {
 		}
 		gate.Adapters["hy2"] = hy
 	}
+	var cascadeGate *cascaderuntime.Gate
+	if *cascadeConfig != "" {
+		raw, err := readIdentity(*cascadeConfig, false)
+		if err != nil {
+			return errors.New("unsafe cascade config file")
+		}
+		cascadeFile, err := cascaderuntime.ParseConfig(raw)
+		if err != nil {
+			return errors.New("invalid cascade config")
+		}
+		cascadeGate, err = cascaderuntime.Open(filepath.Join(*state, "cascade.db"), cascadeFile)
+		if err != nil {
+			return err
+		}
+	}
 	clear(key)
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
-	if err = gate.Recover(ctx); err != nil {
+	managedGate = &runtimeGate{inventoryGate: trackStores(gate, *state), cascade: cascadeGate}
+	if err = managedGate.Recover(ctx); err != nil {
 		return err
+	}
+	if cascadeGate != nil {
+		cascadeGate.Start(ctx)
 	}
 	done := make(chan error, 2)
 	if *observer != -1 {
@@ -256,7 +286,7 @@ func run() error {
 		return e
 	}
 	defer l.Close()
-	srv := runtimeport.NewServer(trackStores(gate, *state), runtimeport.AllowUID(uint32(*uid)))
+	srv := runtimeport.NewServer(managedGate, runtimeport.AllowUID(uint32(*uid)))
 	// On a shutdown timeout, cancel remaining requests before closing the
 	// adapter group. Group.Close serializes with active adapter calls.
 	defer srv.Close()
@@ -270,7 +300,7 @@ func run() error {
 			defer end()
 			return srv.Shutdown(stop)
 		case <-ticker.C:
-			if gate.Recover(ctx) != nil {
+			if managedGate.Recover(ctx) != nil {
 				log.Print("runtime reconciliation unavailable")
 			}
 		case err := <-done:
@@ -310,4 +340,44 @@ func listenFor(path string, uid int) (*net.UnixListener, error) {
 		return nil, err
 	}
 	return l, nil
+}
+
+// runtimeGate composes profile adapters with the optional cascade datapath.
+type runtimeGate struct {
+	*inventoryGate
+	cascade *cascaderuntime.Gate
+}
+
+func (g *runtimeGate) CascadeAvailable() bool { return g != nil && g.cascade != nil }
+
+func (g *runtimeGate) ApplyCascade(ctx context.Context, operationID string, cfg cascade.Config) error {
+	if g == nil || g.cascade == nil {
+		return cascade.ErrInvalid
+	}
+	return g.cascade.ApplyCascade(ctx, operationID, cfg)
+}
+
+func (g *runtimeGate) ObserveCascade(ctx context.Context, cascadeID string) (*cascade.Observation, error) {
+	if g == nil || g.cascade == nil {
+		return nil, cascade.ErrInvalid
+	}
+	return g.cascade.ObserveCascade(ctx, cascadeID)
+}
+
+func (g *runtimeGate) Recover(ctx context.Context) error {
+	if err := g.inventoryGate.Group.Recover(ctx); err != nil {
+		return err
+	}
+	if g.cascade != nil {
+		return g.cascade.Recover(ctx)
+	}
+	return nil
+}
+
+func (g *runtimeGate) Close() error {
+	var err error
+	if g.cascade != nil {
+		err = errors.Join(err, g.cascade.Close())
+	}
+	return errors.Join(err, g.inventoryGate.Group.Close())
 }

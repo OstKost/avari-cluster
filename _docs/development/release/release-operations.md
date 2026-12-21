@@ -29,3 +29,5 @@
 | Выпуск | Утверждённые риски и блокеры, план контрольной выкладки и критерии остановки, ответственный за go/no-go |
 
 По каждому свидетельству сохранить Story/PoC, окружение, версии, ссылку на отчёт, фактическое измерение, вердикт и ответственное лицо. Пропущенная обязательная проверка блокирует RC.
+
+Пакет свидетельств и текущий статус блокеров: [evidence.md](evidence.md). Итоговый пакет go/no-go: [go-no-go-e08-s07.md](go-no-go-e08-s07.md). Уведомление B о ревизии v5: [e06-contract-v5-notice.md](e06-contract-v5-notice.md). Admin-scope первого релиза: [admin-scope-first-release.md](admin-scope-first-release.md). Отчёты PoC: [poc-reports.md](poc-reports.md). Runbook развёртывания/обновления: [e08-deployment-runbook.md](e08-deployment-runbook.md). Измерения POC-006: [poc-006-measurements.md](poc-006-measurements.md).

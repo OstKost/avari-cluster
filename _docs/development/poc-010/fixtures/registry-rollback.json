@@ -1,0 +1,10 @@
+{
+  "fixture": "registry-rollback",
+  "cluster": "cluster-synthetic",
+  "version": 1,
+  "expires": 4102444800,
+  "nodes": [
+    {"id": "node-a", "url": "https://node-a.synthetic.invalid"}
+  ],
+  "signature": "synthetic-ed25519-signature-placeholder"
+}

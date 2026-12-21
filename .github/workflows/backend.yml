@@ -45,8 +45,16 @@ jobs:
           bash -n scripts/lab/service.sh
           sh -n packaging/systemd/check-legacy
           bash -n scripts/lab/adapter.sh
+          bash -n scripts/lab/release.sh
+          bash -n scripts/lab/cascade.sh
+          bash -n scripts/lab/upgrade.sh
+          bash -n scripts/lab/build-bundles.sh
           GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/avari-runtime
           python3 -B -m unittest discover -s scripts/lab -p 'awg_test.py'
+      - name: Test release deployment scripts
+        run: |
+          for f in scripts/release/*.sh; do sh -n "$f"; done
+          python3 -B scripts/release/test_release.py
       - name: Check Node imports
         run: sh scripts/check-boundaries.sh
       - name: Test, including OpenAPI contract

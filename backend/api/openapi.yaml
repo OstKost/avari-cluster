@@ -11,7 +11,10 @@ info:
     Получивший команду Node сохраняет её для передачи Owner.
     Результат Owner синхронизируется с принявшим Node. Подтверждённые карточки
     реплицируются с Owner проверяемыми страницами; при неизвестной актуальности
-    локальной реплики stale=true.
+    локальной реплики stale=true. Для Web Admin/Web ЛК/TMA первого релиза
+    сессия Node-локальна и передаётся cookie __Host-avari_session; команда
+    дополняется CSRF-заголовком и avari-session-command-v1 с authority grant
+    avari-grant-v3. Сервисные команды сохраняют avari-command-v1/avari-grant-v2.
 paths:
   /api/v1/node:
     get:
@@ -51,6 +54,702 @@ paths:
                   signature: {type: string, format: byte}
         '503':
           description: No current verified registry
+  /api/v1/auth/password/login:
+    post:
+      operationId: loginPassword
+      summary: Вход по логину и паролю
+      description: >-
+        Создаёт Node-локальную opaque-сессию. Успех выставляет cookie
+        __Host-avari_session (Secure, HttpOnly, SameSite=Lax, Path=/) и
+        возвращает CSRF-токен. Пароль не логируется; действует rate limit.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordLogin'
+      responses:
+        '200':
+          description: Сессия создана
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionIssued'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/v1/auth/tma:
+    post:
+      operationId: loginTma
+      summary: Вход TMA по Telegram initData
+      description: >-
+        Сервер проверяет Ed25519-подпись initData, auth_date, одноразовость
+        query_id и привязку user.id. При отсутствии signature допускается
+        fallback через выделенный auth-сервис; неверная signature не вызывает
+        downgrade. Bot Token не передаётся Node.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TmaLogin'
+      responses:
+        '200':
+          description: Сессия создана
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionIssued'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+  /api/v1/auth/logout:
+    post:
+      operationId: logoutSession
+      summary: Завершить текущую сессию
+      security:
+        - SessionCookie: []
+          CSRFHeader: []
+      responses:
+        '204':
+          description: Сессия отозвана
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+  /api/v1/auth/passkey/login/challenge:
+    post:
+      operationId: passkeyLoginChallenge
+      summary: Выдать одноразовый WebAuthn challenge для входа по passkey
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [login]
+              properties:
+                login: {type: string, minLength: 1, maxLength: 128}
+      responses:
+        '200':
+          description: Challenge выдан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyChallenge'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/v1/auth/passkey/login:
+    post:
+      operationId: passkeyLogin
+      summary: Войти по passkey (дополнительный способ)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyLogin'
+      responses:
+        '200':
+          description: Сессия создана
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionIssued'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+  /api/v1/auth/passkey/register/challenge:
+    post:
+      operationId: passkeyRegisterChallenge
+      summary: Выдать challenge для регистрации passkey
+      security:
+        - SessionCookie: []
+          CSRFHeader: []
+      responses:
+        '200':
+          description: Challenge выдан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyChallenge'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+  /api/v1/auth/passkey/register:
+    post:
+      operationId: passkeyRegister
+      summary: Зарегистрировать passkey для текущего аккаунта
+      security:
+        - SessionCookie: []
+          CSRFHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [challenge_id, client_data_json, attestation_object]
+              properties:
+                challenge_id: {type: string, minLength: 1}
+                client_data_json: {type: string, minLength: 1}
+                attestation_object: {type: string, minLength: 1}
+      responses:
+        '201':
+          description: Passkey зарегистрирован
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [credential_id]
+                properties:
+                  credential_id: {type: string}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+  /api/v1/session/commands:
+    post:
+      operationId: submitSessionCommand
+      summary: Принять команду Web Admin/Web ЛК/TMA в сессии
+      description: >-
+        Требует Node-локальную сессию, CSRF-заголовок и доверенный Origin.
+        Authority grant avari-grant-v3 проверяется независимо на приёме и
+        Owner. Канонический запрос avari-session-command-v1 содержит
+        operation_id, actor_id, grant_id, action, owner_id, profile_id,
+        expected_version и payload_sha256. Ответ 202 означает локальный приём;
+        повтор с тем же operation_id и тем же payload идемпотентен, другое
+        содержимое даёт 409 Conflict.
+      security:
+        - SessionCookie: []
+          CSRFHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionCommandRequest'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+  /api/v1/session:
+    get:
+      operationId: getSession
+      summary: Текущая Node-локальная сессия и выданные grants
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Сессия и grants актора
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [actor_id, role, node_id, cluster, grants]
+                properties:
+                  actor_id: {$ref: '#/components/schemas/Identifier'}
+                  role: {type: string, enum: [web-admin, desktop-admin, user]}
+                  node_id: {$ref: '#/components/schemas/Identifier'}
+                  cluster: {type: string, minLength: 1}
+                  grants:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SessionGrant'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/operations/session-probe:
+    get:
+      operationId: sessionProbe
+      summary: Проверка принятия сессии на Node
+      description: 401 при отсутствии/истечении сессии, 404 при принятой сессии или операторском mTLS.
+      responses:
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/audit:
+    get:
+      operationId: listAuditSession
+      summary: Аудит операций для Web Admin/Web ЛК/TMA
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: operation_id
+          in: query
+          required: true
+          schema: {$ref: '#/components/schemas/Identifier'}
+        - name: after
+          in: query
+          schema: {type: integer, minimum: 0}
+      responses:
+        '200':
+          description: События аудита
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [entries]
+                properties:
+                  entries:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/self/profiles:
+    get:
+      operationId: listOwnProfiles
+      summary: Собственные профили пользователя (Web ЛК/TMA)
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Собственные профили
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileList'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/self/profiles/{id}:
+    get:
+      operationId: getOwnProfile
+      summary: Собственный профиль по ID
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ProfileId'
+      responses:
+        '200':
+          description: Профиль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/self/availability:
+    get:
+      operationId: getOwnAvailability
+      summary: Доступность для собственного профиля
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Доступность
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [checked_at, stale, servers]
+                properties:
+                  checked_at: {type: string, format: date-time}
+                  stale: {type: boolean}
+                  servers:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/membership:
+    get:
+      operationId: listMembership
+      summary: Membership для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Список участников
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [memberships, stale]
+                properties:
+                  memberships:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+                  stale: {type: boolean}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/trust:
+    get:
+      operationId: getTrust
+      summary: Состояние доверия для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Состояние доверия
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/grants:
+    get:
+      operationId: listGrants
+      summary: Выданные session grants актора
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Grants
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [grants]
+                properties:
+                  grants:
+                    type: array
+                    items: {$ref: '#/components/schemas/SessionGrant'}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/nodes:
+    get:
+      operationId: listNodes
+      summary: Узлы кластера для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Узлы
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [nodes]
+                properties:
+                  nodes:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+  /api/v1/cascades:
+    get:
+      operationId: listCascades
+      summary: Каскады для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Каскады
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [cascades]
+                properties:
+                  cascades:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/requests:
+    get:
+      operationId: listRequests
+      summary: Заявки для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Заявки
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [requests]
+                properties:
+                  requests:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/roles:
+    get:
+      operationId: getRoleMatrix
+      summary: Матрица ролей для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Роли
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/billing:
+    get:
+      operationId: getBilling
+      summary: Заглушка биллинга v0.8 вне первого релиза
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Пустая сводка
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/monitoring/overview:
+    get:
+      operationId: getMonitoringOverview
+      summary: Сводка мониторинга для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Сводка
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/monitoring/observations:
+    post:
+      operationId: ingestObservations
+      summary: Принять пакет наблюдений Probe (Collector API)
+      description: >-
+        Выполняется независимым Collector. Probe token разрешает только
+        отправку наблюдений и heartbeat. Повтор observation id идемпотентен.
+      security:
+        - ProbeBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 1000
+              items:
+                $ref: '#/components/schemas/Observation'
+      responses:
+        '202':
+          description: Пакет принят
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [accepted, stored, duplicates]
+                properties:
+                  accepted: {type: integer, minimum: 1}
+                  stored: {type: integer, minimum: 0}
+                  duplicates: {type: integer, minimum: 0}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/monitoring/heartbeat:
+    post:
+      operationId: collectorHeartbeat
+      summary: Heartbeat Probe (Collector API)
+      security:
+        - ProbeBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProbeHeartbeat'
+      responses:
+        '204':
+          description: Heartbeat принят
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/monitoring/status:
+    get:
+      operationId: monitoringStatus
+      summary: Статус Probe и проверок с Stale/Unknown (Collector API)
+      security:
+        - CollectorBearer: []
+      responses:
+        '200':
+          description: Текущий статус
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [probes]
+                properties:
+                  probes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProbeStatus'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/monitoring/connectivity:
+    get:
+      operationId: monitoringConnectivity
+      summary: Матрица доступности по точкам и типам проверок (Collector API)
+      security:
+        - CollectorBearer: []
+      responses:
+        '200':
+          description: Матрица доступности
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [cells]
+                properties:
+                  cells:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ConnectivityCell'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/monitoring/history:
+    get:
+      operationId: monitoringHistory
+      summary: История наблюдений и видимые пробелы (Collector API)
+      security:
+        - CollectorBearer: []
+      parameters:
+        - name: probe_id
+          in: query
+          schema: {type: string}
+        - name: type
+          in: query
+          schema: {type: string}
+        - name: from
+          in: query
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          schema: {type: string, format: date-time}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 1000}
+      responses:
+        '200':
+          description: История
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [observations, gaps]
+                properties:
+                  observations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Observation'
+                  gaps:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HistoryGap'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/monitoring/alerts:
+    get:
+      operationId: monitoringAlerts
+      summary: Алерты Collector (Collector API)
+      security:
+        - CollectorBearer: []
+      parameters:
+        - name: state
+          in: query
+          schema: {type: string, enum: [open, closed]}
+      responses:
+        '200':
+          description: Алерты
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [alerts]
+                properties:
+                  alerts:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Alert'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/v1/users/challenge:
     post:
       operationId: catalogReadChallenge
@@ -224,6 +923,22 @@ paths:
         '503':
           $ref: '#/components/responses/Unavailable'
   /api/v1/profiles:
+    get:
+      operationId: listProfiles
+      summary: Список профилей для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Профили
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileList'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
     post:
       operationId: createProfile
       summary: Принять команду создания профиля
@@ -391,8 +1106,12 @@ paths:
       operationId: getOperation
       summary: Получить статус операции
       description: >-
-        Требует независимой авторизации чтения для конкретной операции. Механизм
-        аутентификации будет определён в Security ADR.
+        Требует независимой авторизации чтения для конкретной операции (операторский
+        mTLS или Node-сессия). Статус Pending соответствует AcceptedLocally/Applying
+        до подтверждения Owner/runtime; Conflict — явный конфликт версии или
+        OperationID; терминальный отказ Owner — Rejected (422). Значение Failed
+        зарезервировано клиентским состоянием и не расширяет v1 enum ответа 200.
+        Стабильный operation_id сохраняется при повторе и смене API Node.
       parameters:
         - $ref: '#/components/parameters/OperationId'
         - name: kind
@@ -448,6 +1167,26 @@ components:
       in: header
       name: Authorization
       description: Avari и подписанный конверт в base64url без заполнения
+    ProbeBearer:
+      type: http
+      scheme: bearer
+      description: Отдельный токен Probe; разрешает только наблюдения и heartbeat.
+    CollectorBearer:
+      type: http
+      scheme: bearer
+      description: Токен авторизованного read-only API Collector.
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-avari_session
+      description: >-
+        Node-локальная opaque-сессия Web Admin/Web ЛК/TMA. Не является
+        глобальным bearer-токеном; после смены API Node требуется повторный вход.
+    CSRFHeader:
+      type: apiKey
+      in: header
+      name: X-Avari-CSRF
+      description: CSRF-токен, привязанный к текущей сессии
   parameters:
     ProfileId:
       name: id
@@ -462,6 +1201,235 @@ components:
       schema:
         $ref: '#/components/schemas/Identifier'
   schemas:
+    SessionGrant:
+      type: object
+      additionalProperties: false
+      required: [grant_id, token, action, role]
+      properties:
+        grant_id: {$ref: '#/components/schemas/Identifier'}
+        token: {type: string, minLength: 1}
+        action: {type: string}
+        role: {type: string}
+        owner_id: {type: string}
+        profile_id: {type: string}
+        not_before: {type: integer}
+        not_after: {type: integer}
+        revoked: {type: boolean}
+    Profile:
+      type: object
+      additionalProperties: false
+      required: [id, name, owner_id, protocol, route, status, version]
+      properties:
+        id: {$ref: '#/components/schemas/Identifier'}
+        name: {type: string}
+        owner_id: {type: string}
+        protocol: {type: string}
+        route: {type: string}
+        user_id: {type: string}
+        server_id: {type: string}
+        status: {type: string, enum: [Pending, Applied, Conflict, Failed, Revoked, Blocked, Draft]}
+        version: {type: integer, minimum: 0}
+        revoked: {type: boolean}
+        operation_id: {$ref: '#/components/schemas/Identifier'}
+    ProfileList:
+      type: object
+      additionalProperties: false
+      required: [owner_id, stale, profiles]
+      properties:
+        owner_id: {$ref: '#/components/schemas/Identifier'}
+        stale: {type: boolean}
+        profiles:
+          type: array
+          items: {$ref: '#/components/schemas/Profile'}
+        synced_at: {type: string, format: date-time}
+    Observation:
+      type: object
+      additionalProperties: false
+      required: [id, probe_id, point, type, status, observed_at]
+      properties:
+        id: {type: string, minLength: 1, maxLength: 128}
+        probe_id: {type: string, minLength: 1, maxLength: 128}
+        point: {type: string, minLength: 1, maxLength: 128}
+        type: {type: string, minLength: 1, maxLength: 64}
+        target: {type: string, maxLength: 512}
+        status: {type: string, enum: [Up, Down, Degraded, Unknown]}
+        observed_at: {type: string, format: date-time}
+        received_at: {type: string, format: date-time}
+        latency_ms: {type: integer}
+        detail: {type: string, maxLength: 512}
+    ProbeHeartbeat:
+      type: object
+      additionalProperties: false
+      required: [probe_id, sent_at]
+      properties:
+        probe_id: {type: string, minLength: 1, maxLength: 128}
+        node_id: {type: string, maxLength: 128}
+        sent_at: {type: string, format: date-time}
+    CheckStatus:
+      type: object
+      additionalProperties: false
+      required: [point, type, status, freshness]
+      properties:
+        point: {type: string}
+        type: {type: string}
+        target: {type: string}
+        status: {type: string}
+        freshness: {type: string, enum: [Fresh, Stale, Unknown]}
+        last_known_status: {type: string}
+        observed_at: {type: string, format: date-time}
+        latency_ms: {type: integer}
+        detail: {type: string}
+    ProbeStatus:
+      type: object
+      additionalProperties: false
+      required: [probe_id, status, freshness, checks]
+      properties:
+        probe_id: {type: string}
+        node_id: {type: string}
+        point: {type: string}
+        status: {type: string, enum: [Up, Down, Degraded, Unknown, Stale]}
+        freshness: {type: string, enum: [Fresh, Stale, Unknown]}
+        last_seen: {type: string, format: date-time}
+        last_observed: {type: string, format: date-time}
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/CheckStatus'
+    ConnectivityCell:
+      type: object
+      additionalProperties: false
+      required: [point, type, status, freshness, probes]
+      properties:
+        point: {type: string}
+        type: {type: string}
+        target: {type: string}
+        status: {type: string}
+        freshness: {type: string, enum: [Fresh, Stale, Unknown]}
+        last_known_status: {type: string}
+        observed_at: {type: string, format: date-time}
+        probes:
+          type: array
+          items: {type: string}
+    HistoryGap:
+      type: object
+      additionalProperties: false
+      required: [from, to, duration_ms, reason]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        duration_ms: {type: integer}
+        reason: {type: string}
+    Alert:
+      type: object
+      additionalProperties: false
+      required: [id, key, state, reason, opened_at, opened_observation]
+      properties:
+        id: {type: integer}
+        key: {type: string}
+        state: {type: string, enum: [open, closed]}
+        reason: {type: string}
+        opened_at: {type: string, format: date-time}
+        closed_at: {type: string, format: date-time}
+        opened_observation: {type: string}
+        closed_observation: {type: string}
+    PasswordLogin:
+      type: object
+      additionalProperties: false
+      required: [login, password]
+      properties:
+        login: {type: string, minLength: 1, maxLength: 128}
+        password: {type: string, format: password, minLength: 1, maxLength: 1024}
+    TmaLogin:
+      type: object
+      additionalProperties: false
+      required: [init_data]
+      properties:
+        init_data: {type: string, minLength: 1, maxLength: 16384}
+    SessionIssued:
+      type: object
+      additionalProperties: false
+      required: [actor_id, role, csrf_token]
+      properties:
+        actor_id: {$ref: '#/components/schemas/Identifier'}
+        role:
+          type: string
+          enum: [web-admin, desktop-admin, user]
+        csrf_token: {type: string, minLength: 32, maxLength: 128}
+    PasskeyChallenge:
+      type: object
+      additionalProperties: false
+      required: [challenge_id, challenge, rp_id]
+      properties:
+        challenge_id: {type: string, minLength: 1}
+        challenge: {type: string, minLength: 16}
+        rp_id: {type: string, minLength: 1}
+    PasskeyLogin:
+      type: object
+      additionalProperties: false
+      required: [challenge_id, credential_id, client_data_json, authenticator_data, signature]
+      properties:
+        challenge_id: {type: string, minLength: 1}
+        credential_id: {type: string, minLength: 1}
+        client_data_json: {type: string, minLength: 1}
+        authenticator_data: {type: string, minLength: 1}
+        signature: {type: string, minLength: 1}
+        user_handle: {type: string}
+    GrantV3:
+      type: object
+      additionalProperties: false
+      required: [typ, cluster, grant_id, actor_id, owner_id, profile_id, action, role, not_before, not_after]
+      properties:
+        typ: {type: string, enum: [avari-grant-v3]}
+        cluster: {type: string, minLength: 1}
+        grant_id: {$ref: '#/components/schemas/Identifier'}
+        actor_id: {$ref: '#/components/schemas/Identifier'}
+        owner_id: {$ref: '#/components/schemas/Identifier'}
+        profile_id: {$ref: '#/components/schemas/Identifier'}
+        action:
+          type: string
+          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, critical:revoke, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, billing:read, billing:adjust, limit:read, limit:write, self:profile:read, self:profile:create, self:profile:export, self:balance:read, self:limit:read, self:request:create, self:request:read]
+        role: {type: string, enum: [web-admin, desktop-admin, user]}
+        not_before: {type: integer, minimum: 1}
+        not_after: {type: integer, minimum: 1}
+    SessionCommand:
+      type: object
+      additionalProperties: false
+      required: [v, cluster, operation_id, actor_id, grant_id, action, owner_id, profile_id, expected_version, payload_sha256]
+      properties:
+        v: {type: string, enum: [avari-session-command-v1]}
+        cluster: {type: string, minLength: 1}
+        operation_id: {$ref: '#/components/schemas/Identifier'}
+        actor_id: {$ref: '#/components/schemas/Identifier'}
+        grant_id: {$ref: '#/components/schemas/Identifier'}
+        action:
+          type: string
+          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, critical:revoke, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, billing:read, billing:adjust, limit:read, limit:write, self:profile:read, self:profile:create, self:profile:export, self:balance:read, self:limit:read, self:request:create, self:request:read]
+        owner_id: {$ref: '#/components/schemas/Identifier'}
+        profile_id: {$ref: '#/components/schemas/Identifier'}
+        expected_version: {type: integer, minimum: 0, maximum: 18446744073709551615}
+        payload_sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+    SessionCommandRequest:
+      type: object
+      additionalProperties: false
+      required: [grant, command, payload]
+      properties:
+        grant: {type: string, minLength: 1, maxLength: 65536}
+        command: {$ref: '#/components/schemas/SessionCommand'}
+        payload:
+          type: object
+          description: Канонический JSON payload; SHA-256 его точных байтов равен command.payload_sha256.
+    AuthError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: {type: string}
+            message: {type: string}
     UserId:
       type: string
       format: uuid
@@ -629,6 +1597,24 @@ components:
         error:
           type: string
   responses:
+    AuthUnauthorized:
+      description: Требуется вход или сессия недействительна/истекла
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthForbidden:
+      description: Отказ по Origin, CSRF, правам или привязке аккаунта
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    TooManyRequests:
+      description: Превышен лимит попыток входа или запросов
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
     Accepted:
       description: Команда принята на данном Node
       headers:

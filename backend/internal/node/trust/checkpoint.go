@@ -177,6 +177,17 @@ func (f *Freshness) Accept(ctx context.Context, token string) error {
 
 func (f *Freshness) RequireFresh(ctx context.Context) error { return f.check(ctx, "", "") }
 
+// Status returns the current freshness state, expiry and checkpoint history
+// count. A stale state returns fresh=false with a zero validUntil.
+func (f *Freshness) Status(ctx context.Context) (fresh bool, validUntil time.Time, checkpointVersion int64, err error) {
+	if err = f.check(ctx, "", ""); err != nil {
+		return false, time.Time{}, 0, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return true, time.Unix(f.expires, 0).UTC(), f.count, nil
+}
+
 // CheckCritical reads the exact grant and history from one SQLite snapshot.
 func (f *Freshness) CheckCritical(ctx context.Context, cluster, id, grant string) error {
 	if cluster != f.registry.cluster || id == "" || grant == "" {

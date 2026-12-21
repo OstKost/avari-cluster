@@ -538,3 +538,44 @@ func checkLiveMembership(t *testing.T, rotateServer bool) {
 		t.Fatalf("expected exactly two TLS handshakes, got %d", n)
 	}
 }
+
+type metadataPendingSource struct {
+	items []commands.PendingCommand
+}
+
+func (s metadataPendingSource) ListPending(context.Context, string, int64, int) ([]commands.PendingCommand, error) {
+	return s.items, nil
+}
+
+func TestPendingCommandPreservesSessionMetadata(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ca := newCA(t)
+	serverCert := ca.certificate(t, "node-a", true)
+	clientCert := ca.certificate(t, "node-b", false)
+	cmd := profiles.Command{OperationID: "op-meta", ProfileID: "p-meta", OwnerID: "node-b", Protocol: "awg", Kind: profiles.Create, Name: "Laptop", Route: "Direct", UserID: "user-1", ServerID: "node-b"}
+	source := metadataPendingSource{items: []commands.PendingCommand{{Cursor: 1, Command: cmd, Envelope: []byte("signed-envelope")}}}
+	server, err := trustgrpc.NewServer(&tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: ca.pool, Certificates: []tls.Certificate{serverCert}}, emptySource{}, source, emptySource{}, membership{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go server.Serve(listener)
+	defer server.Stop()
+	client, err := trustgrpc.NewClient(listener.Addr().String(), &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: ca.pool, Certificates: []tls.Certificate{clientCert}}, "node-a", membership{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	items, err := client.ListPending(ctx, "node-b", 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Command != cmd {
+		t.Fatalf("pending metadata lost: %+v", items)
+	}
+}

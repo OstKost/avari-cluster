@@ -262,3 +262,41 @@ func recordFeed(ctx context.Context, tx *sql.Tx, id, name string, version int64,
 	_, err := tx.ExecContext(ctx, "INSERT INTO catalog_feed(id,name,version,deleted) VALUES(?,?,?,?)", id, name, version, flag)
 	return err
 }
+
+// ImportLookup describes the current record for a legacy import key without
+// mutating the catalog. It is used by dry-run and conflict resolution.
+type ImportLookup struct {
+	User         User
+	ImportedName string
+	Tombstoned   bool
+}
+
+// LookupImport is a read-only lookup for E08-S09 dry-run. It requires the
+// local node to be the current catalog owner.
+func (c *Catalog) LookupImport(ctx context.Context, source, legacy string) (ImportLookup, bool, error) {
+	if !valid(source) || !valid(legacy) {
+		return ImportLookup{}, false, ErrInvalid
+	}
+	owner, _, err := c.Current(ctx)
+	if err != nil {
+		return ImportLookup{}, false, err
+	}
+	if owner != c.node {
+		return ImportLookup{}, false, ErrEpoch
+	}
+	var out ImportLookup
+	var id, name, imported string
+	var version int64
+	var tomb int
+	err = c.db.QueryRowContext(ctx, `SELECT u.id,u.name,u.version,u.imported_name,
+		EXISTS(SELECT 1 FROM catalog_tombstones t WHERE t.id=u.id)
+		FROM catalog_users u WHERE u.source=? AND u.legacy=?`, source, legacy).Scan(&id, &name, &version, &imported, &tomb)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ImportLookup{}, false, nil
+	}
+	if err != nil {
+		return ImportLookup{}, false, err
+	}
+	out = ImportLookup{User: User{ID: id, Name: name, Version: version}, ImportedName: imported, Tombstoned: tomb != 0}
+	return out, true, nil
+}

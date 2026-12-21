@@ -134,7 +134,7 @@ func (s *server) ListPendingCommands(ctx context.Context, req *clusterv1.ListPen
 		if item.Cursor <= cursor || cmd.OwnerID != owner || cmd.Validate() != nil || len(item.Envelope) == 0 || len(item.Envelope) > 65536 {
 			return nil, status.Error(codes.Internal, "invalid command page")
 		}
-		result.Commands = append(result.Commands, &clusterv1.PendingCommand{Cursor: item.Cursor, OperationId: cmd.OperationID, ProfileId: cmd.ProfileID, OwnerId: cmd.OwnerID, Protocol: cmd.Protocol, ExpectedVersion: cmd.ExpectedVersion, Kind: string(cmd.Kind), SignedEnvelope: item.Envelope})
+		result.Commands = append(result.Commands, &clusterv1.PendingCommand{Cursor: item.Cursor, OperationId: cmd.OperationID, ProfileId: cmd.ProfileID, OwnerId: cmd.OwnerID, Protocol: cmd.Protocol, ExpectedVersion: cmd.ExpectedVersion, Kind: string(cmd.Kind), SignedEnvelope: item.Envelope, Name: cmd.Name, Route: cmd.Route, UserId: cmd.UserID, ServerId: cmd.ServerID})
 		cursor = item.Cursor
 	}
 	return result, nil
@@ -227,7 +227,7 @@ func (c *Client) ListPending(ctx context.Context, owner string, after int64, lim
 		if item == nil {
 			return nil, errors.New("invalid command page")
 		}
-		cmd := profiles.Command{OperationID: item.OperationId, ProfileID: item.ProfileId, OwnerID: item.OwnerId, Protocol: item.Protocol, ExpectedVersion: item.ExpectedVersion, Kind: profiles.Kind(item.Kind)}
+		cmd := profiles.Command{OperationID: item.OperationId, ProfileID: item.ProfileId, OwnerID: item.OwnerId, Protocol: item.Protocol, ExpectedVersion: item.ExpectedVersion, Kind: profiles.Kind(item.Kind), Name: item.Name, Route: item.Route, UserID: item.UserId, ServerID: item.ServerId}
 		if item.Cursor <= cursor || cmd.OwnerID != owner || cmd.Validate() != nil || len(item.SignedEnvelope) == 0 || len(item.SignedEnvelope) > 65536 {
 			return nil, errors.New("invalid command page")
 		}

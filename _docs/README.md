@@ -7,16 +7,19 @@
 - [Шаблон Task Contract](development/task-template.md) — контекст на одну задачу и форма передачи результата.
 - [План первого публичного релиза](development/implementation-plan.md) — обязательный состав, вехи, зависимости и критерии приёмки.
 - [Backlog полноценного релиза](development/release/README.md) — Epic, User Story по FAST и SPIDR, критерии выпуска и правила SMART/TOTE.
-- Backlog Server Gate (`avari-server-gate/docs/cluster-release/README.md` в соседнем репозитории) — задачи, требующие изменений в соседнем репозитории.
+- [Backlog Server Gate](../../avari-server-gate/docs/cluster-release/README.md) — задачи, требующие изменений в соседнем репозитории.
 - [Предлагаемый стартовый backlog](development/bootstrap-backlog.md) — последовательность подготовки и первый сценарий.
 - [Дизайн Client](development/client-design.md) — строгий fantasy tech на основе Avari Keys.
+- [Client Connection ADR (ADR-037, утверждён)](development/client-connection-adr.md) — bootstrap Web/TMA, доверенный registry, выбор API Node, вход первого релиза и POC-010; Desktop Admin и Mobile Client вынесены за первый публичный релиз.
+- [Module cards](modules/) — инварианты, границы и проверки ключевых модулей (M01/M03/M04/M07/M08/M10/M12–M13).
+- [Пакет свидетельств RC](development/release/evidence.md) и [отчёты PoC](development/release/poc-reports.md).
 - [Дизайн-система v0.1](avari-v2-design-system-v0.1.md) — подробные сценарии, сетка, компоненты и приёмка. В §4 описана отдельная светлая палитра для обсуждения.
 
 ## Базовая спецификация v0.7
 
 Разделы извлечены из [снимка PRD v0.7](avari-v2-prd-architecture-v0.7.md), который сохранён как историческая ссылка. Номера § относятся к снимку и совпадают с заголовками в тематических файлах. Текущие уточнения вносите в тематический документ и реестр решений, когда меняется статус решения.
 
-OQ-01–07 утверждены. OQ-10A и OQ-11B [утверждены](development/runtime-options.md). OQ-09 утверждён по всем пяти пунктам. Открыты OQ-08 и OQ-12. OQ-13 и OQ-14 утверждены для первого публичного релиза. Статусы ADR и PoC указаны в их реестрах. Документы в `development/` содержат предложения по организации работ.
+OQ-01–07 утверждены. OQ-10A и OQ-11B [утверждены](development/runtime-options.md). OQ-09 утверждён по всем пяти пунктам. OQ-08 закрыт вариантом B и [ADR-037](development/client-connection-adr.md). OQ-12 закрыт вариантом A1 и [ADR-036](development/data-plane-adr.md). OQ-13 и OQ-14 утверждены; состав клиентов первого публичного релиза уточнён 21.12.2026: Web Admin (основной полный админ-контур), Web ЛК и TMA User; Desktop Admin и Mobile Client вынесены за первый релиз (пост-релиз/бэклог). Статусы ADR и PoC указаны в их реестрах. Документы в `development/` содержат предложения по организации работ.
 
 | Документ | Разделы v0.7 |
 |---|---|

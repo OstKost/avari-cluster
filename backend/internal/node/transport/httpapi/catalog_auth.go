@@ -15,7 +15,11 @@ import (
 )
 
 // RegisterSignedUserReads is mounted behind the pinned operator mTLS guard.
-func RegisterSignedUserReads(mux *http.ServeMux, users *catalog.Catalog, node string, v *trust.Verifier) error {
+func RegisterSignedUserReads(mux *http.ServeMux, users *catalog.Catalog, node string, v *trust.Verifier, sessions ...*AuthService) error {
+	var sess *AuthService
+	if len(sessions) > 0 {
+		sess = sessions[0]
+	}
 	if node == "" || v == nil {
 		return trust.ErrUnauthorized
 	}
@@ -35,6 +39,11 @@ func RegisterSignedUserReads(mux *http.ServeMux, users *catalog.Catalog, node st
 		var denied catalog.ReadScope
 		who, ok := caller(r)
 		if !ok || r.Method != "GET" || r.ContentLength != 0 || len(r.Header.Values("Authorization")) != 1 {
+			if sess != nil && r.Method == "GET" && r.ContentLength == 0 && len(r.Header.Values("Authorization")) == 0 {
+				if s, err := sess.RequestSession(r); err == nil && (s.Role == "web-admin" || s.Role == "desktop-admin") {
+					return users.SessionScope(r.Context())
+				}
+			}
 			return denied, trust.ErrUnauthorized
 		}
 		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Avari ")

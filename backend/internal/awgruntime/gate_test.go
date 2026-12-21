@@ -274,3 +274,47 @@ func TestRotateInterruptedAfterRemoval(t *testing.T) {
 		t.Fatal("failed selective revocation")
 	}
 }
+
+func TestBlockUnblockRemovesAndRestoresPeer(t *testing.T) {
+	ctx := t.Context()
+	check := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	key := make([]byte, 32)
+	_, e := rand.Read(key)
+	check(e)
+	cfg := Config{Owner: "b", ServerPublic: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)), Endpoint: netip.MustParseAddrPort("192.0.2.1:51820"), Pool: netip.MustParsePrefix("10.77.0.0/24")}
+	d := &testDevice{peers: map[string]string{}}
+	g, e := Open(filepath.Join(t.TempDir(), "runtime.db"), key, cfg, d)
+	check(e)
+	defer g.Close()
+	p := profiles.Profile{ID: "a", OwnerID: "b", Protocol: "awg", Version: 1}
+	check(g.Ensure(ctx, "create", p))
+	if len(d.peers) != 1 {
+		t.Fatal("create did not add peer")
+	}
+	blocked := p
+	blocked.Version, blocked.Blocked = 2, true
+	check(g.Ensure(ctx, "block", blocked))
+	if len(d.peers) != 0 {
+		t.Fatal("blocked peer still active")
+	}
+	if observed, err := g.Observe(ctx, p.ID); err != nil || *observed != blocked {
+		t.Fatalf("observe blocked: %+v %v", observed, err)
+	}
+	if _, err := g.Export(ctx, blocked); err == nil {
+		t.Fatal("blocked profile exported")
+	}
+	unblocked := blocked
+	unblocked.Version, unblocked.Blocked = 3, false
+	check(g.Ensure(ctx, "unblock", unblocked))
+	if len(d.peers) != 1 {
+		t.Fatal("unblock did not restore peer")
+	}
+	if _, err := g.Export(ctx, unblocked); err != nil {
+		t.Fatalf("unblocked export: %v", err)
+	}
+}

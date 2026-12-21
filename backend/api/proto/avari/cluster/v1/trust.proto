@@ -42,6 +42,10 @@ message PendingCommand {
   uint64 expected_version = 6;
   string kind = 7;
   bytes signed_envelope = 8;
+  string name = 9;
+  string route = 10;
+  string user_id = 11;
+  string server_id = 12;
 }
 
 message ListPendingCommandsResponse {

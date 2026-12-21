@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "release": "0.1.0-rc.1",
+  "components": [
+    "avari-node",
+    "avari-runtime",
+    "avari-collector",
+    "avari-probe",
+    "avari-auth",
+    "avari-backup",
+    "avari-membership"
+  ],
+  "artifacts": {
+    "format": "SHA256SUMS per versioned bundle",
+    "deploy_script": "backend/scripts/release/deploy.sh",
+    "upgrade_script": "backend/scripts/release/upgrade.sh",
+    "rollback_script": "backend/scripts/release/rollback.sh"
+  },
+  "supported_os": [
+    {"os": "linux", "arch": "arm64", "distro": "Debian 13"},
+    {"os": "linux", "arch": "amd64", "distro": "Debian 13"}
+  ],
+  "protocols": {
+    "direct": ["awg", "hy2", "mieru", "vless+reality"],
+    "double_hop": ["awg", "hy2", "mieru"]
+  },
+  "node_storage_schema": 9,
+  "accepted_pairs": [
+    {
+      "from": "0.1.0-rc.0",
+      "to": "0.1.0-rc.1",
+      "upgrade": "verified",
+      "rollback": "verified",
+      "note": "Cross-version Linux VM rehearsal 2026-12-21: baseline bundle 0.1.0-rc.0 (main 1b1a71c Node/runtime/backup/membership + current collector/probe/auth) -> 0.1.0-rc.1; Node storage schema 7 -> 9; rollback restores consistent pre-upgrade DB backup (schema 7)."
+    },
+    {
+      "from": "0.1.0-rc.1",
+      "to": "0.1.0-rc.0",
+      "upgrade": "not-verified",
+      "rollback": "verified",
+      "note": "Rollback from current to baseline requires restoring the consistent pre-upgrade DB backup (schema 9 -> 7); downgrade upgrade is not accepted. Verified on Linux VM 2026-12-21."
+    },
+    {
+      "from": "0.1.0-rc.1",
+      "to": "0.1.0-rc.1",
+      "upgrade": "verified-synthetic",
+      "rollback": "verified-synthetic",
+      "note": "Same-artifact install/rollback rehearsal on an isolated root."
+    }
+  ],
+  "rollback_requires_backup": true
+}

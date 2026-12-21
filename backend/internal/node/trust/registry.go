@@ -268,11 +268,21 @@ func (r *SignedRegistry) ApplyGrantEvent(ctx context.Context, event string) erro
 	}
 	claims, err := parseGrant(grant, r.root, true)
 	var catalog catalogGrant
+	var v3 GrantV3
+	isV3 := false
 	if err != nil {
 		catalog, err = parseCatalogGrant(grant, r.root)
 		claims = catalog.grantClaims
+		if err != nil {
+			v3, err = ParseGrantV3(grant, r.root, r.cluster)
+			isV3 = err == nil
+		}
 	}
-	if err != nil || claims.cluster != cluster || claims.id != grantID {
+	grantCluster, grantIDFromToken := claims.cluster, claims.id
+	if isV3 {
+		grantCluster, grantIDFromToken = v3.Cluster, v3.GrantID
+	}
+	if err != nil || grantCluster != cluster || grantIDFromToken != grantID {
 		return ErrUnauthorized
 	}
 	conn, err := r.db.Conn(ctx)
@@ -302,19 +312,21 @@ func (r *SignedRegistry) ApplyGrantEvent(ctx context.Context, event string) erro
 					return err
 				}
 			}
-			spki, err := x509.MarshalPKIXPublicKey(claims.subject)
-			if err != nil {
-				return err
-			}
-			var reserved bool
-			if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM used_node_keys WHERE spki=?)", spki).Scan(&reserved); err != nil {
-				return err
-			}
-			if reserved {
-				return ErrUnauthorized
-			}
-			if _, err := conn.ExecContext(ctx, "INSERT OR IGNORE INTO issuer_subjects VALUES (?)", spki); err != nil {
-				return err
+			if !isV3 {
+				spki, err := x509.MarshalPKIXPublicKey(claims.subject)
+				if err != nil {
+					return err
+				}
+				var reserved bool
+				if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM used_node_keys WHERE spki=?)", spki).Scan(&reserved); err != nil {
+					return err
+				}
+				if reserved {
+					return ErrUnauthorized
+				}
+				if _, err := conn.ExecContext(ctx, "INSERT OR IGNORE INTO issuer_subjects VALUES (?)", spki); err != nil {
+					return err
+				}
 			}
 		}
 		_, err = conn.ExecContext(ctx, "INSERT INTO grants (grant_id, grant_jws, revoked) VALUES (?, ?, 0)", grantID, grant)

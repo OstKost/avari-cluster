@@ -1,0 +1,11 @@
+{
+  "fixture": "registry-revoked-node",
+  "cluster": "cluster-synthetic",
+  "version": 4,
+  "expires": 4102444800,
+  "nodes": [
+    {"id": "node-a", "url": "https://node-a.synthetic.invalid"}
+  ],
+  "revoked": ["node-b"],
+  "signature": "synthetic-ed25519-signature-placeholder"
+}

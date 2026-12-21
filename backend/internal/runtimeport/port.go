@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/cascade"
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	"github.com/OstKost/avari-cluster/backend/internal/node/runtime"
 )
@@ -27,7 +28,11 @@ type query struct {
 }
 
 func decode(w http.ResponseWriter, r *http.Request, target any) bool {
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	return decodeLimited(w, r, target, 16384)
+}
+
+func decodeLimited(w http.ResponseWriter, r *http.Request, target any, limit int64) bool {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	d.DisallowUnknownFields()
 	if d.Decode(target) != nil || d.Decode(new(any)) != io.EOF {
 		w.WriteHeader(http.StatusBadRequest)
@@ -63,7 +68,11 @@ func newServer(gate runtime.Gate, allow func(*net.UnixConn) bool, observer bool)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, canExport := gate.(exporter)
-		json.NewEncoder(w).Encode(Capabilities{Version: 1, Protocols: provider.Protocols(), Export: canExport && !observer})
+		_, canCascade := gate.(cascadeGate)
+		if checker, ok := gate.(interface{ CascadeAvailable() bool }); ok && !checker.CascadeAvailable() {
+			canCascade = false
+		}
+		json.NewEncoder(w).Encode(Capabilities{Version: 1, Protocols: provider.Protocols(), Export: canExport && !observer, Cascade: canCascade && !observer})
 	})
 	mux.HandleFunc("POST "+prefix+"profile-count", func(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &struct{}{}) {
@@ -128,7 +137,7 @@ func newServer(gate runtime.Gate, allow func(*net.UnixConn) bool, observer bool)
 			return
 		}
 		exporter, ok := gate.(exporter)
-		if !ok || !expected.ValidConfirmed() || expected.Revoked {
+		if !ok || !expected.ValidConfirmed() || expected.Revoked || expected.Blocked {
 			w.WriteHeader(503)
 			return
 		}
@@ -140,6 +149,57 @@ func newServer(gate runtime.Gate, allow func(*net.UnixConn) bool, observer bool)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(data)
 	})
+	if cg, ok := gate.(cascadeGate); ok {
+		mux.HandleFunc("POST "+prefix+"cascade/apply", func(w http.ResponseWriter, r *http.Request) {
+			var cfg cascade.Config
+			if !decodeLimited(w, r, &cfg, 64<<10) {
+				return
+			}
+			if cfg.Validate() != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			err := cg.ApplyCascade(r.Context(), cfg.OperationID, cfg)
+			if err != nil {
+				marker := ""
+				switch {
+				case errors.Is(err, cascade.ErrOperationConflict):
+					marker = "mutation_id_reuse"
+				case errors.Is(err, cascade.ErrStaleVersion):
+					marker = "stale_version"
+				case errors.Is(err, cascade.ErrVersionConflict):
+					marker = "version_conflict"
+				case errors.Is(err, cascade.ErrInvalid):
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				if marker != "" {
+					w.Header().Set("X-Avari-Error", marker)
+					w.WriteHeader(http.StatusConflict)
+					return
+				}
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+		mux.HandleFunc("POST "+prefix+"cascade/observe", func(w http.ResponseWriter, r *http.Request) {
+			var q struct {
+				CascadeID string `json:"cascade_id"`
+			}
+			if !decodeLimited(w, r, &q, 16384) || q.CascadeID == "" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			obs, err := cg.ObserveCascade(r.Context(), q.CascadeID)
+			if err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(obs)
+		})
+	}
 	type approved struct{}
 	return &http.Server{
 		ReadTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second,
@@ -220,6 +280,7 @@ type Capabilities struct {
 	Version   int      `json:"version"`
 	Protocols []string `json:"protocols"`
 	Export    bool     `json:"export"`
+	Cascade   bool     `json:"cascade,omitempty"`
 }
 
 func (c *Client) Capabilities(ctx context.Context) (Capabilities, error) {
