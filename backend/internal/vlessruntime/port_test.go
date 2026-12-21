@@ -117,6 +117,21 @@ func TestVLESSPort(t *testing.T) {
 	original, e := client.Export(ctx, p)
 	check(e)
 	probe(original, true)
+	control := p
+	control.ID = "control"
+	check(client.Ensure(ctx, "create-control", control))
+	baseline, e := client.Export(ctx, control)
+	check(e)
+	verifyControl := func() {
+		t.Helper()
+		current, err := client.Export(ctx, control)
+		check(err)
+		if string(current) != string(baseline) {
+			t.Fatal("unrelated credential changed")
+		}
+		probe(baseline, true)
+	}
+	verifyControl()
 	next := p
 	next.Version = 2
 	next.RotatedAt = 2
@@ -135,6 +150,7 @@ func TestVLESSPort(t *testing.T) {
 	}
 	probe(restored, true)
 	probe(original, false)
+	verifyControl()
 	revoked := next
 	revoked.Version++
 	revoked.Revoked = true
@@ -149,5 +165,7 @@ func TestVLESSPort(t *testing.T) {
 	if data, e := client.Export(ctx, next); e == nil || len(data) != 0 {
 		t.Fatal("revoked export")
 	}
+	verifyControl()
 	probe(rotated, false)
+	verifyControl()
 }
