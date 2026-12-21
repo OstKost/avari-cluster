@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -76,8 +77,11 @@ func (v *Verifier) verifyScoped(ctx context.Context, cmd profiles.Command, envel
 		return [32]byte{}, ErrUnauthorized
 	}
 	var tokens []string
-	if json.Unmarshal(envelope, &tokens) != nil || len(tokens) != 2 || tokens[0] == "" || tokens[1] == "" {
+	if json.Unmarshal(envelope, &tokens) != nil || (len(tokens) != 2 && len(tokens) != 3) || tokens[0] == "" || tokens[1] == "" {
 		return [32]byte{}, ErrUnauthorized
+	}
+	if len(tokens) == 3 {
+		return v.verifySessionScoped(ctx, cmd, tokens)
 	}
 	grant, err := parseGrant(tokens[0], v.root, false)
 	if err != nil {
@@ -192,4 +196,59 @@ func (r *SignedRegistry) grantRevoked(ctx context.Context, cluster, id, token st
 
 func (f *Freshness) grantRevoked(ctx context.Context, cluster, id, token string) (bool, error) {
 	return f.registry.grantRevoked(ctx, cluster, id, token)
+}
+
+func (v *Verifier) verifySessionScoped(ctx context.Context, cmd profiles.Command, tokens []string) ([32]byte, error) {
+	if tokens[2] == "" || len(tokens[2]) > 65536 {
+		return [32]byte{}, ErrUnauthorized
+	}
+	g, err := ParseGrantV3(tokens[0], v.root, v.cluster)
+	if err != nil {
+		return [32]byte{}, ErrUnauthorized
+	}
+	dec := json.NewDecoder(strings.NewReader(tokens[1]))
+	dec.DisallowUnknownFields()
+	var sc SessionCommand
+	if dec.Decode(&sc) != nil || dec.Decode(new(any)) == nil {
+		return [32]byte{}, ErrUnauthorized
+	}
+	sum := sha256.Sum256([]byte(tokens[2]))
+	if hex.EncodeToString(sum[:]) != sc.PayloadSHA256 {
+		return [32]byte{}, ErrUnauthorized
+	}
+	if sc.OperationID != cmd.OperationID || sc.OwnerID != cmd.OwnerID || sc.ProfileID != cmd.ProfileID || sc.ExpectedVersion != cmd.ExpectedVersion {
+		return [32]byte{}, ErrUnauthorized
+	}
+	switch cmd.Kind {
+	case profiles.Create:
+		if sc.Action != "create" && sc.Action != "critical:create" {
+			return [32]byte{}, ErrUnauthorized
+		}
+		var payload struct {
+			Protocol string `json:"protocol"`
+		}
+		pd := json.NewDecoder(strings.NewReader(tokens[2]))
+		pd.DisallowUnknownFields()
+		if pd.Decode(&payload) != nil || pd.Decode(new(any)) == nil || payload.Protocol == "" || payload.Protocol != cmd.Protocol {
+			return [32]byte{}, ErrUnauthorized
+		}
+	case profiles.Revoke:
+		if sc.Action != "revoke" {
+			return [32]byte{}, ErrUnauthorized
+		}
+	case profiles.Rotate:
+		if sc.Action != "critical:rotate" {
+			return [32]byte{}, ErrUnauthorized
+		}
+	case "export":
+		if sc.Action != "critical:export" {
+			return [32]byte{}, ErrUnauthorized
+		}
+	default:
+		return [32]byte{}, ErrUnauthorized
+	}
+	if _, err := VerifySessionCommand(ctx, v.registry, v.root, v.cluster, tokens[0], sc, v.now()); err != nil {
+		return [32]byte{}, ErrUnauthorized
+	}
+	return sha256.Sum256([]byte(g.ActorID)), nil
 }

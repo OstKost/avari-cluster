@@ -97,3 +97,49 @@ curl --fail --silent --show-error --unix-socket /run/avari-runtime/runtime.sock.
 ### Сверка количества записей RuntimePort v1
 
 На основном сокете Node запрос `POST /runtime/v1/profile-count` с телом `{}` возвращает HTTP 200 и одно неотрицательное целое JSON. Суммируются активные и отозванные записи подключённых адаптеров, без журнала операций. При недоступности подсчёта сервер возвращает 503, диагностический сокет отвечает 403. Для `-verify-runtime` сначала обновите runtime. При отсутствии метода у старой сборки проверка завершается ошибкой. [Условия проверки](packaging/systemd/README.md).
+
+## Аутентификация Web Admin/Web ЛК/TMA (E06)
+
+Маршруты аутентификации подключены в `cmd/avari-node/main.go` и используют
+Node-локальную SQLite `auth.db` (аккаунты, passkeys, аудит входов, одноразовые
+TMA replay-маркеры) и `sessions.db` (хеши opaque-сессий). Пароли хранятся только
+как Argon2id с версией параметров; получить хеш для конфигурации можно командой
+`go run ./cmd/avari-auth -hash-password` (пароль читается из stdin). Секреты,
+пароли, session/CSRF-токены и initData не пишутся в логи и аудит.
+
+- `POST /api/v1/auth/password/login` — вход по логину/паролю, rate limit по
+  аккаунту и адресу, cookie `__Host-avari_session` (`Secure`, `HttpOnly`,
+  `SameSite=Lax`, `Path=/`), ответ `{actor_id, role, csrf_token}`.
+- `POST /api/v1/auth/tma` — проверка Telegram `initData` по Ed25519 на Node
+  (production/test публичный ключ, `auth_date`, одноразовость `query_id`).
+  При отсутствии `signature` используется только выделенный fallback-сервис
+  `cmd/avari-auth` (HMAC Bot Token, подписанное Ed25519 краткоживущее
+  подтверждение); неверная `signature` не вызывает downgrade.
+- `POST /api/v1/auth/logout` — требует сессию, доверенный `Origin` и заголовок
+  `X-Avari-CSRF`, отзывает сессию и очищает cookie.
+- `POST /api/v1/auth/passkey/login/challenge` и
+  `POST /api/v1/auth/passkey/login` — passkey как дополнительный способ входа
+  (WebAuthn assertion, ES256/EdDSA, RP ID, trusted origin, challenge one-time,
+  проверка счётчика). Регистрация passkey для авторизованной сессии —
+  `/api/v1/auth/passkey/register/challenge` и `/api/v1/auth/passkey/register`.
+- `POST /api/v1/session/commands` — команда Web/TMA в авторизованной сессии:
+  cookie + `X-Avari-CSRF` + trusted `Origin`, authority grant `avari-grant-v3`
+  и канонический `avari-session-command-v1` с `payload_sha256`. Сервер сверяет
+  `actor_id` сессии, grant, роль/scope, срок, отзыв и свежесть критического
+  действия; отказ не меняет состояние, а OperationID остаётся стабильным
+  (повтор того же payload идемпотентен, другой payload — `409 Conflict`).
+- В конфигурации `avari-node` блок `Auth` задаёт `Accounts` (ActorID, Login,
+  PasswordHash, Role, TelegramUserID), `TrustedOrigins`, `TMA` (BotID,
+  PublicKey, MaxAge, FallbackURL, FallbackPublicKey) и `Passkey` (RPID,
+  Origins). Без `Auth` маршруты существуют, но вход невозможен до настройки
+  аккаунтов/доверенных origin.
+
+Проверки E06:
+
+```sh
+go test -race ./internal/node/auth/... ./internal/node/transport/httpapi ./internal/node/trust
+go test -race ./cmd/avari-node
+```
+
+Контрактные тесты проверяют OpenAPI ответов login/ошибок, cookie/CSRF/Origin,
+TMA Ed25519/fallback/replay, passkey, grant v3 и отсутствие секретов в аудите.
