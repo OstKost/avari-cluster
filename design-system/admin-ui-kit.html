@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23023661'/%3E%3Cpath d='M9 38 19 14l6 11-5 13z' fill='%230DC6FF'/%3E%3Cpath d='M22 12 38 38h-8l-8-14z' fill='%23FFB020'/%3E%3C/svg%3E">
-  <title>UI Kit · Админка — Avari Cluster</title>
+  <title>UI Kit · Админка — Avari Keys v2.0</title>
   <link rel="stylesheet" href="components/admin.css">
+  <link rel="stylesheet" href="components/brand.css">
   <script defer src="components/ui-kit.js"></script>
   <script defer src="components/admin.js"></script>
   <style>
@@ -83,12 +84,16 @@
 
   <header class="ak-topbar">
     <div class="ak-wrap ak-topbar__inner">
-      <a class="av-brand" href="admin-ui-kit.html">
-        <span class="av-brand__mark" aria-hidden="true">A</span>
-        <span>UI KIT<small>Админка</small></span>
+      <a class="av-brand" href="admin-ui-kit.html" aria-label="Avari Keys v2.0 — UI Kit админки">
+        <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+        <span class="av-brand__text">
+          <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+          <small>v2.0 · Админка</small>
+        </span>
       </a>
       <nav class="ak-topbar__nav" aria-label="Навигация по UI Kit админки">
         <a href="style-tile.html">Style Tile</a>
+        <a href="brand.html">Логотип</a>
         <a href="personal-cabinet.html">Личный кабинет</a>
         <a href="admin.html">Админка</a>
         <a href="#monitoring">Мониторинг</a>
@@ -106,13 +111,14 @@
   <main class="ak-wrap ak-main">
     <section class="ak-hero">
       <div>
-        <p class="av-eyebrow" style="margin-bottom:12px;">UI Kit · Админка · v1.0</p>
+        <p class="av-eyebrow" style="margin-bottom:12px;">Avari Keys v2.0 · UI Kit · Админка</p>
         <h1>Компоненты админки</h1>
       </div>
       <div class="av-stack">
         <p>Зоны мониторинга, карточка проблемы, детальная проверка, заявки, матрица ролей с редактированием, узлы, каскады, биллинг и подтверждения. Админка плотнее личного кабинета и следует тем же токенам, темам и палитре Tide.</p>
         <div class="ak-link-row">
           <a href="admin.html">Открыть собранный экран админки →</a>
+          <a href="brand.html">Логотип и анимация</a>
           <a href="style-tile.html">Вернуться к Style Tile</a>
         </div>
       </div>

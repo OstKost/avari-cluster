@@ -95,6 +95,11 @@
           "attention": "#FF9300",
           "onFx": "#0A0C12"
         },
+        "priority": {
+          "navy": "#0A4A7A",
+          "cyan": "#0DC6FF",
+          "amber": "#FF9300"
+        },
         "chart": {
           "profile": "#2F6D9C"
         }
@@ -188,6 +193,11 @@
           "loading": "#066B8A",
           "attention": "#8A5600",
           "onFx": "#FFFFFF"
+        },
+        "priority": {
+          "navy": "#0A4A7A",
+          "cyan": "#0A8FB8",
+          "amber": "#C56C00"
         },
         "chart": {
           "profile": "#023661"
@@ -283,6 +293,11 @@
           "attention": "#D6A44A",
           "onFx": "#0A0C12"
         },
+        "priority": {
+          "navy": "#0A4A7A",
+          "cyan": "#5FD0C4",
+          "amber": "#D6A44A"
+        },
         "chart": {
           "profile": "#5B6BA8"
         }
@@ -300,5 +315,35 @@
     "primary": "#023661",
     "experiments": "../experiments/accent-combinations.css",
     "status": "Tide зафиксирован как основной; остальные комбинации сохранены отдельно и не подключены"
+  },
+  "brand": {
+    "name": "Avari Keys v2.0",
+    "mark": {
+      "tileFrom": "#0A3E68",
+      "tileMid": "#023661",
+      "tileTo": "#04294A",
+      "cyanHi": "#8FE4FF",
+      "cyan": "#0DC6FF",
+      "cyanLo": "#0A8FB8",
+      "bladeHi": "#FFE0A6",
+      "blade": "#FFB020",
+      "bladeLo": "#FF9300",
+      "stroke": "rgba(13, 198, 255, 0.46)",
+      "waterDeep": "#0054AD",
+      "waterCrest": "#D9FAFF"
+    },
+    "word": "{color.text.primary}",
+    "accent": {
+      "dark": "#0DC6FF",
+      "light": "#066B8A",
+      "fantasy": "#5FD0C4"
+    },
+    "motion": {
+      "duration": "7200ms",
+      "easing": "linear",
+      "iteration": "infinite",
+      "reducedMotion": "static"
+    },
+    "stand": "brand.html"
   }
 }

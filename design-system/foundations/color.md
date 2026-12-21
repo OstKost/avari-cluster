@@ -24,6 +24,8 @@
 | Цвет загрузки | `--color-fx-loading` | Спиннер, shimmer, индикаторы ожидания |
 | Цвет внимания | `--color-fx-attention` | Бейдж уведомлений, счётчики, точки внимания |
 | Текст на цвете внимания | `--color-on-fx` | Тёмный или белый текст на `--color-fx-attention` |
+| Градиент Priority-кнопки | `--color-priority-navy`, `--color-priority-cyan`, `--color-priority-amber` | Вращающийся контур и свечение Priority-кнопки |
+| Фирменный знак Avari Keys v2.0 | `--color-brand-mark-*`, `--color-brand-word`, `--color-brand-accent` | Плитка, бирюзовое ребро с волной, янтарный парус и слово логотипа |
 | Сегмент профилей | `--color-chart-profile` | Первый сегмент диаграммы начисления |
 | Успех | `--color-status-success` | Подтверждено, работает |
 | Предупреждение | `--color-status-warning` | Потенциальная проблема, устаревание |
@@ -49,7 +51,31 @@
 
 Tide не использует алый `#FC5315` в рабочем интерфейсе: остаются флотский синий, циан и янтарь. Цвета `#FC5315`, `#FF9300`, `#0DC6FF` вынесены в отдельные токены эффектов, поэтому при необходимости можно поменять акцент, не меняя основной цвет действия.
 
+Градиент Priority-кнопки собирается из трёх цветов Tide по темам:
+
+| Тема | `--color-priority-navy` | `--color-priority-cyan` | `--color-priority-amber` |
+|---|---|---|---|
+| Dark | `#0A4A7A` | `#0DC6FF` | `#FF9300` |
+| Light | `#0A4A7A` | `#0A8FB8` | `#C56C00` |
+| Fantasy | `#0A4A7A` | `#5FD0C4` | `#D6A44A` |
+
 Альтернативные комбинации **Fleet**, **Ember** и **Amber** сохранены отдельно в [experiments/accent-combinations.css](../experiments/accent-combinations.css). Этот файл не импортируется в `tokens.css` и не отображается в UI Kit.
+
+## Фирменный знак Avari Keys v2.0
+
+Знак использует фиксированную палитру Tide и не перекрашивается при смене темы; по темам адаптируются только цвет слова и акцента `.Keys`:
+
+| Роль | Токены | Значения |
+|---|---|---|
+| Плитка знака | `--color-brand-mark-tile-from`, `--color-brand-mark-tile-mid`, `--color-brand-mark-tile-to` | `#0A3E68` → `#023661` → `#04294A` |
+| Бирюзовое ребро и волна | `--color-brand-mark-cyan-hi`, `--color-brand-mark-cyan`, `--color-brand-mark-cyan-lo` | `#8FE4FF` → `#0DC6FF` → `#0A8FB8` |
+| Янтарный парус | `--color-brand-mark-blade-hi`, `--color-brand-mark-blade`, `--color-brand-mark-blade-lo` | `#FFE0A6` → `#FFB020` → `#FF9300` |
+| Обводка плитки | `--color-brand-mark-stroke` | `rgba(13, 198, 255, 0.46)` |
+| Слои воды | `--color-brand-water-deep`, `--color-brand-water-crest` | `#0054AD` (66%), `#D9FAFF` (72%) + белый контур |
+| Слово `Avari` | `--color-brand-word` | `--color-text-primary` темы |
+| Акцент `.Keys` | `--color-brand-accent` | `--color-fx-hover`: dark `#0DC6FF`, light `#066B8A`, fantasy `#5FD0C4` |
+
+Слои воды внутри контура — глубокий синий `#0054AD` (66%) и светящийся гребень `#D9FAFF` (72%) с белым контуром. Правила применения и живой пример — [brand.html](../brand.html).
 
 ## Палитра-основа
 

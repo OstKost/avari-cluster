@@ -6,10 +6,12 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23023661'/%3E%3Cpath d='M9 38 19 14l6 11-5 13z' fill='%230DC6FF'/%3E%3Cpath d='M22 12 38 38h-8l-8-14z' fill='%23FFB020'/%3E%3C/svg%3E">
   <title>Avari Cluster — дизайн-система · Style Tile</title>
   <link rel="stylesheet" href="tokens/tokens.css">
+  <link rel="stylesheet" href="components/brand.css">
   <style>
     @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@500;600;700&display=swap");
 
     *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     html { scroll-behavior: smooth; }
     body {
       margin: 0;
@@ -46,8 +48,6 @@
       justify-content: space-between;
       gap: 24px;
     }
-    .brand { display: flex; align-items: center; gap: 12px; font-family: var(--font-display); font-weight: 700; letter-spacing: -0.03em; }
-    .brand-mark { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--color-action-primary); color: var(--color-action-on-primary); }
     .theme-switch { display: flex; padding: 4px; gap: 4px; background: var(--color-surface-raised); border: 1px solid var(--color-border-default); border-radius: var(--radius-full); }
     .theme-switch button {
       min-height: 36px;
@@ -104,7 +104,68 @@
     .btn-sm { min-height: 36px; padding: 0 12px; font-size: 13px; border-radius: var(--radius-sm); }
     .btn:active { transform: translateY(1px); }
     .btn-primary { background: var(--color-action-primary); color: var(--color-action-on-primary); border-color: color-mix(in srgb, var(--color-fx-hover) 42%, transparent); }
-    .btn-primary:hover { background: var(--color-action-primary-hover); border-color: var(--color-fx-hover); box-shadow: 0 0 0 1px var(--color-fx-hover); }
+    .btn-primary:hover { background: var(--color-action-primary-hover); border-color: var(--color-fx-hover); box-shadow: 0 12px 28px -18px var(--color-fx-hover); }
+    @property --av-priority-angle {
+      syntax: "<angle>";
+      inherits: false;
+      initial-value: 0deg;
+    }
+    .btn-priority {
+      --av-priority-navy: var(--color-priority-navy);
+      --av-priority-cyan: var(--color-priority-cyan);
+      --av-priority-amber: var(--color-priority-amber);
+      --av-priority-angle: 0deg;
+      position: relative;
+      z-index: 0;
+      background: var(--color-action-primary);
+      color: var(--color-action-on-primary);
+      border-color: transparent;
+      box-shadow: none;
+    }
+    .btn-priority:hover { background: var(--color-action-primary); border-color: transparent; box-shadow: none; }
+    .btn-priority::before,
+    .btn-priority::after {
+      content: "";
+      position: absolute;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity var(--duration-slow) var(--ease-out);
+      animation: av-priority-spin var(--duration-spin) linear infinite;
+      animation-play-state: paused;
+    }
+    .btn-priority::before {
+      left: 3px; right: 3px; top: 8px; bottom: -8px;
+      z-index: -2;
+      border-radius: inherit;
+      background: conic-gradient(from var(--av-priority-angle) at 50% 50%, var(--av-priority-navy), var(--av-priority-cyan), var(--av-priority-amber), var(--av-priority-navy));
+      filter: blur(15px);
+    }
+    .btn-priority::after {
+      inset: -1px;
+      z-index: -1;
+      border-radius: inherit;
+      border: 1px solid transparent;
+      background-image:
+        linear-gradient(var(--color-action-primary), var(--color-action-primary)),
+        conic-gradient(
+          from var(--av-priority-angle) at 50% 50%,
+          color-mix(in srgb, var(--av-priority-navy) 72%, var(--color-action-primary-active)),
+          color-mix(in srgb, var(--av-priority-cyan) 72%, var(--color-action-primary-active)),
+          color-mix(in srgb, var(--av-priority-amber) 72%, var(--color-action-primary-active)),
+          color-mix(in srgb, var(--av-priority-navy) 72%, var(--color-action-primary-active))
+        );
+      background-origin: padding-box, border-box;
+      background-clip: padding-box, border-box;
+      background-repeat: no-repeat;
+    }
+    .btn-priority:hover::before,
+    .btn-priority:focus-visible::before { opacity: 0.55; animation-play-state: running; }
+    .btn-priority:hover::after,
+    .btn-priority:focus-visible::after { opacity: 1; animation-play-state: running; }
+    @keyframes av-priority-spin {
+      from { --av-priority-angle: 0deg; }
+      to { --av-priority-angle: 360deg; }
+    }
     .btn-secondary { background: transparent; color: var(--color-text-primary); border-color: var(--color-border-strong); }
     .btn-secondary:hover { background: var(--color-surface-hover); }
     .btn-ghost { background: transparent; color: var(--color-text-secondary); }
@@ -140,6 +201,9 @@
       border-radius: var(--radius-lg);
       background: var(--color-surface-default);
       overflow: hidden;
+      box-shadow:
+        -4px 0 10px -8px color-mix(in srgb, var(--zone-color) 85%, transparent),
+        -12px 0 26px -22px color-mix(in srgb, var(--zone-color) 70%, transparent);
     }
     details.zone + details.zone { margin-top: 12px; }
     details.zone summary {
@@ -173,26 +237,49 @@
     .matrix-check { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: default; }
     .matrix-box__ui {
       width: 24px; height: 24px; display: grid; place-items: center;
-      border: 1px solid transparent; border-radius: 7px;
+      border: 1px solid transparent; border-radius: 7px; pointer-events: none;
       transition: background-color var(--duration-normal) var(--ease-out), border-color var(--duration-normal) var(--ease-out), box-shadow var(--duration-normal) var(--ease-out);
     }
     .matrix-box__ui::before { content: "—"; color: var(--color-text-disabled); font-size: 13px; font-weight: 600; line-height: 1; }
     .matrix-check:checked + .matrix-box__ui::before { content: "✓"; color: var(--color-status-success); font-size: 16px; }
     .matrix-panel.is-editing .matrix-check:not(:disabled) { cursor: pointer; }
-    .matrix-panel.is-editing .matrix-box__ui { border-color: var(--color-border-strong); background: var(--color-surface-input); }
-    .matrix-panel.is-editing .matrix-check:not(:checked) + .matrix-box__ui::before { content: ""; }
-    .matrix-panel.is-editing .matrix-check:checked + .matrix-box__ui { border-color: var(--color-status-success); background: var(--color-status-success-soft); }
-    .matrix-panel.is-editing .matrix-check:not(:disabled):hover + .matrix-box__ui { border-color: var(--color-fx-hover); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-fx-hover) 14%, transparent), 0 0 20px -10px var(--color-fx-hover); }
+    .matrix-panel.is-editing .matrix-box__ui { border-color: var(--color-border-strong); background: var(--color-surface-raised); box-shadow: inset 0 1px 2px color-mix(in srgb, var(--color-bg-canvas) 45%, transparent); }
+    .matrix-panel.is-editing .matrix-check:not(:checked) + .matrix-box__ui::before { content: "✓"; color: var(--color-text-disabled); opacity: .4; font-size: 16px; transition: opacity var(--duration-normal) var(--ease-out), color var(--duration-normal) var(--ease-out); }
+    .matrix-panel.is-editing .matrix-check:checked + .matrix-box__ui { border-color: var(--color-status-success); background: var(--color-status-success-soft); box-shadow: inset 0 1px 2px color-mix(in srgb, var(--color-bg-canvas) 30%, transparent), 0 0 14px -8px color-mix(in srgb, var(--color-status-success) 55%, transparent); }
+    .matrix-panel.is-editing .matrix-check:not(:disabled):not(:checked):hover + .matrix-box__ui { border-color: var(--color-fx-hover); background: color-mix(in srgb, var(--color-fx-hover) 12%, var(--color-surface-raised)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-fx-hover) 14%, transparent), 0 0 20px -8px var(--color-fx-hover); }
+    .matrix-panel.is-editing .matrix-check:not(:disabled):not(:checked):hover + .matrix-box__ui::before { color: var(--color-fx-hover); opacity: .85; }
+    .matrix-panel.is-editing .matrix-check:not(:disabled):checked:hover + .matrix-box__ui { border-color: var(--color-status-success); background: color-mix(in srgb, var(--color-status-success-soft) 82%, var(--color-status-success) 8%); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-status-success) 14%, transparent), 0 0 20px -8px var(--color-status-success); }
     .matrix-panel.is-editing .matrix-check:not(:disabled):focus-visible + .matrix-box__ui { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
     .check { color: var(--color-status-success); font-weight: 700; }
     .dash { color: var(--color-text-disabled); }
     .billing-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; margin: 12px 0 4px; min-width: 0; }
     .billing-total strong { font-family: var(--font-display); font-size: clamp(40px, 5vw, 56px); line-height: 1; letter-spacing: -0.04em; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
     .currency { width: 1em; height: 1em; display: inline-block; vertical-align: -0.08em; color: var(--color-currency); }
-    .bar { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: var(--color-surface-raised); margin: 20px 0 12px; }
-    .bar span:nth-child(1) { width: 37.5%; background: var(--color-chart-profile); }
-    .bar span:nth-child(2) { width: 37.5%; background: var(--color-action-secondary); }
-    .bar span:nth-child(3) { width: 25%; background: var(--color-text-muted); }
+    .bar {
+      --segment-1: var(--color-chart-profile);
+      --segment-2: var(--color-action-secondary);
+      --segment-3: var(--color-text-muted);
+      position: relative; isolation: isolate;
+      display: grid; grid-template-columns: 37.5fr 37.5fr 25fr; gap: 0;
+      height: 12px; border-radius: 999px; overflow: visible; background: transparent; margin: 20px 0 12px;
+    }
+    .bar::before {
+      content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 999px; pointer-events: none;
+      background: linear-gradient(90deg,
+        color-mix(in srgb, var(--segment-1) 70%, transparent) 0 37.5%,
+        color-mix(in srgb, var(--segment-2) 70%, transparent) 37.5% 75%,
+        color-mix(in srgb, var(--segment-3) 70%, transparent) 75% 100%);
+      filter: blur(8px);
+    }
+    .bar span {
+      --segment-color: var(--segment-3);
+      min-width: 0;
+      background: linear-gradient(180deg, color-mix(in srgb, var(--segment-color) 76%, white 24%) 0%, var(--segment-color) 55%, color-mix(in srgb, var(--segment-color) 86%, var(--color-bg-canvas)) 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    }
+    .bar span:nth-child(1) { --segment-color: var(--segment-1); border-radius: 999px 0 0 999px; }
+    .bar span:nth-child(2) { --segment-color: var(--segment-2); }
+    .bar span:nth-child(3) { --segment-color: var(--segment-3); border-radius: 0 999px 999px 0; }
     .legend { display: flex; flex-wrap: wrap; gap: 10px 16px; font-size: 13px; color: var(--color-text-secondary); }
     .legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-right: 6px; }
     .mode-switch { display: inline-flex; padding: 4px; gap: 4px; border-radius: var(--radius-full); background: var(--color-surface-raised); border: 1px solid var(--color-border-default); }
@@ -232,19 +319,27 @@
     }
     @media (max-width: 390px) {
       .wrap { width: calc(100% - 32px); }
-      .brand span:last-child { display: none; }
+      .av-brand__text { display: none; }
       .theme-switch button { padding: 0 10px; font-size: 13px; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
       .ambient-dot { animation: none; }
+      .btn-priority::before,
+      .btn-priority::after { animation: none !important; }
     }
   </style>
 </head>
 <body>
   <header class="topbar">
     <div class="wrap">
-      <div class="brand"><span class="brand-mark">A</span><span>AVARI CLUSTER · STYLE TILE</span></div>
+      <a class="av-brand" href="brand.html" aria-label="Avari Keys v2.0 — логотип и Style Tile">
+        <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+        <span class="av-brand__text">
+          <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+          <small>v2.0 · Style Tile</small>
+        </span>
+      </a>
       <div class="theme-switch" role="group" aria-label="Тема оформления">
         <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
         <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
@@ -278,7 +373,7 @@
 
     <section class="section" aria-labelledby="controls-title">
       <div class="section-head">
-        <div><h2 id="controls-title">Типографика, поля и действия</h2><p>Одно основное действие на шаг. Label постоянный, ошибка — рядом с полем.</p></div>
+        <div><h2 id="controls-title">Типографика, поля и действия</h2><p>Одно основное действие на шаг. Priority — только для одного очень важного действия. Label постоянный, ошибка — рядом с полем.</p></div>
       </div>
       <div class="grid-2">
         <div class="panel stack">
@@ -294,6 +389,7 @@
             <span class="badge badge-info"><span class="dot"></span>В обработке</span>
           </div>
           <div class="row">
+            <button class="btn btn-priority" type="button">Подтвердить оплату</button>
             <button class="btn btn-primary" type="button">Создать ключ</button>
             <button class="btn btn-secondary" type="button">Экспертный режим</button>
             <button class="btn btn-ghost" type="button">Отмена</button>
@@ -351,7 +447,7 @@
         <div><h2 id="roles-title">Роли, матрица серверов и ключ</h2><p>Эксклюзивный сервер доступен только эксклюзивам и админу; при совмещении ролей доступность объединяется.</p></div>
       </div>
       <div class="grid-2">
-        <div class="panel" id="matrix-panel">
+        <div class="panel matrix-panel" id="matrix-panel">
           <div class="row between" style="margin-bottom:8px; gap:12px; flex-wrap:wrap;">
             <h3 style="margin:0;">Роли → серверы</h3>
             <div class="row" style="gap:8px;">
@@ -443,8 +539,8 @@
     </section>
 
     <footer class="footer">
-      <span>Avari Cluster · дизайн-система v1.0</span>
-      <span>Источник истины: design-system/MASTER.md</span>
+      <span>Avari Keys v2.0 · дизайн-система Avari Cluster</span>
+      <span><a href="brand.html">Логотип и анимация</a> · Источник истины: design-system/MASTER.md</span>
     </footer>
   </main>
 

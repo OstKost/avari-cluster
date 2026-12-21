@@ -171,7 +171,9 @@
       "normal": "200ms",
       "slow": "320ms",
       "slower": "480ms",
-      "ambient": "12000ms"
+      "ambient": "12000ms",
+      "spin": "4s",
+      "brand": "7200ms"
     },
     "easing": {
       "standard": "cubic-bezier(0.22, 1, 0.36, 1)",

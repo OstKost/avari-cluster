@@ -138,6 +138,115 @@
     }
   }
 
+  /* Active connections hero slider (personal cabinet) */
+  var hero = document.querySelector('[data-hero]');
+  if (hero) {
+    var heroTrack = hero.querySelector('[data-hero-track]');
+    var heroSlides = Array.prototype.slice.call(hero.querySelectorAll('[data-hero-slide]'));
+    var heroPrev = hero.querySelector('[data-hero-prev]');
+    var heroNext = hero.querySelector('[data-hero-next]');
+    var heroDotsWrap = hero.querySelector('[data-hero-dots]');
+    var heroCount = hero.querySelector('[data-hero-count]');
+    var heroFooter = hero.querySelector('.lk-hero__footer');
+    var heroLive = hero.querySelector('[data-hero-live]');
+    var heroIndex = 0;
+
+    if (heroTrack && heroSlides.length) {
+      if (heroSlides.length <= 1) {
+        if (heroPrev) heroPrev.hidden = true;
+        if (heroNext) heroNext.hidden = true;
+        if (heroFooter) heroFooter.hidden = true;
+      } else {
+        if (heroDotsWrap) {
+          var existingDots = heroDotsWrap.querySelectorAll('.lk-hero__dot');
+          if (existingDots.length !== heroSlides.length) {
+            heroDotsWrap.innerHTML = '';
+            heroSlides.forEach(function () {
+              var dot = document.createElement('span');
+              dot.className = 'lk-hero__dot';
+              heroDotsWrap.appendChild(dot);
+            });
+          }
+        }
+      }
+
+      var heroDots = Array.prototype.slice.call(hero.querySelectorAll('.lk-hero__dot'));
+
+      var setHeroSlide = function (nextIndex, announce) {
+        var total = heroSlides.length;
+        if (!total) return;
+        heroIndex = ((nextIndex % total) + total) % total;
+        heroTrack.style.transform = 'translate3d(' + (-heroIndex * 100) + '%, 0, 0)';
+        heroSlides.forEach(function (slide, index) {
+          var active = index === heroIndex;
+          if (active) {
+            slide.removeAttribute('inert');
+            slide.inert = false;
+            slide.removeAttribute('aria-hidden');
+          } else {
+            slide.setAttribute('inert', '');
+            slide.inert = true;
+            slide.setAttribute('aria-hidden', 'true');
+          }
+        });
+        heroDots.forEach(function (dot, index) {
+          dot.classList.toggle('is-active', index === heroIndex);
+        });
+        if (heroCount) heroCount.textContent = (heroIndex + 1) + ' / ' + total;
+        var activeSlide = heroSlides[heroIndex];
+        var activeTitle = activeSlide ? activeSlide.querySelector('.lk-hero__title') : null;
+        if (activeTitle && activeTitle.id) hero.setAttribute('aria-labelledby', activeTitle.id);
+        if (announce && heroLive) {
+          var name = activeSlide && activeSlide.dataset ? activeSlide.dataset.keyName : '';
+          heroLive.textContent = 'Подключение ' + (heroIndex + 1) + ' из ' + total + (name ? ': ' + name : '');
+        }
+      };
+
+      var goHero = function (delta) {
+        setHeroSlide(heroIndex + delta, true);
+      };
+
+      if (heroPrev) heroPrev.addEventListener('click', function () { goHero(-1); });
+      if (heroNext) heroNext.addEventListener('click', function () { goHero(1); });
+      [heroPrev, heroNext].forEach(function (button) {
+        if (!button) return;
+        button.addEventListener('keydown', function (event) {
+          if (event.key === 'ArrowLeft') {
+            event.preventDefault();
+            goHero(-1);
+          } else if (event.key === 'ArrowRight') {
+            event.preventDefault();
+            goHero(1);
+          }
+        });
+      });
+
+      var heroTouchX = null;
+      var heroTouchY = null;
+      heroTrack.addEventListener('touchstart', function (event) {
+        if (event.touches.length !== 1) {
+          heroTouchX = null;
+          heroTouchY = null;
+          return;
+        }
+        heroTouchX = event.touches[0].clientX;
+        heroTouchY = event.touches[0].clientY;
+      }, { passive: true });
+      heroTrack.addEventListener('touchend', function (event) {
+        if (heroTouchX === null) return;
+        var touch = event.changedTouches && event.changedTouches[0];
+        var dx = touch ? touch.clientX - heroTouchX : 0;
+        var dy = touch ? touch.clientY - heroTouchY : 0;
+        heroTouchX = null;
+        heroTouchY = null;
+        if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+        goHero(dx < 0 ? 1 : -1);
+      }, { passive: true });
+
+      setHeroSlide(0, false);
+    }
+  }
+
   /* Segmented controls (demo) */
   Array.prototype.forEach.call(document.querySelectorAll('[data-segmented]'), function (group) {
     group.addEventListener('click', function (event) {
@@ -173,7 +282,7 @@
   }
 
   function fillSheet(sheet, trigger) {
-    var card = trigger && trigger.closest ? trigger.closest('[data-key-state]') : null;
+    var card = trigger && trigger.closest ? trigger.closest('[data-key-state], [data-key-slide]') : null;
     if (!card) return;
     var name = card.dataset.keyName || '';
     var protocol = card.dataset.keyProtocol || '';

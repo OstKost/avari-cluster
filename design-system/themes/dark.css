@@ -38,7 +38,12 @@
   --color-fx-loading: #0DC6FF;
   --color-fx-attention: #FF9300;
   --color-on-fx: #0A0C12;
+  --color-priority-navy: #0A4A7A;
+  --color-priority-cyan: #0DC6FF;
+  --color-priority-amber: #FF9300;
   --color-chart-profile: #2F6D9C;
+  --color-brand-word: var(--color-text-primary);
+  --color-brand-accent: var(--color-fx-hover);
 
   --color-focus-ring: #0DC6FF;
 

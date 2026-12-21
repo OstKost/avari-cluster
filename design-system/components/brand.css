@@ -1,0 +1,168 @@
+/* ==========================================================================
+   Avari Keys v2.0 — brand mark and animated wordmark
+   Requires tokens/tokens.css. Markup:
+
+   <a class="av-brand" href="..." aria-label="Avari Keys v2.0 — ...">
+     <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+     <span class="av-brand__text">
+       <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+       <small>v2.0 · Личный кабинет</small>
+     </span>
+   </a>
+
+   The mark is a three-part "A": a cyan left fin merged with the wave arch,
+   and a detached amber blade instead of the right leg. Water runs through
+   the glyph and the wordmark on the same 7.2s loop; at reduced motion the
+   layers stay static. See brand.html for the live stand.
+   ========================================================================== */
+
+.av-brand {
+  --av-brand-mark-size: 34px;
+  --av-brand-word-size: 21px;
+  --av-brand-caption-size: 10px;
+  --av-brand-gap: 10px;
+  --av-brand-wave-w: calc(var(--av-brand-mark-size) * 2.15);
+  --av-brand-wave-half: calc(var(--av-brand-mark-size) * 1.075);
+  --av-brand-water-h: calc(var(--av-brand-mark-size) * 0.92);
+  --av-brand-wave-y: calc(var(--av-brand-mark-size) * 0.075);
+  --av-brand-word-wave-x: calc(var(--av-brand-mark-size) * -0.989);
+  --av-brand-mask-legarch: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'><path fill='%23fff' d='M6.6 38 17.4 17.2Q18.1 16 18.9 16.8C20.7 18.7 21.3 21.3 20.3 24.1 19.1 27.3 17.4 29.9 16 32L14.4 38ZM10.8 38C14.4 32.2 19.6 28.4 26 28.4S37.6 32.2 41.2 38L37.6 38C34.6 35.2 30.8 33.8 26 33.8S17.4 35.2 14.4 38Z'/></svg>");
+  --av-brand-mask-blade: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'><path fill='%23fff' d='M20.8 10.4C22.7 10.2 24.8 11.2 26.2 13L34.9 28C32.4 27.2 28.8 25.5 25.7 24.6Z'/></svg>");
+  --av-brand-mask-glyph: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'><path fill='%23fff' d='M6.6 38 17.4 17.2Q18.1 16 18.9 16.8C20.7 18.7 21.3 21.3 20.3 24.1 19.1 27.3 17.4 29.9 16 32L14.4 38ZM10.8 38C14.4 32.2 19.6 28.4 26 28.4S37.6 32.2 41.2 38L37.6 38C34.6 35.2 30.8 33.8 26 33.8S17.4 35.2 14.4 38Z'/><path fill='%23fff' d='M20.8 10.4C22.7 10.2 24.8 11.2 26.2 13L34.9 28C32.4 27.2 28.8 25.5 25.7 24.6Z'/></svg>");
+  --av-brand-water-image:
+    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'><defs><filter id='s' x='-20%25' y='-30%25' width='140%25' height='160%25'><feGaussianBlur stdDeviation='1.8'/></filter></defs><path filter='url(%23s)' fill='%230054ad' fill-opacity='.66' d='M0 58 Q25 82 50 58 T100 58 V160 H0Z'/></svg>"),
+    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'><defs><filter id='s' x='-20%25' y='-30%25' width='140%25' height='160%25'><feGaussianBlur stdDeviation='1.8'/></filter></defs><path filter='url(%23s)' fill='%23D9FAFF' fill-opacity='.72' stroke='%23FFFFFF' stroke-opacity='.55' stroke-width='1.7' d='M0 48 Q25 24 50 48 T100 48 V160 H0Z'/></svg>");
+  display: inline-flex;
+  align-items: center;
+  gap: var(--av-brand-gap);
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--font-display);
+  color: var(--color-brand-word);
+  text-decoration: none;
+}
+
+.av-brand__mark {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  width: 1em;
+  height: 1em;
+  flex: none;
+  overflow: hidden;
+  border-radius: 29%;
+  font-size: var(--av-brand-mark-size);
+  background: linear-gradient(145deg, var(--color-brand-mark-tile-from) 0%, var(--color-brand-mark-tile-mid) 52%, var(--color-brand-mark-tile-to) 100%);
+  box-shadow: inset 0 0 0 1px var(--color-brand-mark-stroke);
+  transition: box-shadow var(--duration-normal) var(--ease-out);
+}
+
+.av-brand__mark::before,
+.av-brand__mark::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.av-brand__mark::before {
+  background: linear-gradient(150deg, var(--color-brand-mark-cyan-hi) 6%, var(--color-brand-mark-cyan) 46%, var(--color-brand-mark-cyan-lo) 100%);
+  -webkit-mask: var(--av-brand-mask-legarch) center / 100% 100% no-repeat;
+  mask: var(--av-brand-mask-legarch) center / 100% 100% no-repeat;
+}
+
+.av-brand__mark::after {
+  background: linear-gradient(155deg, var(--color-brand-mark-blade-hi) 4%, var(--color-brand-mark-blade) 48%, var(--color-brand-mark-blade-lo) 100%);
+  -webkit-mask: var(--av-brand-mask-blade) center / 100% 100% no-repeat;
+  mask: var(--av-brand-mask-blade) center / 100% 100% no-repeat;
+}
+
+.av-brand__water {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image: var(--av-brand-water-image);
+  background-size: var(--av-brand-wave-w) var(--av-brand-water-h);
+  background-repeat: repeat-x;
+  -webkit-mask: var(--av-brand-mask-glyph) center / 100% 100% no-repeat;
+  mask: var(--av-brand-mask-glyph) center / 100% 100% no-repeat;
+  animation: av-brand-water var(--duration-brand) linear infinite;
+  --wave-x: 0px;
+}
+
+.av-brand__text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.av-brand__name {
+  position: relative;
+  display: inline-block;
+  isolation: isolate;
+  color: var(--color-brand-word);
+  font-family: var(--font-display);
+  font-size: var(--av-brand-word-size);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+.av-brand__accent { color: var(--color-brand-accent); }
+
+.av-brand__name::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  color: transparent;
+  pointer-events: none;
+  -webkit-background-clip: text;
+  background-clip: text;
+  background-image: var(--av-brand-water-image);
+  background-size: var(--av-brand-wave-w) var(--av-brand-water-h);
+  background-repeat: repeat-x;
+  animation: av-brand-water var(--duration-brand) linear infinite;
+  --wave-x: var(--av-brand-word-wave-x);
+}
+
+.av-brand small {
+  display: block;
+  margin-top: 0;
+  color: var(--color-text-muted);
+  font: 500 var(--av-brand-caption-size) / 1.2 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+a.av-brand:hover .av-brand__mark {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-brand-accent) 72%, transparent),
+    0 0 22px -12px var(--color-brand-accent);
+}
+
+@keyframes av-brand-water {
+  0% {
+    background-position:
+      var(--wave-x) calc(50% - var(--av-brand-wave-y)),
+      var(--wave-x) calc(50% - var(--av-brand-wave-y));
+  }
+  50% {
+    background-position:
+      calc(var(--wave-x) + var(--av-brand-wave-half)) calc(50% + var(--av-brand-wave-y)),
+      calc(var(--wave-x) - var(--av-brand-wave-half)) calc(50% + var(--av-brand-wave-y));
+  }
+  100% {
+    background-position:
+      calc(var(--wave-x) + var(--av-brand-wave-w)) calc(50% - var(--av-brand-wave-y)),
+      calc(var(--wave-x) - var(--av-brand-wave-w)) calc(50% - var(--av-brand-wave-y));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .av-brand__water,
+  .av-brand__name::after { animation: none; }
+}

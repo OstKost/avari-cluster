@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-labelledby="title desc">
+  <title id="title">Avari Keys v2.0</title>
+  <desc id="desc">Знак: буква A с волной-дугой, бирюзовым левым ребром и янтарным парусом на флотской плитке.</desc>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0A3E68"/>
+      <stop offset=".52" stop-color="#023661"/>
+      <stop offset="1" stop-color="#04294A"/>
+    </linearGradient>
+    <linearGradient id="cyan" x1="7" y1="14" x2="39" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8FE4FF"/>
+      <stop offset=".4" stop-color="#0DC6FF"/>
+      <stop offset="1" stop-color="#0A8FB8"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="21" y1="10" x2="35" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFE0A6"/>
+      <stop offset=".48" stop-color="#FFB020"/>
+      <stop offset="1" stop-color="#FF9300"/>
+    </linearGradient>
+  </defs>
+  <rect x=".6" y=".6" width="46.8" height="46.8" rx="13.6" fill="url(#tile)" stroke="#0DC6FF" stroke-opacity=".46"/>
+  <path fill="url(#cyan)" d="M6.6 38 17.4 17.2Q18.1 16 18.9 16.8C20.7 18.7 21.3 21.3 20.3 24.1 19.1 27.3 17.4 29.9 16 32L14.4 38ZM10.8 38C14.4 32.2 19.6 28.4 26 28.4S37.6 32.2 41.2 38L37.6 38C34.6 35.2 30.8 33.8 26 33.8S17.4 35.2 14.4 38Z"/>
+  <path fill="url(#amber)" d="M20.8 10.4C22.7 10.2 24.8 11.2 26.2 13L34.9 28C32.4 27.2 28.8 25.5 25.7 24.6Z"/>
+</svg>

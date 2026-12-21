@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23023661'/%3E%3Cpath d='M9 38 19 14l6 11-5 13z' fill='%230DC6FF'/%3E%3Cpath d='M22 12 38 38h-8l-8-14z' fill='%23FFB020'/%3E%3C/svg%3E">
-  <title>Личный кабинет — Avari Cluster</title>
+  <title>Личный кабинет — Avari Keys v2.0</title>
   <link rel="stylesheet" href="components/ui-kit.css">
+  <link rel="stylesheet" href="components/brand.css">
   <script defer src="components/ui-kit.js"></script>
 </head>
 <body>
@@ -32,6 +33,8 @@
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></symbol>
     <symbol id="i-archive" viewBox="0 0 24 24"><path d="M4 7h16v4H4zM6 11v9h12v-9M9 15h6"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
   </svg>
 
   <div class="lk-shell">
@@ -39,9 +42,12 @@
 
     <aside class="lk-sidebar" aria-label="Личный кабинет">
       <div class="lk-sidebar__top">
-        <a class="av-brand" href="#overview" aria-label="Avari, личный кабинет">
-          <span class="av-brand__mark" aria-hidden="true">A</span>
-          <span>AVARI<small>Личный кабинет</small></span>
+        <a class="av-brand" href="#overview" aria-label="Avari Keys v2.0, личный кабинет">
+          <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+          <span class="av-brand__text">
+            <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+            <small>v2.0 · Личный кабинет</small>
+          </span>
         </a>
       </div>
 
@@ -101,7 +107,8 @@
     <div class="lk-content">
       <header class="lk-topbar">
         <div class="lk-topbar__brand av-brand" aria-hidden="true">
-          <span class="av-brand__mark">A</span><span>AVARI</span>
+          <span class="av-brand__mark"><span class="av-brand__water"></span></span>
+          <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
         </div>
         <div class="lk-topbar__title">Личный кабинет <span class="av-muted">/ Обзор</span></div>
         <div class="lk-topbar__actions">
@@ -124,26 +131,63 @@
             <span class="av-badge av-badge--success" title="Роль и доступ активны"><span class="av-badge__dot"></span>Доступ активен</span>
           </div>
 
-          <section class="av-card av-card--glass lk-hero" id="overview" aria-labelledby="hero-title">
-            <div class="lk-hero__body">
-              <div class="av-row av-between av-row--nowrap">
-                <span class="av-eyebrow">Текущее подключение</span>
-                <span class="av-badge av-badge--success"><span class="av-badge__dot"></span>Применено</span>
+          <section class="av-card av-card--glass lk-hero" id="overview" aria-labelledby="hero-title" data-hero>
+            <span class="av-sr-only" data-hero-live aria-live="polite"></span>
+            <div class="lk-hero__stage">
+              <div class="lk-hero__viewport" data-hero-viewport>
+                <div class="lk-hero__track" data-hero-track>
+                  <article class="lk-hero__slide" data-hero-slide data-key-slide data-key-name="Ноутбук" data-key-protocol="AmneziaWG · Direct" data-key-server="Exit B · Финляндия" data-key-traffic="14,2 ГБ" data-key-activity="сегодня, 14:32" data-key-status="Применено" aria-labelledby="hero-title" aria-roledescription="слайд" aria-label="1 из 2">
+                    <div class="lk-hero__body">
+                      <div class="av-row av-between av-row--nowrap">
+                        <span class="av-eyebrow">Активные подключения</span>
+                        <span class="av-badge av-badge--success"><span class="av-badge__dot"></span>Применено</span>
+                      </div>
+                      <div>
+                        <h2 class="lk-hero__title" id="hero-title">Ноутбук · AmneziaWG · Direct</h2>
+                        <p class="av-muted av-small" style="margin-top:8px;">Узел-владелец Exit B · Финляндия. Последнее подтверждение — сегодня, 14:32.</p>
+                      </div>
+                      <div class="lk-hero__meta">
+                        <span><svg class="av-icon av-icon--sm"><use href="#i-globe"></use></svg>Финляндия</span>
+                        <span><svg class="av-icon av-icon--sm"><use href="#i-server"></use></svg>Exit B</span>
+                        <span><svg class="av-icon av-icon--sm"><use href="#i-clock"></use></svg>обновлено 2 мин назад</span>
+                        <span><svg class="av-icon av-icon--sm"><use href="#i-arrow"></use></svg>14,2 ГБ за месяц</span>
+                      </div>
+                      <div class="lk-hero__actions">
+                        <button class="av-btn av-btn--primary" type="button" data-sheet-open="config-sheet">Получить конфигурацию</button>
+                        <button class="av-btn av-btn--secondary" type="button" data-sheet-open="create-sheet">Создать ещё ключ</button>
+                      </div>
+                    </div>
+                  </article>
+                  <article class="lk-hero__slide" data-hero-slide data-key-slide data-key-name="Домашний ПК" data-key-protocol="AmneziaWG · Double Hop" data-key-server="Entry A → Exit B" data-key-traffic="6,8 ГБ" data-key-activity="вчера, 22:10" data-key-status="Применено" aria-labelledby="hero-title-2" aria-roledescription="слайд" aria-label="2 из 2" aria-hidden="true" inert>
+                    <div class="lk-hero__body">
+                      <div class="av-row av-between av-row--nowrap">
+                        <span class="av-eyebrow">Активные подключения</span>
+                        <span class="av-badge av-badge--success"><span class="av-badge__dot"></span>Применено</span>
+                      </div>
+                      <div>
+                        <h2 class="lk-hero__title" id="hero-title-2">Домашний ПК · AmneziaWG · Double Hop</h2>
+                        <p class="av-muted av-small" style="margin-top:8px;">Маршрут Entry A → Exit B. Последнее подтверждение — вчера, 22:10.</p>
+                      </div>
+                      <div class="lk-hero__meta">
+                        <span><svg class="av-icon av-icon--sm"><use href="#i-globe"></use></svg>Финляндия</span>
+                        <span><svg class="av-icon av-icon--sm"><use href="#i-server"></use></svg>Entry A → Exit B</span>
+                        <span><svg class="av-icon av-icon--sm"><use href="#i-clock"></use></svg>обновлено вчера, 22:10</span>
+                        <span><svg class="av-icon av-icon--sm"><use href="#i-arrow"></use></svg>6,8 ГБ за месяц</span>
+                      </div>
+                      <div class="lk-hero__actions">
+                        <button class="av-btn av-btn--primary" type="button" data-sheet-open="config-sheet">Получить конфигурацию</button>
+                        <button class="av-btn av-btn--secondary" type="button" data-sheet-open="create-sheet">Создать ещё ключ</button>
+                      </div>
+                    </div>
+                  </article>
+                </div>
               </div>
-              <div>
-                <h2 class="lk-hero__title" id="hero-title">Ноутбук · AmneziaWG · Direct</h2>
-                <p class="av-muted av-small" style="margin-top:8px;">Узел-владелец Exit B · Финляндия. Последнее подтверждение — сегодня, 14:32.</p>
-              </div>
-              <div class="lk-hero__meta">
-                <span><svg class="av-icon av-icon--sm"><use href="#i-globe"></use></svg>Финляндия</span>
-                <span><svg class="av-icon av-icon--sm"><use href="#i-server"></use></svg>Exit B</span>
-                <span><svg class="av-icon av-icon--sm"><use href="#i-clock"></use></svg>обновлено 2 мин назад</span>
-                <span><svg class="av-icon av-icon--sm"><use href="#i-arrow"></use></svg>14,2 ГБ за месяц</span>
-              </div>
-              <div class="lk-hero__actions">
-                <button class="av-btn av-btn--primary" type="button" data-sheet-open="config-sheet">Получить конфигурацию</button>
-                <button class="av-btn av-btn--secondary" type="button" data-sheet-open="create-sheet">Создать ещё ключ</button>
-              </div>
+              <button class="lk-hero__nav lk-hero__nav--prev" type="button" data-hero-prev aria-label="Предыдущее подключение"><svg class="av-icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg></button>
+              <button class="lk-hero__nav lk-hero__nav--next" type="button" data-hero-next aria-label="Следующее подключение"><svg class="av-icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg></button>
+            </div>
+            <div class="lk-hero__footer" aria-hidden="true">
+              <span class="lk-hero__dots" data-hero-dots><span class="lk-hero__dot is-active"></span><span class="lk-hero__dot"></span></span>
+              <span class="lk-hero__count" data-hero-count>1 / 2</span>
             </div>
           </section>
 

@@ -23,7 +23,8 @@
     "fontWeight": "{fontWeight.semibold}",
     "fontSize": "{fontSize.sm}",
     "gap": "{space.2}",
-    "transition": "{motion.duration.fast} {motion.easing.out}"
+    "transition": "{motion.duration.fast} {motion.easing.out}",
+    "priorityRotation": "{motion.duration.spin} linear infinite"
   },
   "input": {
     "background": "{themes.dark.color.surface.input}",
@@ -81,6 +82,18 @@
     "padding": "{space.5}",
     "maxHeight": "88dvh"
   },
+  "brand": {
+    "markSize": "34px",
+    "wordSize": "21px",
+    "captionSize": "10px",
+    "gap": "10px",
+    "minMarkSize": "22px",
+    "waveWidth": "calc(markSize * 2.15)",
+    "waveHeight": "calc(markSize * 0.92)",
+    "waveAmplitude": "calc(markSize * 0.075)",
+    "cycle": "{motion.duration.brand} {motion.easing.linear} infinite",
+    "reducedMotion": "static"
+  },
   "motionPattern": {
     "pageEnter": "opacity 0 -> 1, translateY 8px -> 0; 320ms standard",
     "cardHover": "border-color/background 200ms standard; translateY -2px only for clickable cards",
@@ -89,6 +102,7 @@
     "sheet": "translateY 16px -> 0; 320ms standard",
     "tabIndicator": "translateX/width 320ms standard",
     "statusChange": "crossfade text/icon 200ms; no flashing loops",
+    "priorityButton": "conic Tide gradient rotates 4s linear infinite on hover/focus-visible; glow fades in 320ms; static ring when reduced motion",
     "ambientBackground": "slow radial drift 12s alternate; static when reduced motion"
   }
 }

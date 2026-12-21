@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23023661'/%3E%3Cpath d='M9 38 19 14l6 11-5 13z' fill='%230DC6FF'/%3E%3Cpath d='M22 12 38 38h-8l-8-14z' fill='%23FFB020'/%3E%3C/svg%3E">
-  <title>UI Kit · Личный кабинет — Avari Cluster</title>
+  <title>UI Kit · Личный кабинет — Avari Keys v2.0</title>
   <link rel="stylesheet" href="components/ui-kit.css">
+  <link rel="stylesheet" href="components/brand.css">
   <script defer src="components/ui-kit.js"></script>
   <style>
     .uk-wrap { width: min(1240px, calc(100% - 80px)); margin-inline: auto; }
@@ -78,12 +79,16 @@
 
   <header class="uk-topbar">
     <div class="uk-wrap uk-topbar__inner">
-      <a class="av-brand" href="ui-kit.html">
-        <span class="av-brand__mark" aria-hidden="true">A</span>
-        <span>UI KIT<small>Личный кабинет</small></span>
+      <a class="av-brand" href="ui-kit.html" aria-label="Avari Keys v2.0 — UI Kit личного кабинета">
+        <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+        <span class="av-brand__text">
+          <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+          <small>v2.0 · UI Kit</small>
+        </span>
       </a>
       <nav class="uk-topbar__nav" aria-label="Навигация по UI Kit">
         <a href="style-tile.html">Style Tile</a>
+        <a href="brand.html">Логотип</a>
         <a href="personal-cabinet.html">Личный кабинет</a>
         <a href="#actions">Действия</a>
         <a href="#fields">Поля</a>
@@ -101,13 +106,14 @@
   <main class="uk-wrap uk-main">
     <section class="uk-hero">
       <div>
-        <p class="av-eyebrow" style="margin-bottom:12px;">UI Kit · Личный кабинет · v1.0</p>
+        <p class="av-eyebrow" style="margin-bottom:12px;">Avari Keys v2.0 · UI Kit · Личный кабинет</p>
         <h1>Компоненты личного кабинета</h1>
       </div>
       <div class="av-stack">
         <p>Готовые элементы для ЛК: действия, поля, статусы, карточки ключей, биллинг, навигация и оверлеи. Всё построено на токенах дизайн-системы. Основной цвет действия — #023661, акцентная палитра Tide зафиксирована.</p>
         <div class="uk-link-row">
           <a href="personal-cabinet.html">Открыть собранный личный кабинет →</a>
+          <a href="brand.html">Логотип и анимация</a>
           <a href="style-tile.html">Вернуться к Style Tile</a>
         </div>
       </div>
@@ -115,7 +121,7 @@
 
     <section class="uk-section" id="actions" aria-labelledby="actions-title">
       <div class="uk-section__head">
-        <div><h2 id="actions-title">Действия</h2><p>Одно основное действие на шаг. Высота 44 px для касания; danger — только для опасных операций.</p></div>
+        <div><h2 id="actions-title">Действия</h2><p>Одно основное действие на шаг. Priority — только для одного очень важного действия. Высота 44 px для касания; danger — только для опасных операций.</p></div>
       </div>
       <div class="uk-grid-2">
         <div class="av-card uk-demo">
@@ -136,6 +142,15 @@
             <button class="av-btn av-btn--icon av-btn--icon-attention" type="button" aria-label="Уведомления"><svg class="av-icon"><use href="#i-bell"></use></svg></button>
             <button class="av-btn av-btn--icon av-btn--icon-success" type="button" aria-label="Пополнить"><svg class="av-icon"><use href="#i-wallet"></use></svg></button>
             <a class="av-btn av-btn--soft" href="#keys">Текстовая ссылка-действие <svg class="av-icon av-icon--sm"><use href="#i-arrow"></use></svg></a>
+          </div>
+          <div class="av-divider"></div>
+          <span class="uk-demo__label">Priority · очень важное действие</span>
+          <p class="av-help">Один ключевой CTA на экран. При наведении и фокусе по контуру вращается градиент Tide, под кнопкой появляется мягкое свечение. При reduced motion анимация отключается, кольцо остаётся статичным.</p>
+          <div class="av-row">
+            <button class="av-btn av-btn--priority" type="button">Подтвердить оплату</button>
+            <button class="av-btn av-btn--priority av-btn--sm" type="button">Маленькая</button>
+            <button class="av-btn av-btn--priority av-btn--lg" type="button">Большая</button>
+            <button class="av-btn av-btn--priority" type="button" disabled>Disabled</button>
           </div>
         </div>
         <div class="av-card uk-demo">
