@@ -546,6 +546,33 @@ func (s *SQLiteStore) SaveState(ctx context.Context, st State) error {
 		ON CONFLICT(cascade_id) DO UPDATE SET state_json=excluded.state_json`, st.CascadeID, string(raw))
 	return err
 }
+
+// LatestAppliedIntent returns the most recent applied intent for a cascade ID.
+func (s *SQLiteStore) LatestAppliedIntent(ctx context.Context, cascadeID string) (Intent, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT intent_json FROM cascade_intents WHERE status='Applied' ORDER BY rowid DESC")
+	if err != nil {
+		return Intent{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return Intent{}, err
+		}
+		var in Intent
+		if err := json.Unmarshal([]byte(raw), &in); err != nil {
+			return Intent{}, err
+		}
+		if in.Config.CascadeID == cascadeID {
+			return in, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return Intent{}, err
+	}
+	return Intent{}, ErrUnknownOperation
+}
+
 func (s *SQLiteStore) LoadState(ctx context.Context, id string) (State, error) {
 	var raw string
 	err := s.db.QueryRowContext(ctx, "SELECT state_json FROM cascade_states WHERE cascade_id=?", id).Scan(&raw)
