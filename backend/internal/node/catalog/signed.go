@@ -119,3 +119,14 @@ func (c *Catalog) Decide(ctx context.Context, op string) (Decision, error) {
 	}
 	return result, nil
 }
+
+// Operation returns the local receipt without exposing the signed envelope.
+// The transport must authorize this lookup independently.
+func (c *Catalog) Operation(ctx context.Context, op string) (Decision, error) {
+	var result Decision
+	err := c.db.QueryRowContext(ctx, "SELECT status,user_id,version FROM catalog_commands WHERE operation=?", op).Scan(&result.Status, &result.ID, &result.Version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Decision{}, ErrNotFound
+	}
+	return result, err
+}

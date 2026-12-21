@@ -89,6 +89,14 @@ func TestSignedCatalogQueue(t *testing.T) {
 	check(err)
 	check(reg.ApplyMembership(ctx, sign(root, "avari-node-event-v1", "b", 1, "enroll", peerKey, key().Public())))
 	check(peer.AcceptSigned(ctx, create, envelope))
+	pending, err := peer.Operation(ctx, "create")
+	check(err)
+	if pending != (Decision{Status: "AcceptedLocally"}) {
+		t.Fatal(pending)
+	}
+	if _, err := peer.Operation(ctx, "unknown"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
 	if err := peer.AcceptSigned(ctx, create, append(envelope, ' ')); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
@@ -120,7 +128,7 @@ func TestSignedCatalogQueue(t *testing.T) {
 	if result.Status != "Applied" || result.ID == "" || result.Version != 1 {
 		t.Fatal(result)
 	}
-	again, err := c.Decide(ctx, "create")
+	again, err := c.Operation(ctx, "create")
 	check(err)
 	if again != result {
 		t.Fatal(again)

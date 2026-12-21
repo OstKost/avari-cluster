@@ -7,7 +7,8 @@ info:
     подписанный конверт и проверяются при приёме и на Owner. Формат конверта,
     полномочия для чтения и конфигурация TLS определяются Security ADR.
     Для /users подключено экспериментальное чтение через операторский mTLS.
-    Обработчики изменений карточек ещё не подключены.
+    Команды изменений принимает Node. Исполнение выполняет Catalog Owner.
+    Межузловая доставка команд каталога пока не подключена.
 paths:
   /api/v1/node:
     get:
@@ -391,6 +392,10 @@ paths:
         аутентификации будет определён в Security ADR.
       parameters:
         - $ref: '#/components/parameters/OperationId'
+        - name: kind
+          in: query
+          description: Используйте kind=catalog из Location для операции каталога.
+          schema: {type: string, enum: [catalog]}
       responses:
         '200':
           description: Текущее локально известное состояние операции
