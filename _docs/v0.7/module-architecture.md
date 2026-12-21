@@ -32,9 +32,9 @@ flowchart LR
 | VPN services | Нативные системные сервисы | Собственный datapath; пользовательские соединения не проходят через Node REST или Collector |
 | avari-probe | Непривилегированный, отдельная identity | Проверки, ограниченная очередь результатов. Не имеет Node/Gate mutation credentials |
 | avari-collector | Непривилегированный | Telemetry storage отдельно; не является Master; включает external checker либо запускает его рядом |
-| Web / Desktop / TMA | Клиентские приложения | Один REST contract, отдельные grants; Web/TMA как статические сборки, Desktop подписывает критические команды |
+| Web / Desktop / TMA | Клиентские приложения | Один REST contract, отдельные grants; Web Admin — основной полный админ-контур, Desktop — удобная Tauri v2-оболочка того же UI, TMA — пользовательский клиент; права проверяются на сервере |
 
-Первый релиз не требует отдельных сервисов на каждую функциональность. В 7 VPS развертываются 6 одинаковых пар Node + Gate, локальные Probe и 1 External Probe/Collector. Web размещается на выбранных Node/доверенных зеркалах; TMA — по согласованному bootstrap URL. Desktop — локально у администратора. Биллинг/тарифы, дополнительный VPS и VPN data client не включаем в MVP.
+Первый релиз не требует отдельных сервисов на каждую функциональность. В 7 VPS развертываются 6 одинаковых пар Node + Gate, локальные Probe и 1 External Probe/Collector. Web размещается на выбранных Node/доверенных зеркалах; TMA — по согласованному bootstrap URL. Desktop — локально у администратора. Дополнительный VPS и VPN data client в MVP v0.7 не входят.
 
 ### 16.2 Правило единственного писателя
 
@@ -147,9 +147,9 @@ avari-server-gate/
 | M14 | client SDK | Сгенерированный REST client, directory/selection, подписанная авторизация через платформенный port, state machine, polling operations, Owner URL validation |
 | M15 | shared UI + features | Profile list/detail/QR/import, connection status, operation progress, admin dashboard, общие компоненты; не знают raw transport и Gate |
 | M16 | Web | JS bootstrap, ограниченный Admin scope, connection lost/switch confirmation; доверенный origin |
-| M17 | Desktop | Wails shell и Go platform bridge/signing/keychain, full Admin grant; UX/API failover политика по отдельному решению |
+| M17 | Desktop | Удобная Tauri v2-оболочка Web Admin (общий React/TS UI, те же права и вход — логин/пароль, passkey дополнительно) по [ADR-037](../development/client-connection-adr.md); FR-12; отдельный клиентский ключ/keychain не обязателен для первого релиза |
 | M18 | Telegram Mini App | Telegram identity exchange, только User scope, собственные профили, switch confirmation; не включает Admin screens/keys |
 
-Для SDK: transport и connection state общие TypeScript; desktop private key остается в Go/OS secure storage, не в JS bridge. Web/TMA получают только свой разрешенный механизм авторизации. Один SDK не означает один credential или один набор полномочий. Общий UI не содержит platform-specific авторизацию.
+Для SDK: transport и connection state общие TypeScript; desktop private key остается в Rust/OS secure storage, не в webview. Web/TMA получают только свой разрешенный механизм авторизации. Один SDK не означает один credential или один набор полномочий. Общий UI не содержит platform-specific авторизацию.
 
 Local datapath check (M08) должен продолжать работу при остановке M12/M13. Можно переиспользовать pure probe library, но не делать HTTP/gRPC запрос к Collector для каждой failover decision. Отдельная загруженная версия monitoring rules не может менять cluster routing. Проверка транспорта и реального прикладного трафика — разные виды наблюдений.
