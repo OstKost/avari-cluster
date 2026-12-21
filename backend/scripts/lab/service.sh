@@ -4,7 +4,7 @@
    $(uname -m) == aarch64 && -c /dev/ttyAMA0 ]] || exit 1
 trap 'failed=$((4000+LINENO))' ERR
 node_check(){
- python3 -I - "$1" <<'PY'
+ python3 -I - "$1" <<'PY' || { failed=$((5000+$?)); exit 1; }
 import http.client,json,os,ssl,sys,time
 os.chdir("/root/service-lab")
 ctx=ssl.create_default_context(cafile="ca.crt")
@@ -25,12 +25,12 @@ for i in range(100):
   if status==404 and sys.argv[1]=="create":
    status,_=request("POST","/api/v1/profiles",open("create.json","rb").read())
    if status!=202:
-    raise RuntimeError("create refused")
+    sys.exit(status%100+100)
  except ConnectionRefusedError:
   pass
  time.sleep(.1)
 else:
- raise RuntimeError("Node operation not applied")
+ sys.exit(90 if "status" not in globals() else status%100+10)
 PY
 }
 legacy=avari-server-gate.service

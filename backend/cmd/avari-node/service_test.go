@@ -62,6 +62,11 @@ func TestServiceFixture(t *testing.T) {
 		}
 		der, e := x509.CreateCertificate(rand.Reader, tpl, ca, k.Public(), caKey)
 		check(e)
+		if i == 0 {
+			// Use the encoded CA's generated SubjectKeyId for leaf AuthorityKeyId.
+			ca, e = x509.ParseCertificate(der)
+			check(e)
+		}
 		write(name+".crt", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 	}
 	invoke := func(action string, extra ...string) string {
