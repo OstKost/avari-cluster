@@ -103,6 +103,12 @@ func TestVLESSPort(t *testing.T) {
 			timeout = 12 * time.Second
 		}
 		res, e := (&http.Client{Transport: tr, Timeout: timeout}).Get(destination.URL)
+		if !allowed && !xraytest.PeerClosed(e) {
+			if res != nil {
+				res.Body.Close()
+			}
+			t.Fatalf("expected peer closure, got %T", e)
+		}
 		ok := false
 		if e == nil {
 			defer res.Body.Close()

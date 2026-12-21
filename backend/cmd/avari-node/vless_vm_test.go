@@ -48,8 +48,8 @@ func dialVLESS(t *testing.T, data []byte, name string, allow bool) net.Conn {
 	if allow && (e != nil || string(b[:]) != "test") {
 		t.Fatal("VLESS echo unavailable")
 	}
-	if !allow && e == nil {
-		t.Fatal("retired credential still works")
+	if !allow && !xraytest.PeerClosed(e) {
+		t.Fatalf("expected peer closure on retired credential, got %T", e)
 	}
 	return conn
 }

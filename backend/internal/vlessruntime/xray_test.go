@@ -54,11 +54,17 @@ func TestXrayDirect(t *testing.T) {
 		req, _ := http.NewRequestWithContext(ctx, "GET", destination.URL, nil)
 		res, e := transport.RoundTrip(req)
 		if e != nil {
+			if !xraytest.PeerClosed(e) {
+				t.Fatalf("inconclusive transport error: %T", e)
+			}
 			return false
 		}
 		defer res.Body.Close()
 		body, e := io.ReadAll(res.Body)
-		return e == nil && string(body) == "direct-ok"
+		if e != nil || string(body) != "direct-ok" {
+			t.Fatal("unexpected HTTP response")
+		}
+		return true
 	}
 	if !request(id) {
 		t.Fatal("issued profile failed")
