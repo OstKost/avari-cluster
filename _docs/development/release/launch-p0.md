@@ -34,7 +34,7 @@
 
 - `POST /api/v1/auth/login` — `{"password":"..."}` → `{"token":"...","expires_at":"..."}`.
 - `POST /api/v1/auth/logout` — отзыв сессии.
-- `GET /api/v1/nodes` — список нод: `id`, `role`, `online`, `protocols`, `status`, `capabilities`, ошибка.
+- `GET /api/v1/nodes` — список нод: `id`, `role`, `access` (`public`/`exclusive`/`admin`), `online`, `protocols`, `status`, `capabilities`, ошибка.
 - `GET /api/v1/nodes/{id}` — карточка ноды + `cascades`.
 - `GET /api/v1/nodes/{id}/cascades` — состояние каскадов Gate как есть.
 - `GET /api/v1/users` — объединённый список пользователей Entry-ноды (`mieru`, `awg`, `vless`).
@@ -62,6 +62,14 @@ Admin-сервис не требует публиковать Gate API нару�
 4. Добавить host key ноды в `/etc/avari-admin/known_hosts` (для недоступных по прямому маршруту — через relay/`ProxyCommand`).
 5. Создать `avari-admin-tunnel-<id>.service` с локальным портом `1908N → 127.0.0.1:9081`, включить и проверить `systemctl is-active`.
 6. Добавить ноду в `/etc/avari-admin/config.json` (`id`, `role`, `gate_url`, `token_file`, при необходимости `server_host`), перезапустить `avari-admin` и прогнать smoke.
+
+## Классы доступа нод
+
+- `public` — обычные Entry/Exit ноды, доступные пользователям;
+- `exclusive` — Exit только для пользователей с отдельной ролью (например, `entmoot`);
+- `admin` — резервный админский Exit, скрытый от обычных пользователей (например, `mithlond`).
+
+Класс задаётся полем `access` в конфиге ноды и возвращается в Admin API; скрытие/маршрутизация по ролям на стороне приложений и отдельный пул Entry для exclusive/admin Exit остаются следующими шагами.
 
 ## Ограничения запуска
 
