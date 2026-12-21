@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+import hashlib
+import json
+import os
+import shutil
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+SCRIPTS = ROOT / "backend" / "scripts" / "release"
+COMPAT = ROOT / "backend" / "packaging" / "release" / "compat.json"
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    h.update(path.read_bytes())
+    return h.hexdigest()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        codes = {
+            "/live": 204,
+            "/ready": 204,
+            "/ready/runtime": 204,
+            "/api/v1/node": 200,
+            "/healthz": 204,
+            "/readyz": 204,
+            "/api/v1/monitoring/status": 200,
+        }
+        self.send_response(codes.get(self.path, 404))
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+class ReleaseScriptsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="avari-release-"))
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+        self.bundle = self.tmp / "bundle"
+        self.bundle.mkdir()
+        self.version = "0.1.0-rc.1"
+        for name in ("avari-node", "avari-runtime", "avari-collector", "avari-probe", "avari-auth"):
+            (self.bundle / name).write_bytes(("synthetic-" + name).encode())
+        sums = "".join(f"{sha256(self.bundle / n)}  {n}\n" for n in sorted(p.name for p in self.bundle.iterdir()))
+        (self.bundle / "SHA256SUMS").write_text(sums)
+
+    def run_script(self, name, *args, check=True):
+        return subprocess.run(
+            ["sh", str(SCRIPTS / name), *args],
+            check=check,
+            text=True,
+            capture_output=True,
+        )
+
+    def test_compat_matrix_shape(self):
+        m = json.loads(COMPAT.read_text())
+        self.assertEqual(m["schema"], 1)
+        self.assertEqual(m["node_storage_schema"], 7)
+        self.assertIn("awg", m["protocols"]["direct"])
+        self.assertIn("mieru", m["protocols"]["double_hop"])
+        self.assertTrue(any(p["from"] == self.version and p["to"] == self.version for p in m["accepted_pairs"]))
+
+    def test_deploy_and_rollback_isolated_root(self):
+        root = self.tmp / "root"
+        out = self.run_script(
+            "deploy.sh", "--version", self.version, "--bundle", str(self.bundle),
+            "--root", str(root), "--no-systemd",
+        )
+        self.assertIn("deployed version=", out.stderr)
+        current = root / "usr/local/libexec/avari/current"
+        self.assertTrue(current.is_symlink())
+        self.assertEqual(os.readlink(current), "releases/" + self.version)
+        for name in ("avari-node", "avari-runtime", "avari-collector", "avari-probe"):
+            self.assertTrue((root / "usr/local/libexec/avari/releases" / self.version / name).is_file())
+            self.assertTrue((root / "etc/systemd/system" / (name + ".service")).is_file())
+        # Dry-run plan must not mutate anything.
+        out = self.run_script(
+            "deploy.sh", "--version", "0.1.0-rc.2", "--bundle", str(self.bundle),
+            "--root", str(root), "--dry-run",
+        )
+        self.assertIn("DRY-RUN", out.stderr)
+        # Rollback to the accepted pair switches the symlink.
+        out = self.run_script("rollback.sh", "--from", self.version, "--to", self.version, "--root", str(root))
+        self.assertIn("rolled back", out.stderr)
+        # Unknown pair is rejected.
+        bad = self.run_script("rollback.sh", "--from", "0.1.0-rc.1", "--to", "9.9.9", "--root", str(root), check=False)
+        self.assertNotEqual(bad.returncode, 0)
+
+    def test_deploy_rejects_hash_mismatch_and_traversal(self):
+        bad = self.tmp / "badbundle"
+        shutil.copytree(self.bundle, bad)
+        (bad / "avari-node").write_bytes(b"tampered")
+        res = self.run_script("deploy.sh", "--version", self.version, "--bundle", str(bad), "--dry-run", check=False)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("sha256 mismatch", res.stderr)
+        (bad / "SHA256SUMS").write_text("0" * 64 + "  ../evil\n")
+        res = self.run_script("deploy.sh", "--version", self.version, "--bundle", str(bad), "--dry-run", check=False)
+        self.assertNotEqual(res.returncode, 0)
+
+    def test_check_config_permissions_and_secret_literal(self):
+        cfg = self.tmp / "node.json"
+        cfg.write_text(json.dumps({
+            "Cluster": "lab", "Node": "node-a", "DataDir": "/var/lib/avari-node",
+            "HTTPS": "127.0.0.1:8443", "GRPC": "127.0.0.1:9443", "Socket": "/run/avari-runtime/runtime.sock",
+            "Certificate": "/etc/a/cert", "TLSKey": "/etc/a/key", "PeerCA": "/etc/a/ca",
+            "OperatorCA": "/etc/a/oca", "OperatorCert": "/etc/a/oc", "SigningKey": "/etc/a/sign", "Root": "AA==",
+        }))
+        os.chmod(cfg, 0o600)
+        env = self.tmp / "runtime.env"
+        env.write_text("AVARI_RUNTIME_ARGS=-listen /run/a\n")
+        os.chmod(env, 0o600)
+        out = self.run_script("check-config.sh", "--node-config", str(cfg), "--runtime-env", str(env))
+        self.assertIn("config check passed", out.stderr)
+        os.chmod(cfg, 0o644)
+        res = self.run_script("check-config.sh", "--node-config", str(cfg), check=False)
+        self.assertNotEqual(res.returncode, 0)
+        os.chmod(cfg, 0o600)
+        env.write_text("AVARI_RUNTIME_ARGS=-x\nBOT_TOKEN=123:secret\n")
+        res = self.run_script("check-config.sh", "--runtime-env", str(env), check=False)
+        self.assertNotEqual(res.returncode, 0)
+
+    def test_smoke_and_measure_against_local_http(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+        token = self.tmp / "api-token"
+        token.write_text("synthetic-api-token")
+        out = self.run_script(
+            "smoke.sh", "--node-url", url, "--collector-url", url, "--api-token-file", str(token),
+        )
+        self.assertIn("PASS", out.stdout)
+        measured = self.tmp / "measure.json"
+        out = self.run_script(
+            "measure.sh", "--target-url", url + "/api/v1/node", "--duration", "2", "--interval", "1", "--out", str(measured),
+        )
+        data = json.loads(out.stdout)
+        self.assertEqual(data["availability_percent"], 100.0)
+        self.assertGreaterEqual(data["samples"], 1)
+        self.assertTrue(measured.is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()
