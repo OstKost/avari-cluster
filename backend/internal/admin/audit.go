@@ -3,6 +3,8 @@ package admin
 import (
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +16,8 @@ import (
 
 type auditEntry struct {
 	Time   string `json:"time"`
+	Actor  string `json:"actor"`
+	Remote string `json:"remote,omitempty"`
 	Method string `json:"method"`
 	Path   string `json:"path"`
 	Status int    `json:"status"`
@@ -46,15 +50,29 @@ func (a *auditStore) append(entry auditEntry) {
 func (a *auditStore) list(limit int) ([]auditEntry, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	raw, err := os.ReadFile(a.path)
+	f, err := os.Open(a.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return []auditEntry{}, nil
 	}
 	if err != nil {
 		return nil, errors.New("operations unavailable")
 	}
-	if len(raw) > 4<<20 {
-		raw = raw[len(raw)-(4<<20):]
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, errors.New("operations unavailable")
+	}
+	const maxRead = 4 << 20
+	if info.Size() > maxRead {
+		if _, err := f.Seek(info.Size()-maxRead, io.SeekStart); err != nil {
+			return nil, errors.New("operations unavailable")
+		}
+	}
+	raw, err := io.ReadAll(f)
+	if err != nil {
+		return nil, errors.New("operations unavailable")
+	}
+	if info.Size() > maxRead {
 		if i := strings.IndexByte(string(raw), '\n'); i >= 0 {
 			raw = raw[i+1:]
 		}
@@ -107,8 +125,17 @@ func (s *Service) audit(next http.Handler) http.Handler {
 		if status == 0 {
 			status = http.StatusOK
 		}
+		if status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusNotFound {
+			return
+		}
+		remote := r.RemoteAddr
+		if host, _, err := net.SplitHostPort(remote); err == nil {
+			remote = host
+		}
 		s.auditLog.append(auditEntry{
 			Time:   s.now().UTC().Format(time.RFC3339),
+			Actor:  "admin",
+			Remote: remote,
 			Method: r.Method,
 			Path:   r.URL.Path,
 			Status: status,

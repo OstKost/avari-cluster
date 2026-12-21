@@ -655,15 +655,17 @@ func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 	rollback := func() []rollbackDetail {
 		var failures []rollbackDetail
 		for i := len(created) - 1; i >= 0; i-- {
+			cctx, cancel := context.WithTimeout(context.Background(), s.timeout)
 			var err error
 			switch created[i] {
 			case "mieru":
-				err = s.entry.gate.DeleteMieruUser(ctx, input.Name)
+				err = s.entry.gate.DeleteMieruUser(cctx, input.Name)
 			case "awg":
-				err = s.entry.gate.DeleteAWGClient(ctx, input.Name)
+				err = s.entry.gate.DeleteAWGClient(cctx, input.Name)
 			case "vless":
-				err = s.entry.gate.DeleteVlessClient(ctx, input.Name)
+				err = s.entry.gate.DeleteVlessClient(cctx, input.Name)
 			}
+			cancel()
 			if err != nil {
 				failures = append(failures, rollbackDetail{Protocol: created[i], Code: gateCode(err), Message: gateMessage(err)})
 			}
@@ -720,9 +722,9 @@ func (s *Service) deleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid user name")
 		return
 	}
-	ctx, cancel := s.timeoutContext(r)
-	defer cancel()
-	status, err := s.entry.gate.Status(ctx)
+	statusCtx, statusCancel := s.timeoutContext(r)
+	status, err := s.entry.gate.Status(statusCtx)
+	statusCancel()
 	if err != nil {
 		writeGateError(w, err)
 		return
@@ -730,8 +732,10 @@ func (s *Service) deleteUser(w http.ResponseWriter, r *http.Request) {
 	result := deleteResult{
 		NodeID: s.entry.cfg.ID, Name: name, Deleted: []string{}, Missing: []string{}, Failures: map[string]string{},
 	}
-	handle := func(protocol string, del func() error) {
-		err := del()
+	handle := func(protocol string, del func(context.Context) error) {
+		ctx, cancel := s.timeoutContext(r)
+		err := del(ctx)
+		cancel()
 		if err == nil {
 			result.Deleted = append(result.Deleted, protocol)
 			return
@@ -744,13 +748,13 @@ func (s *Service) deleteUser(w http.ResponseWriter, r *http.Request) {
 		result.Failures[protocol] = gateCode(err) + ": " + gateMessage(err)
 	}
 	if status.Mita.Installed {
-		handle("mieru", func() error { return s.entry.gate.DeleteMieruUser(ctx, name) })
+		handle("mieru", func(ctx context.Context) error { return s.entry.gate.DeleteMieruUser(ctx, name) })
 	}
 	if status.Amneziawg.Installed {
-		handle("awg", func() error { return s.entry.gate.DeleteAWGClient(ctx, name) })
+		handle("awg", func(ctx context.Context) error { return s.entry.gate.DeleteAWGClient(ctx, name) })
 	}
 	if status.Vless.Installed && status.Vless.Configured {
-		handle("vless", func() error { return s.entry.gate.DeleteVlessClient(ctx, name) })
+		handle("vless", func(ctx context.Context) error { return s.entry.gate.DeleteVlessClient(ctx, name) })
 	}
 	if status.Hysteria.Installed && status.Hysteria.Configured {
 		result.Warnings = append(result.Warnings, "hy2 uses shared server credentials; per-user revocation is unavailable")
@@ -759,7 +763,6 @@ func (s *Service) deleteUser(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "user revocation incomplete", "details": result})
 		return
 	}
-	delete(result.Failures, "")
 	if err := s.state.Delete(name); err != nil {
 		writeError(w, http.StatusInternalServerError, "user state could not be saved")
 		return
@@ -947,9 +950,9 @@ func (s *Service) resetUserPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "password must be 8..128 characters")
 		return
 	}
-	ctx, cancel := s.timeoutContext(r)
-	defer cancel()
-	status, err := s.entry.gate.Status(ctx)
+	statusCtx, statusCancel := s.timeoutContext(r)
+	status, err := s.entry.gate.Status(statusCtx)
+	statusCancel()
 	if err != nil {
 		writeGateError(w, err)
 		return
@@ -958,16 +961,33 @@ func (s *Service) resetUserPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "mieru is not installed on entry node")
 		return
 	}
-	if err := s.entry.gate.ResetMieruPassword(ctx, name, input.Password); err != nil {
-		writeGateError(w, err)
-		return
-	}
+	previous, hadPrevious := s.state.Get(name)
 	created := s.now().UTC()
-	if existing, ok := s.state.Get(name); ok && !existing.CreatedAt.IsZero() {
-		created = existing.CreatedAt
+	if hadPrevious && !previous.CreatedAt.IsZero() {
+		created = previous.CreatedAt
 	}
+	// Persist the new password first so a failed state write never changes Gate.
 	if err := s.state.Set(name, storedUser{Password: input.Password, CreatedAt: created}); err != nil {
 		writeError(w, http.StatusInternalServerError, "user state could not be saved")
+		return
+	}
+	restoreState := func() error {
+		if hadPrevious {
+			return s.state.Set(name, previous)
+		}
+		return s.state.Delete(name)
+	}
+	ctx, cancel := s.timeoutContext(r)
+	err = s.entry.gate.ResetMieruPassword(ctx, name, input.Password)
+	cancel()
+	if err != nil {
+		if restoreErr := restoreState(); restoreErr != nil {
+			writeDetailedError(w, http.StatusInternalServerError, "password reset failed and state rollback failed", map[string]string{
+				"code": gateCode(err), "message": gateMessage(err),
+			})
+			return
+		}
+		writeGateError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"name": name, "protocol": "mieru", "updated": true})

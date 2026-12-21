@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type fakeGate struct {
@@ -20,6 +21,7 @@ type fakeGate struct {
 	awgClients map[string]bool
 	vless      map[string]bool
 	failAdd    map[string]bool
+	hangAdd    map[string]bool
 	lastBundle map[string]any
 	server     *httptest.Server
 }
@@ -32,6 +34,7 @@ func newFakeGate(t *testing.T) *fakeGate {
 		awgClients: map[string]bool{},
 		vless:      map[string]bool{},
 		failAdd:    map[string]bool{},
+		hangAdd:    map[string]bool{},
 	}
 	mux := http.NewServeMux()
 	auth := func(w http.ResponseWriter, r *http.Request) bool {
@@ -202,8 +205,16 @@ func newFakeGate(t *testing.T) *fakeGate {
 			return
 		}
 		g.mu.Lock()
+		hang := g.hangAdd["awg"]
+		fail := g.failAdd["awg"]
+		g.mu.Unlock()
+		if hang {
+			<-r.Context().Done()
+			return
+		}
+		g.mu.Lock()
 		defer g.mu.Unlock()
-		if g.failAdd["awg"] {
+		if fail {
 			writeGateTestError(w, 500, "AWG_CLIENT_OPERATION_FAILED", "synthetic")
 			return
 		}
@@ -721,5 +732,55 @@ func TestOperationsAudit(t *testing.T) {
 	info, err := os.Stat(defaultAuditPath(env.cfg.StateFile))
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatalf("audit permissions %v %v", info, err)
+	}
+}
+
+func TestRollbackAfterTimeoutUsesFreshContext(t *testing.T) {
+	env := newTestEnv(t)
+	env.svc.timeout = 150 * time.Millisecond
+	token := env.login(t)
+	env.gate.mu.Lock()
+	env.gate.hangAdd["awg"] = true
+	env.gate.mu.Unlock()
+	alicePassword := strings.Repeat("j", 16)
+	resp, data := env.request(t, "POST", "/api/v1/users", token, map[string]string{"name": "alice", "password": alicePassword})
+	if resp.StatusCode != http.StatusBadGateway || !bytes.Contains(data, []byte(`"protocol":"awg"`)) {
+		t.Fatalf("timeout rollback response %d %s", resp.StatusCode, data)
+	}
+	env.gate.mu.Lock()
+	orphan := env.gate.mieruUsers["alice"]
+	env.gate.mu.Unlock()
+	if orphan != "" {
+		t.Fatal("mieru user orphaned after AWG timeout")
+	}
+	if _, ok := env.svc.state.Get("alice"); ok {
+		t.Fatal("state stored after failed provisioning")
+	}
+}
+
+func TestResetPasswordStateFailureLeavesGateUnchanged(t *testing.T) {
+	env := newTestEnv(t)
+	token := env.login(t)
+	original := strings.Repeat("k", 16)
+	resp, data := env.request(t, "POST", "/api/v1/users", token, map[string]string{"name": "alice", "password": original})
+	if resp.StatusCode != 201 {
+		t.Fatalf("create %d %s", resp.StatusCode, data)
+	}
+	if err := os.Remove(env.cfg.StateFile); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(env.cfg.StateFile, 0700); err != nil {
+		t.Fatal(err)
+	}
+	replacement := strings.Repeat("l", 16)
+	resp, data = env.request(t, "POST", "/api/v1/users/alice/password", token, map[string]string{"password": replacement})
+	if resp.StatusCode != 500 || !bytes.Contains(data, []byte("state could not be saved")) {
+		t.Fatalf("state failure reset %d %s", resp.StatusCode, data)
+	}
+	env.gate.mu.Lock()
+	got := env.gate.mieruUsers["alice"]
+	env.gate.mu.Unlock()
+	if got != original {
+		t.Fatal("gate password changed despite state write failure")
 	}
 }
