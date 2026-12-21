@@ -47,13 +47,14 @@ type config struct {
 
 func main() {
 	path := flag.String("config", "", "path to local cluster JSON configuration")
+	verify := flag.Bool("verify-runtime", false, "compare stopped Owner state to live runtime without applying changes")
 	flag.Parse()
-	if err := start(*path); err != nil {
+	if err := start(*path, *verify); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func start(path string) error {
+func start(path string, verify bool) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -70,6 +71,9 @@ func start(path string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if verify {
+		return verifyRuntime(ctx, c)
+	}
 	return run(ctx, c)
 }
 
