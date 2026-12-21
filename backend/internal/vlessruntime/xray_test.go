@@ -1,12 +1,13 @@
 package vlessruntime
 
 import (
-	"bytes"
+	"github.com/OstKost/avari-cluster/backend/internal/lab/xraytest"
+
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
+
 	"io"
 	"net"
 	"net/http"
@@ -14,46 +15,10 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"os/exec"
+
 	"testing"
 	"time"
 )
-
-func loopback(t *testing.T) netip.AddrPort {
-	t.Helper()
-	l, e := net.Listen("tcp4", "127.0.0.1:0")
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).AddrPort()
-}
-
-func startXray(t *testing.T, path string, config []byte, addr netip.AddrPort) {
-	t.Helper()
-	cmd := exec.CommandContext(t.Context(), path, "run", "-format", "json", "-config", "stdin:")
-	cmd.Stdin = bytes.NewReader(config)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	t.Cleanup(func() { cmd.Process.Kill(); <-done })
-	for i := 0; i < 100; i++ {
-		select {
-		case err := <-done:
-			close(done)
-			t.Fatalf("Xray exited: %v", err)
-		case <-time.After(25 * time.Millisecond):
-		}
-		conn, e := net.DialTimeout("tcp", addr.String(), 100*time.Millisecond)
-		if e == nil {
-			conn.Close()
-			return
-		}
-	}
-	t.Fatal("Xray listener unavailable")
-}
 
 func TestXrayDirect(t *testing.T) {
 	path := os.Getenv("AVARI_TEST_XRAY")
@@ -68,7 +33,7 @@ func TestXrayDirect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := loopback(t)
+	addr := xraytest.Loopback(t)
 	c := Config{Listen: addr, Target: fallback.Listener.Addr().(*net.TCPAddr).AddrPort(), PrivateKey: key, Routes: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, Reality: validRealityForTest(t)}
 	c.Reality.Endpoint = addr
 	c.Reality.PublicKey = base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes())
@@ -77,7 +42,7 @@ func TestXrayDirect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	startXray(t, path, data, addr)
+	xraytest.Start(t, path, data, addr)
 	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "direct-ok") }))
 	defer destination.Close()
 	request := func(id string) bool {
@@ -112,26 +77,5 @@ func clientProxy(t *testing.T, path string, c Config, id string) netip.AddrPort 
 	if e != nil {
 		t.Fatal(e)
 	}
-	return exportedProxy(t, path, link)
-}
-func exportedProxy(t *testing.T, path, link string) netip.AddrPort {
-	t.Helper()
-	u, e := url.Parse(link)
-	if e != nil {
-		t.Fatal("invalid export")
-	}
-	endpoint, e := netip.ParseAddrPort(u.Host)
-	if e != nil {
-		t.Fatal("invalid endpoint")
-	}
-	q := u.Query()
-	socks := loopback(t)
-	type obj = map[string]any
-	out := obj{"protocol": "vless", "settings": obj{"address": u.Hostname(), "port": endpoint.Port(), "id": u.User.Username(), "encryption": q.Get("encryption"), "flow": q.Get("flow")}, "streamSettings": obj{"network": q.Get("type"), "security": q.Get("security"), "realitySettings": obj{"serverName": q.Get("sni"), "fingerprint": q.Get("fp"), "publicKey": q.Get("pbk"), "shortId": q.Get("sid")}}}
-	client, e := json.Marshal(obj{"inbounds": []obj{{"listen": "127.0.0.1", "port": socks.Port(), "protocol": "socks"}}, "outbounds": []obj{out}})
-	if e != nil {
-		t.Fatal(e)
-	}
-	startXray(t, path, client, socks)
-	return socks
+	return xraytest.ExportedProxy(t, path, link)
 }

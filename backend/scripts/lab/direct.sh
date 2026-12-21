@@ -21,9 +21,10 @@ cd "$base"
 mkdir state
 pid=
 http_pid=
+tls_pid=
 echo_pid=
 cleanup(){
- for child in "$http_pid" "$echo_pid";do if [ -n "$child" ];then kill "$child" 2>/dev/null || true;wait "$child" || true;fi;done
+ for child in "$tls_pid" "$http_pid" "$echo_pid";do if [ -n "$child" ];then kill "$child" 2>/dev/null || true;wait "$child" || true;fi;done
  if [ -n "$pid" ];then kill "$pid" 2>/dev/null || true; wait "$pid" || true;fi
  for ns in alice bob server;do ip netns del "$ns" 2>/dev/null||true;done
  rm -rf "$base"
@@ -80,7 +81,18 @@ runtime_args=(-owner b -node-uid 65534 -vault-key "$base/key" -interface avtest 
  -endpoint 192.0.2.100:51820 -pool 10.77.0.0/24 -awg "$(command -v awg)")
 combined=no
 replay_prefix=()
-if [[ -f /run/lab-seed/mieru-cluster ]]; then
+if [[ -f /run/lab-seed/vless-client ]]; then
+ combined=vless
+ replay_prefix=(ip netns exec alice)
+ install -D -m 755 /run/lab-seed/vless-client /usr/local/libexec/avari-lab/xray
+ head -c 32 /dev/urandom >identity
+ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+  -subj /CN=synthetic.example.test -keyout tls.key -out cert.pem
+ ip netns exec server openssl s_server -accept 127.0.0.1:24449 -cert cert.pem -key tls.key -alpn h2,http/1.1 -www -quiet &
+ tls_pid=$!
+ runtime_args+=(-vless-listen 192.0.2.100:24448 -vless-endpoint 192.0.2.100:24448 -vless-allow 10.77.0.1/32
+  -vless-target 127.0.0.1:24449 -vless-sni synthetic.example.test -vless-key "$base/identity" -vless-short-id "$(openssl rand -hex 8)")
+elif [[ -f /run/lab-seed/mieru-cluster ]]; then
  combined=mieru
  replay_prefix=(ip netns exec alice)
  runtime_args+=(-mieru-listen 192.0.2.100:24444 -mieru-endpoint 192.0.2.100:24444 -mieru-allow 10.77.0.1/32)
@@ -197,7 +209,7 @@ if fetch alice;then false;fi
 fetch bob
 [[ $(server awg show avtest peers | wc -l) == 1 ]]
 if [[ -f /run/lab-seed/replay ]]; then
- if [[ $combined == mieru ]]; then
+ if [[ $combined == mieru || $combined == vless ]]; then
   ip netns exec server setpriv --reuid=65534 --regid=65534 --clear-groups python3 -I -c '
 import socketserver
 class Echo(socketserver.BaseRequestHandler):
@@ -227,8 +239,8 @@ socketserver.ThreadingTCPServer(("10.77.0.1",8081), Echo).serve_forever()' &
   done
   [[ -f exchange/$n ]]
   if [[ $combined != no ]]; then
-   if [[ $combined == mieru ]]; then
-    setpriv --reuid=65534 --regid=65534 --clear-groups grep -qx mieru "exchange/$n"
+   if [[ $combined == mieru || $combined == vless ]]; then
+    setpriv --reuid=65534 --regid=65534 --clear-groups grep -qx "$combined" "exchange/$n"
    fi
    fetch bob
    [[ $(server awg show avtest peers | wc -l) == 1 ]]
@@ -257,7 +269,9 @@ print("\n".join(template))' >alice.conf
  if fetch alice; then false; fi
  fetch bob
  [[ $(server awg show avtest peers | wc -l) == 1 ]]
- if [[ $combined == mieru ]]; then
+ if [[ $combined == vless ]]; then
+  printf '\nAVARI_DIRECT VLESS_CLUSTER\n' >/dev/ttyAMA0
+ elif [[ $combined == mieru ]]; then
   printf '\nAVARI_DIRECT MIERU_CLUSTER\n' >/dev/ttyAMA0
  elif [[ $combined == yes ]]; then
   printf '\nAVARI_DIRECT COMBINED\n' >/dev/ttyAMA0

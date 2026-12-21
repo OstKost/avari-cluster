@@ -2,6 +2,7 @@ package vlessruntime
 
 import (
 	"crypto/rand"
+	"github.com/OstKost/avari-cluster/backend/internal/lab/xraytest"
 	"io"
 	"net"
 	"net/http"
@@ -94,7 +95,7 @@ func TestVLESSPort(t *testing.T) {
 		if path == "" {
 			return
 		}
-		addr := exportedProxy(t, path, string(link))
+		addr := xraytest.ExportedProxy(t, path, string(link))
 		proxy := url.URL{Scheme: "socks5", Host: addr.String()}
 		tr := &http.Transport{Proxy: http.ProxyURL(&proxy), DisableKeepAlives: true}
 		timeout := 4 * time.Second
