@@ -31,6 +31,10 @@ func (r *httpTestRegistry) HasActiveGrant(_ context.Context, actorID, action str
 	return r.active[actorID+"|"+action], nil
 }
 
+func (r *httpTestRegistry) HasActiveGrantForRole(_ context.Context, actorID, _ string, action string, _ time.Time) (bool, error) {
+	return r.active[actorID+"|"+action], nil
+}
+
 type httpTestCascadeGate struct {
 	applied []cascade.Config
 	obs     *cascade.Observation

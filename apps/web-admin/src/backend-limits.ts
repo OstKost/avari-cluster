@@ -28,12 +28,12 @@ export const READ_ONLY_SECTIONS = [
   {
     id: 'roles',
     title: 'Роли',
-    detail: 'Матрица ролей и серверов доступна для чтения; назначение ролей (role:assign) входит в contracts/e06-v6 (поток A) и ожидает merge.',
+    detail: 'Backend полного contracts/e06-v6 уже поддерживает role:assign (назначение роли аккаунту через accounts[] с версией); UI назначения ролей обновляется потоком B. До этого старый матричный редактор остаётся read-only и не отправляет role:assign.',
   },
 ];
 
-export const READ_ONLY_REASON = 'Доступен только просмотр: role:assign входит в contracts/e06-v6 (поток A) и появится после merge v6.';
+export const READ_ONLY_REASON = 'Доступен только просмотр: backend v6 role:assign смержен, UI назначения ролей обновляется потоком B. Старый матричный редактор не отправляется как role:assign.';
 
-export const OWNER_SCOPE_DECISION = 'Решение владельца: остальные admin-мутации входят в первый релиз (contracts/e06-v8 поверх v6/v7). membership, trust checkpoint, grants, узлы, каскады и лимиты реализованы в этом срезе; request:decide/регистрация (v6) смержены и включены; role:assign остаётся открытой зависимостью потока A, billing (v7) подключается merge-ом смежного потока.';
+export const OWNER_SCOPE_DECISION = 'Решение владельца: остальные admin-мутации входят в первый релиз (contracts/e06-v8 поверх v6/v7). membership, trust checkpoint, grants, узлы, каскады и лимиты реализованы в этом срезе; request:decide/регистрация/role:assign (полный v6) смержены; billing (v7) подключается merge-ом смежного потока. UI заявок обновлён, UI назначения ролей обновляет поток B.';
 
-export const OUT_OF_RELEASE_MUTATIONS = ['role:assign', 'billing:adjust'];
+export const OUT_OF_RELEASE_MUTATIONS = ['billing:adjust'];

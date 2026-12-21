@@ -315,7 +315,12 @@ paths:
         требует свежий trust) command.profile_id — id заявки регистрации,
         command.owner_id — "cluster" (grant должен разрешать этот owner или
         wildcard "*"), payload — RegistrationDecision; ответ 202 содержит
-        status Applied после немедленного approve/reject.
+        status Applied после немедленного approve/reject. Для action
+        role:assign (критический, требует свежий trust) command.profile_id —
+        actor_id целевого аккаунта, command.owner_id — "cluster", payload —
+        RoleAssignment; command.expected_version (или payload.expected_version)
+        — текущая версия роли аккаунта (optimistic concurrency); ответ 202
+        содержит status Applied, role и version.
       security:
         - SessionCookie: []
           CSRFHeader: []
@@ -606,12 +611,18 @@ paths:
   /api/v1/roles:
     get:
       operationId: getRoleMatrix
-      summary: Матрица ролей для Web Admin
+      summary: Матрица ролей и аккаунты для Web Admin
+      description: >-
+        Требует grant user:read или role:assign. Возвращает roles (id, name,
+        description, servers, limits, assignable; desktop-admin assignable=false
+        в первом релизе), servers и accounts (actor_id, login, name, role,
+        status, version — версия роли для optimistic concurrency,
+        self_registered). Пароли/хеши не возвращаются.
       security:
         - SessionCookie: []
       responses:
         '200':
-          description: Роли
+          description: Роли и аккаунты
           content:
             application/json:
               schema: {type: object, additionalProperties: true}
@@ -1510,6 +1521,32 @@ components:
         decision: {type: string, enum: [approve, reject]}
         reason: {type: string, maxLength: 512, description: Обязательна для reject}
         role: {type: string, enum: [user], description: Самостоятельная регистрация всегда даёт роль user}
+    RoleAssignment:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role:
+          type: string
+          enum: [user, web-admin]
+          description: desktop-admin вне первого релиза и отклоняется сервером
+        expected_version:
+          type: integer
+          minimum: 1
+          maximum: 18446744073709551615
+          description: Дублирует command.expected_version; при передаче должен совпадать
+    RoleAccountView:
+      type: object
+      additionalProperties: false
+      required: [actor_id, login, role, status, version, self_registered]
+      properties:
+        actor_id: {$ref: '#/components/schemas/Identifier'}
+        login: {type: string, minLength: 1, maxLength: 128}
+        name: {type: string, maxLength: 128}
+        role: {type: string, enum: [web-admin, desktop-admin, user]}
+        status: {type: string, enum: [pending, active, rejected]}
+        version: {type: integer, minimum: 1}
+        self_registered: {type: boolean}
     TmaLogin:
       type: object
       additionalProperties: false

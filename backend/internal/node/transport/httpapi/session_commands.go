@@ -133,6 +133,10 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 			handleRegistrationDecision(w, r, auth, s.ActorID, input)
 			return
 		}
+		if input.Command.Action == "role:assign" {
+			handleRoleAssignment(w, r, auth, s.ActorID, input)
+			return
+		}
 		if isAdminDomainAction(input.Command.Action) {
 			handleAdminSessionCommand(w, r, auth, s.ActorID, s.Role, input, digest)
 			return
@@ -185,7 +189,7 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 			}
 		default:
 			switch input.Command.Action {
-			case "role:assign", "billing:adjust":
+			case "billing:adjust":
 				writeAuthError(w, http.StatusBadRequest, "unsupported_action", "domain mutation is not available in this release backend")
 			default:
 				writeAuthError(w, http.StatusBadRequest, "invalid_request", "unsupported session action")

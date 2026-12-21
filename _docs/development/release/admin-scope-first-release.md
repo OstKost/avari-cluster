@@ -1,20 +1,21 @@
-# Scope первого релиза: регистрация/одобрение, admin-мутации и authority handoff
+# Scope первого релиза: регистрация/одобрение/роли, admin-мутации и authority handoff
 
 [Контракт v6](e06-contract-v6-notice.md) · [Контракт v8 (черновик)](e06-contract-v8-notice.md) · [Evidence](evidence.md) · [Go/no-go](go-no-go-e08-s07.md)
 
 Статус: **обновлено решением владельца (22.12.2026)** — ранее вынесенные
 session-мутации админ-доменов возвращены в первый релиз и распределены по
-потокам: `request:decide`/регистрация — `contracts/e06-v6` (поток A,
-смержен в эту ветку), `billing:adjust` — `contracts/e06-v7` (поток Billing,
-ожидает merge), остальные admin-мутации — `contracts/e06-v8` (поток Admin,
-реализовано в `feat/admin-mutations`; тег v8 публикуется после появления v7
-поверх v6).
+потокам: регистрация/`request:decide`/`role:assign` — `contracts/e06-v6`
+(поток A, полный v6 смержен в ветку), `billing:adjust` — `contracts/e06-v7`
+(поток Billing, ожидает merge), остальные admin-мутации — `contracts/e06-v8`
+(поток Admin, реализовано в `feat/admin-mutations`; тег v8 публикуется после
+появления v7 поверх полного v6).
 
 ## В scope первого релиза
 
 | Область | Действия | Контракт / поток | Статус |
 |---|---|---|---|
-| Регистрация/заявки | `POST /api/v1/auth/register`, `GET /api/v1/requests`, `request:decide` (approve/reject, baseline grants) | `contracts/e06-v6`, поток A | Реализовано и смержено в ветку v6; UI «Заявки» возвращён в первый релиз |
+| Регистрация/заявки | `POST /api/v1/auth/register`, `GET /api/v1/requests`, `request:decide` (approve/reject, baseline grants) | `contracts/e06-v6`, поток A | Реализовано и смержено (полный v6); UI «Заявки» возвращён в первый релиз |
+| Роли | `role:assign` (user ↔ web-admin, optimistic concurrency, no-escalation, сессии/аудит), `GET /roles` (`accounts[]`) | `contracts/e06-v6`, поток A | Реализовано и смержено (полный v6); UI назначения ролей обновляет поток B (в этой ветке раздел остаётся read-only, чтобы не подменять v6-контракт) |
 | Membership и доверие | `membership:write`, read `/membership` (расширенная форма) | `contracts/e06-v8`, поток Admin | Реализовано: доменный store/история, authority-signed `avari-membership-record-v1`, версии; отзыв блокирует ожидающие admin-операции и новые session-команды |
 | Trust checkpoint | `trust:checkpoint` | `contracts/e06-v8`, поток Admin | Реализовано: challenge → offline authority подпись `avari-trust-checkpoint-v1` → проверка подписи/кластера/узла/challenge/TTL/монотонности через `trust.Freshness`; приватный ключ в Node не хранится |
 | Grants | `grant:issue`, `grant:revoke` | `contracts/e06-v8`, поток Admin | Реализовано: authority-signed grant v3 + `avari-grant-event-v1`, валидация action/role/owner/profile/TTL, запрет self-admin эскалации, pending-операции при отзыве блокируются |
@@ -22,7 +23,6 @@ session-мутации админ-доменов возвращены в пер�
 | Каскады | `cascade:write`, read `/cascades` | `contracts/e06-v8`, поток Admin | Реализовано: доменный store каскадов/политик/Exit-пула, валидация `domain`/`domain-suffix`/CIDR/port/TCP-UDP и default `Cascade`, durable intent, `RuntimePort.ApplyCascade`/`ObserveCascade`, подтверждение только observation, reconciliation |
 | Лимиты | `limit:write`, read `/limits`, `/self/limits` | `contracts/e06-v8`, поток Admin | Реализовано: версионированные лимиты role/user, реальное применение лимитов `profiles`/`keys` при создании профиля (персональный сужает ролевой), `409 limit_exceeded`, аудит; Web ЛК читает свои лимиты |
 | Биллинг | `billing:adjust` | `contracts/e06-v7`, поток Billing | Ожидает merge v7; в этом срезе раздел помечен ожиданием контракта |
-| Роли | `role:assign` | заявлено для v6, но фактически отсутствует в `contracts/e06-v6` | **Открытая зависимость:** вне scope Admin; в этом срезе read-only / `400 unsupported_action` до отдельного контракта потока A |
 
 ## Authority-подпись и безопасный handoff
 
@@ -49,6 +49,9 @@ Node не хранит offline authority private key и не принимает 
 ## Что можно показывать в Web Admin
 
 - Заявки: список регистраций и approve/reject (`request:decide`) из v6.
+- Роли: backend v6 `role:assign` + `accounts[]` в `/roles`; UI назначения
+  ролей обновляет поток B, текущий экран остаётся read-only до обновления
+  клиента (не показывает старую матрицу как рабочий `role:assign`).
 - Trust: membership/grants/checkpoint доступны для изменения в пределах grant
   критического действия; при ожидании authority-подписи UI показывает
   `AcceptedLocally` и handoff в карточке операции.
@@ -59,8 +62,7 @@ Node не хранит offline authority private key и не принимает 
   fail-closed/конфликтов.
 - Limits: раздел «Лимиты» (роль/пользователь, ключ, значение, версия,
   использовано), изменение с подтверждением и оптимистичной версией.
-- Вне scope первого релиза: `role:assign` (нет в фактическом v6; отдельная
-  зависимость потока A), `billing:adjust` (v7), `expires_at`/длительная
+- Вне scope первого релиза: `billing:adjust` (v7), `expires_at`/длительная
   изоляция, Desktop Admin/Mobile Client, v0.8 M19–M23; импорт Avari Keys
   отменён решением владельца 22.12.2026; реальный Telegram QA — release-time
   QA (не RC-блокер по решению владельца), POC-006 30-дневные измерения —
@@ -68,7 +70,7 @@ Node не хранит offline authority private key и не принимает 
 
 ## Зависимость публикации контракта v8
 
-На момент подготовки среза `contracts/e06-v6` уже опубликован и смержен в
+Полный `contracts/e06-v6` (включая `role:assign`) опубликован и смержен в
 ветку; `contracts/e06-v7` (поток Billing) ещё не опубликован. Поэтому тег
 `contracts/e06-v8` **не публикуется** до появления v7: после
 `git fetch --tags` и merge/rebase на v7 нужно перепроверить отсутствие

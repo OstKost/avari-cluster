@@ -361,6 +361,13 @@ func (r *SignedRegistry) ListNodes(ctx context.Context) ([]NodeRecord, error) {
 // HasActiveGrant reports whether actorID currently holds a non-revoked,
 // unexpired avari-grant-v3 for action. It is used by session read routes.
 func (r *SignedRegistry) HasActiveGrant(ctx context.Context, actorID, action string, now time.Time) (bool, error) {
+	return r.HasActiveGrantForRole(ctx, actorID, "", action, now)
+}
+
+// HasActiveGrantForRole additionally requires the grant role to match the
+// current session role. After a role change old role grants are no longer
+// usable, preventing escalation/retention across demotion or promotion.
+func (r *SignedRegistry) HasActiveGrantForRole(ctx context.Context, actorID, role, action string, now time.Time) (bool, error) {
 	if actorID == "" || action == "" {
 		return false, nil
 	}
@@ -376,6 +383,9 @@ func (r *SignedRegistry) HasActiveGrant(ctx context.Context, actorID, action str
 		}
 		g, err := ParseGrantV3(token, r.root, r.cluster)
 		if err != nil {
+			continue
+		}
+		if role != "" && g.Role != role {
 			continue
 		}
 		if g.ActorID == actorID && g.Action == action && now.Unix() >= g.NotBefore && now.Unix() < g.NotAfter {

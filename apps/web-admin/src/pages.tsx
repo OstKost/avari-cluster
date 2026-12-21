@@ -828,7 +828,7 @@ export function RolesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
       />
       {readOnly ? (
         <Notice variant="info" role="status" title="Только чтение" testId="readonly-roles">
-          Матрица ролей и серверов доступна для чтения. Назначение ролей (role:assign) входит в contracts/e06-v6 (поток A) и ожидает merge; в этом срезе действие недоступно.
+          Backend полного contracts/e06-v6 уже поддерживает role:assign для существующих аккаунтов; UI назначения ролей обновляется потоком B. Старый матричный редактор остаётся read-only и не отправляет role:assign.
         </Notice>
       ) : null}
       <AsyncContent loading={loading} error={error} data={data} reload={reload}>
@@ -852,7 +852,7 @@ export function RolesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
                 </div>
               </div>
               <p className="ad-matrix__status" role="status" aria-live="polite">
-                {readOnly ? 'Режим только для чтения: role:assign ожидает contracts/e06-v6 (поток A).' : editing ? `Режим редактирования. Изменений: ${changes.length}. Сохранение требует подтверждения.` : 'Просмотр матрицы. Нажмите «Редактировать», чтобы изменить доступ ролей к серверам.'}
+                {readOnly ? 'Режим только для чтения: backend v6 role:assign доступен, UI назначения ролей обновляется потоком B.' : editing ? `Режим редактирования. Изменений: ${changes.length}. Сохранение требует подтверждения.` : 'Просмотр матрицы. Нажмите «Редактировать», чтобы изменить доступ ролей к серверам.'}
               </p>
               {!canEdit ? <Notice variant="warning" title="Только просмотр">{noGrant('role:assign')}</Notice> : null}
               <div className="ad-matrix__scroll" tabIndex={0} role="region" aria-label="Матрица доступа ролей к серверам — прокрутите по горизонтали">

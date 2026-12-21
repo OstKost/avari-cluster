@@ -3,8 +3,8 @@
 [Admin-scope](admin-scope-first-release.md) · [Контракт v5](e06-contract-v5-notice.md) · [Evidence](evidence.md)
 
 Статус: **дизайн и реализация готовы в `feat/admin-mutations`; тег
-`contracts/e06-v8` ещё не опубликован.** `contracts/e06-v6` (поток A:
-регистрация и `request:decide`) уже опубликован и смержен в ветку с
+`contracts/e06-v8` ещё не опубликован.** полный `contracts/e06-v6` (поток A: регистрация,
+`request:decide` и `role:assign`) уже опубликован и смержен в ветку с
 перепроверкой тестов; публикация тега и финальная интеграция заблокированы
 ожиданием `contracts/e06-v7` (поток Billing). После появления v7 ветка
 merge/rebase на v7, перепроверка регрессий и только затем тег
@@ -150,11 +150,12 @@ version,policy_version,policy?,exits[{id,name,priority,enabled,status}]`.
 - Все изменения аддитивны к v5: существующие поля/маршруты/статусы не
   ломаются; `block/unblock`, profile/Owner export, catalog, auth/session,
   passkey/TMA и CORS сохранены.
-- `request:decide` и регистрация/одобрение заявок приходят из смерженного
-  `contracts/e06-v6`; UI заявок использует роль `user` и baseline grants.
-  `role:assign` отсутствует в фактическом `contracts/e06-v6` и остаётся
-  открытой зависимостью потока A; `billing:adjust` ожидает v7 и в этом срезе
-  возвращает `400 unsupported_action`. UI помечает оба зависимых раздела.
+- `request:decide`, регистрация/одобрение заявок и `role:assign` приходят из
+  смерженного полного `contracts/e06-v6`; UI заявок использует роль `user` и
+  baseline grants, раздел «Роли» в реальном API остаётся read-only до
+  обновления UI назначения ролей потоком B. `billing:adjust` ожидает v7 и в
+  этом срезе возвращает `400 unsupported_action`; раздел «Биллинг» помечен
+  ожиданием контракта.
 - Вне scope: `expires_at`/предел длительной изоляции (post-RC), Desktop
   Admin/Mobile Client, v0.8 M19–M23, импорт Avari Keys, реальный TMA QA/POC-006.
 - Реальный двух/одноузловой E2E с authority-подписью и live runtime/VM для

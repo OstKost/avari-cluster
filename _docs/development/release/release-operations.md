@@ -39,13 +39,18 @@
 99.5%/30 дней утверждён.
 
 **22.12.2026:**
-1. **Самостоятельная регистрация Web ЛК и одобрение заявки в Web Admin**
-   возвращены в scope первого релиза (`contracts/e06-v6`): регистрация создаёт
-   Pending-аккаунт, вход до одобрения запрещён (`registration_pending`/
-   `registration_rejected`), `GET /api/v1/requests` (`request:read`) и
-   `request:decide` (критический grant + свежий trust) возвращены; approve
-   даёт роль `user` и baseline grants `self:profile:read/create/export`,
-   `self:limit:read`; остальные admin-мутации остаются post-RC
+1. **Самостоятельная регистрация Web ЛК, одобрение заявки в Web Admin и
+   назначение ролей (`role:assign`) возвращены в scope первого релиза
+   (`contracts/e06-v6`):** регистрация создаёт Pending-аккаунт, вход до
+   одобрения запрещён (`registration_pending`/`registration_rejected`),
+   `GET /api/v1/requests` (`request:read`) и `request:decide` (критический
+   grant + свежий trust) возвращены; approve даёт роль `user` и baseline
+   grants `self:profile:read/create/export`, `self:limit:read`; `role:assign`
+   меняет роль существующего аккаунта `user ↔ web-admin` с optimistic
+   concurrency, критическим grant/свежим trust, аудитом, запретом
+   self-change/last-admin, отзывом сессий и без эскалации (`desktop-admin`
+   вне релиза); остальные admin-мутации остаются post-RC. Billing в v6 не
+   добавлялся — отдельный поток Billing (`contracts/e06-v7`)
    ([notice](e06-contract-v6-notice.md), [admin-scope](admin-scope-first-release.md)).
 2. **E08-S02/POC-006** — 30-дневные измерения доступности вынесены за первый
    релиз (post-RC), не RC-блокер; SLO и методика сохранены
@@ -103,10 +108,9 @@ domain-suffix split на реальной Linux VM) — закрыт VM-прог
   + `/admin/v1/trust/checkpoint` (operator mTLS), `/admin/v1/admin/events`
   (доставка подписанных записей membership/node/grant/checkpoint).
 - **Публикация контракта.** Срез `feat/admin-mutations` подготовлен поверх
-  `main`, `contracts/e06-v6` (регистрация/`request:decide`) уже смержен и
-  проверен; тег `contracts/e06-v8` публикуется только после появления
-  `contracts/e06-v7` (Billing), merge/rebase и повторной проверки регрессий.
-  Вне scope v8: `role:assign` (нет в фактическом v6, отдельная зависимость A),
-  billing (v7),
+  `main`, полный `contracts/e06-v6` (регистрация, `request:decide`,
+  `role:assign`) уже смержен и проверен; тег `contracts/e06-v8` публикуется
+  только после появления `contracts/e06-v7` (Billing), merge/rebase и
+  повторной проверки регрессий. Вне scope v8: billing (v7),
   `expires_at`/длительная изоляция (post-RC), Desktop/Mobile, импорт Avari
   Keys и реальный TMA QA/POC-006.

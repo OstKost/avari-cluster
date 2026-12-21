@@ -2,7 +2,7 @@
 
 Дата: 2026-12-22. Ветка: `feat/admin-mutations` (worktree Admin), база
 `main` `74cf155` + merge E05 `origin/main` `460b205` (`9732b0a`) + merge
-`contracts/e06-v6` (`1613995`). Тег контракта v8 не опубликован (ожидает v7). Обозначения вердикта: **PASS (synthetic/local)** —
+`contracts/e06-v6` (`1613995`, затем полный v6 из `origin/main` `5546c64` с `role:assign`). Тег контракта v8 не опубликован (ожидает v7). Обозначения вердикта: **PASS (synthetic/local)** —
 воспроизводимая локальная проверка на синтетике; **PENDING v7** — тег
 контракта не опубликован до появления смежного контракта; **NOT RUN** —
 проверка не выполнялась в этом окружении.
@@ -54,11 +54,13 @@
   перепрогонялся** в этом раунде: проверки выполнены на HTTP-слое с реальным
   `trust.SignedRegistry`/`trust.Freshness` и fake gate; VM-прогон E05 и
   реальные профили/credentials остаются отдельными свидетельствами.
-- `request:decide` и регистрация/одобрение заявок реализованы и смержены из
-  `contracts/e06-v6`; UI заявок приведён к v6 (роль `user`, baseline grants,
-  причина отказа обязательна). `role:assign` в фактическом v6 отсутствует и
-  остаётся открытой зависимостью потока A (UI — read-only); `billing:adjust`
-  ожидает `contracts/e06-v7` (UI помечает раздел).
+- `request:decide`, регистрация/одобрение заявок и `role:assign` приходят из
+  полного `contracts/e06-v6`, смерженного в ветку (`5546c64` поверх
+  `origin/main`); UI заявок приведён к v6 (роль `user`, baseline grants,
+  причина отказа обязательна), backend `role:assign` проверен тестами v6.
+  UI назначения ролей в реальном API остаётся read-only до обновления
+  потоком B (старый матричный редактор не отправляет `role:assign`).
+  `billing:adjust` ожидает `contracts/e06-v7` (UI помечает раздел).
 - `expires_at`/предел длительной изоляции, Desktop Admin/Mobile Client, v0.8
   M19–M23, импорт Avari Keys, реальный TMA QA/POC-006 остаются вне scope.
 - Node identity enrollment/rotate/revoke ключей и discovery-публикация не
