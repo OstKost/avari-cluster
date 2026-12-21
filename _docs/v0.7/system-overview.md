@@ -79,7 +79,7 @@ Management Network не использует клиентские каскады
 | Routing | Linux, Gate протокольные адаптеры; Node выбирает policy и active Exit |
 | Collector | SQLite для истории MVP, Prometheus для инфраструктурных метрик |
 | Frontend | React + TypeScript, shared SDK |
-| Desktop | Wails + React (предложение) |
+| Desktop | Tauri v2 + Rust-ядро + React/TS UI ([ADR-037](../development/client-connection-adr.md)); Wails остаётся альтернативой |
 | TMA | React + TypeScript; отдельный ограниченный контур авторизации |
 | Deploy | Ansible / systemd или контейнеры с необходимым минимумом привилегий |
 

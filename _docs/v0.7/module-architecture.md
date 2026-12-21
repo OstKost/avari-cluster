@@ -148,10 +148,10 @@ avari-server-gate/
 | M14 | client SDK | Сгенерированный REST client, directory/selection, подписанная авторизация через платформенный port, state machine, polling operations, Owner URL validation |
 | M15 | shared UI + features | Profile list/detail/QR/import, connection status, operation progress, admin dashboard, общие компоненты; не знают raw transport и Gate |
 | M16 | Web | JS bootstrap, ограниченный Admin scope, connection lost/switch confirmation; доверенный origin |
-| M17 | Desktop | Wails shell и Go platform bridge/signing/keychain, full Admin grant; UX/API failover политика по отдельному решению |
+| M17 | Desktop | Tauri v2 + Rust-ядро + React/TS UI по [ADR-037](../development/client-connection-adr.md); keychain, подпись `avari-command-v1`, FR-12, full Admin grant; Wails — только альтернатива |
 | M18 | Telegram Mini App | Telegram identity exchange, только User scope, собственные профили, switch confirmation; не включает Admin screens/keys |
 
-Для SDK: transport и connection state общие TypeScript; desktop private key остается в Go/OS secure storage, не в JS bridge. Web/TMA получают только свой разрешенный механизм авторизации. Один SDK не означает один credential или один набор полномочий. Общий UI не содержит platform-specific авторизацию.
+Для SDK: transport и connection state общие TypeScript; desktop private key остается в Rust/OS secure storage, не в webview. Web/TMA получают только свой разрешенный механизм авторизации. Один SDK не означает один credential или один набор полномочий. Общий UI не содержит platform-specific авторизацию.
 
 Local datapath check (M08) должен продолжать работу при остановке M12/M13. Можно переиспользовать pure probe library, но не делать HTTP/gRPC запрос к Collector для каждой failover decision. Отдельная загруженная версия monitoring rules не может менять cluster routing. Проверка транспорта и реального прикладного трафика — разные виды наблюдений.
 
