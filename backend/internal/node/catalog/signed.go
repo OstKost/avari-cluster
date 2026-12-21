@@ -96,6 +96,13 @@ func (c *Catalog) Decide(ctx context.Context, op string) (Decision, error) {
 	if current != owner || owner != c.node || epoch != n {
 		return Decision{}, ErrEpoch
 	}
+	ready, err := ownerReady(ctx, tx, owner, epoch)
+	if err != nil {
+		return Decision{}, err
+	}
+	if !ready {
+		return Decision{}, ErrEpoch
+	}
 	if result.Status != "AcceptedLocally" {
 		return result, nil
 	}

@@ -68,7 +68,9 @@ func openState(ctx context.Context, db *sql.DB, cluster, node string, operator e
  CREATE TABLE IF NOT EXISTS catalog_replica_state(
  owner TEXT NOT NULL, epoch INTEGER NOT NULL, cursor INTEGER NOT NULL,
  scan_head INTEGER NOT NULL, synced INTEGER NOT NULL,
- PRIMARY KEY(owner,epoch));`)
+ PRIMARY KEY(owner,epoch));
+ CREATE TABLE IF NOT EXISTS catalog_owner_ready(
+ owner TEXT NOT NULL, epoch INTEGER NOT NULL, PRIMARY KEY(owner,epoch));`)
 	if err != nil {
 		return nil, err
 	}

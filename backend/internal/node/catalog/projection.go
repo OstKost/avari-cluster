@@ -86,6 +86,13 @@ func (c *Catalog) PublishPage(ctx context.Context, after, head int64, limit int,
 	if owner != c.node {
 		return "", ErrEpoch
 	}
+	ready, err := ownerReady(ctx, tx, owner, epoch)
+	if err != nil {
+		return "", err
+	}
+	if !ready {
+		return "", ErrEpoch
+	}
 	if len(key) != ed25519.PrivateKeySize {
 		return "", trust.ErrUnauthorized
 	}

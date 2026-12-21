@@ -429,6 +429,7 @@ func run(ctx context.Context, c config) error {
 		}
 	}
 	mux.HandleFunc("POST /admin/v1/catalog/epoch", applyEvent(users.ApplyEpoch))
+	mux.HandleFunc("POST /admin/v1/catalog/reconcile", applyEvent(users.ConfirmOwner))
 	mux.HandleFunc("GET /admin/v1/catalog/epoch", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		owner, epoch, err := users.Current(r.Context())

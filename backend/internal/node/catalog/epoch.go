@@ -17,7 +17,12 @@ func (c *Catalog) ApplyEpoch(ctx context.Context, token string) error {
 	if err != nil || !valid(owner) {
 		return errors.Join(ErrEpoch, trust.ErrUnauthorized)
 	}
-	res, err := c.db.ExecContext(ctx, `INSERT INTO catalog_epoch(singleton,cluster,operator,epoch,token)
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `INSERT INTO catalog_epoch(singleton,cluster,operator,epoch,token)
  VALUES(1,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET epoch=excluded.epoch,token=excluded.token
  WHERE cluster=excluded.cluster AND operator=excluded.operator AND
  (epoch<excluded.epoch OR (epoch=excluded.epoch AND token=excluded.token))`, c.cluster, []byte(c.operator), n, token)
@@ -31,7 +36,51 @@ func (c *Catalog) ApplyEpoch(ctx context.Context, token string) error {
 	if rows != 1 {
 		return ErrEpoch
 	}
-	return nil
+	// The first assignment on a node has no previous writer. Later ownership
+	// handoffs require an explicit operator reconciliation confirmation.
+	if owner == c.node && n == 1 {
+		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO catalog_owner_ready(owner,epoch) VALUES(?,?)", owner, n); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// ConfirmOwner records that the operator reconciled local authoritative state
+// for this exact epoch before the new Owner serves reads or replication.
+func (c *Catalog) ConfirmOwner(ctx context.Context, token string) error {
+	if len(token) == 0 || len(token) > 16384 {
+		return trust.ErrUnauthorized
+	}
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	owner, epoch, err := c.assignment(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if owner != c.node {
+		return ErrEpoch
+	}
+	var stored string
+	if err := tx.QueryRowContext(ctx, "SELECT token FROM catalog_epoch WHERE singleton=1 AND cluster=? AND operator=?", c.cluster, []byte(c.operator)).Scan(&stored); err != nil {
+		return err
+	}
+	if stored != token {
+		return ErrEpoch
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO catalog_owner_ready(owner,epoch) VALUES(?,?)", owner, epoch); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func ownerReady(ctx context.Context, tx *sql.Tx, owner string, epoch int64) (bool, error) {
+	var ready bool
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM catalog_owner_ready WHERE owner=? AND epoch=?)", owner, epoch).Scan(&ready)
+	return ready, err
 }
 
 // write checks the signed assignment inside the mutation transaction.

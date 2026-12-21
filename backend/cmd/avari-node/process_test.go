@@ -526,6 +526,8 @@ func TestDistributedReplay(t *testing.T) {
 	check(catalogReg.Close())
 	sensitive = append(sensitive, []byte("private-source-id"))
 	stopC = launch(2)
+	post(2, "/admin/v1/catalog/reconcile", "application/jose", initial, 409)
+	post(2, "/admin/v1/catalog/reconcile", "application/jose", next, 204)
 	reader := 1
 	const usersPath = "/api/v1/users"
 	userID := imported.ID

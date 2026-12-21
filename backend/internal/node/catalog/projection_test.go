@@ -384,3 +384,74 @@ func TestCatalogProjectionUpdateDuringScan(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestCatalogProjectionHandoffRequiresOwnerConfirmation(t *testing.T) {
+	ctx := t.Context()
+	_, root, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ownerKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, replicaKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operator := root.Public().(ed25519.PublicKey)
+	keys := map[string]ed25519.PublicKey{
+		"a": ownerKey.Public().(ed25519.PublicKey),
+		"b": replicaKey.Public().(ed25519.PublicKey),
+	}
+	dir := t.TempDir()
+	owner, _ := openProjectionNode(t, ctx, filepath.Join(dir, "owner.db"), "lab", "a", operator, keys)
+	replica, _ := openProjectionNode(t, ctx, filepath.Join(dir, "replica.db"), "lab", "b", operator, keys)
+	for _, c := range []*Catalog{owner, replica} {
+		if err := c.ApplyEpoch(ctx, decision(t, root, "lab", "a", 1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := owner.Create(ctx, 1, "create-ana", "Ana"); err != nil {
+		t.Fatal(err)
+	}
+	pullProjectionPass(t, ctx, owner, replica, ownerKey, 1)
+	oldScope := ReadScope{Cluster: "lab", Owner: "a", Epoch: 1, All: true}
+	if page, err := replica.List(ctx, oldScope, "", 10); err != nil || page.Stale || len(page.Users) != 1 {
+		t.Fatal(page, err)
+	}
+	epoch2 := decision(t, root, "lab", "b", 2)
+	if err := replica.ApplyEpoch(ctx, epoch2); err != nil {
+		t.Fatal(err)
+	}
+	newScope := ReadScope{Cluster: "lab", Owner: "b", Epoch: 2, All: true}
+	page, err := replica.List(ctx, newScope, "", 10)
+	if err != nil || !page.Stale || len(page.Users) != 0 {
+		t.Fatalf("unconfirmed owner reported fresh state: %+v %v", page, err)
+	}
+	if _, err := replica.PublishPage(ctx, 0, 0, 1, replicaKey); !errors.Is(err, ErrEpoch) {
+		t.Fatal(err)
+	}
+	if err := replica.ConfirmOwner(ctx, decision(t, root, "lab", "a", 1)); !errors.Is(err, ErrEpoch) {
+		t.Fatal(err)
+	}
+	reconciled, err := replica.Import(ctx, 2, Import{Source: "keys", LegacyID: "reconciled", Name: "Reconciled"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := replica.ConfirmOwner(ctx, epoch2); err != nil {
+		t.Fatal(err)
+	}
+	page, err = replica.List(ctx, newScope, "", 10)
+	if err != nil || page.Stale || len(page.Users) != 1 || page.Users[0] != reconciled {
+		t.Fatal(page, err)
+	}
+	token, err := replica.PublishPage(ctx, 0, 0, PageLimit, replicaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	published := decodeProjectionPage(t, token, replicaKey.Public().(ed25519.PublicKey))
+	if published.Owner != "b" || published.Epoch != 2 || len(published.Rows) != 1 || published.Rows[0].ID != reconciled.ID {
+		t.Fatal(published)
+	}
+}
