@@ -358,6 +358,7 @@ func run(ctx context.Context, c config) error {
 		return err
 	}
 	defer authSvc.Accounts.Close()
+	authSvc.Store = store
 	authSvc.Catalog = users
 	authSvc.Registry = reg
 	authSvc.Freshness = freshness

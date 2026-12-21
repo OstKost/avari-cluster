@@ -1,4 +1,4 @@
-export type OutOfReleaseSectionId = 'cascades' | 'requests' | 'billing';
+export type OutOfReleaseSectionId = 'cascades' | 'requests';
 
 export interface OutOfReleaseSection {
   id: OutOfReleaseSectionId;
@@ -7,9 +7,10 @@ export interface OutOfReleaseSection {
 }
 
 /**
- * Sections hidden/disabled on real backend contracts/e06-v5: session
+ * Sections hidden/disabled on real backend contracts/e06-v5/v6: session
  * mutations are intentionally out of the first release (400 unsupported_action)
  * and read endpoints for these domains return empty forms without data source.
+ * Billing is implemented since contracts/e06-v7 and is no longer hidden.
  */
 export const OUT_OF_RELEASE_SECTIONS: OutOfReleaseSection[] = [
   {
@@ -21,11 +22,6 @@ export const OUT_OF_RELEASE_SECTIONS: OutOfReleaseSection[] = [
     id: 'cascades',
     title: 'Каскады',
     detail: 'Session-мутация cascade:write вынесена за первый релиз (post-RC, решение владельца, 400 unsupported_action); read /api/v1/cascades возвращает пустую форму.',
-  },
-  {
-    id: 'billing',
-    title: 'Биллинг',
-    detail: 'Session-мутации billing:adjust и limit:write вынесены за первый релиз (post-RC, решение владельца, 400 unsupported_action); read /api/v1/billing возвращает пустую сводку.',
   },
 ];
 
@@ -64,6 +60,15 @@ export const OUT_OF_RELEASE_MUTATIONS = [
   'node:write',
   'cascade:write',
   'request:decide',
-  'billing:adjust',
   'limit:write',
+];
+
+export const BILLING_ACTIONS_V7 = [
+  'billing:read',
+  'billing:review',
+  'billing:adjust',
+  'billing:configure',
+  'self:balance:read',
+  'self:billing:pay',
+  'self:billing:snooze',
 ];

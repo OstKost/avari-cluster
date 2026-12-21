@@ -21,9 +21,10 @@ var validActions = map[string]struct{}{
 	"membership:read": {}, "membership:write": {}, "trust:read": {}, "trust:checkpoint": {},
 	"grant:read": {}, "grant:issue": {}, "grant:revoke": {}, "role:assign": {},
 	"audit:read": {}, "operation:read": {},
-	"billing:read": {}, "billing:adjust": {}, "limit:read": {}, "limit:write": {},
+	"billing:read": {}, "billing:adjust": {}, "billing:review": {}, "billing:configure": {}, "limit:read": {}, "limit:write": {},
 	"self:profile:read": {}, "self:profile:create": {}, "self:profile:export": {},
-	"self:balance:read": {}, "self:limit:read": {}, "self:request:create": {}, "self:request:read": {},
+	"self:balance:read": {}, "self:billing:pay": {}, "self:billing:snooze": {},
+	"self:limit:read": {}, "self:request:create": {}, "self:request:read": {},
 }
 
 // Command is the canonical avari-session-command-v1 payload for Web Admin,
@@ -100,7 +101,7 @@ func IsCritical(action string) bool {
 	case "critical:create", "critical:rotate", "critical:export",
 		"block", "unblock", "node:write", "cascade:write", "request:decide",
 		"membership:write", "trust:checkpoint", "grant:issue", "grant:revoke",
-		"role:assign", "billing:adjust", "limit:write":
+		"role:assign", "billing:adjust", "billing:review", "billing:configure", "limit:write":
 		return true
 	}
 	return false

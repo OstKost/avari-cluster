@@ -37,9 +37,12 @@ const ADMIN_ACTIONS = [
   'membership:write', 'trust:checkpoint', 'grant:issue', 'grant:revoke',
   'node:read', 'node:write', 'cascade:read', 'cascade:write', 'request:read', 'request:decide',
   'audit:read', 'operation:read', 'role:assign',
-  'billing:read', 'billing:adjust', 'limit:read', 'limit:write',
+  'billing:read', 'billing:adjust', 'billing:review', 'billing:configure', 'limit:read', 'limit:write',
 ];
-const USER_ACTIONS = ['self:profile:read', 'self:profile:create', 'self:profile:export', 'self:limit:read'];
+const USER_ACTIONS = [
+  'self:profile:read', 'self:profile:create', 'self:profile:export',
+  'self:limit:read', 'self:balance:read', 'self:billing:pay', 'self:billing:snooze',
+];
 
 function run(cmd, args, options = {}) {
   return execFileSync(cmd, args, { encoding: 'utf8', ...options }).trim();
@@ -683,8 +686,8 @@ async function main() {
         entry.evidence.push({ operationId, catalogStatus });
       });
 
-      await runner.run('P10-REAL-09', 'Web Admin реальный API: read-разделы v5, только чтение для admin-мутаций и скрытие разделов вне первого релиза', async (entry) => {
-        const hiddenSections = ['requests', 'cascades', 'billing'];
+      await runner.run('P10-REAL-09', 'Web Admin реальный API: read-разделы v5, только чтение для admin-мутаций, скрытие вне релиза и доступный биллинг v7', async (entry) => {
+        const hiddenSections = ['requests', 'cascades'];
         const disabledSections = [];
         for (const id of hiddenSections) {
           const link = adminPage.locator(`.ad-nav a[href="#${id}"]`);
@@ -696,11 +699,13 @@ async function main() {
           assert.match(title ?? '', /первом релизе|post-RC|unsupported_action/i, `nav item ${id} should explain scope`);
           disabledSections.push(id);
         }
-        for (const id of ['monitoring', 'trust', 'roles', 'nodes']) {
+        for (const id of ['monitoring', 'trust', 'roles', 'nodes', 'billing']) {
           const link = adminPage.locator(`.ad-nav a[href="#${id}"]`);
           assert.equal(await link.count(), 1, `nav item ${id} should be present`);
-          assert.equal(await link.getAttribute('aria-disabled'), null, `nav item ${id} should be enabled in v5`);
+          assert.equal(await link.getAttribute('aria-disabled'), null, `nav item ${id} should be enabled`);
         }
+        const billingLink = adminPage.locator('.ad-nav a[href="#billing"]');
+        assert.doesNotMatch(await billingLink.innerText(), /Вне 1-го релиза/, 'billing is implemented in v7');
 
         // Monitoring is backed by Node Collector proxy (contracts/e06-v5).
         await adminPage.locator('.ad-nav a[href="#monitoring"]').click();
@@ -750,9 +755,9 @@ async function main() {
         assert.match(noticeText, /Заявки/);
         assert.match(noticeText, /первом релизе|post-RC/i);
         assert.match(noticeText, /unsupported_action/);
-        await adminPage.evaluate(() => { location.hash = '#billing'; });
+        await adminPage.evaluate(() => { location.hash = '#cascades'; });
         await adminPage.waitForSelector('[data-testid="out-of-release-section"]');
-        assert.match(await adminPage.locator('[data-testid="out-of-release-section"] h1').innerText(), /Биллинг: раздел недоступен в первом релизе/);
+        assert.match(await adminPage.locator('[data-testid="out-of-release-section"] h1').innerText(), /Каскады: раздел недоступен в первом релизе/);
         assert.match(await adminPage.locator('[data-testid="out-of-release-notice"]').innerText(), /post-RC|первом релизе|unsupported_action/i);
 
         await adminPage.locator('.ad-nav a[href="#settings"]').click();
@@ -760,11 +765,11 @@ async function main() {
         const limitations = adminPage.locator('[data-testid="backend-limitations"]');
         await limitations.waitFor();
         const limitationsText = await limitations.innerText();
-        for (const label of ['contracts/e06-v5', 'post-RC', 'Доступ и доверие', 'Роли', 'Узлы', 'Заявки', 'Каскады', 'Биллинг', 'membership:write', 'billing:adjust', 'limit:write']) {
+        for (const label of ['contracts/e06-v5', 'v7', 'post-RC', 'Доступ и доверие', 'Роли', 'Узлы', 'Заявки', 'Каскады', 'membership:write', 'limit:write', 'billing:review', 'self:billing:pay']) {
           assert.match(limitationsText, new RegExp(label.replace('/', '\\/')));
         }
         await screenshot(adminPage, entry, 'real-web-admin-backend-limits');
-        entry.evidence.push({ disabledSections, disabledBadge: 'Вне 1-го релиза', ownerDecision: 'admin mutations and expires_at/durable isolation post-RC', readOnlySections: ['trust', 'roles', 'nodes'], monitoringCollectorProxy: true, outOfReleaseSectionRendered: 'billing', settingsLimitationsPanel: true });
+        entry.evidence.push({ disabledSections, disabledBadge: 'Вне 1-го релиза', ownerDecision: 'admin mutations and expires_at/durable isolation post-RC', readOnlySections: ['trust', 'roles', 'nodes'], billingEnabledV7: true, monitoringCollectorProxy: true, outOfReleaseSectionRendered: 'cascades', settingsLimitationsPanel: true });
       });
 
       await runner.run('P10-REAL-10', 'Web Admin реальный API: block/unblock профиля (критический grant + fresh trust), Blocked без экспорта, затем разблокировка', async (entry) => {
@@ -887,6 +892,9 @@ async function main() {
         assert.equal(billing.status, 200);
         assert.equal(billing.body.summary.currency, 'RUB');
         assert.deepEqual(billing.body.topups, []);
+        assert.ok(Array.isArray(billing.body.payments));
+        assert.equal(typeof billing.body.settings.recommended_amount_kopecks, 'number');
+        assert.ok(billing.body.payments.every((payment) => Number.isInteger(payment.amount_kopecks) && payment.amount_kopecks > 0), 'billing money is integer kopecks');
 
         const overview = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/monitoring/overview');
         assert.equal(overview.status, 200);
@@ -994,6 +1002,239 @@ async function main() {
         await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
         await lkPage.waitForSelector('#lk-keys-title');
         await auditPage(lkPage, entry, 'real-web-lk-keys');
+      });
+      await runner.run('P10-REAL-12', 'Биллинг реальный API: реквизиты admin → статус/реквизиты user → pending → confirm/reject → история/аудит/повтор/чужой 403/XSS', async (entry) => {
+        const billingAdminCtx = await browser.newContext({ viewport: { width: 1440, height: 960 }, ignoreHTTPSErrors: true });
+        const billingAdminPage = await billingAdminCtx.newPage();
+        const billingAdminErrors = [];
+        billingAdminPage.on('pageerror', (error) => billingAdminErrors.push(`pageerror: ${error.message}`));
+        billingAdminPage.on('console', (message) => {
+          if (message.type() === 'error' && !message.text().includes('Failed to load resource')) billingAdminErrors.push(`console: ${message.text()}`);
+        });
+        try {
+          await billingAdminPage.goto(`${FRONTEND_ORIGIN}/admin/`);
+          await billingAdminPage.waitForSelector('[data-testid="login-screen"]');
+          await billingAdminPage.fill('#login-name', ADMIN.login);
+          await billingAdminPage.fill('#login-password', ADMIN.password);
+          await billingAdminPage.click('[data-testid="login-submit"]');
+          await billingAdminPage.waitForSelector('.ad-shell', { timeout: 15000 });
+
+          // Admin configures requisites/pricing through the real session command (critical grant + fresh trust).
+          await billingAdminPage.locator('.ad-nav a[href="#billing"]').click();
+          await billingAdminPage.waitForSelector('#billing-title');
+          await billingAdminPage.locator('#billing-config-phone').fill('+7 (919) 000-00-01');
+          await billingAdminPage.locator('#billing-config-bank').fill('Т-Банк');
+          await billingAdminPage.locator('#billing-config-amount').fill('250');
+          await billingAdminPage.locator('#billing-config-period').fill('30');
+          await billingAdminPage.locator('#billing-config-note').fill('Переведите сумму и отправьте подтверждение');
+          await billingAdminPage.getByRole('button', { name: 'Сохранить настройки' }).click();
+          const configDialog = billingAdminPage.locator('[data-testid="confirm-dialog"]');
+          await configDialog.waitFor();
+          await configDialog.locator('[data-testid="confirm-action"]').click();
+          await billingAdminPage.waitForSelector('[data-testid="result-notice"]');
+          await billingAdminPage.waitForFunction(() => document.querySelector('#billing-config-phone')?.value === '+7 (919) 000-00-01', null, { timeout: 10000 });
+          const configured = await fetchNodeJson(billingAdminPage, NODE_ORIGIN, '/api/v1/billing');
+          assert.equal(configured.status, 200);
+          assert.equal(configured.body.settings.recommended_amount_kopecks, 25000);
+          assert.equal(configured.body.settings.period_days, 30);
+          assert.equal(configured.body.settings.requisites.sbp_phone, '+7 (919) 000-00-01');
+          assert.equal(configured.body.settings.requisites.sbp_bank, 'Т-Банк');
+
+          // User sees own status/requisites and empty history.
+          await lkPage.locator('.lk-sidebar a[href="#billing"]').click();
+          await lkPage.waitForSelector('#lk-billing-title');
+          await lkPage.waitForSelector('[data-testid="lk-billing-due"]');
+          const lkInitial = await fetchNodeJson(lkPage, NODE_ORIGIN, '/api/v1/self/billing');
+          assert.equal(lkInitial.status, 200);
+          assert.equal(lkInitial.body.status, 'due');
+          assert.equal(lkInitial.body.actor_id, USER.actorId);
+          assert.equal(lkInitial.body.recommended_amount_kopecks, 25000);
+          assert.equal(lkInitial.body.requisites.sbp_phone, '+7 (919) 000-00-01');
+          assert.deepEqual(lkInitial.body.history, []);
+          const lkBillingText = await lkPage.locator('.lk-feed').innerText();
+          assert.match(lkBillingText, /250,00 ₽/);
+          assert.match(lkBillingText, /\+7 \(919\) 000-00-01/);
+          assert.match(lkBillingText, /Т-Банк/);
+          assert.match(lkBillingText, /Платежей пока нет/);
+
+          // Snooze reminder.
+          await lkPage.getByRole('button', { name: 'Отложить напоминание на 3 дня' }).click();
+          await lkPage.waitForSelector('[data-testid="lk-billing-snoozed"]');
+          const snoozed = await fetchNodeJson(lkPage, NODE_ORIGIN, '/api/v1/self/billing');
+          assert.equal(snoozed.body.status, 'snoozed');
+          assert.ok(snoozed.body.snoozed_until);
+
+          // User submits payment confirmation -> pending.
+          await lkPage.locator('#lk-billing-amount').fill('250');
+          await lkPage.locator('#lk-billing-note').fill('<script>window.__avariXss=1</script> перевод');
+          await lkPage.getByRole('button', { name: 'Отправить подтверждение оплаты' }).click();
+          await lkPage.waitForSelector('[data-testid="lk-billing-pending"]');
+          const pendingBody = await lkPage.locator('.lk-feed').innerText();
+          assert.match(pendingBody, /Оплата|На проверке/);
+          assert.equal(await lkPage.evaluate(() => typeof window.__avariXss), 'undefined', 'note is not executed as HTML');
+          assert.equal(await lkPage.evaluate(() => document.querySelectorAll('.lk-feed script').length), 0, 'no injected script nodes');
+          const afterPending = await fetchNodeJson(lkPage, NODE_ORIGIN, '/api/v1/self/billing');
+          assert.equal(afterPending.status, 200);
+          assert.equal(afterPending.body.status, 'pending');
+          assert.equal(afterPending.body.history.length, 1);
+          const pendingPayment = afterPending.body.history[0];
+          assert.equal(pendingPayment.status, 'pending');
+          assert.equal(pendingPayment.amount_kopecks, 25000);
+          assert.equal(pendingPayment.note, '<script>window.__avariXss=1</script> перевод');
+          assert.equal(pendingPayment.actor_id, USER.actorId);
+          assert.equal(pendingPayment.owner_id, NODE_ID);
+
+          // Repeat exact session command body -> 200 Applied same payment; different payload under same operation -> 409.
+          const storedOps = await readStoredOperations(lkPage);
+          const payOp = storedOps.find((item) => item.action === 'self:billing:pay');
+          assert.ok(payOp?.request?.body, 'billing request saved with stable OperationID');
+          const sendBody = async (page, body) => page.evaluate(async ({ nodeOrigin, body }) => {
+            const raw = sessionStorage.getItem('avari-session.auth.v1.lab');
+            const csrf = raw ? JSON.parse(raw).csrfToken : '';
+            const response = await fetch(`${nodeOrigin}/api/v1/session/commands`, {
+              method: 'POST', credentials: 'include',
+              headers: { 'Content-Type': 'application/json', 'X-Avari-CSRF': csrf },
+              body: JSON.stringify(body),
+            });
+            return { status: response.status, body: await response.json().catch(() => null) };
+          }, { nodeOrigin: NODE_ORIGIN, body });
+          const replay = await sendBody(lkPage, payOp.request.body);
+          assert.equal(replay.status, 200, `replay status ${replay.status} ${JSON.stringify(replay.body)}`);
+          assert.equal(replay.body?.status, 'Applied');
+          assert.equal(replay.body?.payment_id, pendingPayment.id);
+          const afterReplay = await fetchNodeJson(lkPage, NODE_ORIGIN, '/api/v1/self/billing');
+          assert.equal(afterReplay.body.history.length, 1, 'idempotent replay created no duplicate payment');
+          const alteredBody = JSON.parse(JSON.stringify(payOp.request.body));
+          alteredBody.payload.amount_kopecks = 25100;
+          alteredBody.command.payload_sha256 = sha256Hex(JSON.stringify(alteredBody.payload));
+          const conflict = await sendBody(lkPage, alteredBody);
+          assert.equal(conflict.status, 409, `conflict status ${conflict.status} ${JSON.stringify(conflict.body)}`);
+
+          // Admin confirms the pending payment.
+          await billingAdminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+          await billingAdminPage.waitForSelector(`[data-testid="billing-payment-${pendingPayment.id}"]`, { timeout: 10000 });
+          const pendingRow = billingAdminPage.locator(`[data-testid="billing-payment-${pendingPayment.id}"]`);
+          assert.match(await pendingRow.innerText(), /user-main/);
+          await pendingRow.getByRole('button', { name: 'Подтвердить' }).click();
+          const confirmDialog = billingAdminPage.locator('[data-testid="confirm-dialog"]');
+          await confirmDialog.waitFor();
+          await confirmDialog.locator('[data-testid="confirm-action"]').click();
+          await billingAdminPage.waitForSelector(`[data-testid="billing-history-${pendingPayment.id}"]`, { timeout: 10000 });
+          assert.match(await billingAdminPage.locator(`[data-testid="billing-history-${pendingPayment.id}"]`).innerText(), /Подтверждён/);
+
+          // User sees paid status, 30 days remaining and confirmed history.
+          await lkPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+          await lkPage.waitForSelector('[data-testid="lk-billing-paid"]');
+          const paidStatus = await fetchNodeJson(lkPage, NODE_ORIGIN, '/api/v1/self/billing');
+          assert.equal(paidStatus.body.status, 'paid');
+          assert.equal(paidStatus.body.is_due, false);
+          assert.equal(paidStatus.body.days_remaining, 30);
+          assert.equal(paidStatus.body.history[0].status, 'confirmed');
+          assert.ok(paidStatus.body.history[0].period_start && paidStatus.body.history[0].period_end);
+          assert.equal(paidStatus.body.snoozed_until, null);
+
+          // User submits a second payment; admin rejects with reason.
+          await lkPage.locator('#lk-billing-amount').fill('100');
+          await lkPage.locator('#lk-billing-note').fill('ошибочный перевод');
+          await lkPage.getByRole('button', { name: 'Отправить подтверждение оплаты' }).click();
+          await lkPage.waitForSelector('[data-testid="lk-billing-pending"]');
+          const afterSecondPending = await fetchNodeJson(lkPage, NODE_ORIGIN, '/api/v1/self/billing');
+          const rejectPayment = afterSecondPending.body.history[0];
+          assert.equal(rejectPayment.status, 'pending');
+          assert.equal(rejectPayment.amount_kopecks, 10000);
+          await billingAdminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+          await billingAdminPage.waitForSelector(`[data-testid="billing-payment-${rejectPayment.id}"]`, { timeout: 10000 });
+          const rejectRow = billingAdminPage.locator(`[data-testid="billing-payment-${rejectPayment.id}"]`);
+          await rejectRow.getByRole('button', { name: 'Отклонить' }).click();
+          const rejectDialog = billingAdminPage.locator('[data-testid="confirm-dialog"]');
+          await rejectDialog.waitFor();
+          await rejectDialog.locator(`#billing-reject-reason-${rejectPayment.id}`).fill('Не найден перевод');
+          await rejectDialog.locator('[data-testid="confirm-action"]').click();
+          await billingAdminPage.waitForSelector(`[data-testid="billing-history-${rejectPayment.id}"]`, { timeout: 10000 });
+          assert.match(await billingAdminPage.locator(`[data-testid="billing-history-${rejectPayment.id}"]`).innerText(), /Не найден перевод/);
+          await lkPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+          await lkPage.waitForSelector(`[data-testid="lk-payment-reason-${rejectPayment.id}"]`, { timeout: 10000 });
+          const afterReject = await fetchNodeJson(lkPage, NODE_ORIGIN, '/api/v1/self/billing');
+          assert.equal(afterReject.body.status, 'paid', 'rejected payment does not revoke confirmed period');
+          assert.equal(afterReject.body.history[0].status, 'rejected');
+          assert.equal(afterReject.body.history[0].rejection_reason, 'Не найден перевод');
+          assert.match(await lkPage.locator('.lk-feed').innerText(), /Не найден перевод/);
+
+          // Admin manual payment (critical billing:adjust) for another actor, then user foreign 403 checks.
+          await billingAdminPage.locator('#billing-manual-actor').fill(ADMIN.actorId);
+          await billingAdminPage.locator('#billing-manual-amount').fill('100');
+          await billingAdminPage.locator('#billing-manual-note').fill('ручная запись');
+          await billingAdminPage.getByRole('button', { name: 'Записать платёж' }).click();
+          const manualDialog = billingAdminPage.locator('[data-testid="confirm-dialog"]');
+          await manualDialog.waitFor();
+          await manualDialog.locator('[data-testid="confirm-action"]').click();
+          await billingAdminPage.waitForSelector('[data-testid="result-notice"]');
+          let manualPayment = null;
+          for (let i = 0; i < 20 && !manualPayment; i += 1) {
+            const overview = await fetchNodeJson(billingAdminPage, NODE_ORIGIN, '/api/v1/billing');
+            manualPayment = overview.body.payments.find((payment) => payment.source === 'admin' && payment.actor_id === ADMIN.actorId) ?? null;
+            if (!manualPayment) await billingAdminPage.waitForTimeout(150);
+          }
+          assert.ok(manualPayment, 'manual admin payment recorded');
+          assert.equal(manualPayment.amount_kopecks, 10000);
+          assert.equal(manualPayment.status, 'confirmed');
+
+          const userForeign = await lkPage.evaluate(async ({ nodeOrigin, foreignId, ownId }) => {
+            const get = async (path) => {
+              const response = await fetch(`${nodeOrigin}${path}`, { credentials: 'include' });
+              return { status: response.status, body: await response.json().catch(() => null) };
+            };
+            return {
+              foreignPayment: await get(`/api/v1/billing/payments/${foreignId}`),
+              ownPayment: await get(`/api/v1/billing/payments/${ownId}`),
+              adminOverview: await get('/api/v1/billing'),
+              adminAudit: await get('/api/v1/billing/audit'),
+            };
+          }, { nodeOrigin: NODE_ORIGIN, foreignId: manualPayment.id, ownId: pendingPayment.id });
+          assert.equal(userForeign.foreignPayment.status, 403);
+          assert.equal(userForeign.ownPayment.status, 200);
+          assert.equal(userForeign.ownPayment.body.id, pendingPayment.id);
+          assert.equal(userForeign.adminOverview.status, 403);
+          assert.equal(userForeign.adminAudit.status, 403);
+
+          // Admin audit endpoint contains action trail without notes/CSRF tokens.
+          const auditRes = await fetchNodeJson(billingAdminPage, NODE_ORIGIN, '/api/v1/billing/audit');
+          assert.equal(auditRes.status, 200);
+          const auditActions = new Set(auditRes.body.entries.map((item) => item.action));
+          for (const action of ['settings_updated', 'payment_submitted', 'payment_confirmed', 'payment_rejected', 'payment_recorded_admin']) {
+            assert.equal(auditActions.has(action), true, `audit missing ${action}`);
+          }
+          const sessionInfo = await readBrowserSessionInfo(lkPage);
+          const auditRaw = JSON.stringify(auditRes.body);
+          for (const secret of [sessionInfo.csrf ?? '', '<script>', 'ошибочный перевод', 'ручная запись']) {
+            if (secret) assert.equal(auditRaw.includes(secret), false, `billing audit leaked ${secret}`);
+          }
+
+          // Accessibility checks on both real billing views.
+          await auditPage(lkPage, entry, 'real-web-lk-billing');
+          await auditPage(billingAdminPage, entry, 'real-web-admin-billing');
+          await screenshot(lkPage, entry, 'real-web-lk-billing');
+          await screenshot(billingAdminPage, entry, 'real-web-admin-billing');
+          assert.equal(lkErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web LK billing console errors: ${lkErrors.join('; ')}`);
+          assert.equal(billingAdminErrors.length, 0, `Web Admin billing console errors: ${billingAdminErrors.join('; ')}`);
+          entry.evidence.push({
+            configured: { recommended_amount_kopecks: 25000, period_days: 30, sbp_phone: '+7 (919) 000-00-01' },
+            pendingPaymentId: pendingPayment.id,
+            replayStatus: replay.status,
+            conflictStatus: conflict.status,
+            rejectedPaymentId: rejectPayment.id,
+            rejectionReason: 'Не найден перевод',
+            manualPaymentId: manualPayment.id,
+            foreignPaymentStatus: userForeign.foreignPayment.status,
+            ownPaymentStatus: userForeign.ownPayment.status,
+            userAdminOverviewStatus: userForeign.adminOverview.status,
+            auditActions: [...auditActions],
+            auditNoSecrets: true,
+            xssRenderedAsText: true,
+          });
+        } finally {
+          await billingAdminCtx.close();
+        }
       });
       await lkContext.close();
 

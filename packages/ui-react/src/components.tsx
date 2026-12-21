@@ -191,6 +191,12 @@ const STATUS_LABELS: Record<string, { label: string; variant: 'success' | 'warni
   New: { label: 'Новая', variant: 'info' },
   Checking: { label: 'Проверка', variant: 'info' },
   PendingReview: { label: 'На проверке', variant: 'warning' },
+  due: { label: 'Требуется оплата', variant: 'danger' },
+  paid: { label: 'Оплачено', variant: 'success' },
+  pending: { label: 'На проверке', variant: 'warning' },
+  confirmed: { label: 'Подтверждён', variant: 'success' },
+  rejected: { label: 'Отклонён', variant: 'danger' },
+  snoozed: { label: 'Напоминание отложено', variant: 'warning' },
 };
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {

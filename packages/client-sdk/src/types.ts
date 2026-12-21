@@ -276,24 +276,97 @@ export interface CascadeInfo {
   exits?: { id: string; name: string; status: string }[];
 }
 
-export interface BillingSummary {
-  balance: number;
-  currency: string;
-  next_charge_at?: string;
-  next_charge_amount?: number;
-  breakdown?: { label: string; percent: number; amount: number }[];
+export type BillingPaymentStatus = 'pending' | 'confirmed' | 'rejected';
+
+export interface BillingRequisites {
+  sbp_phone: string;
+  sbp_bank: string;
+  payment_note: string;
 }
 
-export interface TopupRequest {
-  id: string;
+export interface BillingSettings {
+  currency: string;
+  recommended_amount_kopecks: number;
+  period_days: number;
+  requisites: BillingRequisites;
+  updated_at: string;
+  updated_by: string;
+}
+
+export interface BillingPayment {
+  id: number;
+  operation_id: string;
+  owner_id: string;
   actor_id: string;
-  amount: number;
-  status: 'Pending' | 'Approved' | 'Rejected';
+  submitted_by: string;
+  source: 'user' | 'admin';
+  amount_kopecks: number;
+  currency: string;
+  period_days: number;
+  status: BillingPaymentStatus;
+  note: string;
   created_at: string;
-  decided_at?: string;
-  decided_by?: string;
-  reason?: string;
-  operation_id?: string;
+  reviewed_at: string | null;
+  reviewed_by: string;
+  rejection_reason: string;
+  period_start: string | null;
+  period_end: string | null;
+}
+
+export type BillingSelfStatus = 'due' | 'paid' | 'pending' | 'snoozed';
+
+export interface BillingStatus {
+  owner_id: string;
+  actor_id: string;
+  status: BillingSelfStatus;
+  is_due: boolean;
+  currency: string;
+  recommended_amount_kopecks: number;
+  period_days: number;
+  next_due_at: string;
+  days_remaining: number;
+  last_paid_at: string | null;
+  snoozed_until: string | null;
+  requisites: BillingRequisites;
+  history: BillingPayment[];
+  checked_at: string;
+}
+
+export interface BillingAdminSummary {
+  balance: number;
+  currency: string;
+  breakdown: Record<string, unknown>[];
+  collected_kopecks: number;
+  pending_count: number;
+  confirmed_count: number;
+  rejected_count: number;
+  total_payments: number;
+  users_with_pending: number;
+  recommended_amount_kopecks: number;
+  period_days: number;
+}
+
+export interface BillingAdminOverview {
+  owner_id: string;
+  summary: BillingAdminSummary;
+  topups: Record<string, unknown>[];
+  payments: BillingPayment[];
+  settings: BillingSettings;
+}
+
+export interface BillingAuditEntry {
+  id: number;
+  at: string;
+  actor_id: string;
+  action: string;
+  payment_id: number | null;
+  outcome: string;
+  detail: string;
+}
+
+export interface BillingAuditList {
+  owner_id: string;
+  entries: BillingAuditEntry[];
 }
 
 export interface MonitoringCheck {

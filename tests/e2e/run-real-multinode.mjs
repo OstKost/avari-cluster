@@ -39,9 +39,9 @@ const ADMIN_ACTIONS = [
   'membership:read', 'trust:read', 'grant:read',
   'node:read', 'cascade:read', 'request:read',
   'audit:read', 'operation:read',
-  'billing:read', 'billing:adjust', 'limit:read', 'limit:write',
+  'billing:read', 'billing:adjust', 'billing:review', 'billing:configure', 'limit:read', 'limit:write',
 ];
-const USER_ACTIONS = ['self:profile:read', 'self:profile:create', 'self:profile:export', 'self:limit:read'];
+const USER_ACTIONS = ['self:profile:read', 'self:profile:create', 'self:profile:export', 'self:limit:read', 'self:balance:read', 'self:billing:pay', 'self:billing:snooze'];
 
 function run(cmd, args, options = {}) {
   return execFileSync(cmd, args, { encoding: 'utf8', ...options }).trim();

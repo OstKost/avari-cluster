@@ -104,6 +104,11 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 				return
 			}
 		}
+		switch input.Command.Action {
+		case "billing:review", "billing:adjust", "billing:configure", "self:billing:pay", "self:billing:snooze":
+			dispatchBillingSessionCommand(w, r, auth, s, input.Command.Action, input.Command.OperationID, input.Payload)
+			return
+		}
 		if input.Command.Action == "user:write" {
 			handleCatalogSessionCommand(w, r, auth, s.ActorID, input)
 			return
@@ -154,7 +159,7 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 		default:
 			switch input.Command.Action {
 			case "membership:write", "trust:checkpoint", "grant:issue", "grant:revoke", "role:assign",
-				"node:write", "cascade:write", "request:decide", "billing:adjust", "limit:write":
+				"node:write", "cascade:write", "request:decide", "limit:write":
 				writeAuthError(w, http.StatusBadRequest, "unsupported_action", "domain mutation is not available in this release backend")
 			default:
 				writeAuthError(w, http.StatusBadRequest, "invalid_request", "unsupported session action")

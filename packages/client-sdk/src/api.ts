@@ -4,7 +4,11 @@ import type { OperationRecord } from './types';
 import type {
   AccessRequest,
   AuditEntry,
-  BillingSummary,
+  BillingAdminOverview,
+  BillingAuditEntry,
+  BillingAuditList,
+  BillingPayment,
+  BillingStatus,
   CascadeInfo,
   CatalogUser,
   MembershipRecord,
@@ -17,7 +21,6 @@ import type {
   RoleMatrix,
   SessionGrant,
   TrustState,
-  TopupRequest,
   UserPageResponse,
 } from './types';
 
@@ -339,22 +342,85 @@ export class AvariApi {
     });
   }
 
-  async getBilling(): Promise<{ summary: BillingSummary; topups: TopupRequest[] }> {
-    const response = await this.client.request<{ summary: BillingSummary; topups?: TopupRequest[] }>('GET', '/api/v1/billing');
-    return { summary: response.summary, topups: response.topups ?? [] };
+  async getBilling(): Promise<BillingAdminOverview> {
+    return this.client.request<BillingAdminOverview>('GET', '/api/v1/billing');
   }
 
-  async decideTopup(topup: TopupRequest, decision: 'approve' | 'reject', reason?: string): Promise<OperationRecord> {
+  async getBillingAudit(): Promise<BillingAuditEntry[]> {
+    const response = await this.client.request<BillingAuditList>('GET', '/api/v1/billing/audit');
+    return Array.isArray(response.entries) ? response.entries : [];
+  }
+
+  async getBillingPayment(id: number): Promise<BillingPayment> {
+    return this.client.request<BillingPayment>('GET', `/api/v1/billing/payments/${encodeURIComponent(String(id))}`);
+  }
+
+  private billingOwnerId(): string {
+    return this.client.auth.session?.nodeId ?? 'cluster';
+  }
+
+  async reviewBillingPayment(
+    payment: Pick<BillingPayment, 'id'>,
+    decision: 'confirm' | 'reject',
+    reason = '',
+  ): Promise<OperationRecord> {
+    return this.client.mutate({
+      action: 'billing:review',
+      method: 'POST',
+      path: '/api/v1/session/commands',
+      kind: 'admin',
+      title: decision === 'confirm' ? `Подтверждение оплаты #${payment.id}` : `Отклонение оплаты #${payment.id}`,
+      targetId: String(payment.id),
+      ownerId: this.billingOwnerId(),
+      expectedVersion: 0,
+      payload: { payment_id: payment.id, decision, reason },
+    });
+  }
+
+  async recordBillingPayment(input: { actorId: string; amountKopecks: number; note?: string; periodDays?: number }): Promise<OperationRecord> {
     return this.client.mutate({
       action: 'billing:adjust',
       method: 'POST',
-      path: `/api/v1/billing/topups/${encodeURIComponent(topup.id)}/decide`,
+      path: '/api/v1/session/commands',
       kind: 'admin',
-      title: decision === 'approve' ? `Подтверждение пополнения ${topup.id}` : `Отклонение пополнения ${topup.id}`,
-      targetId: topup.id,
-      ownerId: 'cluster',
+      title: `Ручная запись платежа ${input.actorId}`,
+      targetId: input.actorId,
+      ownerId: this.billingOwnerId(),
       expectedVersion: 0,
-      payload: { decision, reason },
+      payload: {
+        actor_id: input.actorId,
+        amount_kopecks: input.amountKopecks,
+        note: input.note ?? '',
+        period_days: input.periodDays ?? 0,
+      },
+    });
+  }
+
+  async updateBillingSettings(input: {
+    currency: string;
+    recommendedAmountKopecks: number;
+    periodDays: number;
+    sbpPhone: string;
+    sbpBank: string;
+    paymentNote: string;
+  }): Promise<OperationRecord> {
+    return this.client.mutate({
+      action: 'billing:configure',
+      method: 'POST',
+      path: '/api/v1/session/commands',
+      kind: 'admin',
+      title: 'Настройка реквизитов и стоимости взноса',
+      targetId: 'billing',
+      ownerId: this.billingOwnerId(),
+      expectedVersion: 0,
+      payload: {
+        currency: input.currency,
+        recommended_amount_kopecks: input.recommendedAmountKopecks,
+        period_days: input.periodDays,
+        sbp_phone: input.sbpPhone,
+        sbp_bank: input.sbpBank,
+        payment_note: input.paymentNote,
+      },
     });
   }
 
@@ -390,6 +456,40 @@ export class AvariApi {
 
   async getOwnAvailability(): Promise<OwnAvailability> {
     return this.client.request<OwnAvailability>('GET', '/api/v1/self/availability');
+  }
+
+  async getOwnBilling(): Promise<BillingStatus> {
+    return this.client.request<BillingStatus>('GET', '/api/v1/self/billing');
+  }
+
+  async submitOwnPayment(input: { amountKopecks: number; note?: string; operationId?: string }): Promise<OperationRecord> {
+    return this.client.mutate({
+      action: 'self:billing:pay',
+      method: 'POST',
+      path: '/api/v1/session/commands',
+      kind: 'self',
+      title: 'Отправка подтверждения оплаты',
+      targetId: '-',
+      ownerId: this.billingOwnerId(),
+      expectedVersion: 0,
+      payload: { amount_kopecks: input.amountKopecks, note: input.note ?? '' },
+      operationId: input.operationId,
+    });
+  }
+
+  async snoozeOwnReminder(input: { days: number; operationId?: string }): Promise<OperationRecord> {
+    return this.client.mutate({
+      action: 'self:billing:snooze',
+      method: 'POST',
+      path: '/api/v1/session/commands',
+      kind: 'self',
+      title: `Откладывание напоминания на ${input.days} дн.`,
+      targetId: '-',
+      ownerId: this.billingOwnerId(),
+      expectedVersion: 0,
+      payload: { days: input.days },
+      operationId: input.operationId,
+    });
   }
 }
 

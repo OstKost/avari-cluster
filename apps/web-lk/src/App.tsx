@@ -22,12 +22,14 @@ import {
 } from '@avari/ui-react';
 import { isAvariError, type NodeSelectorSnapshot, type OperationRecord, type Profile } from '@avari/client-sdk';
 import { useAsyncData } from './hooks';
+import { BillingSection } from './BillingSection';
 
-type LkSection = 'overview' | 'keys' | 'availability' | 'operations' | 'settings';
+type LkSection = 'overview' | 'keys' | 'billing' | 'availability' | 'operations' | 'settings';
 
-const SECTIONS: { id: LkSection; label: string; icon: 'home' | 'key' | 'server' | 'archive' | 'sliders' }[] = [
+const SECTIONS: { id: LkSection; label: string; icon: 'home' | 'key' | 'wallet' | 'server' | 'archive' | 'sliders' }[] = [
   { id: 'overview', label: 'Обзор', icon: 'home' },
   { id: 'keys', label: 'Мои ключи', icon: 'key' },
+  { id: 'billing', label: 'Оплата', icon: 'wallet' },
   { id: 'availability', label: 'Доступность', icon: 'server' },
   { id: 'operations', label: 'Операции', icon: 'archive' },
   { id: 'settings', label: 'Профиль', icon: 'sliders' },
@@ -284,6 +286,7 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
                 setSearch={setSearch}
               />
             ) : null}
+            {section === 'billing' ? <BillingSection client={client} /> : null}
             {section === 'availability' ? <AvailabilitySection client={client} opsTick={opsTick} offline={state.snapshot.state !== 'connected'} /> : null}
             {section === 'operations' ? (
               <OperationsSection client={client} operations={state.operations} drafts={state.drafts} />
