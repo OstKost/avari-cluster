@@ -160,6 +160,15 @@ fence(){
  timeout 5 ip netns exec server "$bin" "${runtime_args[@]}" -state "$base/contender" -socket "$base/second.sock" >contender.log 2>&1 || rc=$?
  [[ $rc == 1 && ! -e second.sock && ! -e contender/runtime.db ]]
  grep -q 'AWG interface writer unavailable$' contender.log
+ # Check manual launches too, independently of the systemd guard.
+ mkdir contender/maintenance
+ rc=0
+ timeout 4 ip netns exec server "$bin" -owner b -node-uid 65534 -vault-key "$base/key" \
+  -mieru-listen 127.0.0.1:24445 -mieru-endpoint 127.0.0.1:24445 -mieru-allow 127.0.0.1/32 \
+  -state "$base/contender" -socket "$base/second.sock" >contender.log 2>&1 || rc=$?
+ [[ $rc == 1 && ! -e second.sock && ! -e contender/mieru.db ]]
+ grep -q 'runtime state writer unavailable$' contender.log
+ rmdir contender/maintenance
  # A different protocol has neither the AWG interface lock nor its DB lock.
  for resource in socket state; do
   local dir=contender path=second.sock

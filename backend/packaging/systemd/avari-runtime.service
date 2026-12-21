@@ -1,4 +1,5 @@
 [Unit]
+ConditionPathExists=!/var/lib/avari-runtime/maintenance
 Description=Avari managed VPN runtime
 After=network.target avari-server-gate.service
 

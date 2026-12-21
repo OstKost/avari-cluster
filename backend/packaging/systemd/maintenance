@@ -1,0 +1,35 @@
+#!/bin/sh
+# Offline maintenance for the packaged default state directory only.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+umask 077
+state=/var/lib/avari-runtime
+unit=avari-runtime.service
+[ "$(id -u)" = 0 ] && [ "$(realpath -e "$state")" = "$state" ] &&
+    [ "$(stat -c '%u:%a' "$state")" = 0:700 ] || exit 1
+cd "$state"
+exec 9</etc/avari-runtime
+flock -n 9
+[ "$#" = 1 ] || exit 2
+case "$1" in
+    pause)
+        mkdir maintenance
+        sync -f .
+        systemctl stop "$unit"
+        ;;
+    release-after-verification)
+        ;;
+    *) echo 'usage: maintenance pause | release-after-verification' >&2; exit 2 ;;
+esac
+[ "$(systemctl show "$unit" -p ActiveState --value)" = inactive ]
+exec 8<.
+flock -n 8
+if [ "$1" = release-after-verification ]; then
+    /usr/local/libexec/avari/check-legacy
+    rmdir maintenance
+    sync -f .
+    echo 'Maintenance released. Start the runtime separately and verify Observe before enabling Node.'
+else
+    echo 'Runtime offline. Keep Node stopped until verification.'
+fi
