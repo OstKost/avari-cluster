@@ -70,7 +70,14 @@
 изолированный root, проверку SHA256SUMS/path traversal, права конфигов,
 smoke/measure против локального HTTP, upgrade/rollback-матрицу).
 
-**Блокер RC:** фактический прогон deploy/smoke/diagnose на чистых Linux VM,
-а также реальная пара версий upgrade → миграция БД → rollback/recovery на VM
-должны быть приложены отдельным логом до E08-S07/S08. Локальные тесты
-скриптов не заменяют этот прогон.
+**Выполнено на VM (2026-12-21):** сценарий
+`python3 -B scripts/lab/run.py <image> --sha512 <sha> --release-bundle <bundle>`
+на чистой Debian 13 ARM64 VM поднял Node, runtime/Gate, Collector и Probe через
+`deploy.sh`, проверил `check-config.sh`, `smoke.sh`, `diagnose.sh` и доставку
+наблюдения Probe→Collector (`Release deploy OK`). Детали и SHA бинарников:
+[evidence/vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md).
+
+**Оставшийся блокер RC:** реальная кросс-версионная пара upgrade → миграция БД
+→ rollback/recovery и mixed versions (в окружении есть только сборка
+`0.1.0-rc.1`, предыдущих артефактов/пар в `compat.json` нет). Локальный
+same-artifact deploy/rollback и VM deploy не заменяют кросс-версионную проверку.
