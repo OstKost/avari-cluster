@@ -539,18 +539,22 @@ func TestCreateUserRollbackAndGeneratedPassword(t *testing.T) {
 
 func TestInvalidInputs(t *testing.T) {
 	env := newTestEnv(t)
+	resp, data := env.request(t, "GET", "/", "", nil)
+	if resp.StatusCode != 200 || !bytes.Contains(data, []byte(`"service":"avari-admin"`)) {
+		t.Fatalf("root %d %s", resp.StatusCode, data)
+	}
 	token := env.login(t)
 	for _, body := range []any{
 		map[string]string{"name": "../bad"},
 		map[string]string{"name": "okname", "password": "short"},
 		map[string]any{"name": "okname", "extra": true},
 	} {
-		resp, _ := env.request(t, "POST", "/api/v1/users", token, body)
+		resp, _ = env.request(t, "POST", "/api/v1/users", token, body)
 		if resp.StatusCode != 400 {
 			t.Fatalf("body %v status %d", body, resp.StatusCode)
 		}
 	}
-	resp, _ := env.request(t, "GET", "/api/v1/nodes/missing", token, nil)
+	resp, _ = env.request(t, "GET", "/api/v1/nodes/missing", token, nil)
 	if resp.StatusCode != 404 {
 		t.Fatalf("missing node %d", resp.StatusCode)
 	}

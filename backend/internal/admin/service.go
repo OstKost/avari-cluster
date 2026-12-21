@@ -192,6 +192,7 @@ func (s *Service) timeoutContext(r *http.Request) (context.Context, context.Canc
 
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", s.root)
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("POST /api/v1/auth/login", s.login)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.auth(s.logout))
@@ -254,6 +255,16 @@ func writeError(w http.ResponseWriter, status int, message string) {
 
 func writeDetailedError(w http.ResponseWriter, status int, message string, details any) {
 	writeJSON(w, status, errorResponse{Error: message, Details: details})
+}
+
+func (s *Service) root(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"service": "avari-admin",
+		"status":  "ok",
+		"nodes":   len(s.nodes),
+		"api":     "/api/v1",
+		"health":  "/healthz",
+	})
 }
 
 func (s *Service) health(w http.ResponseWriter, _ *http.Request) {
