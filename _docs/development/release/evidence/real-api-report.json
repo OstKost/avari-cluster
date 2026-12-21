@@ -1,0 +1,121 @@
+{
+  "suite": "real-api",
+  "started_at": "2026-12-21T14:54:06.002Z",
+  "finished_at": "2026-12-21T14:54:12.295Z",
+  "results": [
+    {
+      "scenario_id": "P10-REAL-01",
+      "poc": "POC-010",
+      "description": "Реальный avari-node запущен; операторский mTLS и /live,/ready доступны",
+      "result": "pass",
+      "started_at": "2026-12-21T14:54:06.002Z",
+      "duration_ms": 5883,
+      "evidence": [
+        {
+          "nodeLog": "tests/e2e/artifacts/real-node.log",
+          "live": 204,
+          "ready": 204,
+          "sessionProbe": 404
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-REAL-02",
+      "poc": "POC-010",
+      "description": "SDK bootstrap на реальном API: /api/v1/node и /api/v1/discovery",
+      "result": "blocked",
+      "started_at": "2026-12-21T14:54:11.885Z",
+      "duration_ms": 17,
+      "evidence": [
+        {
+          "nodeIdentityStatus": 404,
+          "discoveryStatus": 404,
+          "body": {
+            "nodeIdentity": "404 page not found\n",
+            "discovery": "404 page not found\n"
+          }
+        }
+      ],
+      "error": "real avari-node /api/v1/node=404, /api/v1/discovery=404; client discovery cannot run until stream A mounts them"
+    },
+    {
+      "scenario_id": "P10-REAL-03",
+      "poc": "POC-010",
+      "description": "Web Admin E2E через реальный API: login → profiles → pending/conflict/forbidden → audit",
+      "result": "blocked",
+      "started_at": "2026-12-21T14:54:11.902Z",
+      "duration_ms": 26,
+      "evidence": [
+        {
+          "loginStatus": 404,
+          "sessionStatus": 404,
+          "listProfilesStatus": 405
+        }
+      ],
+      "error": "real API auth/admin session routes are not wired: POST /api/v1/auth/password/login=404, GET /api/v1/session=404, GET /api/v1/profiles=405"
+    },
+    {
+      "scenario_id": "P10-REAL-04",
+      "poc": "POC-010",
+      "description": "Web ЛК E2E через реальный API: login → own profiles → Owner export",
+      "result": "blocked",
+      "started_at": "2026-12-21T14:54:11.928Z",
+      "duration_ms": 28,
+      "evidence": [
+        {
+          "loginStatus": 404,
+          "selfProfilesStatus": 404,
+          "ownerChallengeStatus": 404
+        }
+      ],
+      "error": "real API user session/self routes are not wired: login=404, /api/v1/self/profiles=404, owner challenge=404"
+    },
+    {
+      "scenario_id": "P10-REAL-05",
+      "poc": "POC-010",
+      "description": "TMA E2E через реальный API: Telegram initData → own profiles → Owner export",
+      "result": "blocked",
+      "started_at": "2026-12-21T14:54:11.956Z",
+      "duration_ms": 9,
+      "evidence": [
+        {
+          "tmaLoginStatus": 404
+        }
+      ],
+      "error": "real API Telegram login route is not wired: POST /api/v1/auth/tma=404"
+    },
+    {
+      "scenario_id": "P10-REAL-06",
+      "poc": "POC-010",
+      "description": "Клиентские сборки против реального API: загрузка конфигурации registry/auth",
+      "result": "blocked",
+      "started_at": "2026-12-21T14:54:11.965Z",
+      "duration_ms": 8,
+      "evidence": [
+        {
+          "discoveryStatus": 404,
+          "note": "Browser cannot present operator mTLS certificate and avari-node main is not yet composed with client session routes; real browser E2E journeys remain blocked until E02-S03/E06-S01 contract implementation is merged."
+        }
+      ],
+      "error": "Real client E2E blocked by stream A: discovery/public client API and session auth routes are not mounted in avari-node (origin/main); fixtures suite covers UI state/accessibility only."
+    }
+  ],
+  "summary": {
+    "pass": 1,
+    "fail": 0,
+    "blocked": 5
+  },
+  "build": {
+    "commit": "1b1a71ccc008a799a327af829d60d06e6a01158a",
+    "environment": "local macOS isolated avari-node with synthetic PKI/trust data; operator mTLS only for admin probes; no real profiles/credentials/infrastructure"
+  },
+  "blockers": [
+    "Stream A (Release): mount /api/v1/node and /api/v1/discovery in avari-node and serve signed registry from pinned root (в work/platform-release 34fcce4 publicPath добавлен, но PublicDirectory.Register ещё не вызван; SDK выровнен по SessionCommandRequest).",
+    "Stream A (Release): auth/password/login, auth/tma, auth/logout и passkey уже реализованы в work/platform-release 34fcce4; не хватает GET /api/v1/session (выдачи grant JWS для UI) и merge в общий baseline. Проверить AVARI_BACKEND_DIR=../avari-cluster-platform/backend после merge.",
+    "Stream A (Release): POST /api/v1/session/commands с {grant, command, payload} реализован для profile create/revoke/rotate; нужны списки/каталог/admin/self/audit/self-export, расширение payload профиля (name/route/user_id) и проверка свежести (403 fresh trust).",
+    "Stream A (Release): expose direct Owner config challenge/config over session/Owner proof for Web/TMA; current route requires operator mTLS/ExportProof.",
+    "Real browser E2E suites for Web Admin, Web ЛК and TMA are marked blocked until the above routes are merged; fixtures suite passes independently."
+  ],
+  "note": "Blocked entries are explicit acceptance blockers, not passed items. Re-run node tests/e2e/run-real.mjs after stream A merges routes."
+}

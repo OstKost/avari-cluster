@@ -1,0 +1,13 @@
+{
+  "fixture": "tma-initdata-cases",
+  "note": "Synthetic placeholders only; real initData must never be committed.",
+  "cases": [
+    {"id": "valid", "expected": "accept"},
+    {"id": "padded-signature", "expected": "accept"},
+    {"id": "missing-signature", "expected": "fallback-or-reject"},
+    {"id": "expired-auth-date", "expected": "reject"},
+    {"id": "wrong-bot-id", "expected": "reject"},
+    {"id": "tampered-field", "expected": "reject"},
+    {"id": "invalid-signature-with-present-field", "expected": "reject-no-downgrade"}
+  ]
+}

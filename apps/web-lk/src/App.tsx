@@ -1,0 +1,785 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AppShellError,
+  ConfigExportSheet,
+  ConnectionBanner,
+  EmptyState,
+  ErrorState,
+  Icon,
+  LoginScreen,
+  Notice,
+  OperationCard,
+  Sheet,
+  Skeleton,
+  StatusBadge,
+  ThemeSwitch,
+  operationLabel,
+  loadClient,
+  useClientState,
+  useTheme,
+  type LoadedClient,
+  type ThemeName,
+} from '@avari/ui-react';
+import { isAvariError, type NodeSelectorSnapshot, type OperationRecord, type Profile } from '@avari/client-sdk';
+import { useAsyncData } from './hooks';
+
+type LkSection = 'overview' | 'keys' | 'availability' | 'operations' | 'settings';
+
+const SECTIONS: { id: LkSection; label: string; icon: 'home' | 'key' | 'server' | 'archive' | 'sliders' }[] = [
+  { id: 'overview', label: 'Обзор', icon: 'home' },
+  { id: 'keys', label: 'Мои ключи', icon: 'key' },
+  { id: 'availability', label: 'Доступность', icon: 'server' },
+  { id: 'operations', label: 'Операции', icon: 'archive' },
+  { id: 'settings', label: 'Профиль', icon: 'sliders' },
+];
+
+function readSection(): LkSection {
+  const hash = (typeof location !== 'undefined' ? location.hash : '').replace(/^#\/?/, '');
+  return SECTIONS.some((item) => item.id === hash) ? (hash as LkSection) : 'overview';
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : 'Неизвестная ошибка';
+}
+
+function profileState(profile: Profile): 'active' | 'pending' | 'draft' | 'archived' {
+  if (profile.status === 'Draft') return 'draft';
+  if (profile.status === 'Pending') return 'pending';
+  if (profile.status === 'Revoked' || profile.status === 'Blocked') return 'archived';
+  return 'active';
+}
+
+export function App() {
+  const [loaded, setLoaded] = useState<LoadedClient | null>(null);
+  const [theme, setTheme] = useTheme();
+  useEffect(() => {
+    let active = true;
+    loadClient().then((result) => { if (active) setLoaded(result); });
+    return () => { active = false; };
+  }, []);
+  if (!loaded) return <div className="lk-loading"><Skeleton label="Загрузка личного кабинета" /></div>;
+  if (loaded.configError) return <AppShellError message={loaded.configError} onRetry={() => location.reload()} />;
+  return <LkWorkspace loaded={loaded} theme={theme} setTheme={setTheme} />;
+}
+
+function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme: ThemeName; setTheme: (theme: ThemeName) => void }) {
+  const { client, fixtureMode } = loaded;
+  const state = useClientState(client);
+  const [section, setSection] = useState<LkSection>(readSection);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [loginNotice, setLoginNotice] = useState<string | null>(null);
+  const [opsTick, setOpsTick] = useState(0);
+  const [message, setMessage] = useState<string | null>(null);
+  const [exportProfile, setExportProfile] = useState<Profile | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [selectedProfile, setSelectedProfile] = useState<Profile | null>(null);
+  const [filter, setFilter] = useState<'all' | 'active' | 'pending' | 'draft' | 'archived'>('all');
+  const [search, setSearch] = useState('');
+  const [createDraftName, setCreateDraftName] = useState('');
+  const [createDraftProtocol, setCreateDraftProtocol] = useState('AmneziaWG');
+  const [createDraftRoute, setCreateDraftRoute] = useState<'Direct' | 'Double Hop'>('Direct');
+  const [createDraftServer, setCreateDraftServer] = useState('node-a');
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const session = state.session;
+  const isUser = session?.role === 'user';
+  const authenticated = state.sessionAccepted && isUser;
+
+  useEffect(() => client.subscribeOperations(() => setOpsTick((value) => value + 1)), [client]);
+
+  useEffect(() => {
+    const onHash = () => setSection(readSection());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    if (section !== 'operations' && section !== 'overview' && section !== 'keys') return;
+    const now = Date.now();
+    for (const operation of state.operations) {
+      if (operation.status !== 'AcceptedLocally' && operation.status !== 'Applying') continue;
+      const updated = new Date(operation.updatedAt).getTime();
+      if (now - updated < 1200) continue;
+      void client.tracker.poll(operation.operationId).catch(() => undefined);
+    }
+  }, [client, state.operations, section]);
+
+  const navigate = useCallback((next: LkSection) => {
+    setSection(next);
+    if (location.hash !== `#${next}`) history.replaceState(null, '', `#${next}`);
+  }, []);
+
+  const handleLoginSuccess = useCallback(async () => {
+    setAuthError(null);
+    setLoginNotice(null);
+    const next = client.auth.session;
+    if (!next || next.role !== 'user') {
+      await client.logout().catch(() => undefined);
+      setAuthError('Для личного кабинета требуется пользовательская роль user. Административный контур доступен в Web Admin.');
+      state.refresh();
+      return;
+    }
+    state.refresh();
+    const resumed = await client.resumePendingOperations().catch(() => []);
+    if (resumed.length > 0) {
+      setMessage(`Операции продолжены с прежним OperationID: ${resumed.length}.`);
+      setOpsTick((value) => value + 1);
+    }
+  }, [client, state]);
+
+  if (!authenticated) {
+    const pending = state.operations.filter((operation) => !['Applied', 'Rejected'].includes(operation.status));
+    const hasContext = state.drafts.length > 0 || pending.length > 0;
+    const notice = loginNotice ?? (hasContext
+      ? `Сохранён контекст: черновиков ${state.drafts.length}, незавершённых операций ${pending.length}. После входа они продолжатся с тем же OperationID.`
+      : undefined);
+    return (
+      <>
+        {authError ? <div className="login-shell"><Notice variant="danger" role="alert" title="Доступ ограничен">{authError}</Notice></div> : null}
+        <LoginScreen client={client} audience="web-lk" fixtureMode={fixtureMode} notice={notice} onSuccess={() => { void handleLoginSuccess(); }} />
+      </>
+    );
+  }
+
+  const openCreate = () => {
+    const draft = client.tracker.getDraft('lk-create-profile');
+    if (draft) {
+      setCreateDraftName(String(draft.payload.name ?? ''));
+      setCreateDraftProtocol(String(draft.payload.protocol ?? 'AmneziaWG'));
+      setCreateDraftRoute(draft.payload.route === 'Double Hop' ? 'Double Hop' : 'Direct');
+      setCreateDraftServer(String(draft.payload.serverId ?? 'node-a'));
+    } else {
+      setCreateDraftName('');
+      setCreateDraftProtocol('AmneziaWG');
+      setCreateDraftRoute('Direct');
+      setCreateDraftServer('node-a');
+    }
+    setFormError(null);
+    setCreateOpen(true);
+  };
+
+  const saveCreateDraft = (patch: { name?: string; protocol?: string; route?: 'Direct' | 'Double Hop'; serverId?: string }) => {
+    const next = {
+      name: patch.name ?? createDraftName,
+      protocol: patch.protocol ?? createDraftProtocol,
+      route: patch.route ?? createDraftRoute,
+      serverId: patch.serverId ?? createDraftServer,
+    };
+    client.tracker.saveDraft({
+      id: 'lk-create-profile',
+      kind: 'self',
+      action: 'self:profile:create',
+      payload: next,
+    });
+  };
+
+  const submitCreate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!createDraftName.trim()) { setFormError('Укажите название ключа'); return; }
+    setFormError(null);
+    try {
+      const operation = await client.api.createOwnProfile({
+        name: createDraftName.trim(),
+        protocol: createDraftProtocol,
+        route: createDraftRoute,
+        ownerId: createDraftServer,
+        serverId: createDraftServer,
+      });
+      client.tracker.deleteDraft('lk-create-profile');
+      setCreateOpen(false);
+      setMessage(`Команда принята локально: ${operationLabel(operation.status)}. OperationID ${operation.operationId}.`);
+      setOpsTick((value) => value + 1);
+    } catch (error) {
+      setFormError(describe(error));
+    }
+  };
+
+  const profileProps = { client, opsTick, offline: state.snapshot.state !== 'connected', setExportProfile, setSelectedProfile, navigate, openCreate };
+  return (
+    <div className="lk-shell" data-lk-shell>
+      <div className="lk-ambient" aria-hidden="true" />
+      <aside className="lk-sidebar" aria-label="Личный кабинет">
+        <div className="lk-sidebar__top">
+          <a className="av-brand" href="#overview" aria-label="Avari Keys v2.0, личный кабинет" onClick={(event) => { event.preventDefault(); navigate('overview'); }}>
+            <span className="av-brand__mark" aria-hidden="true"><span className="av-brand__water" /></span>
+            <span className="av-brand__text">
+              <span className="av-brand__name">Avari<span className="av-brand__accent">.Keys</span></span>
+              <small>v2.0 · Личный кабинет</small>
+            </span>
+          </a>
+        </div>
+        <div className="lk-profile">
+          <span className="av-avatar" aria-hidden="true">{(session.actorId || 'U').slice(0, 1).toUpperCase()}</span>
+          <div className="lk-profile__info">
+            <div className="lk-profile__name" title={session.actorId}>{session.actorId}</div>
+            <div className="lk-profile__meta">
+              <span className="lk-profile__handle">роль: {session.role}</span>
+              <span className="av-badge av-badge--info">Стандарт</span>
+            </div>
+          </div>
+        </div>
+        <nav className="av-nav" aria-label="Разделы личного кабинета">
+          {SECTIONS.map((item) => (
+            <a
+              key={item.id}
+              className="av-nav__item"
+              href={`#${item.id}`}
+              aria-current={section === item.id ? 'page' : undefined}
+              onClick={(event) => { event.preventDefault(); navigate(item.id); }}
+            >
+              <span className="av-nav-icon" aria-hidden="true"><Icon name={item.icon} /></span>
+              <span>{item.label}</span>
+              {item.id === 'keys' ? <span className="av-nav__badge">{state.operations.length}</span> : null}
+            </a>
+          ))}
+        </nav>
+        <div className="lk-sidebar__spacer" />
+        <div className="lk-sidebar__footer">
+          <ThemeSwitch theme={theme} onChange={setTheme} />
+          <p className="av-note">{fixtureMode ? 'Fixtures · синтетические данные' : 'Реальный API'}</p>
+        </div>
+      </aside>
+
+      <div className="lk-content">
+        <header className="lk-topbar">
+          <div className="lk-topbar__brand av-brand" aria-hidden="true">
+            <span className="av-brand__mark"><span className="av-brand__water" /></span>
+            <span className="av-brand__name">Avari<span className="av-brand__accent">.Keys</span></span>
+          </div>
+          <div className="lk-topbar__title">Личный кабинет <span className="av-muted">/ {SECTIONS.find((item) => item.id === section)?.label}</span></div>
+          <div className="lk-topbar__actions">
+            {fixtureMode ? <span className="av-badge av-badge--warning">Fixtures</span> : null}
+            <span className={`lk-api ${state.snapshot.state === 'connected' ? '' : 'is-offline'}`.trim()} title="Текущий API Node">
+              <span className="lk-api__dot" aria-hidden="true" />
+              <span>API · {state.snapshot.selected?.id ?? 'нет'}</span>
+            </span>
+            <span className="av-avatar av-avatar--sm" aria-hidden="true">{(session.actorId || 'U').slice(0, 1).toUpperCase()}</span>
+          </div>
+        </header>
+
+        <div className="lk-banner-slot">
+          <ConnectionBanner
+            client={client}
+            snapshot={state.snapshot}
+            sessionAccepted={state.sessionAccepted}
+            onLoginRequired={() => { setLoginNotice('Сессия не принята новым API Node. Черновик и операции сохранены.'); state.refresh(); }}
+          />
+        </div>
+        {message ? (
+          <div role="status" className="lk-draft-banner">
+            <Notice variant="info" title="Состояние" actions={<button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setMessage(null)}>Скрыть</button>}>{message}</Notice>
+          </div>
+        ) : null}
+
+        <main className="lk-grid">
+          <div className="lk-feed">
+            {section === 'overview' ? <OverviewSection {...profileProps} availabilityTick={opsTick} /> : null}
+            {section === 'keys' ? (
+              <KeysSection
+                {...profileProps}
+                filter={filter}
+                setFilter={setFilter}
+                search={search}
+                setSearch={setSearch}
+              />
+            ) : null}
+            {section === 'availability' ? <AvailabilitySection client={client} opsTick={opsTick} offline={state.snapshot.state !== 'connected'} /> : null}
+            {section === 'operations' ? (
+              <OperationsSection client={client} operations={state.operations} drafts={state.drafts} />
+            ) : null}
+            {section === 'settings' ? (
+              <SettingsSection
+                client={client}
+                theme={theme}
+                setTheme={setTheme}
+                snapshot={state.snapshot}
+                refresh={state.refresh}
+                onLogout={async () => { await client.logout().catch(() => undefined); state.refresh(); }}
+                fixtureMode={fixtureMode}
+              />
+            ) : null}
+          </div>
+          <aside className="lk-rail">
+            <section className="av-card av-card--glass lk-hero">
+              <div className="lk-hero__body" style={{ paddingInline: 0 }}>
+                <span className="av-eyebrow">Связь и API Node</span>
+                <h2 className="lk-hero__title">API · {state.snapshot.selected?.id ?? 'нет'}</h2>
+                <p className="av-muted av-small">Owner и VPN-профиль отображаются отдельно и не меняются при смене API Node.</p>
+                <div className="lk-hero__meta">
+                  <span><Icon name="clock" className="av-icon--sm" /> синхронизация {state.snapshot.lastSyncAt ? new Date(state.snapshot.lastSyncAt).toLocaleTimeString('ru-RU') : '—'}</span>
+                  <span><Icon name="server" className="av-icon--sm" /> доверенных Node: {state.snapshot.trustedNodes.length}</span>
+                </div>
+                <div className="av-row">
+                  <span className="av-badge av-badge--info">Owner сохраняется</span>
+                  <span className="av-badge av-badge--info">VPN-профиль не меняется</span>
+                </div>
+              </div>
+            </section>
+            <section className="av-card">
+              <div className="av-card__head"><h2 className="av-card__title">Последние операции</h2></div>
+              {state.operations.length === 0 ? (
+                <p className="av-muted av-small">Операций пока нет.</p>
+              ) : (
+                <ul className="av-stack av-stack--sm">
+                  {state.operations.slice(0, 3).map((operation) => (
+                    <li key={operation.operationId} className="lk-meta-row">
+                      <span>{operation.title}</span>
+                      <StatusBadge status={operation.status} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </aside>
+        </main>
+      </div>
+
+      <nav className="lk-bottom-nav lk-mobile-nav" aria-label="Нижняя навигация">
+        {SECTIONS.map((item) => (
+          <a key={item.id} href={`#${item.id}`} aria-current={section === item.id ? 'page' : undefined} onClick={(event) => { event.preventDefault(); navigate(item.id); }}>
+            <Icon name={item.icon} />
+            <span>{item.label}</span>
+          </a>
+        ))}
+      </nav>
+
+      <ConfigExportSheet client={client} profile={exportProfile} open={!!exportProfile} onClose={() => setExportProfile(null)} />
+      <Sheet open={!!selectedProfile} onClose={() => setSelectedProfile(null)} title={selectedProfile?.name ?? 'Профиль'} subtitle={selectedProfile ? `${selectedProfile.protocol} · ${selectedProfile.route} · Owner ${selectedProfile.owner_id}` : undefined}>
+        {selectedProfile ? (
+          <>
+            <div className="av-detail-grid">
+              <div><span>Протокол</span><strong>{selectedProfile.protocol}</strong></div>
+              <div><span>Маршрут</span><strong>{selectedProfile.route}</strong></div>
+              <div><span>Узел-владелец</span><strong>{selectedProfile.owner_id}</strong></div>
+              <div><span>Статус</span><strong><StatusBadge status={selectedProfile.status} /></strong></div>
+              <div><span>Сервер</span><strong>{selectedProfile.server ?? '—'}</strong></div>
+              <div><span>Трафик</span><strong>{selectedProfile.traffic ?? '—'}</strong></div>
+              <div><span>Обновлено</span><strong>{selectedProfile.updated_at ? new Date(selectedProfile.updated_at).toLocaleString('ru-RU') : '—'}</strong></div>
+              <div><span>OperationID</span><strong className="av-mono">{selectedProfile.operation_id ?? '—'}</strong></div>
+            </div>
+            <Notice title="Только метаданные">Секреты не показываются здесь. Конфигурация запрашивается напрямую с узла-владельца.</Notice>
+            <div className="av-sheet__actions">
+              <button type="button" className="av-btn av-btn--ghost" onClick={() => setSelectedProfile(null)} data-autofocus>Закрыть</button>
+            </div>
+          </>
+        ) : null}
+      </Sheet>
+      <Sheet open={createOpen} onClose={() => setCreateOpen(false)} title="Создать ключ" subtitle="Черновик формы сохраняется без секретов и переживает смену API Node">
+        <form className="av-stack" onSubmit={submitCreate}>
+          <div className="av-field">
+            <label htmlFor="lk-create-name">Название</label>
+            <input
+              id="lk-create-name"
+              className="av-input"
+              value={createDraftName}
+              onChange={(event) => { setCreateDraftName(event.target.value); saveCreateDraft({ name: event.target.value }); }}
+              required
+            />
+          </div>
+          <div className="av-field">
+            <label htmlFor="lk-create-protocol">Протокол</label>
+            <select id="lk-create-protocol" className="av-select" value={createDraftProtocol} onChange={(event) => { setCreateDraftProtocol(event.target.value); saveCreateDraft({ protocol: event.target.value }); }}>
+              <option>AmneziaWG</option>
+              <option>Hysteria 2</option>
+              <option>Mieru</option>
+              <option>VLESS + REALITY</option>
+            </select>
+          </div>
+          <div className="av-field">
+            <label htmlFor="lk-create-route">Маршрут</label>
+            <select id="lk-create-route" className="av-select" value={createDraftRoute} onChange={(event) => { const route = event.target.value as 'Direct' | 'Double Hop'; setCreateDraftRoute(route); saveCreateDraft({ route }); }}>
+              <option value="Direct">Direct</option>
+              <option value="Double Hop">Double Hop</option>
+            </select>
+          </div>
+          <div className="av-field">
+            <label htmlFor="lk-create-server">Сервер (Owner)</label>
+            <select id="lk-create-server" className="av-select" value={createDraftServer} onChange={(event) => { setCreateDraftServer(event.target.value); saveCreateDraft({ serverId: event.target.value }); }}>
+              {client.snapshot.trustedNodes.map((node) => <option key={node.id} value={node.id}>{node.id}</option>)}
+            </select>
+          </div>
+          {!client.hasGrant('self:profile:create') ? <Notice variant="warning" title="Создание недоступно">Нет выданного grant self:profile:create.</Notice> : null}
+          {formError ? <Notice variant="danger" role="alert" title="Не удалось создать">{formError}</Notice> : null}
+          <div className="av-sheet__actions">
+            <button type="submit" className="av-btn av-btn--primary" disabled={!client.hasGrant('self:profile:create')}>Создать ключ</button>
+            <button type="button" className="av-btn av-btn--ghost" onClick={() => setCreateOpen(false)}>Отмена</button>
+          </div>
+        </form>
+      </Sheet>
+    </div>
+  );
+}
+
+interface ProfileSectionProps {
+  client: LoadedClient['client'];
+  opsTick: number;
+  offline: boolean;
+  setExportProfile: (profile: Profile | null) => void;
+  setSelectedProfile: (profile: Profile | null) => void;
+  navigate: (section: LkSection) => void;
+  openCreate: () => void;
+}
+
+function useOwnProfiles(client: LoadedClient['client'], opsTick: number) {
+  return useAsyncData(() => client.api.listOwnProfiles(), [client, opsTick]);
+}
+
+function OverviewSection({ client, opsTick, offline, setExportProfile, setSelectedProfile, navigate, openCreate }: ProfileSectionProps & { availabilityTick?: number }) {
+  const { loading, data, error, reload } = useOwnProfiles(client, opsTick);
+  const active = (data?.profiles ?? []).filter((profile) => profile.status === 'Applied');
+  const pending = (data?.profiles ?? []).filter((profile) => profile.status === 'Pending');
+  const heroProfiles = active.slice(0, 3);
+  return (
+    <div className="lk-page-stack" aria-labelledby="lk-overview-title">
+      <div className="lk-greeting">
+        <div>
+          <p className="av-eyebrow" style={{ marginBottom: 8 }}>Обзор</p>
+          <h1 id="lk-overview-title">Личный кабинет</h1>
+          <p>Собственные профили, выдача конфигурации с узла-владельца и доступность серверов. Административные разделы доступны только в Web Admin.</p>
+        </div>
+        <span className="av-badge av-badge--success"><span className="av-badge__dot" aria-hidden="true" />Доступ активен</span>
+      </div>
+      {offline ? (
+        <Notice variant="warning" role="status" title="Данные могут быть устаревшими" testId="lk-stale-banner">
+          Связь с API Node потеряна. Показаны сохранённые данные{data?.synced_at ? ` на ${new Date(data.synced_at).toLocaleTimeString('ru-RU')}` : ''}; они не выдаются за актуальные. VPN-подключение не прерывается.
+        </Notice>
+      ) : null}
+      {error ? (
+        isAvariError(error) && (error.kind === 'forbidden' || error.kind === 'unauthorized')
+          ? <Notice variant="danger" role="alert" title="Отказ прав">{error.message}</Notice>
+          : <ErrorState title="Не удалось загрузить профили" error={describe(error)} retry={reload} />
+      ) : null}
+      {loading && !data ? <Skeleton label="Загрузка профилей" /> : null}
+      {heroProfiles.length > 0 ? (
+        heroProfiles.map((profile, index) => (
+          <article key={profile.id} className="av-card av-card--glass lk-hero" data-testid={`lk-hero-${profile.id}`}>
+            <div className="lk-hero__body">
+              <div className="av-row av-between av-row--nowrap">
+                <span className="av-eyebrow">Активное подключение {index + 1}</span>
+                <StatusBadge status={profile.status} />
+              </div>
+              <div>
+                <h2 className="lk-hero__title">{profile.name} · {profile.protocol} · {profile.route}</h2>
+                <p className="av-muted av-small">Узел-владелец {profile.owner_id} · {profile.server ?? '—'} · обновлено {profile.updated_at ? new Date(profile.updated_at).toLocaleString('ru-RU') : '—'}</p>
+              </div>
+              <div className="lk-hero__actions">
+                <button type="button" className="av-btn av-btn--primary" onClick={() => setExportProfile(profile)}>Получить конфигурацию</button>
+                <button type="button" className="av-btn av-btn--secondary" onClick={openCreate}>Создать ещё ключ</button>
+              </div>
+            </div>
+          </article>
+        ))
+      ) : !loading && !error ? (
+        <EmptyState icon="key" title="Активных подключений пока нет" text="Создайте ключ, чтобы получить конфигурацию с узла-владельца." action={<button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={openCreate}>Создать ключ</button>} />
+      ) : null}
+      <div className="lk-grid-2">
+        <section className="av-card lk-card-list">
+          <div className="av-card__head" style={{ marginBottom: 0 }}>
+            <div><h2 className="av-card__title">Мои ключи</h2><p className="av-card__sub">Всего {data?.profiles.length ?? 0} · активных {active.length} · ожидают {pending.length}</p></div>
+            <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => navigate('keys')}>Открыть</button>
+          </div>
+          <div className="av-row">
+            <span className="av-badge av-badge--success">Применено: {active.length}</span>
+            <span className="av-badge av-badge--warning">Ожидает: {pending.length}</span>
+            <span className="av-badge av-badge--neutral">Архив: {(data?.profiles ?? []).filter((profile) => profileState(profile) === 'archived').length}</span>
+          </div>
+        </section>
+        <section className="av-card lk-card-list">
+          <div className="av-card__head" style={{ marginBottom: 0 }}>
+            <div><h2 className="av-card__title">Доступность серверов</h2><p className="av-card__sub">Базовый статус и время проверки</p></div>
+            <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => navigate('availability')}>Открыть</button>
+          </div>
+          <p className="av-muted av-small">Полная диагностика доступна в Web Admin. При потере связи сохранённые данные помечаются как устаревшие.</p>
+        </section>
+      </div>
+      {pending.length > 0 ? (
+        <section className="av-card lk-card-list">
+          <h2 className="av-card__title">Ожидают узел-владелец</h2>
+          {pending.map((profile) => (
+            <div key={profile.id} className="av-row av-between">
+              <div><strong>{profile.name}</strong><div className="av-muted av-small">Команда принята локально · {profile.operation_id ?? '—'}</div></div>
+              <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setSelectedProfile(profile)}>Проверить статус</button>
+            </div>
+          ))}
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function KeysSection({
+  client,
+  opsTick,
+  offline,
+  setExportProfile,
+  setSelectedProfile,
+  openCreate,
+  filter,
+  setFilter,
+  search,
+  setSearch,
+}: ProfileSectionProps & {
+  filter: 'all' | 'active' | 'pending' | 'draft' | 'archived';
+  setFilter: (filter: 'all' | 'active' | 'pending' | 'draft' | 'archived') => void;
+  search: string;
+  setSearch: (value: string) => void;
+}) {
+  const { loading, data, error, reload } = useOwnProfiles(client, opsTick);
+  const profiles = data?.profiles ?? [];
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return profiles.filter((profile) => {
+      if (filter !== 'all' && profileState(profile) !== filter) return false;
+      if (query && !`${profile.name} ${profile.protocol} ${profile.owner_id} ${profile.server ?? ''}`.toLowerCase().includes(query)) return false;
+      return true;
+    });
+  }, [profiles, filter, search, ]);
+  const counts = {
+    all: profiles.length,
+    active: profiles.filter((p) => profileState(p) === 'active').length,
+    pending: profiles.filter((p) => profileState(p) === 'pending').length,
+    draft: profiles.filter((p) => profileState(p) === 'draft').length,
+    archived: profiles.filter((p) => profileState(p) === 'archived').length,
+  };
+  return (
+    <div className="lk-page-stack" aria-labelledby="lk-keys-title">
+      <div className="lk-section-head">
+        <div>
+          <p className="av-eyebrow">Личный кабинет / Ключи</p>
+          <h1 id="lk-keys-title">Мои ключи</h1>
+          <p className="av-muted">Только ваши профили. Чужие профили недоступны и отклоняются сервером.</p>
+        </div>
+        <div className="av-row">
+          <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>
+          <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!client.hasGrant('self:profile:create')} onClick={openCreate}>
+            <Icon name="plus" className="av-icon--sm" /> Создать ключ
+          </button>
+        </div>
+      </div>
+      {offline || data?.stale ? (
+        <Notice variant="warning" role="status" title="Данные могут быть устаревшими">Последняя синхронизация {data?.synced_at ? new Date(data.synced_at).toLocaleTimeString('ru-RU') : '—'}. Кэш не выдаётся за актуальные данные.</Notice>
+      ) : null}
+      <div className="lk-toolbar">
+        <div className="av-tabs" role="tablist" aria-label="Фильтр ключей">
+          {([
+            ['all', 'Все', counts.all],
+            ['active', 'Активные', counts.active],
+            ['pending', 'Ожидают', counts.pending],
+            ['draft', 'Черновик', counts.draft],
+            ['archived', 'Архив', counts.archived],
+          ] as const).map(([id, label, count]) => (
+            <button key={id} type="button" role="tab" aria-selected={filter === id} className={`av-tab ${filter === id ? 'is-active' : ''}`.trim()} onClick={() => setFilter(id)}>
+              {label}<span className="av-tab__count">{count}</span>
+            </button>
+          ))}
+        </div>
+        <div className="av-field lk-filter">
+          <label htmlFor="lk-search">Поиск</label>
+          <input id="lk-search" className="av-input" type="search" placeholder="Название, протокол, сервер" value={search} onChange={(event) => setSearch(event.target.value)} />
+        </div>
+      </div>
+      {error ? (
+        isAvariError(error) && (error.kind === 'forbidden' || error.kind === 'unauthorized')
+          ? <Notice variant="danger" role="alert" title="Отказ прав">{error.message}</Notice>
+          : <ErrorState title="Не удалось загрузить ключи" error={describe(error)} retry={reload} />
+      ) : null}
+      {loading && !data ? <Skeleton label="Загрузка ключей" /> : null}
+      {data && filtered.length === 0 ? (
+        <EmptyState
+          icon="key"
+          title={profiles.length === 0 ? 'В этом разделе пока нет ключей' : 'По выбранному фильтру ключей нет'}
+          text={profiles.length === 0 ? 'Создайте ключ — он появится здесь.' : 'Сбросьте фильтр или измените поиск.'}
+          action={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => { setFilter('all'); setSearch(''); }}>Показать все</button>}
+        />
+      ) : null}
+      <div className="lk-keys-list">
+        {filtered.map((profile) => {
+          const stateName = profileState(profile);
+          return (
+            <article key={profile.id} className="av-key-card" data-key-state={stateName === 'active' ? 'active' : stateName === 'pending' ? 'pending' : stateName === 'draft' ? 'draft' : 'archived'} data-testid={`lk-profile-${profile.id}`}>
+              <div className="av-key-card__head">
+                <div className="av-key-card__device">
+                  <span className="av-key-card__icon" aria-hidden="true"><Icon name="laptop" /></span>
+                  <div>
+                    <h3>{profile.name}</h3>
+                    <p>{profile.protocol} · {profile.route} · Owner {profile.owner_id}</p>
+                  </div>
+                </div>
+                <StatusBadge status={profile.status} />
+              </div>
+              <div className="av-key-card__meta">
+                <div><span>Сервер</span><strong>{profile.server ?? '—'}</strong></div>
+                <div><span>Трафик</span><strong>{profile.traffic ?? '—'}</strong></div>
+                <div><span>Обновлено</span><strong>{profile.updated_at ? new Date(profile.updated_at).toLocaleDateString('ru-RU') : '—'}</strong></div>
+              </div>
+              {profile.status === 'Pending' ? (
+                <Notice variant="warning" title="Ожидает узел-владелец">Команда принята локально. Профиль будет применён после подтверждения Owner и runtime; отзыв или изменение до подтверждения не считается завершённым.</Notice>
+              ) : null}
+              {profile.status === 'Draft' ? (
+                <Notice variant="info" title="Черновик · ожидает одобрения">Профиль сверх лимита не выдаёт конфигурацию до одобрения администратора.</Notice>
+              ) : null}
+              {profile.status === 'Revoked' || profile.status === 'Blocked' ? (
+                <p className="av-key-card__note"><Icon name="archive" className="av-icon--sm" /><span>Архив · отключён {profile.updated_at ? new Date(profile.updated_at).toLocaleDateString('ru-RU') : '—'}. Восстановление и получение конфигурации недоступны.</span></p>
+              ) : null}
+              <div className="av-key-card__actions">
+                {stateName === 'active' ? (
+                  <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setExportProfile(profile)}>Получить конфигурацию</button>
+                ) : null}
+                {stateName === 'pending' ? (
+                  <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setSelectedProfile(profile)}>Проверить статус</button>
+                ) : null}
+                <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setSelectedProfile(profile)}>Открыть</button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function AvailabilitySection({ client, opsTick, offline }: { client: LoadedClient['client']; opsTick: number; offline: boolean }) {
+  const { loading, data, error, reload } = useAsyncData(() => client.api.getOwnAvailability(), [client, opsTick]);
+  return (
+    <div className="lk-page-stack" aria-labelledby="lk-availability-title">
+      <div className="lk-section-head">
+        <div>
+          <p className="av-eyebrow">Личный кабинет / Доступность</p>
+          <h1 id="lk-availability-title">Доступность серверов</h1>
+          <p className="av-muted">Базовый статус ваших серверов и время проверки. Полная диагностика — в Web Admin.</p>
+        </div>
+        <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Проверяю…' : 'Обновить'}</button>
+      </div>
+      {offline || data?.stale ? (
+        <Notice variant="warning" role="status" title="Данные могут быть устаревшими" testId="lk-availability-stale">
+          Нет связи с API. Показаны последние сохранённые данные{data?.checked_at ? ` · ${data.checked_at}` : ''}; время помечено как устаревшее.
+        </Notice>
+      ) : null}
+      {error ? <ErrorState title="Не удалось загрузить доступность" error={describe(error)} retry={reload} /> : null}
+      {loading && !data ? <Skeleton label="Загрузка доступности" /> : null}
+      {data ? (
+        <section className="av-card lk-card-list">
+          <div className="av-card__head" style={{ marginBottom: 0 }}>
+            <div><h2 className="av-card__title">Ваши серверы</h2><p className="av-card__sub">Проверено {new Date(data.checked_at).toLocaleString('ru-RU')}</p></div>
+            <span className="av-badge av-badge--info">{data.servers.filter((server) => server.status === 'Available').length} из {data.servers.length}</span>
+          </div>
+          {data.servers.length === 0 ? <EmptyState icon="server" title="Серверов пока нет" /> : data.servers.map((server) => (
+            <div key={server.id} className="lk-server-row av-row av-between">
+              <div>
+                <strong>{server.name} · {server.country ?? '—'}</strong>
+                <div className="av-muted av-small">{server.exit ?? server.id} · источник {server.source ?? '—'} · {server.at ? new Date(server.at).toLocaleTimeString('ru-RU') : '—'}</div>
+                {server.reason ? <div className="av-muted av-small">{server.reason}</div> : null}
+              </div>
+              <StatusBadge status={server.status} />
+            </div>
+          ))}
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function OperationsSection({ client, operations, drafts }: { client: LoadedClient['client']; operations: OperationRecord[]; drafts: Array<{ id: string; action: string; updatedAt: string }> }) {
+  return (
+    <div className="lk-page-stack" aria-labelledby="lk-operations-title">
+      <div className="lk-section-head">
+        <div>
+          <p className="av-eyebrow">Личный кабинет / Операции</p>
+          <h1 id="lk-operations-title">Мои операции</h1>
+          <p className="av-muted">Pending, Conflict и статус отправленной операции сохраняются при смене API Node и перезагрузке страницы.</p>
+        </div>
+      </div>
+      <section className="av-card lk-card-list">
+        <h2 className="av-card__title">Черновики</h2>
+        {drafts.length === 0 ? <p className="av-muted av-small">Черновиков нет. Черновик формы создания ключа сохраняется автоматически без секретов.</p> : (
+          <ul className="av-stack av-stack--sm">
+            {drafts.map((draft) => (
+              <li key={draft.id} className="av-row av-between">
+                <span><strong>{draft.action}</strong> · обновлён {new Date(draft.updatedAt).toLocaleString('ru-RU')}</span>
+                <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => client.tracker.deleteDraft(draft.id)}>Удалить</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {operations.length === 0 ? (
+        <EmptyState icon="archive" title="Операций пока нет" text="Здесь появятся отправленные команды и их статус." />
+      ) : (
+        <div className="lk-op-list" data-testid="lk-operation-list">
+          {operations.map((operation) => <OperationCard key={operation.operationId} client={client} operation={operation} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SettingsSection({
+  client,
+  theme,
+  setTheme,
+  snapshot,
+  refresh,
+  onLogout,
+  fixtureMode,
+}: {
+  client: LoadedClient['client'];
+  theme: ThemeName;
+  setTheme: (theme: ThemeName) => void;
+  snapshot: NodeSelectorSnapshot;
+  refresh: () => void;
+  onLogout: () => Promise<void>;
+  fixtureMode: boolean;
+}) {
+  const session = client.auth.session;
+  const state = snapshot;
+  const [message, setMessage] = useState<string | null>(null);
+  return (
+    <div className="lk-page-stack" aria-labelledby="lk-settings-title">
+      <div className="lk-section-head">
+        <div>
+          <p className="av-eyebrow">Личный кабинет / Профиль</p>
+          <h1 id="lk-settings-title">Профиль и настройки</h1>
+        </div>
+      </div>
+      {message ? <Notice variant="info" role="status" title="Состояние">{message}</Notice> : null}
+      <section className="av-card lk-card-list">
+        <h2 className="av-card__title">Учётная запись</h2>
+        <div className="av-detail-grid">
+          <div><span>Учётная запись</span><strong>{session?.actorId ?? '—'}</strong></div>
+          <div><span>Роль</span><strong>{session?.role ?? '—'}</strong></div>
+          <div><span>API Node</span><strong>{state.selected?.id ?? '—'}</strong></div>
+          <div><span>Сессия принята Node</span><strong>{client.isSessionAccepted() ? 'да' : 'нет'}</strong></div>
+          <div><span>Режим</span><strong>{fixtureMode ? 'fixtures (синтетические данные)' : 'реальный API'}</strong></div>
+          <div><span>Синхронизация</span><strong>{state.lastSyncAt ? new Date(state.lastSyncAt).toLocaleString('ru-RU') : '—'}</strong></div>
+        </div>
+        <p className="av-help">Passkey — дополнительный способ входа, настраивается сервером. Сессия Node-локальна; после смены API Node требуется подтвердить вход, черновик и OperationID сохраняются.</p>
+      </section>
+      <section className="av-card lk-card-list">
+        <h2 className="av-card__title">Оформление</h2>
+        <ThemeSwitch theme={theme} onChange={setTheme} />
+      </section>
+      <section className="av-card lk-card-list">
+        <h2 className="av-card__title">Связь с API</h2>
+        {state.pinnedNodeId ? <p className="av-small">Закреплённый узел: <strong>{state.pinnedNodeId}</strong></p> : null}
+        <div className="av-row">
+          <button
+            type="button"
+            className="av-btn av-btn--secondary av-btn--sm"
+            onClick={() => { void client.retryConnection().then((result) => { setMessage(result.ok ? `Связь с ${result.nodeId} подтверждена.` : result.error ?? 'Проверка не удалась'); refresh(); }); }}
+          >
+            Проверить связь
+          </button>
+          <button
+            type="button"
+            className="av-btn av-btn--secondary av-btn--sm"
+            onClick={() => { void client.refreshRegistry().then((next) => { setMessage(`Доверенных Node: ${next.trustedNodes.length}.`); refresh(); }).catch((error) => setMessage(describe(error))); }}
+          >
+            Обновить доверенный реестр
+          </button>
+          {state.pinnedNodeId ? <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => { client.unpinNode(); refresh(); }}>Снять закрепление</button> : null}
+          <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => { void onLogout(); }}>Выйти</button>
+        </div>
+      </section>
+    </div>
+  );
+}

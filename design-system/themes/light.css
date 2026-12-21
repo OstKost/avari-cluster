@@ -1,0 +1,81 @@
+[data-theme="light"] {
+  color-scheme: light;
+
+  --color-bg-canvas: #F7F9FB;
+  --color-bg-subtle: #EEF1F5;
+  --color-bg-inverse: #0A0C12;
+
+  --color-surface-default: #FFFFFF;
+  --color-surface-raised: #FFFFFF;
+  --color-surface-overlay: #FFFFFF;
+  --color-surface-input: #FFFFFF;
+  --color-surface-hover: #F2F4F7;
+  --color-surface-selected: #FBE9E2;
+
+  --color-text-primary: #0A0C12;
+  --color-text-secondary: #3F4A5A;
+  --color-text-muted: #667485;
+  --color-text-disabled: #94A0AF;
+  --color-text-inverse: #FFFFFF;
+  --color-text-link: #066B8A;
+
+  --color-border-subtle: #EBEEF3;
+  --color-border-default: #DDE2E9;
+  --color-border-strong: #B9C3CF;
+  --color-border-focus: #0A8FB8;
+
+  --color-action-primary: #023661;
+  --color-action-primary-hover: #0A4A7A;
+  --color-action-primary-active: #062B4D;
+  --color-action-on-primary: #FFFFFF;
+  --color-action-primary-soft: #DCE8F2;
+  --color-action-secondary: #066B8A;
+  --color-action-on-secondary: #FFFFFF;
+  --color-action-secondary-soft: #DDF3F8;
+
+  --color-fx-hover: #066B8A;
+  --color-fx-loading: #066B8A;
+  --color-fx-attention: #8A5600;
+  --color-on-fx: #FFFFFF;
+  --color-priority-navy: #0A4A7A;
+  --color-priority-cyan: #0A8FB8;
+  --color-priority-amber: #C56C00;
+  --color-chart-profile: #023661;
+  --color-brand-word: var(--color-text-primary);
+  --color-brand-accent: var(--color-fx-hover);
+
+  --color-focus-ring: #0A8FB8;
+
+  --color-status-success: #116B43;
+  --color-status-success-soft: #DDF3E8;
+  --color-status-warning: #8A5600;
+  --color-status-warning-soft: #FFF0D0;
+  --color-status-danger: #B42F35;
+  --color-status-danger-soft: #FFE3E3;
+  --color-status-info: #066B8A;
+  --color-status-info-soft: #DDF6FF;
+  --color-status-neutral: #5E6A7A;
+  --color-status-neutral-soft: #E8EDF2;
+
+  --color-monitoring-critical: #B42F35;
+  --color-monitoring-critical-soft: #FFE3E3;
+  --color-monitoring-warning: #8A5600;
+  --color-monitoring-warning-soft: #FFF0D0;
+  --color-monitoring-healthy: #116B43;
+  --color-monitoring-healthy-soft: #DDF3E8;
+  --color-monitoring-unknown: #5E6A7A;
+  --color-monitoring-unknown-soft: #E8EDF2;
+
+  --color-currency: #0A0C12;
+  --color-overlay-backdrop: rgba(10, 12, 18, 0.32);
+  --color-glass-bg: rgba(255, 255, 255, 0.78);
+  --color-glass-border: rgba(10, 12, 18, 0.08);
+  --color-ambient-a: rgba(2, 54, 97, 0.10);
+  --color-ambient-b: rgba(13, 198, 255, 0.10);
+  --color-ambient-c: rgba(2, 54, 97, 0.06);
+
+  --shadow-sm: 0 1px 2px rgba(10, 12, 18, 0.06);
+  --shadow-md: 0 12px 32px -18px rgba(10, 12, 18, 0.18);
+  --shadow-lg: 0 28px 80px -34px rgba(10, 12, 18, 0.24);
+  --shadow-focus: 0 0 0 2px #FFFFFF, 0 0 0 4px #0A8FB8;
+}

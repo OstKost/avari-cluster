@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Avari SDK demo — fixtures</title>
+    <link rel="stylesheet" href="../../../design-system/package/index.css" />
+    <style>
+      body { padding: 24px; }
+      .demo { max-width: 920px; margin: 0 auto; display: grid; gap: 18px; }
+      .demo-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .demo-list { display: grid; gap: 8px; }
+      .demo-item { padding: 12px 14px; border: 1px solid var(--color-border-subtle); border-radius: 8px; background: var(--color-surface-raised); }
+      pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 12px; color: var(--color-text-secondary); }
+    </style>
+  </head>
+  <body>
+    <main class="demo">
+      <header>
+        <p class="av-eyebrow">@avari/client-sdk · demo</p>
+        <h1>SDK на fixtures</h1>
+        <p class="av-secondary">Демонстрационный клиент на синтетических fixtures: registry/RTT, сессия, Operation Tracker, сохранение черновика и подтверждаемая смена API Node. Это не свидетельство готовности против реального API.</p>
+      </header>
+      <section class="av-card av-stack">
+        <div class="demo-row">
+          <button id="connect" class="av-btn av-btn--primary" type="button">Подключиться (RTT)</button>
+          <button id="login" class="av-btn av-btn--secondary" type="button" disabled>Войти (admin@avari / admin-pass)</button>
+          <button id="create" class="av-btn av-btn--secondary" type="button" disabled>Создать профиль</button>
+          <button id="fail" class="av-btn av-btn--ghost" type="button" disabled>Смоделировать обрыв node-a</button>
+        </div>
+        <div id="banner" role="status" aria-live="polite"></div>
+        <div class="demo-row" id="api"></div>
+        <div class="demo-row" id="session"></div>
+      </section>
+      <section class="av-card av-stack">
+        <h2>Профили</h2>
+        <div id="profiles" class="demo-list"></div>
+      </section>
+      <section class="av-card av-stack">
+        <h2>Operation Tracker</h2>
+        <div id="operations" class="demo-list"></div>
+        <div class="demo-row">
+          <button id="resume" class="av-btn av-btn--secondary av-btn--sm" type="button" disabled>Продолжить после смены Node (тот же OperationID)</button>
+        </div>
+      </section>
+      <section class="av-card av-stack">
+        <h2>Черновик</h2>
+        <label class="av-field"><span class="av-field__label">Название черновика</span><input id="draft" class="av-input" value="Черновик профиля" /></label>
+        <pre id="log"></pre>
+      </section>
+    </main>
+    <script type="module" src="./demo.js"></script>
+  </body>
+</html>

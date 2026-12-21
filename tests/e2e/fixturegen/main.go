@@ -1,0 +1,102 @@
+// Synthetic local PKI/key generator for the real avari-node E2E harness.
+// Produces only disposable test keys; never commit output.
+package main
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/pem"
+	"fmt"
+	"math/big"
+	"net"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+func write(path string, data []byte, mode os.FileMode) {
+	if err := os.WriteFile(path, data, mode); err != nil {
+		panic(err)
+	}
+}
+
+func genKey(dir, name string) ed25519.PrivateKey {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		panic(err)
+	}
+	write(filepath.Join(dir, name+".key"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0600)
+	pubDER, err := x509.MarshalPKIXPublicKey(key.Public())
+	if err != nil {
+		panic(err)
+	}
+	write(filepath.Join(dir, name+".pub"), pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}), 0644)
+	return key
+}
+
+func main() {
+	if len(os.Args) != 3 {
+		fmt.Fprintln(os.Stderr, "usage: fixturegen <dir> <node-id>")
+		os.Exit(2)
+	}
+	dir := os.Args[1]
+	nodeID := os.Args[2]
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		panic(err)
+	}
+	now := time.Now()
+	caKey := genKey(dir, "ca")
+	caTpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "avari-e2e-ca"},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(24 * time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTpl, caTpl, caKey.Public(), caKey)
+	if err != nil {
+		panic(err)
+	}
+	caCert, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		panic(err)
+	}
+	write(filepath.Join(dir, "ca.crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), 0644)
+
+	leaf := func(name string, serial int64, usages []x509.ExtKeyUsage) {
+		key := genKey(dir, name)
+		tpl := &x509.Certificate{
+			SerialNumber:          big.NewInt(serial),
+			Subject:               pkix.Name{CommonName: name},
+			NotBefore:             now.Add(-time.Hour),
+			NotAfter:              now.Add(24 * time.Hour),
+			KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+			ExtKeyUsage:           usages,
+			BasicConstraintsValid: true,
+			DNSNames:              []string{"localhost"},
+			IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tpl, caCert, key.Public(), caKey)
+		if err != nil {
+			panic(err)
+		}
+		write(filepath.Join(dir, name+".crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0644)
+	}
+	leaf("node", 2, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth})
+	leaf("operator", 3, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth})
+
+	root := genKey(dir, "root")
+	genKey(dir, "result")
+	rootPub := root.Public().(ed25519.PublicKey)
+	write(filepath.Join(dir, "root_raw.b64"), []byte(base64.StdEncoding.EncodeToString(rootPub)), 0644)
+	write(filepath.Join(dir, "node_id.txt"), []byte(nodeID), 0644)
+}

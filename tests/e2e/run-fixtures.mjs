@@ -1,0 +1,570 @@
+import assert from 'node:assert/strict';
+import { execSync } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import {
+  TestRunner,
+  artifactsDir,
+  attachPageDiagnostics,
+  auditPage,
+  ensureArtifacts,
+  launchBrowser,
+  repoRoot,
+  screenshot,
+  startPreviewServers,
+} from './helpers.mjs';
+
+async function login(page, email, password, testId = 'login-screen') {
+  await page.waitForSelector(`[data-testid="${testId}"]`, { state: 'visible' });
+  await page.fill('#login-name', email);
+  await page.fill('#login-password', password);
+  await page.click('[data-testid="login-submit"]');
+}
+
+async function pollUntilApplied(page, operationLocator) {
+  for (let i = 0; i < 4; i += 1) {
+    const status = await operationLocator.getAttribute('data-status').catch(() => null);
+    if (status === 'Applied') return;
+    const pollButton = operationLocator.locator('[data-testid="poll-operation"]');
+    if ((await pollButton.count()) === 0) break;
+    await pollButton.click();
+    await page.waitForTimeout(120);
+  }
+}
+
+async function main() {
+  await ensureArtifacts();
+  const servers = await startPreviewServers();
+  const browser = await launchBrowser();
+  const runner = new TestRunner('fixtures');
+  const buildMeta = {
+    commit: (() => { try { return execSync('git rev-parse HEAD', { cwd: repoRoot }).toString().trim(); } catch { return 'unknown'; } })(),
+    environment: 'macOS local isolated preview servers + fixtures; synthetic data only',
+    chrome: process.env.CHROME_PATH ?? 'auto-detected Google Chrome',
+  };
+
+  try {
+    // ============================== WEB ADMIN ==============================
+    const adminContext = await browser.newContext({ viewport: { width: 1440, height: 960 } });
+    const adminPage = await adminContext.newPage();
+    let adminErrors = [];
+
+    await runner.run('P10-S02-01', 'Web Admin: вход по логину/паролю, состояния ошибок и passkey-заглушка', async (entry) => {
+      adminErrors = attachPageDiagnostics(adminPage, entry, 'web-admin');
+      await adminPage.goto(`${servers.admin}/?fixtures=1`);
+      await adminPage.waitForSelector('[data-testid="login-screen"]');
+      await adminPage.fill('#login-name', 'admin@avari');
+      await adminPage.fill('#login-password', 'wrong');
+      await adminPage.click('[data-testid="login-submit"]');
+      await adminPage.waitForSelector('.av-notice--danger');
+      assert.match(await adminPage.locator('.av-notice--danger').first().innerText(), /Вход не выполнен/);
+      assert.match(await adminPage.locator('[data-testid="login-screen"]').innerText(), /Режим fixtures/);
+      const passkeyDisabled = await adminPage.locator('[data-testid="passkey-login"]').isDisabled();
+      assert.equal(passkeyDisabled, true, 'passkey must be visibly disabled in fixture mode without server contract');
+      await auditPage(adminPage, entry, 'web-admin-login');
+      await screenshot(adminPage, entry, 'web-admin-login');
+      await login(adminPage, 'admin@avari', 'admin-pass');
+      await adminPage.waitForSelector('.ad-shell');
+      await adminPage.waitForSelector('#monitoring-title, h1');
+      assert.match(await adminPage.locator('h1').first().innerText(), /Мониторинг/);
+    });
+
+    await runner.run('P10-S02-02', 'Web Admin: профили — создание, Pending → Applied, Conflict/Forbidden видны, критические подтверждения и аудит', async (entry) => {
+      await adminPage.locator('.ad-nav a[href="#profiles"]').click();
+      await adminPage.waitForSelector('[data-testid="profile-row-p-laptop"]');
+      const tableText = await adminPage.locator('table.ad-table').innerText();
+      assert.match(tableText, /Ожидает узел-владелец/);
+      assert.match(tableText, /Конфликт версии/);
+      assert.match(tableText, /Архив|Отозван/);
+      await auditPage(adminPage, entry, 'web-admin-profiles');
+
+      // Create profile
+      await adminPage.getByRole('button', { name: 'Создать профиль' }).click();
+      const dialog = adminPage.getByRole('dialog');
+      await dialog.locator('#profile-name').fill('E2E профиль');
+      await dialog.getByRole('button', { name: 'Создать', exact: true }).click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      assert.match(await adminPage.locator('[data-testid="result-notice"]').innerText(), /Команда принята локально|Ожидает/);
+      await adminPage.waitForSelector('.operation-card');
+      const operationId = (await adminPage.locator('.operation-card').first().getAttribute('data-testid'))?.replace('operation-', '') ?? '';
+      assert.ok(operationId.length > 8, 'operation id shown');
+      await pollUntilApplied(adminPage, adminPage.locator('.operation-card').first());
+      await adminPage.waitForTimeout(200);
+      assert.match(await adminPage.locator('.operation-card').first().innerText(), /Применено/);
+      // Profile appears with Applied status after reload via opsTick
+      await adminPage.waitForSelector('[data-testid="profile-row-p-laptop"]');
+      const profileText = await adminPage.locator('table.ad-table').innerText();
+      assert.match(profileText, /E2E профиль/);
+      entry.evidence.push({ operationId, result: 'pending→applied verified in UI' });
+
+      // Rotate p-laptop requires confirmation + audit; cancel focused first
+      const laptopRow = adminPage.locator('[data-testid="profile-row-p-laptop"]');
+      await laptopRow.getByRole('button', { name: 'Ротация' }).click();
+      const confirm = adminPage.locator('[data-testid="confirm-dialog"]');
+      await confirm.waitFor();
+      assert.match(await confirm.innerText(), /MacBook Pro/);
+      assert.equal(await adminPage.evaluate(() => document.activeElement?.getAttribute('data-testid')), 'cancel-action');
+      await adminPage.keyboard.press('Escape');
+      await adminPage.waitForSelector('[data-testid="confirm-dialog"]', { state: 'detached' });
+      await laptopRow.getByRole('button', { name: 'Ротация' }).click();
+      await adminPage.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForTimeout(150);
+      await adminPage.locator('.ad-nav a[href="#operations"]').click();
+      await adminPage.waitForSelector('[data-testid="operation-list"]');
+      const firstOp = adminPage.locator('[data-testid="operation-list"] .operation-card').first();
+      assert.match(await firstOp.innerText(), /Ротация credentials|Audit ID/);
+      await firstOp.getByRole('button', { name: 'Аудит' }).click();
+      await adminPage.waitForSelector('.operation-audit');
+      assert.match(await firstOp.locator('.operation-audit').innerText(), /rotate|critical:rotate/);
+      await screenshot(adminPage, entry, 'web-admin-operations');
+    });
+
+    await runner.run('P10-S02-03', 'Web Admin: каталог пользователей — создание/переименование/удаление с подтверждением и Pending', async (entry) => {
+      await adminPage.locator('.ad-nav a[href="#users"]').click();
+      await adminPage.waitForSelector('[data-testid="user-row-u-alexey"]');
+      await auditPage(adminPage, entry, 'web-admin-users');
+      await adminPage.getByRole('button', { name: 'Создать пользователя' }).click();
+      await adminPage.getByRole('dialog').locator('#create-user-name').fill('E2E Пользователь');
+      await adminPage.getByRole('dialog').getByRole('button', { name: 'Создать', exact: true }).click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForTimeout(200);
+      const row = adminPage.locator('tr', { hasText: 'E2E Пользователь' });
+      await row.waitFor();
+      await row.getByRole('button', { name: 'Переименовать' }).click();
+      await adminPage.getByRole('dialog').locator('#edit-user-name').fill('E2E Пользователь 2');
+      await adminPage.getByRole('dialog').getByRole('button', { name: 'Сохранить' }).click();
+      await adminPage.waitForTimeout(250);
+      const renamed = adminPage.locator('tr', { hasText: 'E2E Пользователь 2' });
+      await renamed.waitFor();
+      await renamed.getByRole('button', { name: 'Удалить' }).click();
+      await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
+      assert.match(await adminPage.locator('[data-testid="confirm-dialog"]').innerText(), /Удалить пользователя/);
+      await adminPage.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForTimeout(250);
+      assert.equal(await adminPage.locator('tr', { hasText: 'E2E Пользователь 2' }).count(), 0);
+      // Catalog operations poll with kind=catalog
+      await adminPage.locator('.ad-nav a[href="#operations"]').click();
+      await adminPage.waitForSelector('[data-testid="operation-list"] .operation-card');
+      const catalogOp = adminPage.locator('[data-testid="operation-list"] .operation-card').first();
+      await pollUntilApplied(adminPage, catalogOp);
+      await adminPage.waitForTimeout(150);
+      assert.match(await catalogOp.innerText(), /Применено/);
+    });
+
+    await runner.run('P10-S02-04', 'Web Admin: membership/trust — stale trust, критический checkpoint, отказ 403 без автоповтора', async (entry) => {
+      await adminPage.locator('.ad-nav a[href="#trust"]').click();
+      await adminPage.waitForSelector('[data-testid="stale-trust-banner"], #trust-title, h1');
+      await auditPage(adminPage, entry, 'web-admin-trust');
+      // Stale trust scenario
+      await adminPage.evaluate(() => { window.__avariFixture.setScenario('stale-trust'); });
+      await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+      await adminPage.waitForSelector('[data-testid="stale-trust-banner"]');
+      await adminPage.getByRole('button', { name: 'Обновить checkpoint' }).click();
+      await adminPage.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForTimeout(200);
+      assert.match(await adminPage.locator('[data-testid="result-notice"]').innerText(), /актуальное доверие|доверие/i);
+      // Reset scenario; verify fresh and membership activation/revoke confirmation
+      await adminPage.evaluate(() => { window.__avariFixture.setScenario('normal'); });
+      await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+      await adminPage.waitForTimeout(200);
+      const pageText = await adminPage.locator('.ad-content').innerText();
+      assert.match(pageText, /Доверие актуально/);
+      const membershipRow = adminPage.locator('tr', { hasText: 'operator-1' });
+      await membershipRow.getByRole('button', { name: 'Активировать' }).click();
+      await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
+      assert.match(await adminPage.locator('[data-testid="confirm-dialog"]').innerText(), /operator-1/);
+      await adminPage.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForTimeout(200);
+      const issued = await adminPage.evaluate(() => window.__avariFixture.state().memberships.find((m) => m.subject === 'operator-1')?.status);
+      assert.equal(issued, 'Active');
+    });
+
+    await runner.run('P10-S02-05', 'Web Admin: заявки, роли, узлы, каскады, биллинг — критические действия с подтверждением', async (entry) => {
+      // Requests
+      await adminPage.locator('.ad-nav a[href="#requests"]').click();
+      await adminPage.waitForSelector('#requests-title');
+      await auditPage(adminPage, entry, 'web-admin-requests');
+      const requestCard = adminPage.locator('.ad-request', { hasText: '@marina' });
+      await requestCard.getByRole('button', { name: 'Одобрить' }).click();
+      const dialog = adminPage.locator('[data-testid="confirm-dialog"]');
+      await dialog.waitFor();
+      await dialog.locator('#approve-role').selectOption('premium');
+      await dialog.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForTimeout(200);
+      assert.match(await adminPage.locator('.ad-content').innerText(), /@marina/);
+
+      // Roles matrix
+      await adminPage.locator('.ad-nav a[href="#roles"]').click();
+      await adminPage.waitForSelector('#roles-title');
+      await adminPage.getByRole('button', { name: 'Редактировать' }).click();
+      const checkbox = adminPage.locator('input[aria-label="Стандарт — Exit D · Эксклюзив"]');
+      await checkbox.check();
+      await adminPage.getByRole('button', { name: 'Сохранить' }).click();
+      await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
+      assert.match(await adminPage.locator('[data-testid="confirm-dialog"]').innerText(), /Стандарт.*Exit D/);
+      await adminPage.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForTimeout(250);
+      assert.equal(await adminPage.locator('input[aria-label="Стандарт — Exit D · Эксклюзив"]').isChecked(), true);
+
+      // Nodes
+      await adminPage.locator('.ad-nav a[href="#nodes"]').click();
+      await adminPage.waitForSelector('#nodes-title');
+      await adminPage.getByRole('button', { name: 'Добавить узел' }).click();
+      const nodeDialog = adminPage.getByRole('dialog');
+      await nodeDialog.locator('#node-id').fill('node-e2e');
+      await nodeDialog.locator('#node-address').fill('exit-e2e.synthetic.invalid');
+      await nodeDialog.getByRole('button', { name: 'Продолжить' }).click();
+      await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
+      await adminPage.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForTimeout(250);
+      assert.match(await adminPage.locator('table.ad-table').innerText(), /node-e2e/);
+
+      // Cascades
+      await adminPage.locator('.ad-nav a[href="#cascades"]').click();
+      await adminPage.waitForSelector('#cascades-title');
+      await adminPage.locator('article', { hasText: 'Entry A → Exit B' }).first().getByRole('button', { name: 'Переключить Exit' }).click();
+      const cascadeDialog = adminPage.locator('[data-testid="confirm-dialog"]');
+      await cascadeDialog.waitFor();
+      await cascadeDialog.locator('#switch-exit-cascade-a-b-awg').selectOption('node-d');
+      await cascadeDialog.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForTimeout(250);
+      assert.match(await adminPage.locator('.ad-content').innerText(), /node-d/);
+
+      // Billing
+      await adminPage.locator('.ad-nav a[href="#billing"]').click();
+      await adminPage.waitForSelector('#billing-title');
+      await auditPage(adminPage, entry, 'web-admin-billing');
+      await adminPage.locator('.ad-payment', { hasText: 'topup-201' }).getByRole('button', { name: 'Подтвердить' }).click();
+      await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
+      await adminPage.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForTimeout(250);
+      assert.match(await adminPage.locator('.ad-content').innerText(), /400 ₮/);
+    });
+
+    await runner.run('P10-S02-06', 'Web Admin: мониторинг E07-S05, Collector недоступен, детальная проверка', async (entry) => {
+      await adminPage.evaluate(() => { window.__avariFixture.setScenario('collector-unavailable'); });
+      await adminPage.locator('.ad-nav a[href="#monitoring"]').click();
+      await adminPage.waitForSelector('#monitoring-title');
+      await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+      await adminPage.waitForSelector('[data-testid="collector-unavailable"]');
+      assert.match(await adminPage.locator('[data-testid="collector-unavailable"]').innerText(), /Collector недоступен/);
+      await auditPage(adminPage, entry, 'web-admin-monitoring');
+      const checkButton = adminPage.getByRole('button', { name: 'Детальная проверка' }).first();
+      await checkButton.click();
+      const sheet = adminPage.getByRole('dialog');
+      await sheet.waitFor();
+      assert.match(await sheet.innerText(), /Источник|Свежесть|Путь/);
+      await adminPage.keyboard.press('Escape');
+      await adminPage.waitForSelector('[role="dialog"]', { state: 'detached' });
+      await adminPage.evaluate(() => { window.__avariFixture.setScenario('normal'); });
+    });
+
+    await runner.run('P10-05/P10-09/P10-16', 'Web Admin: потеря API Node → подтверждаемое переключение → 401 reauth → продолжение того же OperationID', async () => {
+      await adminPage.locator('.ad-nav a[href="#profiles"]').click();
+      await adminPage.waitForSelector('[data-testid="profile-row-p-laptop"]');
+      await adminPage.getByRole('button', { name: 'Создать профиль' }).click();
+      const dialog = adminPage.getByRole('dialog');
+      await dialog.locator('#profile-name').fill('Операция через смену Node');
+      await dialog.getByRole('button', { name: 'Создать', exact: true }).click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForTimeout(150);
+      const opId = (await adminPage.locator('.operation-card').first().getAttribute('data-testid'))?.replace('operation-', '') ?? '';
+      assert.ok(opId.length > 8);
+      const profilesBefore = await adminPage.evaluate(() => window.__avariFixture.state().profiles.length);
+
+      await adminPage.evaluate(() => { window.__avariFixture.failNode('node-a', true); });
+      await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+      await adminPage.waitForTimeout(250);
+      await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+      await adminPage.waitForSelector('[data-testid="offer-switch"]', { timeout: 5000 });
+      assert.match(await adminPage.locator('[data-testid="offline-banner"]').innerText(), /Соединение с API-узлом потеряно/);
+      assert.match(await adminPage.locator('[data-testid="offline-banner"]').innerText(), /сохранённые данные|устаревшими/);
+      await adminPage.locator('[data-testid="offer-switch"]').click();
+      const switchDialog = adminPage.locator('[data-testid="confirm-dialog"]');
+      await switchDialog.waitFor();
+      assert.match(await switchDialog.innerText(), /VPN-подключение/);
+      assert.match(await switchDialog.innerText(), /node-a → node-b/);
+      await switchDialog.locator('[data-testid="confirm-action"]').click();
+      // session is Node-local: login screen with preserved context
+      await adminPage.waitForSelector('[data-testid="login-screen"]');
+      assert.match(await adminPage.locator('[data-testid="login-screen"]').innerText(), /Контекст сохранён|Сохранён контекст/);
+      await login(adminPage, 'admin@avari', 'admin-pass');
+      await adminPage.waitForSelector('.ad-shell');
+      await adminPage.waitForTimeout(300);
+      // Same OperationID is present, no duplicate profile
+      const storedOp = await adminPage.evaluate((id) => {
+        const ops = JSON.parse(localStorage.getItem('avari.operations.v1.cluster-synthetic') ?? '[]');
+        return ops.find((item) => item.operationId === id) ?? null;
+      }, opId);
+      assert.ok(storedOp, 'operation persisted with the same OperationID');
+      const profilesAfter = await adminPage.evaluate(() => window.__avariFixture.state().profiles.length);
+      assert.equal(profilesAfter, profilesBefore, 'no duplicate profile after switch/resume');
+      await adminPage.locator('.ad-nav a[href="#operations"]').click();
+      await adminPage.waitForSelector(`[data-testid="operation-${opId}"]`);
+      await pollUntilApplied(adminPage, adminPage.locator(`[data-testid="operation-${opId}"]`));
+      await adminPage.waitForTimeout(150);
+      assert.match(await adminPage.locator(`[data-testid="operation-${opId}"]`).innerText(), /Применено/);
+      // Reset node-a for following context? not needed
+    });
+
+    await runner.run('P10-A11Y', 'Web Admin: клавиатура, контраст, фокус, отсутствие горизонтальной прокрутки', async (entry) => {
+      await auditPage(adminPage, entry, 'web-admin-final');
+      await adminPage.locator('.ad-nav a[href="#settings"]').click();
+      await adminPage.waitForSelector('#settings-title');
+      await adminPage.setViewportSize({ width: 390, height: 844 });
+      await auditPage(adminPage, entry, 'web-admin-settings-mobile');
+      await adminPage.setViewportSize({ width: 1440, height: 960 });
+    });
+    await adminContext.close();
+
+    // ============================== WEB LK ==============================
+    const lkContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const lkPage = await lkContext.newPage();
+    let lkErrors = [];
+
+    await runner.run('P10-S02-LK-01', 'Web ЛК: вход пользователем, только собственные профили, чужие недоступны', async (entry) => {
+      lkErrors = attachPageDiagnostics(lkPage, entry, 'web-lk');
+      await lkPage.goto(`${servers.lk}/?fixtures=1`);
+      await lkPage.waitForSelector('[data-testid="login-screen"]');
+      await auditPage(lkPage, entry, 'web-lk-login');
+      await login(lkPage, 'user@avari', 'user-pass');
+      await lkPage.waitForSelector('[data-lk-shell]');
+      await lkPage.waitForSelector('#lk-overview-title');
+      await lkPage.waitForSelector('[data-testid="lk-hero-p-laptop"]', { timeout: 8000 });
+      const text = await lkPage.locator('.lk-content').innerText();
+      assert.match(text, /MacBook Pro|iPhone/);
+      assert.doesNotMatch(text, /Рабочий ноутбук|Роутер|Ноутбук Марии/);
+      await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+      await lkPage.waitForSelector('[data-testid="lk-profile-p-laptop"]', { timeout: 8000 });
+      const keysText = await lkPage.locator('.lk-feed').innerText();
+      assert.match(keysText, /MacBook Pro/);
+      assert.doesNotMatch(keysText, /Рабочий ноутбук/);
+      await auditPage(lkPage, entry, 'web-lk-keys');
+      await screenshot(lkPage, entry, 'web-lk-keys');
+    });
+
+    await runner.run('P10-S02-LK-02', 'Web ЛК: экспорт напрямую с Owner; Owner unavailable показан явно', async () => {
+      await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+      await lkPage.waitForSelector('[data-testid="lk-profile-p-laptop"]');
+      const laptop = lkPage.locator('[data-testid="lk-profile-p-laptop"]');
+      await laptop.getByRole('button', { name: 'Получить конфигурацию' }).click();
+      await lkPage.waitForSelector('[data-testid="export-ready"]');
+      const ready = await lkPage.locator('[data-testid="config-export-sheet"]').innerText();
+      assert.match(ready, /node-a/);
+      assert.match(ready, /Выдача напрямую с узла-владельца/);
+      await lkPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
+      await lkPage.evaluate(() => { window.__avariFixture.setScenario('owner-unavailable'); });
+      await laptop.getByRole('button', { name: 'Получить конфигурацию' }).click();
+      await lkPage.waitForSelector('[data-testid="export-error"]');
+      assert.match(await lkPage.locator('[data-testid="export-error"]').innerText(), /временно недоступна|Недоступен|недоступен/i);
+      await lkPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
+      await lkPage.evaluate(() => { window.__avariFixture.setScenario('normal'); });
+    });
+
+    await runner.run('P10-09/P10-10', 'Web ЛК: черновик и OperationID переживают reload, смену Node и повторный вход', async (entry) => {
+      await lkPage.getByRole('button', { name: 'Создать ключ' }).first().click();
+      const dialog = lkPage.getByRole('dialog');
+      await dialog.locator('#lk-create-name').fill('E2E ключ ЛК');
+      await dialog.getByRole('button', { name: 'Отмена' }).click();
+      await lkPage.reload();
+      await lkPage.waitForSelector('[data-lk-shell]');
+      await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+      await lkPage.waitForSelector('#lk-keys-title');
+      await lkPage.getByRole('button', { name: 'Создать ключ' }).first().click();
+      assert.equal(await lkPage.getByRole('dialog').locator('#lk-create-name').inputValue(), 'E2E ключ ЛК');
+      await lkPage.getByRole('dialog').getByRole('button', { name: 'Создать ключ' }).click();
+      await lkPage.waitForTimeout(200);
+      await lkPage.locator('.lk-sidebar a[href="#operations"]').click();
+      await lkPage.waitForSelector('[data-testid="lk-operation-list"] .operation-card');
+      const operationId = (await lkPage.locator('[data-testid="lk-operation-list"] .operation-card').first().getAttribute('data-testid'))?.replace('operation-', '') ?? '';
+      assert.ok(operationId.length > 8);
+
+      // Node failure: two failed refreshes -> offline banner with confirmation switch
+      await lkPage.evaluate(() => { window.__avariFixture.failNode('node-a', true); });
+      await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+      await lkPage.waitForSelector('#lk-keys-title');
+      await lkPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+      await lkPage.waitForTimeout(250);
+      await lkPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+      await lkPage.waitForSelector('[data-testid="offer-switch"]', { timeout: 5000 });
+      assert.match(await lkPage.locator('[data-testid="offline-banner"]').innerText(), /Соединение с API-узлом потеряно/);
+      await lkPage.locator('[data-testid="offer-switch"]').click();
+      const confirm = lkPage.locator('[data-testid="confirm-dialog"]');
+      await confirm.waitFor();
+      assert.match(await confirm.innerText(), /VPN-подключение/);
+      await confirm.locator('[data-testid="confirm-action"]').click();
+      await lkPage.waitForSelector('[data-testid="login-screen"]');
+      assert.match(await lkPage.locator('[data-testid="login-screen"]').innerText(), /Контекст сохранён|Сохранён контекст/);
+      await login(lkPage, 'user@avari', 'user-pass');
+      await lkPage.waitForSelector('[data-lk-shell]');
+      await lkPage.waitForTimeout(300);
+      await lkPage.locator('.lk-sidebar a[href="#operations"]').click();
+      await lkPage.waitForSelector(`[data-testid="operation-${operationId}"]`);
+      await pollUntilApplied(lkPage, lkPage.locator(`[data-testid="operation-${operationId}"]`));
+      await lkPage.waitForTimeout(200);
+      assert.match(await lkPage.locator(`[data-testid="operation-${operationId}"]`).innerText(), /Применено/);
+      await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+      await lkPage.waitForSelector('[data-testid="lk-profile-p-laptop"]', { timeout: 8000 });
+      const keysText = await lkPage.locator('.lk-feed').innerText();
+      assert.match(keysText, /E2E ключ ЛК/);
+      entry.evidence.push({ operationId, draftRestored: true, reauth: true });
+    });
+
+    await runner.run('P10-LK-A11Y', 'Web ЛК: доступность, контраст и мобильная ширина', async (entry) => {
+      await auditPage(lkPage, entry, 'web-lk-final');
+      await lkPage.setViewportSize({ width: 375, height: 812 });
+      await lkPage.locator('.lk-bottom-nav a[href="#overview"]').click();
+      const overflow = await lkPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(overflow <= 1, `horizontal overflow ${overflow}px`);
+      await auditPage(lkPage, entry, 'web-lk-mobile');
+    });
+    assert.equal(lkErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web ЛК console errors: ${lkErrors.join('; ')}`);
+    await lkContext.close();
+
+    // ============================== TMA ==============================
+    const tmaContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await tmaContext.route('https://telegram.org/**', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '/* isolated test stub */' }));
+    const tmaPage = await tmaContext.newPage();
+    let tmaErrors = [];
+
+    await runner.run('P10-S04-01', 'TMA: синтетический initData, только собственные профили, мобильный контур', async (entry) => {
+      tmaErrors = attachPageDiagnostics(tmaPage, entry, 'tma');
+      await tmaPage.goto(`${servers.tma}/?fixtures=1`);
+      await tmaPage.waitForSelector('[data-testid="tma-home"]', { timeout: 10000 });
+      await tmaPage.waitForSelector('[data-testid="tma-hero-p-laptop"]', { timeout: 8000 });
+      const homeText = await tmaPage.locator('.tma-shell').innerText();
+      assert.match(homeText, /Собственные ключи/);
+      assert.match(homeText, /MacBook Pro|iPhone/);
+      assert.doesNotMatch(homeText, /Рабочий ноутбук|Роутер/);
+      assert.match(homeText, /Fixtures/);
+      await auditPage(tmaPage, entry, 'tma-home');
+      await screenshot(tmaPage, entry, 'tma-home');
+      await tmaPage.locator('.tma-tabbar a[href="#keys"]').click();
+      await tmaPage.waitForSelector('[data-testid="tma-keys"]');
+      await tmaPage.waitForSelector('[data-testid="tma-profile-p-laptop"]', { timeout: 8000 });
+      const keysText = await tmaPage.locator('.tma-main').innerText();
+      assert.match(keysText, /MacBook Pro/);
+      assert.doesNotMatch(keysText, /Рабочий ноутбук/);
+      await auditPage(tmaPage, entry, 'tma-keys');
+    });
+
+    await runner.run('P10-12/P10-15', 'TMA: получение конфигурации с Owner, восстановление стартового URL', async (entry) => {
+      await tmaPage.locator('[data-testid="tma-profile-p-laptop"]').getByRole('button', { name: 'Конфигурация' }).click();
+      await tmaPage.waitForSelector('[data-testid="export-ready"]');
+      assert.match(await tmaPage.locator('[data-testid="config-export-sheet"]').innerText(), /node-a/);
+      await tmaPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
+      await tmaPage.locator('.tma-avatar-btn').click();
+      const profileSheet = tmaPage.getByRole('dialog');
+      await profileSheet.waitFor();
+      assert.match(await profileSheet.innerText(), /initData signature/);
+      await profileSheet.getByRole('button', { name: 'Показать инструкцию' }).click();
+      const recoverySheet = tmaPage.getByRole('dialog');
+      await recoverySheet.waitFor();
+      const text = await recoverySheet.innerText();
+      assert.match(text, /Восстановление стартового URL/);
+      assert.match(text, /\/start/);
+      assert.match(text, /BotFather/);
+      await auditPage(tmaPage, entry, 'tma-recovery-sheet');
+      await recoverySheet.getByRole('button', { name: 'Закрыть' }).last().click();
+    });
+
+    await runner.run('P10-05/P10-09/P10-14', 'TMA: потеря API Node, подтверждение смены, повторная Telegram-сессия, сохранение OperationID и черновика', async (entry) => {
+      await tmaPage.locator('.tma-tabbar a[href="#keys"]').click();
+      await tmaPage.waitForSelector('[data-testid="tma-keys"]');
+      await tmaPage.getByRole('button', { name: 'Создать ключ' }).first().click();
+      const createDialog = tmaPage.getByRole('dialog');
+      await createDialog.locator('#tma-create-name').fill('E2E ключ TMA');
+      await createDialog.getByRole('button', { name: 'Отмена' }).click();
+      await tmaPage.reload();
+      await tmaPage.waitForSelector('[data-testid="tma-home"]');
+      await tmaPage.locator('.tma-tabbar a[href="#keys"]').click();
+      await tmaPage.getByRole('button', { name: 'Создать ключ' }).first().click();
+      assert.equal(await tmaPage.getByRole('dialog').locator('#tma-create-name').inputValue(), 'E2E ключ TMA');
+      await tmaPage.getByRole('dialog').getByRole('button', { name: 'Создать ключ' }).click();
+      await tmaPage.waitForTimeout(200);
+      await tmaPage.locator('.tma-tabbar a[href="#home"]').click();
+      await tmaPage.waitForSelector('[data-testid="tma-home"] .operation-card');
+      const operationId = (await tmaPage.locator('.operation-card').first().getAttribute('data-testid'))?.replace('operation-', '') ?? '';
+      assert.ok(operationId.length > 8);
+
+      await tmaPage.evaluate(() => { window.__avariFixture.failNode('node-a', true); });
+      await tmaPage.locator('.tma-tabbar a[href="#monitor"]').click();
+      await tmaPage.waitForSelector('[data-testid="tma-monitor"]');
+      await tmaPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+      await tmaPage.waitForTimeout(250);
+      await tmaPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+      await tmaPage.waitForSelector('[data-testid="offer-switch"]', { timeout: 5000 });
+      assert.match(await tmaPage.locator('[data-testid="offline-banner"]').innerText(), /Соединение с API-узлом потеряно/);
+      await tmaPage.locator('[data-testid="offer-switch"]').click();
+      const confirm = tmaPage.locator('[data-testid="confirm-dialog"]');
+      await confirm.waitFor();
+      assert.match(await confirm.innerText(), /VPN-подключение/);
+      await confirm.locator('[data-testid="confirm-action"]').click();
+      // TMA re-authenticates with the same Telegram initData on the new Node.
+      await tmaPage.waitForFunction(() => document.querySelector('.tma-api')?.textContent?.includes('node-b'), null, { timeout: 8000 });
+      await tmaPage.waitForTimeout(400);
+      await tmaPage.locator('.tma-tabbar a[href="#home"]').click();
+      await tmaPage.waitForSelector(`[data-testid="operation-${operationId}"]`);
+      await pollUntilApplied(tmaPage, tmaPage.locator(`[data-testid="operation-${operationId}"]`));
+      await tmaPage.waitForTimeout(200);
+      const opText = await tmaPage.locator(`[data-testid="operation-${operationId}"]`).innerText();
+      assert.match(opText, /Применено/);
+      entry.evidence.push({ operationId, node: 'node-b', draftRestored: true });
+      await auditPage(tmaPage, entry, 'tma-after-switch');
+    });
+
+    await runner.run('P10-07/P10-15', 'TMA: все узлы недоступны → recovery-экран с документированным стартовым URL', async (entry) => {
+      const offlinePage = await tmaContext.newPage();
+      attachPageDiagnostics(offlinePage, entry, 'tma-recovery');
+      await offlinePage.goto(`${servers.tma}/?fixtures=1&fixtureScenario=all-down`);
+      await offlinePage.waitForSelector('[data-testid="tma-recovery"]', { timeout: 10000 });
+      const text = await offlinePage.locator('[data-testid="tma-recovery"]').innerText();
+      assert.match(text, /Восстановление стартового URL/);
+      assert.match(text, /\/start/);
+      assert.match(text, /резервный URL/i);
+      assert.match(text, /BotFather/);
+      await auditPage(offlinePage, entry, 'tma-recovery-screen');
+      await screenshot(offlinePage, entry, 'tma-recovery');
+      await offlinePage.close();
+    });
+
+    await runner.run('P10-TMA-A11Y', 'TMA: доступность, контраст, фокус, отсутствие горизонтальной прокрутки', async (entry) => {
+      const overflow = await tmaPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(overflow <= 1, `horizontal overflow ${overflow}px`);
+      await tmaPage.locator('.tma-tabbar a[href="#home"]').click();
+      await auditPage(tmaPage, entry, 'tma-final-mobile');
+    });
+    assert.equal(tmaErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `TMA console errors: ${tmaErrors.join('; ')}`);
+    await tmaContext.close();
+
+    assert.equal(adminErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web Admin console errors: ${adminErrors.join('; ')}`);
+  } finally {
+    await browser.close();
+    servers.stop();
+  }
+
+  const report = await runner.writeReport({
+    build: buildMeta,
+    app_builds: {
+      'web-admin': 'dist (Vite production build)',
+      'web-lk': 'dist (Vite production build)',
+      tma: 'dist (Vite production build)',
+      sdk: '0.1.0',
+    },
+    note: 'Fixtures suite verifies UI/state/accessibility with synthetic data. It is not E2E evidence against a real API Node; see real-api report and blockers.',
+  });
+  await writeFile(path.join(artifactsDir, 'fixtures-commands.log'), `node tests/e2e/run-fixtures.mjs\nsummary: ${JSON.stringify(report.summary)}\n`);
+  if (report.summary.fail > 0) process.exitCode = 1;
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

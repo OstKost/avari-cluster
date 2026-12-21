@@ -1,0 +1,62 @@
+{
+  "date": "2026-12-21",
+  "branch": "feat/client-release",
+  "base_commit": "1b1a71ccc008a799a327af829d60d06e6a01158a",
+  "working_tree": "client implementation over origin/main baseline",
+  "os": "macOS-27.3-arm64-arm-64bit-Mach-O",
+  "node": "v26.8.2",
+  "npm": "11.19.1",
+  "chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "versions": {
+    "@avari/client-sdk": "0.1.0",
+    "@avari/ui-react": "0.1.0",
+    "@avari/web-admin": "0.1.0",
+    "@avari/web-lk": "0.1.0",
+    "@avari/tma-user": "0.1.0",
+    "@avari/ui": "1.0.0 (design-system/package)",
+    "react": "19.3.1",
+    "vite": "7.3.8",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  },
+  "checks": {
+    "lint": {
+      "command": "npm run lint",
+      "result": "pass (0 errors, 7 warnings fast-refresh/exhaustive-deps)"
+    },
+    "typecheck": {
+      "command": "npm run typecheck",
+      "result": "pass"
+    },
+    "unit_sdk": {
+      "command": "npm run test:sdk",
+      "result": "pass 24/24"
+    },
+    "unit_ui": {
+      "command": "npm run test:ui",
+      "result": "pass 5/5"
+    },
+    "build": {
+      "command": "npm run build:apps && npm run build -w @avari/client-sdk",
+      "result": "pass"
+    },
+    "e2e_fixtures": {
+      "command": "npm run e2e:fixtures",
+      "result": "pass 17/17",
+      "report": "evidence/fixtures-report.json"
+    },
+    "e2e_real_api": {
+      "command": "npm run e2e:real",
+      "result": "1 pass, 5 blocked (origin/main routes not wired; stream A auth exists in work/platform-release 34fcce4)",
+      "report": "evidence/real-api-report.json"
+    }
+  },
+  "builds": {
+    "web-admin": "apps/web-admin/dist",
+    "web-lk": "apps/web-lk/dist",
+    "tma": "apps/tma/dist",
+    "sdk": "packages/client-sdk/dist",
+    "sdk-demo": "packages/client-sdk/dist-demo"
+  },
+  "secrets": "Synthetic fixtures/PKI only. No real profiles, credentials, Bot Token, initData or infrastructure data."
+}

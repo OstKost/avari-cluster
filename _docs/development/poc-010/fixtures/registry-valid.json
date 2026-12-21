@@ -1,0 +1,11 @@
+{
+  "fixture": "registry-valid",
+  "cluster": "cluster-synthetic",
+  "version": 2,
+  "expires": 4102444800,
+  "nodes": [
+    {"id": "node-a", "url": "https://node-a.synthetic.invalid"},
+    {"id": "node-b", "url": "https://node-b.synthetic.invalid"}
+  ],
+  "signature": "synthetic-ed25519-signature-placeholder"
+}

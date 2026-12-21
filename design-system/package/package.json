@@ -1,0 +1,53 @@
+{
+  "name": "@avari/ui",
+  "version": "1.0.0",
+  "description": "Avari Cluster reusable UI package: tokens, brand, core components and pattern entries on design-system/tokens/tokens.css.",
+  "private": true,
+  "style": "index.css",
+  "main": "core.js",
+  "exports": {
+    ".": {
+      "style": "./index.css",
+      "default": "./core.js"
+    },
+    "./tokens.css": "./tokens.css",
+    "./brand.css": "./brand.css",
+    "./core.css": "./core.css",
+    "./index.css": "./index.css",
+    "./core.js": "./core.js",
+    "./admin.css": "./admin.css",
+    "./desktop.css": "./desktop.css",
+    "./tma.css": "./tma.css",
+    "./mobile.css": "./mobile.css",
+    "./patterns/admin.css": "./admin.css",
+    "./patterns/desktop.css": "./desktop.css",
+    "./patterns/tma.css": "./tma.css",
+    "./patterns/mobile.css": "./mobile.css"
+  },
+  "files": [
+    "README.md",
+    "tokens.css",
+    "brand.css",
+    "core.css",
+    "index.css",
+    "core.js",
+    "admin.css",
+    "desktop.css",
+    "tma.css",
+    "mobile.css",
+    "example.html"
+  ],
+  "avari": {
+    "tokens": "tokens.css",
+    "brand": "brand.css",
+    "core": "core.css",
+    "base": "index.css",
+    "patterns": {
+      "admin": "admin.css",
+      "desktop": "desktop.css",
+      "tma": "tma.css",
+      "mobile": "mobile.css"
+    },
+    "script": "core.js"
+  }
+}
