@@ -230,3 +230,37 @@ TMA; CI/PR-ревью и merge клиентского PR). Перепровер�
 
 Детальные команды, SHA-512 образа, SHA-256 бинарников, выводы и причины
 невыполненных VM-сценариев: [evidence/vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md).
+
+## Аудит надёжности Node/runtime (2026-12-22)
+
+Независимый аудит `avari-node`/`avari-runtime` относительно standalone
+`avari-server-gate` выполнен в ветке `feat/nodes-reliability` @ `7adb6a2`
+поверх `origin/main` = `74cf155`. Полная матрица свойств, read-only
+наблюдения для потока A и RC-гейты:
+[nodes-runtime-reliability-audit.md](nodes-runtime-reliability-audit.md).
+
+Краткие факты ветки (синтетика, macOS arm64 Go 1.27.5 + Debian 13 ARM64
+QEMU 11.2.0): `go test -race -count=1 ./...`, `go vet ./...`,
+`sh scripts/check-boundaries.sh`, `gitleaks` — PASS; release/lab Python
+harness 5/15/3/2 PASS; `go run ./cmd/avari-lab` PASS. VM на ветке (runtime
+SHA-256 `a39bc11a61f90ecf0effa08c5496c63976efbb83cfb55106608a1cb491ae1cf9`):
+`AWG Cascade VM OK`, `Mieru Direct OK`, `Release deploy OK`,
+`AWG Direct SAVED` / `AWG Direct RESTORED`. Hy2/VLESS/combined/upgrade VM на
+SHA ветки не перепрогонялись — **UNVERIFIED для ветки** (опираемся на
+отчёты 2026-12-21 для `main`).
+
+Исправлено в `7adb6a2`: `Blocked`-профили Mieru/VLESS больше не
+реактивируются после рестарта; VLESS replay после остановленного core
+возвращает ошибку вместо паники; cascade `Pending` intent reconciles после
+рестарта, stale replay fenced, периодический `Recover` не флапает datapath,
+ошибка apply/save переводит datapath и state в fail-closed/`unavailable`,
+`ObserveCascade` возвращает `OperationID`; backup включает `cascade.db`.
+
+Новые/подтверждённые условия до `go` (детали в аудите): потоку A закрыть
+неатомарную переустановку nft-таблицы в `cascaderuntime/driver.go`
+(fail-open окно при SIGKILL/ошибке), добавить наблюдение/сверку фактического
+datapath и `0600`/secret-read для новых tunnel credentials в cascade JSON;
+определить, входит ли Node control-plane `ApplyCascade`/политика/аудит в
+первый релиз; повторить полный VM-набор на финальном merged SHA. Автоматический
+rollback при неудачном старте upgrade и расширенная observability —
+post-RC (или отдельный RC-gate по решению владельца).
