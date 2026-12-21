@@ -52,6 +52,13 @@ class LabTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     run.direct_report(raw, "RESTORED")
 
+    def test_reboot_requires_service_binaries(self):
+        for args in (["--reboot"], ["--service-bin", "bin"]):
+            result = subprocess.run([sys.executable, "-B", run.__file__, "missing",
+                                     "--sha512", "a"*128, "--runtime", "rt", *args], capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"--service-bin and --reboot", result.stderr)
+
     def test_cluster_is_distinct(self):
         for args in (["--cluster", "bin"], ["--cluster", "bin", "--runtime", "rt", "--reboot"]):
             result = subprocess.run([sys.executable, "-B", run.__file__, "missing",

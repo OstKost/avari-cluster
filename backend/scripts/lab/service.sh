@@ -2,6 +2,37 @@
 [[ ${BASH_SOURCE[0]} == /run/lab-seed/service.sh && -f /run/lab-seed/reboot &&
    $(cat /var/lib/cloud/data/instance-id) =~ ^avari-[a-f0-9]{32}$ &&
    $(uname -m) == aarch64 && -c /dev/ttyAMA0 ]] || exit 1
+trap 'failed=$((4000+LINENO))' ERR
+node_check(){
+ python3 -I - "$1" <<'PY'
+import http.client,json,os,ssl,sys,time
+os.chdir("/root/service-lab")
+ctx=ssl.create_default_context(cafile="ca.crt")
+ctx.load_cert_chain("operator.crt","operator.key")
+def request(method,path,body=None):
+ c=http.client.HTTPSConnection("localhost",28443,context=ctx,timeout=2)
+ try:
+  c.request(method,path,body,{"Content-Type":"application/json"})
+  r=c.getresponse()
+  return r.status,r.read()
+ finally:
+  c.close()
+for i in range(100):
+ try:
+  status,data=request("GET","/api/v1/operations/op")
+  if status==200 and json.loads(data)["status"]=="Applied":
+   break
+  if status==404 and sys.argv[1]=="create":
+   status,_=request("POST","/api/v1/profiles",open("create.json","rb").read())
+   if status!=202:
+    raise RuntimeError("create refused")
+ except ConnectionRefusedError:
+  pass
+ time.sleep(.1)
+else:
+ raise RuntimeError("Node operation not applied")
+PY
+}
 legacy=avari-server-gate.service
 unit=avari-runtime.service
 lib=/usr/local/libexec/avari
@@ -9,24 +40,22 @@ if [[ ! -d /root/avari-reboot ]]; then
  install -D -m 755 /run/lab-seed/runtime "$lib/avari-runtime"
  useradd --system --user-group --no-create-home --shell /usr/sbin/nologin avari-node
  install -m 644 /run/lab-seed/node.service /etc/systemd/system/avari-node.service
- # Test service ordering with a controlled verifier. Actual verification
- # against the three Node processes runs separately in --cluster.
- cat >"$lib/avari-node" <<'NODE'
-#!/bin/sh
-[ "$(id -un)" = avari-node ] || exit 1
-case "$*" in
- "-config /etc/avari-node/node.json") exec /usr/bin/sleep infinity ;;
- "-verify-runtime -config /etc/avari-node/node.json") test -f /run/allow-verification ;;
- *) exit 2 ;;
-esac
-NODE
- chmod 755 "$lib/avari-node"
+ install -m 755 /run/lab-seed/service-avari-node "$lib/avari-node"
+ install -d -m 700 /root/service-lab
+ (
+  cd /root/service-lab
+  install -m 700 /run/lab-seed/service-avari-membership avari-membership
+  install -m 700 /run/lab-seed/service-replay replay
+  AVARI_SERVICE_FIXTURE=yes ./replay -test.run '^TestServiceFixture$'
+  install -d -m 750 -g avari-node /etc/avari-node
+  install -m 640 -g avari-node node.json node.key node.crt result.key ca.crt operator.crt /etc/avari-node/
+ )
  install -m 755 /run/lab-seed/maintenance "$lib/maintenance"
  install -m 755 /run/lab-seed/check-legacy "$lib/check-legacy"
  install -m 644 /run/lab-seed/runtime.service "/etc/systemd/system/$unit"
  install -d -m 700 /etc/avari-runtime
  head -c 32 /dev/urandom >/etc/avari-runtime/key
- echo 'AVARI_RUNTIME_ARGS="-owner b -node-uid 65534 -observer-uid 65533 -mieru-listen 127.0.0.1:24445 -mieru-endpoint 127.0.0.1:24445 -mieru-allow 127.0.0.1/32"' >/etc/avari-runtime/runtime.env
+ echo 'AVARI_RUNTIME_ARGS="-owner b -node-uid '"$(id -u avari-node)"'  -observer-uid 65533 -mieru-listen 127.0.0.1:24445 -mieru-endpoint 127.0.0.1:24445 -mieru-allow 127.0.0.1/32"' >/etc/avari-runtime/runtime.env
  # A harmless process stands in for the standalone writer.
  cat >"/run/systemd/system/$legacy" <<'UNIT'
 [Service]
@@ -69,7 +98,7 @@ if r.status!=200 or json.load(r)["protocols"]!=["mieru"]:
  raise RuntimeError("runtime not ready")
 PY
 count_status(){
- setpriv --reuid=65534 --regid=65534 --clear-groups python3 -I - "$1" <<'PY'
+ setpriv --reuid=avari-node --regid=avari-node --clear-groups python3 -I - "$1" <<'PY'
 import http.client,socket,sys
 c=http.client.HTTPConnection("localhost")
 c.sock=socket.socket(socket.AF_UNIX)
@@ -77,10 +106,11 @@ c.sock.settimeout(4)
 c.sock.connect("/run/avari-runtime/runtime.sock")
 c.request("POST","/runtime/v1/profile-count","{}")
 r=c.getresponse()
-if r.status!=int(sys.argv[1]) or r.read().strip()!=(b"0" if r.status==200 else b""):
+if r.status!=int(sys.argv[1]) or r.read().strip()!=(b"1" if r.status==200 else b""):
  raise RuntimeError("unexpected inventory response")
 PY
 }
+if [[ ! -d /root/avari-reboot ]]; then node_check create; fi
 count_status 200
 # An inactive adapter's database must prevent a false clean inventory.
 orphan=/var/lib/avari-runtime/hy2.db
@@ -105,12 +135,13 @@ done
 [[ -S /run/avari-runtime/runtime.sock ]]
 systemctl start avari-node.service
 [[ $(systemctl show avari-node.service -p ActiveState --value) == inactive ]]
+chmod 000 /run/avari-runtime/runtime.sock
 if "$lib/maintenance" resume-node; then exit 1; fi
 [[ -d /var/lib/avari-runtime/node-paused ]]
-touch /run/allow-verification
+chmod 600 /run/avari-runtime/runtime.sock
 "$lib/maintenance" resume-node
 systemctl is-active --quiet avari-node.service
-rm /run/allow-verification
+node_check restored
 systemctl stop "$unit"
 # A manual writer can outlive the service. Hold the same directory lock
 # via a separate open file description while the helper runs.
@@ -123,3 +154,4 @@ systemctl stop "$unit"
  [[ -d /var/lib/avari-runtime/maintenance ]]
 )
 "$lib/maintenance" release-after-verification
+trap 'failed=$LINENO' ERR

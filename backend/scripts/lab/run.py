@@ -86,6 +86,8 @@ def run(args, work):
             shutil.copyfile(args.cluster / name, seed / name)
     if args.reboot:
         (seed / "reboot").touch()
+        for name in ("avari-node", "avari-membership", "replay"):
+            shutil.copyfile(args.service_bin / name, seed / ("service-" + name))
         units = Path(__file__).resolve().parents[2] / "packaging/systemd"
         shutil.copyfile(units / "avari-runtime.service", seed / "runtime.service")
         shutil.copyfile(units / "avari-node.service", seed / "node.service")
@@ -152,6 +154,7 @@ def main():
     parser.add_argument("--xray", type=Path, help="Linux arm64 Xray binary")
     parser.add_argument("--runtime", type=Path, help="test Linux arm64 runtime on disposable AWG guest")
     parser.add_argument("--timeout", type=int, default=240)
+    parser.add_argument("--service-bin", type=Path, help="directory with Linux arm64 Node, membership CLI and replay test for --reboot")
     parser.add_argument("--reboot", action="store_true", help="cold boot the same disposable disk after revocation")
     parser.add_argument("--cluster", type=Path, help="directory with Linux arm64 Node, membership CLI and replay test")
     parser.add_argument("--hy2-test", type=Path, help="Linux arm64 Hy2 lifecycle test binary")
@@ -175,6 +178,8 @@ def main():
         parser.error("--hy2-test requires --runtime without --cluster or --reboot")
     if args.cluster and (not args.runtime or args.reboot):
         parser.error("--cluster requires --runtime and a single boot")
+    if args.reboot != bool(args.service_bin):
+        parser.error("--service-bin and --reboot must be used together")
     if args.reboot and not args.runtime:
         parser.error("--reboot requires --runtime")
     if not re.fullmatch("[a-fA-F0-9]{128}", args.sha512) or args.timeout <= 0:
