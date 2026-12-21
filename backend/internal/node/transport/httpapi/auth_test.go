@@ -446,6 +446,26 @@ func TestClientRoutesSessionProfilesAndSelf(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":"Laptop"`) || !strings.Contains(w.Body.String(), `"user_id":"user-1"`) || !strings.Contains(w.Body.String(), `"status":"Pending"`) {
 		t.Fatalf("profiles list: %d %s", w.Code, w.Body.String())
 	}
+	// Rotate keeps profile metadata for admin list and self routes.
+	rg := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-rotate-p1", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-1", Action: "critical:rotate", Role: "web-admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
+	rtoken, _ := trust.SignGrantV3(f.root, rg)
+	f.active["g-rotate-p1"] = rtoken
+	rpayload := `{}`
+	rsum := sha256.Sum256([]byte(rpayload))
+	rcmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: "op-p1-rotate", ActorID: "admin-1", GrantID: "g-rotate-p1", Action: "critical:rotate", OwnerID: "node-b", ProfileID: "p-1", ExpectedVersion: 1, PayloadSHA256: hex.EncodeToString(rsum[:])}
+	rraw, _ := json.Marshal(map[string]any{"grant": rtoken, "command": rcmd, "payload": json.RawMessage(rpayload)})
+	f.fresh = true
+	w = f.do(http.MethodPost, "/api/v1/session/commands", string(rraw), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": adminCSRF}, adminCookie)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("rotate extended: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := f.storage.Decide(context.Background(), "node-b", "op-p1-rotate"); err != nil {
+		t.Fatalf("owner decide rotate: %v", err)
+	}
+	w = f.do(http.MethodGet, "/api/v1/profiles", "", nil, adminCookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":"Laptop"`) || !strings.Contains(w.Body.String(), `"user_id":"user-1"`) || !strings.Contains(w.Body.String(), `"route":"Direct"`) || !strings.Contains(w.Body.String(), `"version":2`) {
+		t.Fatalf("profiles list after rotate: %d %s", w.Code, w.Body.String())
+	}
 	// Self create for user role.
 	_, userCookie, userCSRF := f.login("user", "correct horse battery staple")
 	if userCookie == nil {
@@ -478,5 +498,48 @@ func TestClientRoutesSessionProfilesAndSelf(t *testing.T) {
 	w = f.do(http.MethodPost, "/api/v1/auth/tma", `{"init_data":"synthetic-invalid"}`, map[string]string{"Content-Type": "application/json", "Origin": testOrigin})
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("malformed tma: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestTrustedOriginCORSAndPreflight(t *testing.T) {
+	f := newAuthFixture(t)
+	handler := f.auth.CORS(f.mux)
+	do := func(method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w
+	}
+	preflight := do(http.MethodOptions, "/api/v1/session/commands", "", map[string]string{
+		"Origin":                         testOrigin,
+		"Access-Control-Request-Method":  http.MethodPost,
+		"Access-Control-Request-Headers": "content-type, x-avari-csrf",
+	})
+	if preflight.Code != http.StatusNoContent {
+		t.Fatalf("trusted preflight: %d %s", preflight.Code, preflight.Body.String())
+	}
+	if preflight.Header().Get("Access-Control-Allow-Origin") != testOrigin ||
+		preflight.Header().Get("Access-Control-Allow-Credentials") != "true" ||
+		!strings.Contains(preflight.Header().Get("Access-Control-Allow-Headers"), "X-Avari-CSRF") ||
+		!strings.Contains(preflight.Header().Get("Access-Control-Allow-Methods"), "POST") ||
+		!strings.Contains(preflight.Header().Get("Vary"), "Origin") {
+		t.Fatalf("trusted preflight headers: %+v", preflight.Header())
+	}
+	untrusted := do(http.MethodOptions, "/api/v1/session/commands", "", map[string]string{
+		"Origin":                        "https://evil.test",
+		"Access-Control-Request-Method": http.MethodPost,
+	})
+	if untrusted.Code != http.StatusForbidden || untrusted.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("untrusted preflight: %d %+v", untrusted.Code, untrusted.Header())
+	}
+	login := do(http.MethodPost, "/api/v1/auth/password/login", `{"login":"admin","password":"correct horse battery staple"}`, map[string]string{
+		"Content-Type": "application/json",
+		"Origin":       testOrigin,
+	})
+	if login.Code != http.StatusOK || login.Header().Get("Access-Control-Allow-Origin") != testOrigin || login.Header().Get("Access-Control-Allow-Credentials") != "true" {
+		t.Fatalf("trusted login CORS: %d %+v", login.Code, login.Header())
 	}
 }

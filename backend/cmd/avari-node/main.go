@@ -581,7 +581,7 @@ func run(ctx context.Context, c config) error {
 	https.ClientCAs = operators
 	// ServeTLS also uses ReadHeaderTimeout to bound new handshakes.
 	// Leave time for Shutdown to observe the connection closing.
-	web := &http.Server{TLSConfig: https, ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	web := &http.Server{TLSConfig: https, ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: authSvc.CORS(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if publicPath(r.URL.Path) {
 			mux.ServeHTTP(w, r)
 			return
@@ -593,7 +593,7 @@ func run(ctx context.Context, c config) error {
 			}
 		}
 		mux.ServeHTTP(w, r)
-	})}
+	}))}
 	a, err := net.Listen("tcp", c.HTTPS)
 	if err != nil {
 		return err

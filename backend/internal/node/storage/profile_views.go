@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 )
@@ -43,12 +44,31 @@ func mapProfileStatus(p profiles.Profile, opStatus string) string {
 	}
 }
 
+func upsertProfileMetadata(ctx context.Context, conn *sql.Conn, cmd profiles.Command) error {
+	if cmd.ProfileID == "" || (cmd.Name == "" && cmd.Route == "" && cmd.UserID == "" && cmd.ServerID == "") {
+		return nil
+	}
+	_, err := conn.ExecContext(ctx, `INSERT INTO profile_metadata (profile_id, name, route, user_id, server_id)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(profile_id) DO UPDATE SET
+			name = CASE WHEN excluded.name != '' THEN excluded.name ELSE profile_metadata.name END,
+			route = CASE WHEN excluded.route != '' THEN excluded.route ELSE profile_metadata.route END,
+			user_id = CASE WHEN excluded.user_id != '' THEN excluded.user_id ELSE profile_metadata.user_id END,
+			server_id = CASE WHEN excluded.server_id != '' THEN excluded.server_id ELSE profile_metadata.server_id END`,
+		cmd.ProfileID, cmd.Name, cmd.Route, cmd.UserID, cmd.ServerID)
+	if err != nil {
+		return fmt.Errorf("write profile metadata: %w", err)
+	}
+	return nil
+}
+
 func (s *Store) listProfileViews(ctx context.Context, where string, args ...any) ([]ProfileView, error) {
 	query := `SELECT p.profile_id, p.profile_json,
 		COALESCE((SELECT o.operation_id FROM operations o WHERE json_extract(o.command_json,'$.ProfileID')=p.profile_id ORDER BY o.rowid DESC LIMIT 1),''),
 		COALESCE((SELECT o.status FROM operations o WHERE json_extract(o.command_json,'$.ProfileID')=p.profile_id ORDER BY o.rowid DESC LIMIT 1),''),
-		COALESCE((SELECT o.command_json FROM operations o WHERE json_extract(o.command_json,'$.ProfileID')=p.profile_id ORDER BY o.rowid DESC LIMIT 1),'')
-		FROM profiles p`
+		COALESCE((SELECT o.command_json FROM operations o WHERE json_extract(o.command_json,'$.ProfileID')=p.profile_id ORDER BY o.rowid DESC LIMIT 1),''),
+		COALESCE(m.name,''), COALESCE(m.route,''), COALESCE(m.user_id,''), COALESCE(m.server_id,'')
+		FROM profiles p LEFT JOIN profile_metadata m ON m.profile_id = p.profile_id`
 	if where != "" {
 		query += " WHERE " + where
 	}
@@ -61,7 +81,8 @@ func (s *Store) listProfileViews(ctx context.Context, where string, args ...any)
 	var out []ProfileView
 	for rows.Next() {
 		var id, profileJSON, opID, opStatus, commandJSON string
-		if err := rows.Scan(&id, &profileJSON, &opID, &opStatus, &commandJSON); err != nil {
+		var metaName, metaRoute, metaUserID, metaServerID string
+		if err := rows.Scan(&id, &profileJSON, &opID, &opStatus, &commandJSON, &metaName, &metaRoute, &metaUserID, &metaServerID); err != nil {
 			return nil, err
 		}
 		var p profiles.Profile
@@ -72,15 +93,29 @@ func (s *Store) listProfileViews(ctx context.Context, where string, args ...any)
 		if commandJSON != "" {
 			_ = json.Unmarshal([]byte(commandJSON), &cmd)
 		}
-		name := cmd.Name
+		name := metaName
+		if name == "" {
+			name = cmd.Name
+		}
 		if name == "" {
 			name = p.ID
 		}
-		route := cmd.Route
+		route := metaRoute
+		if route == "" {
+			route = cmd.Route
+		}
 		if route == "" {
 			route = "Direct"
 		}
-		out = append(out, ProfileView{ID: p.ID, Name: name, OwnerID: p.OwnerID, Protocol: p.Protocol, Route: route, UserID: cmd.UserID, ServerID: cmd.ServerID, Status: mapProfileStatus(p, opStatus), Version: p.Version, Revoked: p.Revoked, OperationID: opID})
+		userID := metaUserID
+		if userID == "" {
+			userID = cmd.UserID
+		}
+		serverID := metaServerID
+		if serverID == "" {
+			serverID = cmd.ServerID
+		}
+		out = append(out, ProfileView{ID: p.ID, Name: name, OwnerID: p.OwnerID, Protocol: p.Protocol, Route: route, UserID: userID, ServerID: serverID, Status: mapProfileStatus(p, opStatus), Version: p.Version, Revoked: p.Revoked, OperationID: opID})
 	}
 	return out, rows.Err()
 }
@@ -93,7 +128,7 @@ func (s *Store) ListProfileViewsForUser(ctx context.Context, userID string) ([]P
 	if userID == "" {
 		return nil, profiles.ErrInvalid
 	}
-	return s.listProfileViews(ctx, "EXISTS(SELECT 1 FROM operations o WHERE json_extract(o.command_json,'$.ProfileID')=p.profile_id AND json_extract(o.command_json,'$.UserID')=?)", userID)
+	return s.listProfileViews(ctx, "(m.user_id = ? OR EXISTS(SELECT 1 FROM operations o WHERE json_extract(o.command_json,'$.ProfileID')=p.profile_id AND json_extract(o.command_json,'$.UserID')=?))", userID, userID)
 }
 
 func (s *Store) ProfileView(ctx context.Context, id string) (ProfileView, error) {
@@ -115,9 +150,17 @@ func (s *Store) ProfileUserID(ctx context.Context, id string) (string, error) {
 	if id == "" {
 		return "", profiles.ErrInvalid
 	}
+	var userID string
+	err := s.db.QueryRowContext(ctx, `SELECT user_id FROM profile_metadata WHERE profile_id = ?`, id).Scan(&userID)
+	if err == nil {
+		return userID, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
 	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT command_json FROM operations
-		WHERE json_extract(command_json,'$.ProfileID')=? ORDER BY rowid DESC LIMIT 1`, id).Scan(&raw)
+	err = s.db.QueryRowContext(ctx, `SELECT command_json FROM operations
+		WHERE json_extract(command_json,'$.ProfileID')=? AND COALESCE(json_extract(command_json,'$.UserID'),'')!='' ORDER BY rowid DESC LIMIT 1`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

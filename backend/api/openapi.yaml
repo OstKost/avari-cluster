@@ -1387,7 +1387,7 @@ components:
         profile_id: {$ref: '#/components/schemas/Identifier'}
         action:
           type: string
-          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, self:profile:read, self:profile:create, self:profile:export, self:limit:read, self:request:create, self:request:read]
+          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, critical:revoke, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, billing:read, billing:adjust, limit:read, limit:write, self:profile:read, self:profile:create, self:profile:export, self:balance:read, self:limit:read, self:request:create, self:request:read]
         role: {type: string, enum: [web-admin, desktop-admin, user]}
         not_before: {type: integer, minimum: 1}
         not_after: {type: integer, minimum: 1}
@@ -1403,7 +1403,7 @@ components:
         grant_id: {$ref: '#/components/schemas/Identifier'}
         action:
           type: string
-          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, self:profile:read, self:profile:create, self:profile:export, self:limit:read, self:request:create, self:request:read]
+          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, critical:revoke, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, billing:read, billing:adjust, limit:read, limit:write, self:profile:read, self:profile:create, self:profile:export, self:balance:read, self:limit:read, self:request:create, self:request:read]
         owner_id: {$ref: '#/components/schemas/Identifier'}
         profile_id: {$ref: '#/components/schemas/Identifier'}
         expected_version: {type: integer, minimum: 0, maximum: 18446744073709551615}

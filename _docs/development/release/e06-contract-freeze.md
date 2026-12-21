@@ -272,3 +272,43 @@ CI `oasdiff` отклонил добавление `Failed` в существу�
 `Failed` остаётся клиентским/локальным состоянием SDK и не приходит в ответе
 200. Новые поля/маршруты/схемы (session/self/admin/Profile.status) аддитивны и
 совместимость не нарушают.
+
+
+## Ревизия v4 (исправления по реальному E2E потока B)
+
+Тег: `contracts/e06-v4`. Основание — запрос потока B
+`_docs/development/release/e06-contract-v3-request.md` и реальные E2E 11/11
+(один узел) + 5/5 (два узла) на `contracts/e06-v2`.
+
+- **CORS для доверенных origin.** Node отдаёт credentialed CORS только для
+  `Auth.TrustedOrigins`: `Access-Control-Allow-Origin: <origin>`,
+  `Access-Control-Allow-Credentials: true`, `Vary: Origin`; `OPTIONS`-preflight
+  для `Content-Type`, `X-Avari-CSRF`, `X-Avari-Request`, `X-Avari-Owner`,
+  `X-Avari-Challenge`, `Authorization` возвращает `204` (доверенный origin)
+  или `403` (недоверенный). Незнакомый origin CORS-заголовков не получает.
+  Клиент может ходить к API Node с другого доверенного origin без тестового
+  proxy; same-origin развёртывание также поддерживается.
+- **Метаданные профиля после rotate/revoke.** `name`, `route`, `user_id`,
+  `server_id` хранятся в БД Node (схема v8, таблица `profile_metadata`,
+  backfill из существующих операций) и возвращаются в `GET /api/v1/profiles`,
+  `GET /api/v1/self/profiles`, `GET /api/v1/self/profiles/{id}` и Owner export
+  (`ProfileUserID`) после `rotate`/`revoke`. Раньше после `critical:rotate`
+  имя подменялось ID, а `user_id`/`server_id` терялись.
+- **Межузловая репликация session-команд.** gRPC `PendingCommand`
+  (`trust.proto`, поля 9–12) передаёт `name`, `route`, `user_id`, `server_id`;
+  `trustgrpc` заполняет и проверяет их, поэтому `create` через не-владельца
+  проходит проверку на Owner и применяется без ручного перенаправления клиента.
+  Изменение proto аддитивно (buf breaking PASS).
+- **Действия grant v3 / OpenAPI.** В `avari-grant-v3`, `SessionCommand` и
+  OpenAPI добавлены `billing:read`, `billing:adjust`, `limit:read`,
+  `limit:write`, `self:balance:read`, `critical:revoke`; критические действия
+  единообразно требуют свежий trust checkpoint: `block`, `unblock`,
+  `billing:adjust`, `limit:write` добавлены в `IsCritical` и
+  `IsCriticalGrantAction`.
+- **Что остаётся вне v4 (не реализовано в backend):** обработчики
+  `block`/`unblock` профиля (по-прежнему `400 unsupported_action`),
+  session-мутации и полные read-формы membership/trust/grants/roles/nodes/
+  cascades/requests/billing/limits, прокси Collector для
+  `/api/v1/monitoring/overview`, контракт Owner export при смене API Node.
+  Это блокеры RC/следующих PR, перечисленные в запросе B; для UI разделы
+  должны скрываться/помечаться, если не входят в scope релиза.

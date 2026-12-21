@@ -151,3 +151,32 @@ func sha256Hex(s string) string {
 func profilesCommandRotate() profiles.Command {
 	return profiles.Command{OperationID: "op2", ProfileID: "p1", OwnerID: "node-b", ExpectedVersion: 1, Kind: profiles.Rotate}
 }
+
+func TestSessionCommandCreateMetadataVerification(t *testing.T) {
+	ctx := context.Background()
+	root, rootPriv, _ := ed25519.GenerateKey(rand.Reader)
+	now := time.Unix(1_700_000_000, 0)
+	g := GrantV3{Typ: GrantV3Type, Cluster: "lab", GrantID: "g-meta", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-meta", Action: "create", Role: "web-admin", NotBefore: now.Add(-time.Minute).Unix(), NotAfter: now.Add(time.Hour).Unix()}
+	token, err := SignGrantV3(rootPriv, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"protocol":"awg","name":"Laptop","route":"Direct","owner_id":"node-b","user_id":"user-1","profile_id":"p-meta","server_id":"node-b"}`
+	sum := sha256.Sum256([]byte(payload))
+	sc := SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: "op-meta", ActorID: "admin-1", GrantID: "g-meta", Action: "create", OwnerID: "node-b", ProfileID: "p-meta", ExpectedVersion: 0, PayloadSHA256: hex.EncodeToString(sum[:])}
+	cmd := profiles.Command{OperationID: "op-meta", ProfileID: "p-meta", OwnerID: "node-b", Protocol: "awg", Kind: profiles.Create, Name: "Laptop", Route: "Direct", UserID: "user-1", ServerID: "node-b"}
+	cmdJSON, _ := json.Marshal(sc)
+	env, _ := json.Marshal([]string{token, string(cmdJSON), payload})
+	reg := &sessionRegistry{active: map[string]string{"g-meta": token}, revoked: map[string]bool{}, fresh: true}
+	v, err := New("lab", root, reg, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Verify(ctx, cmd, env); err != nil {
+		t.Fatalf("metadata create rejected: %v", err)
+	}
+	cmd.Name = "Other"
+	if err := v.Verify(ctx, cmd, env); err == nil {
+		t.Fatal("tampered metadata accepted")
+	}
+}
