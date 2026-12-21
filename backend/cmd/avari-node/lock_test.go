@@ -42,3 +42,17 @@ func TestNodeLockRejectsSymlink(t *testing.T) {
 		t.Fatal("modified unrelated file")
 	}
 }
+
+func TestQuarantinedOwnerCannotStart(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "node.id"), []byte("b"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "quarantine"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := lockNode(dir, "b"); err == nil {
+		f.Close()
+		t.Fatal("quarantined owner started")
+	}
+}

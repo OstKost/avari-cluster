@@ -184,7 +184,7 @@ func restore(src, dst, owner, digest string, key *age.X25519Identity) error {
 			os.RemoveAll(dst)
 		}
 	}()
-	for _, dir := range []string{"runtime", "runtime/maintenance", "runtime/node-paused", "node"} {
+	for _, dir := range []string{"runtime", "runtime/maintenance", "runtime/maintenance/quarantine", "runtime/node-paused", "node", "node/quarantine"} {
 		if e = os.Mkdir(filepath.Join(dst, dir), 0700); e != nil {
 			return e
 		}
