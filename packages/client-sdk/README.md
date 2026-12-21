@@ -98,3 +98,14 @@ npm run build:sdk
 ## Реальные API-зависимости (поток A)
 
 SDK выровнен по контракту **`contracts/e06-v5`** (`work/platform-release` `a2113db`; см. [_docs/development/release/e06-contract-v5-notice.md](../../_docs/development/release/e06-contract-v5-notice.md), [_docs/development/release/e06-contract-freeze.md](../../_docs/development/release/e06-contract-freeze.md) и [_docs/development/client-contract-freeze.md](../../_docs/development/client-contract-freeze.md)). Реальный E2E `npm run e2e:real` проходит **14/14** одноузловой (CORS без proxy, discovery/RTT, password login/cookie/CSRF, `GET /api/v1/session`, grant v3/v5 `POST /api/v1/session/commands`, Pending→Applied, Conflict, 403, каталог, Owner export, rotate metadata/self-export, grant-проверки read и read-формы, Collector proxy available/down, block/unblock, TMA Ed25519, passkey register/login/step-up через Chromium CDP virtual authenticator, UI limits) и **5/5** двухузловой (`run-real-multinode.mjs`: реальные origin + Node CORS, RTT, автоматическая доставка `create` через Peers, подтверждаемое переключение, 401 reauth, сохранение OperationID/статуса/черновика, Owner export/VPN). Остаются реальный Telegram (внешний QA-блокер, чеклист/фикстуры готовы); решением владельца 21.12.2026 admin-мутации админ-доменов и `expires_at`/предел длительной изоляции вынесены за первый релиз (post-RC) — [_docs/development/release/e06-contract-v3-request.md](../../_docs/development/release/e06-contract-v3-request.md).
+
+
+## Admin-мутации первого релиза (v8-черновик)
+
+В ветке `feat/admin-mutations` SDK поддерживает `GET /api/v1/limits`,
+`GET /api/v1/self/limits`, `limit:write`, создание/редактирование узлов и
+каскадов, `expected_version` для membership/node/cascade, а также отображение
+`result.pending_authority` handoff в OperationCard (authority-подписанные
+membership/node/grant/checkpoint события). Контракт v8 публикуется после
+появления v7 (Billing) поверх v6 (A); см.
+[_docs/development/release/e06-contract-v8-notice.md](../../_docs/development/release/e06-contract-v8-notice.md).

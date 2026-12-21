@@ -31,3 +31,45 @@
 По каждому свидетельству сохранить Story/PoC, окружение, версии, ссылку на отчёт, фактическое измерение, вердикт и ответственное лицо. Пропущенная обязательная проверка блокирует RC.
 
 Пакет свидетельств и текущий статус блокеров: [evidence.md](evidence.md). Итоговый пакет go/no-go: [go-no-go-e08-s07.md](go-no-go-e08-s07.md). Уведомление B о ревизии v5: [e06-contract-v5-notice.md](e06-contract-v5-notice.md). Admin-scope первого релиза: [admin-scope-first-release.md](admin-scope-first-release.md). Отчёты PoC: [poc-reports.md](poc-reports.md). Runbook развёртывания/обновления: [e08-deployment-runbook.md](e08-deployment-runbook.md). Измерения POC-006: [poc-006-measurements.md](poc-006-measurements.md).
+
+
+## Admin-мутации, authority-подпись и эксплуатация (v8)
+
+- **Ключи authority.** Offline authority private key (`root.key`/PKCS#8)
+  хранится только у оператора в защищённом файле `0600`; Node получает только
+  публичный root key. Приватный ключ не передаётся в Node, не хранится в БД
+  `admin.db`/`trust.db`, не пишется в логи/аудит/API и не попадает в handoff.
+- **Handoff.** Для `membership:write`, `grant:issue/revoke`, `node:write` и
+  `trust:checkpoint` session-команда без подписанного события оставляет
+  операцию `AcceptedLocally` и возвращает в `GET /api/v1/operations/{id}`
+  `result.pending_authority` (подписываемый payload/challenge). Оператор
+  подписывает его offline (`avari-membership issue-session-grant`,
+  `revoke-grant`, `checkpoint` или `sign-json -record-type ...`) и доставляет
+  JWS через `POST /admin/v1/admin/events` (`application/jose`), для
+  checkpoint/grant допустимы существующие operator-маршруты
+  `/admin/v1/trust/checkpoint` и `/admin/v1/grants`.
+- **Проверки на Node.** Подпись authority root, кластер, `operation_id` и
+  привязка к сохранённому намерению, версия/`expected_version`, срок действия
+  события (≤24 ч), challenge/TTL/монотонность истории для checkpoint. При
+  отзыве membership/grant ожидающие admin-операции переводятся в `Conflict`,
+  отозванный участник получает `403 forbidden` на новые session-команды.
+- **Каскады.** `cascade:write` сохраняет durable intent и применяет через
+  `RuntimePort.ApplyCascade`; `Applied` фиксируется только после совпадения
+  `ObserveCascade` (версия/policy version/статус/активный Exit). При
+  недоступности runtime операция остаётся `Applying`, фоновая reconciliation
+  повторяет наблюдение; ручной switch на нездоровый Exit отклоняется (`409`),
+  `force` — только явный break-glass.
+- **Лимиты.** `profiles`/`keys` реально проверяются при создании профиля;
+  эффективный лимит — минимум из персонального и ролевого, превышение даёт
+  `409 limit_exceeded` и запись аудита. Web ЛК читает свои лимиты через
+  `GET /api/v1/self/limits`.
+- **Диагностика.** `GET /api/v1/operations/{id}` (статус + handoff/result),
+  `GET /api/v1/audit?operation_id=...` (без секретов), `/admin/v1/trust/challenge`
+  + `/admin/v1/trust/checkpoint` (operator mTLS), `/admin/v1/admin/events`
+  (доставка подписанных записей membership/node/grant/checkpoint).
+- **Публикация контракта.** Срез `feat/admin-mutations` подготовлен поверх
+  `main`; тег `contracts/e06-v8` публикуется только после появления
+  `contracts/e06-v7` (Billing) поверх v6 (A), merge/rebase и повторной
+  проверки регрессий. Вне scope v8: request/role (v6), billing (v7),
+  `expires_at`/длительная изоляция (post-RC), Desktop/Mobile, импорт Avari
+  Keys и реальный TMA QA/POC-006.

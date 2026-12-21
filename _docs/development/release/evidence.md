@@ -24,6 +24,8 @@
 | Доверие и UX | E06 backend (auth/session/CSRF/grant v3/TMA/passkey/export) | macOS, Go 1.27.5, SQLite | `go test -race ./internal/node/auth/... ./internal/node/transport/httpapi ./internal/node/trust`; `TestAuthOpenAPIContract` | Login/logout cookie+CSRF+Origin, TMA Ed25519/fallback/replay, passkey, grant v3/session command, отказ без изменения состояния, аудит без секретов — PASS | PASS (synthetic/local) | Platform stream A |
 | Доверие и UX | E06-S02/S04/S05, POC-010 клиенты | macOS, Node 26, Chrome headless + real `avari-node` (1 и 2 узла, `contracts/e06-v5`) | `npm run lint/typecheck/test/build:apps`; `npm run e2e:fixtures`; `npm run e2e:real`; [client-release-evidence.md](client-release-evidence.md) | Fixtures 17/17; реальный E2E на v5: 1 узел **14/14** (CORS trusted/untrusted без proxy, grant-проверки read, read-формы, block/unblock, Collector proxy, passkey CDP, rotate metadata/self-export, UI-скрытие admin-мутаций вне релиза) и 2 узла **5/5** (реальные origin + Node CORS, автодоставка `create` через Peers → Owner Applied, failover, 401 reauth, OperationID/статус/черновик, Owner export/VPN). **BLOCKER:** реальные Telegram-клиенты/тестовый бот не проверены — [manual QA TMA](tma-real-telegram-qa.md); admin-мутации и `expires_at`/длительная изоляция — post-RC (решение владельца 21.12.2026), UI скрывает/помечает их как недоступные в первом релизе | **PASS (client B, v5 real Node)**; реальный Telegram — **BLOCKER QA**; admin-мутации и `expires_at`/длительная изоляция — post-RC (решение владельца 21.12.2026), SLO 99.5%/30д утверждены (для справки) | Client (поток B) + QA + поток A |
 | Доверие и UX | E06-S02/S04/S05, backend v3–v5 | macOS, Go 1.27.5, SQLite/gRPC; `work/platform-release` @ `contracts/e06-v5` | `go test ./...`; `go test -race` изменённых пакетов; `sh scripts/check-proto.sh` | Реализованы: `block/unblock` профиля (critical grant + fresh trust, status Blocked, export 403, runtime снятие/восстановление доступа, owner result replication), metadata после rotate, `PendingCommand` metadata, CORS/Origin, `validGrantActions`/критические действия, grant-проверки read-маршрутов, read-формы membership/trust/grants/roles/nodes, Collector proxy для `monitoring/overview`, подтверждён Owner export на origin владельца. **Решение владельца 2026-12-21:** session-мутации membership/trust:checkpoint/grants/roles/nodes/cascades/requests/billing/limits вынесены post-RC (400 `unsupported_action`), UI скрывает разделы ([admin-scope-first-release.md](admin-scope-first-release.md)); это не RC-блокер | **PASS (реализованный срез)** / post-RC scope утверждён | Platform A (backend) |
+| Доверие и UX | E06-S02/S04/S05, admin-мутации v8 (черновик) | macOS arm64, Go 1.27.5, SQLite; ветка `feat/admin-mutations` (поверх `main` с merge E05 `460b205`) | `go test -race ./...`; `go vet ./...`; `sh scripts/check-boundaries.sh`; `go test ./internal/node/admin ./internal/node/transport/httpapi`; `npm run lint/typecheck/test/build:apps`; `npm run e2e:fixtures` | Реализованы `membership:write` (store/история/версии, authority `avari-membership-record-v1`, отзыв блокирует pending и session-команды), `trust:checkpoint` (challenge → authority-подпись → проверка `Freshness`/TTL/монотонности), `grant:issue/revoke` (v3+event, TTL/scope/self-admin guard, pending-блокировка), `node:write` (authority metadata + строгая валидация адресов/протоколов), `cascade:write` (CRUD/switch, политика domain/domain-suffix/CIDR/port/TCP-UDP, default Cascade, Apply/Observe+reconciliation) и `limit:write`/`/limits`/`/self/limits` (enforcement `profiles`/`keys` при создании профиля). Тесты: admin 6/6 сценариев, HTTP E2E-срез, общий `go test -race ./...` PASS; fixtures E2E 18/18 PASS. **Тег `contracts/e06-v8` не публиковался:** ожидается `contracts/e06-v7` (Billing) поверх v6 (A); реальный E2E с live runtime/VM и authority-подписью не перепрогонялся | **PASS (synthetic/local)** / ожидает v7 для тега/интеграции | Platform Admin |
+
 | Доверие и UX | E07-S05 UI-диагностика | Web Admin потока B (fixtures E2E `P10-S02-06`), backend Node | `client-release-evidence.md`, `TestMonitoringOverviewProxiesCollector`, запрос B v3 §4 | UI-экран и баннер Collector down проверены на fixtures; Node `GET /api/v1/monitoring/overview` проксирует Collector server-side при `Monitoring: {CollectorURL, CollectorToken}` (sources/zones, Collector down → `200 collector_available:false`, токен не отдаётся); реальный Collector proxy проверен B в E2E v5 | **PASS (backend proxy + B real E2E)** | Client (поток B) + Monitoring + Platform A |
 | Эксплуатация | E08-S01 | Linux VM Debian 13 ARM64 (QEMU 11.2.0), release bundle `0.1.0-rc.1`, синтетические конфиги | [vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md), `scripts/lab/release.sh --release-bundle`; `scripts/release/test_release.py` | `Release deploy OK`: deploy.sh → systemd Node/runtime/Collector/Probe, check-config, smoke, diagnose, Probe→Collector observation; локальные тесты скриптов PASS | **PASS (VM)** | Ops + Integration |
 | Эксплуатация | E08-S02, POC-006 | macOS, локальный HTTP harness; внешние сети/VM — нет | `poc-006-measurements.md`, `scripts/release/measure.sh`, `test_release.py` | **SLO утверждён владельцем 2026-12-21:** доступность ≥ **99.5% за 30-дневное окно наблюдения**. Harness вернул `availability_percent=100.0` на локальном HTTP (синтетика). Реальные 30-дневные внешние измерения отсутствуют и остаются внешним/временным блокером до накопления данных (не pass) | **BLOCKER RC (внешний/временной)** — 30-дневные измерения | Ops + QA |
@@ -231,3 +233,28 @@ admin-мутации и `expires_at`/предел длительной изол�
 
 Детальные команды, SHA-512 образа, SHA-256 бинарников, выводы и причины
 невыполненных VM-сценариев: [evidence/vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md).
+
+
+## Admin-мутации первого релиза (поток Admin, contracts/e06-v8 черновик)
+
+Актуализация решения владельца: ранее вынесенные admin-мутации включены в
+первый релиз и распределены по потокам: `contracts/e06-v6` (A: request/role),
+`contracts/e06-v7` (Billing: billing), `contracts/e06-v8` (Admin: membership,
+trust checkpoint, grants, nodes, cascades, limits). Детали контракта и
+authority handoff: [e06-contract-v8-notice.md](e06-contract-v8-notice.md),
+[admin-scope-first-release.md](admin-scope-first-release.md), отдельный пакет
+свидетельств: [evidence/admin-mutations-v8.md](evidence/admin-mutations-v8.md).
+
+Фактические проверки ветки `feat/admin-mutations` (синтетические ключи/данные,
+без реальных профилей и credentials): `go test ./...` PASS; `go test -race
+./...` PASS; `go vet ./...` PASS; `sh scripts/check-boundaries.sh` PASS;
+OpenAPI validation/contract tests PASS; `npm run lint` (0 errors, только
+pre-existing warnings), `npm run typecheck` PASS, `npm test` (25 SDK + 5 UI
+тестов) PASS, `npm run build:apps` PASS, `npm run e2e:fixtures` 18/18 PASS.
+`sh scripts/check-proto.sh` не выполнен из-за отсутствия `protoc` в окружении
+(изменений proto нет). Тег `contracts/e06-v8` не публиковался: в `origin`
+пока отсутствуют `contracts/e06-v6`/`v7`; после появления v7 ветка
+rebase/merge на v7, перепроверка и публикация тега/notice. Реальный E2E на
+`avari-node` с живым runtime/VM для каскадов и внешний authority-контур в этом
+окружении не перепрогонялись (unit/integration с реальным trust-реестром,
+Freshness и HTTP-слоем + fake runtime gate).

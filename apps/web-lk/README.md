@@ -25,7 +25,7 @@ npm run preview -w @avari/web-lk     # http://127.0.0.1:4174/
 ## Границы
 
 - v0.8 M19–M23 экраны (usage, billing, self-service, support, AI assistant) в первый релиз не добавлены; оплата в ЛК не реализуется без отдельного решения.
-- Создание собственного профиля ограничено grant `self:profile:create` и серверными проверками (включая лимиты/черновик сверх лимита).
+- Создание собственного профиля ограничено grant `self:profile:create` и серверными проверками; лимиты `profiles`/`keys` реально применяются Node (персональный сужает ролевой) с `409 limit_exceeded`; в «Профиле» доступно чтение своих лимитов через `GET /api/v1/self/limits` при grant `self:limit:read`.
 - Реальные self-маршруты и session auth зависят от потока A (см. [_docs/development/client-contract-freeze.md](../../_docs/development/client-contract-freeze.md)).
 
 ## Проверки

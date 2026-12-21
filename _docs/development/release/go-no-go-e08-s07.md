@@ -86,3 +86,17 @@ session-мутации `membership:write`, `trust:checkpoint`, `grant:issue/revo
    выкладки / старта 30-дневного окна измерений.
 3. Подтвердить план действий при незакрытых к дате RC блокерах: перенос RC
    или явное сужение scope с фиксацией в evidence/go-no-go.
+
+
+## Актуализация решения владельца по admin-мутациям (22.12.2026)
+
+Ранее зафиксированное вынесение admin-мутаций за первый релиз (post-RC)
+изменено решением владельца: `membership:write`, `trust:checkpoint`,
+`grant:issue/revoke`, `node:write`, `cascade:write`, `limit:write` и read
+`/limits`/`/self/limits` входят в первый релиз через `contracts/e06-v8`
+(поток Admin, поверх v6/v7); `request:decide`/`role:assign` — через v6 (A),
+`billing:adjust` — через v7 (Billing). `expires_at`/предел длительной изоляции
+остаются post-RC. Детали и статус публикации тега v8 (ожидает v7):
+[admin-scope-first-release.md](admin-scope-first-release.md),
+[e06-contract-v8-notice.md](e06-contract-v8-notice.md). Исторические строки
+выше сохранены как снимок предыдущего решения.

@@ -1,27 +1,72 @@
-# Admin-мутации вне первого релиза: скрытые UI-разделы и условия включения
+# Admin-мутации первого релиза: статус, authority-handoff и условия публикации
 
-[Контракт v5](e06-contract-v5-notice.md) · [Evidence](evidence.md) · [Go/no-go](go-no-go-e08-s07.md)
+[Контракт v8 (черновик)](e06-contract-v8-notice.md) · [Контракт v5](e06-contract-v5-notice.md) · [Evidence](evidence.md) · [Go/no-go](go-no-go-e08-s07.md)
 
-Статус: **утверждено владельцем 2026-12-21** — session-мутации
-админ-доменов вынесены за первый релиз (post-RC). В backend первого релиза
-(`contracts/e06-v5`) эти действия возвращают `400 unsupported_action`; UI
-обязан скрывать или помечать соответствующие элементы, не показывая пустой
-экран как рабочую функцию. Это не RC-блокер, а зафиксированное ограничение
-scope первого релиза.
+Статус: **актуализировано по решению владельца** — ранее вынесенные за
+первый релиз admin-мутации теперь входят в первый релиз и распределены по
+потокам и контрактам:
 
-| UI-раздел/действие | Backend сейчас | Что скрыть/пометить в UI | Что нужно для включения |
+| Область | Действия | Контракт / поток | Статус в этом срезе |
 |---|---|---|---|
-| Доступ и доверие → изменение membership (`membership:write`) | `400 unsupported_action`; read `/membership` отдаёт узлы реестра | Кнопки «Активировать»/«Отозвать» и форму изменения membership | Доменный store/история membership (actor/node, role, status, expiry), подписанные события/аудит, перепроверка ожидающих операций при отзыве |
-| Доступ и доверие → «Обновить trust checkpoint» (`trust:checkpoint`) | `400 unsupported_action`; operator mTLS `/admin/v1/trust/challenge` + `/admin/v1/trust/checkpoint` работает отдельно | Кнопку checkpoint в Trust и Мониторинге (или показывать только оператору) | Безопасная доставка подписанного authority checkpoint в Node (offline authority или выделенный сервис), challenge/accept/audit для session-контура |
-| Доступ и доверие → выдача/отзыв grants (`grant:issue`, `grant:revoke`) | `400 unsupported_action`; `GET /grants` и grant v3 проверка работают | Кнопки «Выдать grant» и «Отозвать» | Authority-подпись grant events (offline `avari-membership`/сервис), запись событий/аудита, перепроверка ожидающих операций при отзыве |
-| Роли → редактирование матрицы (`role:assign`) | `400 unsupported_action`; `GET /roles` отдаёт встроенную read-only матрицу и серверы реестра | Кнопки «Редактировать»/«Сохранить», режим редактирования | Хранилище версионированной матрицы ролей/лимитов, optimistic concurrency, аудит, пересмотр доступа пользователей |
-| Узлы → добавление узла (`node:write`) | `400 unsupported_action`; `GET /nodes` отдаёт узлы trust-реестра и профили текущего узла | Кнопку «Добавить узел» и форму | Enrollment/identity/probe/discovery lifecycle узла, привязка ролей Entry/Exit/Owner и адресов, аудит |
-| Каскады → создание/переключение Exit (`cascade:write`) | `400 unsupported_action`; `GET /cascades` — пустая форма с grant-проверкой | Раздел «Каскады»/кнопки переключения | Доменный store каскадов/политик/Exit-пула в Node, API CRUD/switch и связка с RuntimePort `ApplyCascade`/`ObserveCascade` |
-| Заявки → решение (`request:decide`) | `400 unsupported_action`; `GET /requests` — пустая форма | Кнопки approve/reject и экран заявок | Доменный store заявок, workflow approve/reject, применение роли/доступа, аудит |
-| Биллинг → корректировка/лимиты (`billing:adjust`, `limit:write`) | `400 unsupported_action`; `GET /billing` — пустая сводка; `/limits` маршрутов нет | Разделы «Биллинг»/лимиты и действия пополнений | Доменные модули billing/limits, баланс/пополнения/лимиты, идемпотентные решения и аудит |
+| Membership и доверие | `membership:write`, read `/membership` (расширенная форма) | `contracts/e06-v8`, поток Admin | Реализовано: доменный store/история, authority-signed `avari-membership-record-v1`, версии, отзыв блокирует ожидающие admin-операции и новые session-команды |
+| Trust checkpoint | `trust:checkpoint` | `contracts/e06-v8`, поток Admin | Реализовано: challenge → offline authority подпись `avari-trust-checkpoint-v1` → проверка подписи/кластера/узла/challenge/TTL/монотонности через `trust.Freshness`; приватный ключ в Node не хранится |
+| Grants | `grant:issue`, `grant:revoke` | `contracts/e06-v8`, поток Admin | Реализовано: authority-signed grant v3 + `avari-grant-event-v1`, валидация action/role/owner/profile/TTL, запрет self-admin эскалации, pending-операции при отзыве блокируются |
+| Узлы | `node:write`, read `/nodes` (метаданные/статус/версия) | `contracts/e06-v8`, поток Admin | Реализовано: authority-signed `avari-node-record-v1` (Entry/Exit/Owner, адрес без userinfo/zone/URI-мусора, protocols), версии; identity enrollment/rotate/revoke и discovery-публикация остаются существующими authority-контурами |
+| Каскады | `cascade:write`, read `/cascades` | `contracts/e06-v8`, поток Admin | Реализовано: доменный store каскадов/политик/Exit-пула, валидация `domain`/`domain-suffix`/CIDR/port/TCP-UDP и default `Cascade`, durable intent, `RuntimePort.ApplyCascade`/`ObserveCascade`, подтверждение только observation, reconciliation |
+| Лимиты | `limit:write`, read `/limits`, `/self/limits` | `contracts/e06-v8`, поток Admin | Реализовано: версионированные лимиты role/user, реальное применение лимитов `profiles`/`keys` при создании профиля (персональный сужает ролевой), `409 limit_exceeded`, аудит; Web ЛК читает свои лимиты |
+| Роли | `role:assign` | `contracts/e06-v6`, поток A | Ожидает merge v6; в этом срезе read-only / `400 unsupported_action` |
+| Заявки | `request:decide` | `contracts/e06-v6`, поток A | Ожидает merge v6; в этом срезе раздел помечен ожиданием контракта |
+| Биллинг | `billing:adjust` | `contracts/e06-v7`, поток Billing | Ожидает merge v7; в этом срезе раздел помечен ожиданием контракта |
 
-Реализовано в v5 и может показываться: `block`/`unblock` профиля,
-read-срезы `/membership`, `/trust` (`checkpoint_version/authority`),
-`/grants`, `/roles` (read-only), `/nodes`, `/monitoring/overview` через
-Collector proxy (при заданном `Monitoring` в конфиге Node), Owner export на
-origin владельца, CORS для доверенных origin.
+## Authority-подпись и безопасный handoff
+
+Node не хранит offline authority private key и не принимает неподписанное
+изменение membership/grant/node/checkpoint. Для каждого такого действия:
+
+1. Web Admin отправляет критическую session-команду (`cookie + X-Avari-CSRF +
+   доверенный Origin`, критический grant, свежий trust checkpoint).
+2. Если authority-подписанное событие не приложено к payload, Node валидирует
+   намерение, сохраняет идемпотентную операцию (`AcceptedLocally`) и возвращает
+   в `GET /api/v1/operations/{id}` поле `result.pending_authority` с точным
+   подписываемым payload/challenge (без секретов и приватных ключей).
+3. Офлайн-оператор authority подписывает payload (JWS EdDSA, `typ` из handoff)
+   через `avari-membership` (grant/checkpoint) или `avari-membership sign-json`
+   (membership/node record JSON) и доставляет токен через
+   `POST /admin/v1/admin/events` (`application/jose`), а для checkpoint/grant
+   также через существующие `POST /admin/v1/trust/checkpoint` и
+   `POST /admin/v1/grants`.
+4. Node проверяет подпись корневым публичным ключом, кластер, `operation_id`,
+   привязку к сохранённому намерению, версию, сроки и (для checkpoint)
+   challenge/TTL/монотонность истории. Только после этого операция становится
+   `Applied`; факт и актор пишутся в аудит без секретов.
+
+## Что можно показывать в Web Admin
+
+- Trust: membership/grants/checkpoint доступны для изменения в пределах grant
+  критического действия; при ожидании authority-подписи UI показывает
+  `AcceptedLocally` и handoff в карточке операции.
+- Nodes: добавление/редактирование метаданных узла с подтверждением; статус
+  операции `Pending/Applied/ошибка`, version в таблице.
+- Cascades: раздел «Каскады» с созданием/редактированием/переключением Exit,
+  статусом `Applying` до подтверждения runtime и понятными ошибками
+  fail-closed/конфликтов.
+- Limits: раздел «Лимиты» (роль/пользователь, ключ, значение, версия,
+  использовано), изменение с подтверждением и оптимистичной версией.
+- Вне scope этого среза: `request:decide`/`role:assign` (v6), `billing:adjust`
+  (v7), `expires_at`/длительная изоляция, Desktop Admin/Mobile Client, v0.8
+  M19–M23, импорт Avari Keys, реальный TMA QA/POC-006.
+
+## Зависимость публикации контракта v8
+
+На момент подготовки среза в `origin` есть только `contracts/e06-v1..v5`;
+`contracts/e06-v6` (поток A) и `contracts/e06-v7` (поток Billing) ещё не
+опубликованы. Поэтому ветка `feat/admin-mutations` сделана merge-friendly
+поверх текущего `main`, тег `contracts/e06-v8` **не публикуется** до появления
+v7: после `git fetch --tags` и merge/rebase на v7 (поверх v6) нужно
+перепроверить отсутствие регрессий, затем выпустить `contracts/e06-v8` и
+обновить [уведомление v8](e06-contract-v8-notice.md).
+
+Реализовано в v5 и сохраняется: `block`/`unblock` профиля, grant-проверки
+read-маршрутов, read-формы membership/trust/grants/roles/nodes, Collector proxy
+для мониторинга, прямой Owner export на origin владельца, CORS для доверенных
+origin.

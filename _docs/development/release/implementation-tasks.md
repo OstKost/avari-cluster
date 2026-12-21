@@ -91,3 +91,17 @@
 | E08-S09-T03 | Отрепетировать импорт и привязку входа, выдачу и подключение по новому профилю, повтор и восстановление. Описать переход и поддержку пользователей | Ops + QA · E08-S09-T02, E03-S02/05, E08-S03 |
 | E08-S07-T01 | Собрать отчёты RC по каждому обязательному FR, Story, PoC, клиенту и паре протокол × режим. На тех же артефактах пройти полный smoke, отказные сценарии и репетицию импорта. Оформить go/no-go | QA + владелец релиза · E01–E07, E08-S01–S04/S09 |
 | E08-S08-T01 | Опубликовать подписанные артефакты и release notes, развернуть согласованную сборку на контрольной группе, проверить импорт и выдачу новых профилей. Условия остановки, отката и расширения задаёт отчёт RC | Ops + владелец релиза · E08-S07 |
+
+
+## Уточнение по admin-мутациям (v8, поток Admin)
+
+Решением владельца ранее вынесенные session-мутации админ-доменов теперь
+входят в первый релиз: `membership:write`, `trust:checkpoint`,
+`grant:issue/revoke`, `node:write`, `cascade:write`, `limit:write` и read
+`/limits`/`/self/limits` реализованы в `feat/admin-mutations` с authority
+handoff, аудитом, runtime-подтверждением каскадов и enforcement лимитов
+профилей; `role:assign`/`request:decide` остаются за `contracts/e06-v6` (поток
+A), `billing:adjust` — за `contracts/e06-v7` (поток Billing). Тег
+`contracts/e06-v8` публикуется после появления v7 и merge-проверки. Детали:
+[e06-contract-v8-notice.md](e06-contract-v8-notice.md),
+[admin-scope-first-release.md](admin-scope-first-release.md).
