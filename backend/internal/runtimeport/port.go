@@ -65,6 +65,25 @@ func newServer(gate runtime.Gate, allow func(*net.UnixConn) bool, observer bool)
 		_, canExport := gate.(exporter)
 		json.NewEncoder(w).Encode(Capabilities{Version: 1, Protocols: provider.Protocols(), Export: canExport && !observer})
 	})
+	mux.HandleFunc("POST "+prefix+"profile-count", func(w http.ResponseWriter, r *http.Request) {
+		if !decode(w, r, &struct{}{}) {
+			return
+		}
+		provider, ok := gate.(interface {
+			ProfileCount(context.Context) (int64, error)
+		})
+		if !ok {
+			w.WriteHeader(503)
+			return
+		}
+		n, err := provider.ProfileCount(r.Context())
+		if err != nil || n < 0 {
+			w.WriteHeader(503)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(n)
+	})
 	mux.HandleFunc("POST "+prefix+"ensure", func(w http.ResponseWriter, r *http.Request) {
 		var m mutation
 		if !decode(w, r, &m) {
@@ -225,4 +244,15 @@ func (c *Client) Export(ctx context.Context, p profiles.Profile) ([]byte, error)
 		return nil, errors.New("runtime export unavailable")
 	}
 	return data, nil
+}
+
+func (c *Client) ProfileCount(ctx context.Context) (int64, error) {
+	var n *int64
+	if err := c.call(ctx, "profile-count", struct{}{}, http.StatusOK, &n); err != nil {
+		return 0, err
+	}
+	if n == nil || *n < 0 {
+		return 0, errors.New("invalid profile count")
+	}
+	return *n, nil
 }

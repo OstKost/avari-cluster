@@ -103,3 +103,17 @@ func TestConcurrentExportSerializesAdapterAccess(t *testing.T) {
 		t.Fatal(a.reads)
 	}
 }
+
+func (s *stub) ProfileCount(context.Context) (int64, error) {
+	if s.p == nil {
+		return 0, nil
+	}
+	return 1, nil
+}
+
+func TestCountIncludesRevokedAcrossAdapters(t *testing.T) {
+	g := Group{Adapters: map[string]Adapter{"awg": &stub{p: &profiles.Profile{ID: "a", Revoked: true}}, "hy2": &stub{p: &profiles.Profile{ID: "b"}}}}
+	if n, err := g.ProfileCount(t.Context()); err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+}

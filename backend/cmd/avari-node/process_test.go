@@ -170,7 +170,7 @@ func TestDistributedReplay(t *testing.T) {
 			if vm != "" {
 				adapter = vmPort{labPort{port}, gates[i].(*runtimeport.Client)}
 			} else {
-				adapter = exportPort{labPort{port}, token}
+				adapter = exportPort{labPort{port}, token, gate}
 			}
 		}
 		srv := runtimeport.NewServer(adapter, func(*net.UnixConn) bool { return true })
@@ -502,7 +502,14 @@ func TestDistributedReplay(t *testing.T) {
 	stopC(true)
 	stopA(true)
 	stopB(true)
-	check(verify(nodes[1]))
+	if vm == "" {
+		check(verify(nodes[1]))
+		check(gates[1].Ensure(t.Context(), "extra", profiles.Profile{ID: "extra", OwnerID: "b", Protocol: "awg", Version: 1}))
+	}
+	out, err := exec.CommandContext(t.Context(), binary, "-verify-runtime", "-config", write("extra.json", marshal(nodes[1]))).CombinedOutput()
+	if err == nil || !bytes.Contains(out, []byte("runtime profile count mismatch")) {
+		t.Fatal("extra runtime profile not detected")
+	}
 	wrong := nodes[1]
 	wrong.Socket = nodes[0].Socket
 	if verify(wrong) == nil {
@@ -604,7 +611,8 @@ func (labPort) Protocols() []string { return []string{"awg"} }
 
 type exportPort struct {
 	labPort
-	token []byte
+	token     []byte
+	inventory *fakegate.Gate
 }
 
 func (p exportPort) Export(ctx context.Context, want profiles.Profile) ([]byte, error) {
@@ -633,4 +641,11 @@ func (v vmPort) Protocols() []string {
 		return nil
 	}
 	return caps.Protocols
+}
+
+func (p exportPort) ProfileCount(ctx context.Context) (int64, error) {
+	return p.inventory.ProfileCount(ctx)
+}
+func (v vmPort) ProfileCount(ctx context.Context) (int64, error) {
+	return v.client.ProfileCount(ctx)
 }

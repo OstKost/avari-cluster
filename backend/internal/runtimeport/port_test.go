@@ -146,7 +146,10 @@ func TestObserverCannotWriteOrExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := profiles.Profile{ID: "p", OwnerID: "b", Protocol: "awg", Version: 1}
-	for _, method := range []string{"ensure", "export", "unknown", "%65nsure", "observe/../ensure"} {
+	if err := c.call(t.Context(), "profile-count", struct{}{}, http.StatusForbidden, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{"ensure", "export", "profile-count", "unknown", "%65nsure", "observe/../ensure"} {
 		var body any = p
 		if method != "export" {
 			body = mutation{"op", p}
@@ -157,5 +160,14 @@ func TestObserverCannotWriteOrExport(t *testing.T) {
 	}
 	if g.calls.Load() != 0 {
 		t.Fatal("export invoked")
+	}
+}
+
+func TestInvalidProfileCount(t *testing.T) {
+	for _, body := range []string{"null", "-1", "1.5", "{}", "0 1"} {
+		c := Client{http: &http.Client{Transport: reply(func(w http.ResponseWriter) { w.Write([]byte(body)) })}}
+		if _, err := c.ProfileCount(t.Context()); err == nil {
+			t.Fatalf("accepted %s", body)
+		}
 	}
 }

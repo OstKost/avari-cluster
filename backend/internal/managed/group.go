@@ -14,6 +14,7 @@ import (
 type Adapter interface {
 	runtime.Gate
 	Export(context.Context, profiles.Profile) ([]byte, error)
+	ProfileCount(context.Context) (int64, error)
 	Recover(context.Context) error
 	Close() error
 }
@@ -111,4 +112,21 @@ func (g *Group) Close() error {
 		err = errors.Join(err, a.Close())
 	}
 	return err
+}
+
+func (g *Group) ProfileCount(ctx context.Context) (int64, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var total int64
+	for _, a := range g.Adapters {
+		n, err := a.ProfileCount(ctx)
+		if err != nil {
+			return 0, err
+		}
+		if n < 0 || total+n < total {
+			return 0, ErrUnsupported
+		}
+		total += n
+	}
+	return total, nil
 }
