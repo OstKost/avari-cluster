@@ -52,7 +52,7 @@ func TestScopedCatalogReads(t *testing.T) {
 	}
 	scope := ReadScope{Cluster: "test", Owner: "a", Epoch: 1, IDs: []string{ids[3], ids[2], ids[1], ids[1]}}
 	page, err := c.List(ctx, scope, "", 1)
-	if err != nil || len(page.Users) != 1 || page.Users[0].ID != ids[1] || page.NextAfter != ids[1] || !page.Stale {
+	if err != nil || len(page.Users) != 1 || page.Users[0].ID != ids[1] || page.NextAfter != ids[1] || page.Stale {
 		t.Fatal(page, err)
 	}
 	last, err := c.List(ctx, scope, page.NextAfter, 1)
@@ -90,9 +90,12 @@ func TestScopedCatalogReads(t *testing.T) {
 	}
 	scope.Owner = "b"
 	scope.Epoch = 2
-	detail, err := c.Get(ctx, scope, ids[3])
-	if err != nil || detail.User != changed || !detail.Stale || detail.Owner != "b" || detail.Epoch != 2 {
-		t.Fatal(detail, err)
+	if _, err := c.Get(ctx, scope, ids[3]); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	stalePage, err := c.List(ctx, scope, "", 1)
+	if err != nil || stalePage.Owner != "b" || stalePage.Epoch != 2 || !stalePage.Stale || len(stalePage.Users) != 0 {
+		t.Fatal(stalePage, err)
 	}
 	if _, err := c.Get(ctx, scope, strings.Replace(ids[3], "-", "", 1)); !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)

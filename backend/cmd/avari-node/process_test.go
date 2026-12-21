@@ -526,6 +526,8 @@ func TestDistributedReplay(t *testing.T) {
 	check(catalogReg.Close())
 	sensitive = append(sensitive, []byte("private-source-id"))
 	stopC = launch(2)
+	post(2, "/admin/v1/catalog/reconcile", "application/jose", initial, 409)
+	post(2, "/admin/v1/catalog/reconcile", "application/jose", next, 204)
 	reader := 1
 	const usersPath = "/api/v1/users"
 	userID := imported.ID
@@ -557,10 +559,41 @@ func TestDistributedReplay(t *testing.T) {
 		if res.StatusCode != want || res.Header.Get("Cache-Control") != "no-store" {
 			t.Fatalf("catalog read: got %d want %d", res.StatusCode, want)
 		}
-		if want == 200 && (!bytes.Contains(data, []byte(`"stale":true`)) || reader == 1 && !bytes.Contains(data, []byte(`"users":[]`)) || reader == 2 && !bytes.Contains(data, []byte(`"name":"Ana"`))) {
+		if want == 200 && (bytes.Contains(data, []byte(`"stale":true`)) || !bytes.Contains(data, []byte(`"name":"Ana"`))) {
 			t.Fatal("unexpected page")
 		}
 	}
+	waitProjection := func(target string, grant issued, id string, want ...string) {
+		t.Helper()
+		for deadline := time.Now().Add(12 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			req, e := http.NewRequest("GET", "https://"+nodes[reader].HTTPS+target, nil)
+			check(e)
+			req.Header.Set("Authorization", readProof(grant, id, target))
+			res, e := client.Do(req)
+			if e != nil {
+				continue
+			}
+			data, e := io.ReadAll(res.Body)
+			res.Body.Close()
+			check(e)
+			assertClean(data)
+			if res.StatusCode != 200 || bytes.Contains(data, []byte(`"stale":true`)) {
+				continue
+			}
+			ok := true
+			for _, text := range want {
+				if !bytes.Contains(data, []byte(text)) {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				return
+			}
+		}
+		t.Fatal("replica projection did not converge")
+	}
+	replicated := false
 	readUsers(usersPath, "", 403)
 	for _, role := range []string{"web-admin", "desktop-admin"} {
 		for _, action := range []string{"list", "get"} {
@@ -582,6 +615,10 @@ func TestDistributedReplay(t *testing.T) {
 			readUsers(usersPath, readProof(issuedRead, id, target), 403)
 			if action == "get" {
 				readUsers(usersPath, readProof(issuedRead, id, usersPath), 403)
+			}
+			if !replicated && reader == 1 {
+				waitProjection(target, issuedRead, id, `"name":"Ana"`)
+				replicated = true
 			}
 			proof := readProof(issuedRead, id, target)
 			readUsers(target, proof, want)
@@ -608,6 +645,12 @@ func TestDistributedReplay(t *testing.T) {
 	request(2, operationPath, 404, "")
 	post(2, usersPath, "application/json", command, 202)
 	request(2, operationPath+"?kind=catalog", 200, `"status":"Applied"`)
+	var verifyGrant issued
+	check(json.Unmarshal([]byte(invoke("issue-catalog-grant", "-grant", "post-create-list", "-node", "c", "-catalog-epoch", "2", "-role", "web-admin", "-scope", "list", "-subject", subjectPath, "-ttl", "10m")), &verifyGrant))
+	sensitive = append(sensitive, []byte(verifyGrant.Grant))
+	post(1, "/admin/v1/grants", "application/jose", []byte(verifyGrant.Event), 204)
+	reader = 1
+	waitProjection(usersPath+"?limit=100", verifyGrant, "post-create-list", `"name":"Ana"`, `"name":"Boris"`)
 	stopC(true)
 	retired := invoke("revoke", "-node", "c", "-version", "2")
 	post(1, "/admin/v1/membership", "application/jose", []byte(retired), 204)

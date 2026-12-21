@@ -57,9 +57,47 @@ func openState(ctx context.Context, db *sql.DB, cluster, node string, operator e
  operation TEXT PRIMARY KEY NOT NULL, owner TEXT NOT NULL, epoch INTEGER NOT NULL,
  envelope BLOB NOT NULL, status TEXT NOT NULL, user_id TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS catalog_edits(
- operation TEXT PRIMARY KEY NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL);`)
+ operation TEXT PRIMARY KEY NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS catalog_feed(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL,
+ name TEXT NOT NULL, version INTEGER NOT NULL, deleted INTEGER NOT NULL CHECK(deleted IN(0,1)));
+ CREATE TABLE IF NOT EXISTS catalog_replica(
+ owner TEXT NOT NULL, epoch INTEGER NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
+ version INTEGER NOT NULL, deleted INTEGER NOT NULL CHECK(deleted IN(0,1)),
+ PRIMARY KEY(owner,epoch,id));
+ CREATE TABLE IF NOT EXISTS catalog_replica_state(
+ owner TEXT NOT NULL, epoch INTEGER NOT NULL, cursor INTEGER NOT NULL,
+ scan_head INTEGER NOT NULL, synced INTEGER NOT NULL,
+ PRIMARY KEY(owner,epoch));
+ CREATE TABLE IF NOT EXISTS catalog_owner_ready(
+ owner TEXT NOT NULL, epoch INTEGER NOT NULL, PRIMARY KEY(owner,epoch));`)
 	if err != nil {
 		return nil, err
+	}
+	// Backfill projection history for catalogs created before projection replication.
+	_, err = db.ExecContext(ctx, `INSERT INTO catalog_feed(id,name,version,deleted)
+ SELECT u.id,
+ CASE WHEN u.name='' OR EXISTS(SELECT 1 FROM catalog_tombstones t WHERE t.id=u.id) THEN '' ELSE u.name END,
+ u.version,
+ CASE WHEN u.name='' OR EXISTS(SELECT 1 FROM catalog_tombstones t WHERE t.id=u.id) THEN 1 ELSE 0 END
+ FROM catalog_users u WHERE NOT EXISTS(SELECT 1 FROM catalog_feed f WHERE f.id=u.id) ORDER BY u.id`)
+	if err != nil {
+		return nil, err
+	}
+	// Existing epoch-1 owners predate the handoff confirmation marker.
+	var epochToken string
+	var epoch int64
+	err = db.QueryRowContext(ctx, "SELECT token,epoch FROM catalog_epoch WHERE singleton=1 AND cluster=? AND operator=?", cluster, []byte(operator)).Scan(&epochToken, &epoch)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return nil, err
+	default:
+		if owner, n, verifyErr := trust.VerifyCatalogEpoch(epochToken, cluster, operator); verifyErr == nil && n == epoch && n == 1 && owner == node {
+			if _, err := db.ExecContext(ctx, "INSERT OR IGNORE INTO catalog_owner_ready(owner,epoch) VALUES(?,?)", owner, n); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return &Catalog{db, cluster, node, append(ed25519.PublicKey(nil), operator...)}, nil
 }
@@ -93,6 +131,9 @@ func (c *Catalog) Import(ctx context.Context, epoch int64, in Import) (User, err
 		return User{}, ErrConflict
 	}
 	if err != nil {
+		return User{}, err
+	}
+	if err = recordFeed(ctx, tx, u.ID, u.Name, u.Version, false); err != nil {
 		return User{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -197,5 +238,27 @@ func mutateTx(ctx context.Context, tx *sql.Tx, op string, u User) (User, error) 
 	if _, err := tx.ExecContext(ctx, "INSERT INTO catalog_edits(operation,id,name,version) VALUES(?,?,?,?)", op, u.ID, u.Name, u.Version); err != nil {
 		return User{}, err
 	}
+	if err := recordFeed(ctx, tx, u.ID, u.Name, u.Version, u.Name == ""); err != nil {
+		return User{}, err
+	}
 	return u, nil
+}
+
+// recordFeed appends an immutable Owner projection entry when the visible state changes.
+func recordFeed(ctx context.Context, tx *sql.Tx, id, name string, version int64, deleted bool) error {
+	flag := 0
+	if deleted {
+		flag = 1
+	}
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM catalog_feed
+ WHERE seq=(SELECT MAX(seq) FROM catalog_feed WHERE id=?)
+ AND name=? AND version=? AND deleted=?)`, id, name, version, flag).Scan(&exists); err != nil {
+		return err
+	}
+	if exists == 1 {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO catalog_feed(id,name,version,deleted) VALUES(?,?,?,?)", id, name, version, flag)
+	return err
 }

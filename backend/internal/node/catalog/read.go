@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 
@@ -103,11 +104,33 @@ func (c *Catalog) read(ctx context.Context, scope ReadScope, id, after string, l
 		return Page{}, trust.ErrUnauthorized
 	}
 	// Filter before pagination, including the extra row used to detect continuation.
-	query := `SELECT id,name,version FROM catalog_users u WHERE id>? AND name<>''
+	var query string
+	var args []any
+	stale := true
+	if owner == c.node {
+		// The assigned Owner serves local state as fresh only after operator
+		// reconciliation of a new handoff epoch.
+		ready, err := ownerReady(ctx, tx, owner, epoch)
+		if err != nil {
+			return Page{}, err
+		}
+		stale = !ready
+		query = `SELECT u.id,u.name,u.version FROM catalog_users u WHERE u.id>? AND u.name<>''
  AND NOT EXISTS(SELECT 1 FROM catalog_tombstones t WHERE t.id=u.id)`
-	args := []any{after}
+		args = []any{after}
+	} else {
+		var synced int
+		err := tx.QueryRowContext(ctx, "SELECT synced FROM catalog_replica_state WHERE owner=? AND epoch=?", owner, epoch).Scan(&synced)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return Page{}, err
+		}
+		stale = err != nil || synced != 1
+		query = `SELECT u.id,u.name,u.version FROM catalog_replica u
+ WHERE u.owner=? AND u.epoch=? AND u.deleted=0 AND u.id>? AND u.name<>''`
+		args = []any{owner, epoch, after}
+	}
 	if id != "" {
-		query += " AND id=?"
+		query += " AND u.id=?"
 		args = append(args, id)
 	}
 	if !scope.All {
@@ -115,16 +138,15 @@ func (c *Catalog) read(ctx context.Context, scope ReadScope, id, after string, l
 		if err != nil {
 			return Page{}, err
 		}
-		query += " AND id IN (SELECT value FROM json_each(?))"
+		query += " AND u.id IN (SELECT value FROM json_each(?))"
 		args = append(args, string(allowed))
 	}
-	rows, err := tx.QueryContext(ctx, query+" ORDER BY id LIMIT ?", append(args, limit+1)...)
+	rows, err := tx.QueryContext(ctx, query+" ORDER BY u.id LIMIT ?", append(args, limit+1)...)
 	if err != nil {
 		return Page{}, err
 	}
 	defer rows.Close()
-	// Local Membership alone cannot establish catalog replication freshness.
-	p := Page{ReadState: ReadState{Owner: owner, Epoch: epoch, Stale: true}, Users: make([]User, 0, limit)}
+	p := Page{ReadState: ReadState{Owner: owner, Epoch: epoch, Stale: stale}, Users: make([]User, 0, limit)}
 	for rows.Next() {
 		var u User
 		if err := rows.Scan(&u.ID, &u.Name, &u.Version); err != nil {

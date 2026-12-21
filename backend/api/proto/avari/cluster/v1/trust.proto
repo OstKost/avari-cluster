@@ -69,6 +69,7 @@ message SnapshotResponse {
 service CatalogReplication {
   rpc ListIntents(ListCatalogIntentsRequest) returns (ListCatalogIntentsResponse);
   rpc GetReceipt(GetOwnerResultRequest) returns (GetOwnerResultResponse);
+  rpc GetCatalogPage(GetCatalogPageRequest) returns (GetCatalogPageResponse);
 }
 message ListCatalogIntentsRequest {
   string after = 1;
@@ -82,4 +83,12 @@ message CatalogIntent {
 message ListCatalogIntentsResponse {
   repeated CatalogIntent intents = 1;
   int64 through = 2;
+}
+message GetCatalogPageRequest {
+  int64 after = 1;
+  int64 head = 2;
+  uint32 limit = 3;
+}
+message GetCatalogPageResponse {
+  string signed_page = 1;
 }

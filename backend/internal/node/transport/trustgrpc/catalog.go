@@ -14,7 +14,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-const catalogPageLimit = 16
+const catalogPageLimit = catalog.PageLimit
 
 type catalogServer struct {
 	clusterv1.UnimplementedCatalogReplicationServer
@@ -108,4 +108,42 @@ func (c *Client) CatalogReceipt(ctx context.Context, op string) (string, error) 
 		return "", err
 	}
 	return response.GetSignedResult(), nil
+}
+
+func (s *catalogServer) GetCatalogPage(ctx context.Context, req *clusterv1.GetCatalogPageRequest) (*clusterv1.GetCatalogPageResponse, error) {
+	if _, err := s.auth.authorizedPeer(ctx); err != nil {
+		return nil, err
+	}
+	if req.GetAfter() < 0 || req.GetHead() < 0 || req.GetLimit() < 1 || req.GetLimit() > catalogPageLimit {
+		return nil, status.Error(codes.InvalidArgument, "invalid catalog page")
+	}
+	token, err := s.source.PublishPage(ctx, req.GetAfter(), req.GetHead(), int(req.GetLimit()), s.key)
+	switch {
+	case errors.Is(err, catalog.ErrInvalid):
+		return nil, status.Error(codes.InvalidArgument, "invalid catalog page")
+	case errors.Is(err, catalog.ErrEpoch) || errors.Is(err, trust.ErrUnauthorized):
+		return nil, status.Error(codes.PermissionDenied, "catalog owner unavailable")
+	case err != nil:
+		return nil, status.Error(codes.Unavailable, "catalog page unavailable")
+	}
+	return &clusterv1.GetCatalogPageResponse{SignedPage: token}, nil
+}
+
+func (c *Client) CatalogPage(ctx context.Context, after, head int64) (string, error) {
+	if after < 0 || head < 0 {
+		return "", errors.New("invalid catalog page request")
+	}
+	var remote peer.Peer
+	response, err := clusterv1.NewCatalogReplicationClient(c.conn).GetCatalogPage(ctx, &clusterv1.GetCatalogPageRequest{After: after, Head: head, Limit: catalogPageLimit}, grpc.Peer(&remote))
+	if err != nil {
+		return "", err
+	}
+	if err := c.checkPeer(ctx, &remote); err != nil {
+		return "", err
+	}
+	token := response.GetSignedPage()
+	if len(token) == 0 || len(token) > 65536 {
+		return "", errors.New("invalid catalog page token")
+	}
+	return token, nil
 }
