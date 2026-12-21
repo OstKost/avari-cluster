@@ -1,0 +1,184 @@
+# E06-S02/S04/S05 · Заморозка контрактов для потока B
+
+Статус: **заморожено 2026-12-21** для потока B (клиенты, `feat/client-release`).
+Источник истины: `backend/api/openapi.yaml` (OpenAPI 3.0.3, `info.version: 0.1.0-draft`)
+в ветке `work/platform-release`, тег `contracts/e06-v1`.
+Владелец записи в OpenAPI/Proto/auth/fixtures — поток A. Поток B не редактирует
+эти файлы; любое изменение контракта — отдельный PR потока A с уведомлением
+потока B.
+
+## Что брать
+
+- Ветка: `work/platform-release` (не `origin/main` и не `wip/v08-local`).
+- Тег: `contracts/e06-v1` (SHA фиксируется тегом; см. `git show contracts/e06-v1`).
+- OpenAPI: `backend/api/openapi.yaml`.
+- Auth/сессия/CSRF/grant v3/TMA/passkey/Owner export: код и тесты в
+  `backend/internal/node/auth/`, `backend/internal/node/transport/httpapi/`,
+  `backend/internal/node/trust/grantv3.go`, `backend/cmd/avari-auth/`.
+- Fixtures POC-010: `_docs/development/poc-010.md` и
+  `_docs/development/poc-010/fixtures/*.json` (`errors.json`,
+  `registry-valid.json`, `registry-expired.json`, `registry-rollback.json`,
+  `registry-revoked-node.json`, `tma-initdata-cases.json`).
+- Свидетельства серверной части: `_docs/development/release/evidence.md`,
+  `_docs/development/release/poc-reports.md`.
+- `wip/v08-local` содержит только ранние примитивы auth и v0.8 M19–M23; его
+  OpenAPI неполный (нет каталога/части контрактов) — для клиентов не использовать.
+
+## Реализованные HTTP-маршруты (backend на `work/platform-release`)
+
+### Публичные и health
+
+| Метод и путь | Доступ | Ответ |
+|---|---|---|
+| `GET /api/v1/node` | публичный, без клиентского сертификата | `200 {"node_id"}` |
+| `GET /api/v1/discovery` | публичный | `200 {"payload","signature"}` (Ed25519 `avari.discovery.v1`); `503` если нет проверенного registry |
+| `GET /live` | публичный | `204` |
+| `GET /ready` | операторский mTLS **или** валидная session cookie | `204`/`503` |
+| `GET /ready/runtime` | операторский mTLS **или** session cookie | `204`/`503` |
+| `GET /ready/trust` | операторский mTLS (session wrapper также пропускает cookie) | `204`/`503` |
+
+### Аутентификация Web Admin / Web ЛК / TMA
+
+| Метод и путь | Доступ | Контракт |
+|---|---|---|
+| `POST /api/v1/auth/password/login` | публичный; `Content-Type: application/json`; `Origin` если передан должен быть доверенным | body `{login,password}` → `200 {actor_id,role,csrf_token}` + `Set-Cookie: __Host-avari_session=...; Secure; HttpOnly; SameSite=Lax; Path=/`; `Cache-Control: no-store`; `400/401/415/429` |
+| `POST /api/v1/auth/tma` | публичный | body `{init_data}` → `200 {actor_id,role,csrf_token}` + cookie; Ed25519 проверяется на Node; `signature` при наличии обязательна (неверная → `403`, без downgrade); без `signature` допускается только настроенный fallback `cmd/avari-auth`; replay `query_id`/initData → `403`; `auth_date` старше 5 мин → `401`; несвязанный Telegram ID → `403` |
+| `POST /api/v1/auth/logout` | session cookie + `X-Avari-CSRF` + доверенный `Origin` | `204` + очистка cookie; без сессии `401`; неверный Origin/CSRF `403` |
+| `POST /api/v1/auth/passkey/login/challenge` | публичный | body `{login}` → `200 {challenge_id,challenge,rp_id}` |
+| `POST /api/v1/auth/passkey/login` | публичный | WebAuthn assertion (base64url поля) → `200 {actor_id,role,csrf_token}` + cookie; ошибка `401` |
+| `POST /api/v1/auth/passkey/register/challenge` | session cookie + CSRF + Origin | `200 {challenge_id,challenge,rp_id}` |
+| `POST /api/v1/auth/passkey/register` | session cookie + CSRF + Origin | `201 {credential_id}`; `400/401/403/415` |
+
+Пароли: только Argon2id-хеш; login rate limit 5 неудач/30 с (`429`);
+сессия Node-локальная (cluster_id + node_id), idle 30 мин, absolute 8 ч;
+cookie Max-Age = absolute TTL (8 ч). `actor_id`/`role` в ответе login — для
+отображения; права определяются authority grant, а не ролью из UI.
+
+### Команды Web/TMA в сессии и grant v3
+
+`POST /api/v1/session/commands` — session cookie + `X-Avari-CSRF` + доверенный
+`Origin`, body:
+
+```json
+{
+  "grant": "<компактный JWS avari-grant-v3>",
+  "command": {
+    "v": "avari-session-command-v1",
+    "cluster": "...",
+    "operation_id": "...",
+    "actor_id": "...",
+    "grant_id": "...",
+    "action": "create|revoke|rotate|critical:create|critical:rotate|...",
+    "owner_id": "...",
+    "profile_id": "...",
+    "expected_version": 0,
+    "payload_sha256": "<sha256 hex точных байтов payload>"
+  },
+  "payload": { "protocol": "awg" }
+}
+```
+
+- Успех: `202 {"operation_id"}` + `Location: /api/v1/operations/{id}`.
+- `payload_sha256` должен совпадать с SHA-256 точных байтов JSON `payload`;
+  `actor_id` команды обязан совпадать с `actor_id` сессии.
+- Реализованные действия: `create`/`critical:create` (`payload={"protocol":"..."}`),
+  `revoke`, `rotate`/`critical:rotate`. Для критических действий (`critical:*`,
+  `node:write`, `cascade:write`, `membership:write`, `trust:checkpoint`,
+  `grant:issue/revoke`, `role:assign`, `request:decide`) требуется свежий trust
+  checkpoint (300 с), иначе `403` без изменения состояния.
+- Ошибки: `400` invalid/unsupported action, `401` нет/истекла сессия, `403`
+  Origin/CSRF/actor/payload digest/просроченный/отозванный grant/нет прав,
+  `409` конфликт OperationID/envelope, `415` не JSON.
+- `grant` — JWS EdDSA с header `typ=avari-grant-v3` и JSON payload полей
+  `typ,cluster,grant_id,actor_id,owner_id,profile_id,action,role,not_before,not_after`.
+- Повтор с тем же `operation_id` и тем же payload идемпотентен; другое
+  содержимое под тем же `operation_id` → `409 Conflict`.
+
+### Профили, операции и Owner export (текущий статус)
+
+| Метод и путь | Текущая реализация | Для потока B |
+|---|---|---|
+| `POST /api/v1/profiles` | операторский mTLS (или session wrapper), но body требует подписанный `envelope` v2/`avari-command-v1` | **использовать `/api/v1/session/commands`**, не этот маршрут |
+| `DELETE /api/v1/profiles/{id}` | то же, подписанный envelope v2 | **использовать `/api/v1/session/commands`** (action `revoke`) |
+| `POST /api/v1/profiles/{id}/rotate` | то же, критический grant v2 | **использовать `/api/v1/session/commands`** (action `critical:rotate`) |
+| `GET /api/v1/operations/{id}` | операторский mTLS **или** session cookie | `200 {operation_id,status}`; статусы `AcceptedLocally` (Pending), `Applying`, `Applied`, `Failed`, `Conflict`; терминальный отказ Owner — `422 {"operation_id","status":"Rejected"}`; `404`, `403` |
+| `GET /api/v1/operations/{id}?kind=catalog` | то же | статус операции каталога; `Applied` содержит `user_result:{user_id,version}`, `Rejected` → `422` |
+| `POST /api/v1/profiles/{id}/config/challenge` | **только операторский mTLS** (проверяется peer cert), headers `X-Avari-Owner`; body пустой | `200 {"Nonce","Version"}`, `Cache-Control: no-store`; `400/403/404/421/429/503` |
+| `GET /api/v1/profiles/{id}/config` | **только операторский mTLS** + `X-Avari-Owner` + `X-Avari-Challenge` + `Authorization: Avari <base64url proof>` | `200 application/octet-stream`, `Cache-Control: no-store`; `400/403/421/503` |
+
+**Owner export:** только прямой запрос к Owner; не-Owner отвечает `421`;
+чужая/отозванная версия/неверный proof → `403`; недоступный runtime/Owner →
+`503`; ответ никогда не кэшируется. Секреты не проксируются через другие Node
+и не попадают в логи/БД. **Сессионный (cookie + grant v3) вариант Owner export
+для Web/TMA ещё не реализован** — это запланированный backend-срез; до него
+клиентский SDK должен держать экспорт за интерфейсом и использовать mock/fixture
+до появления маршрута.
+
+### Каталог пользователей (E03-S02)
+
+| Метод и путь | Текущая реализация | Примечание для SDK |
+|---|---|---|
+| `GET /api/v1/users`, `GET /api/v1/users/{id}` | операторский mTLS + одноразовый challenge `POST /api/v1/users/challenge` и подписанный `Authorization: Avari <base64url([nonce,grantJWS,proofJWS])>` (каталоговый grant `avari-catalog-grant-v1`) | Ответ `UserPage`/`UserDetail` со `stale`; это отдельный контракт каталога, не session grant v3 |
+| `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}` | body с `CatalogEnvelope` (`[grantJWS,commandJWS]`, `avari-catalog-command-v1`) | Для Web Admin через session+grant v3 пока не подключено — запланировано |
+| `POST /api/v1/users/challenge` | операторский mTLS | одноразовый nonce 30 с, ёмкость 256 |
+
+### Monitoring API (отдельный Collector, не Node)
+
+Подаётся `avari-collector` (не проксируется Node):
+- `POST /api/v1/monitoring/observations` — Bearer probe token, batch observations.
+- `POST /api/v1/monitoring/heartbeat` — Bearer probe token.
+- `GET /api/v1/monitoring/status|connectivity|history|alerts` — Bearer collector API token (read-only).
+- `GET /healthz`, `GET /readyz` — без авторизации.
+
+Для E07-S05 SDK нужен базовый URL Collector и отдельный API token (или
+будущий проксирующий контракт); session cookie Node не действует на Collector.
+
+### Admin-маршруты (не для браузерного SDK)
+
+`/admin/v1/confirmed/{owner}/{id}`, `/admin/v1/audit/{id}`,
+`/admin/v1/trust/challenge`, `/admin/v1/trust/checkpoint`,
+`/admin/v1/catalog/epoch`, `/admin/v1/catalog/reconcile`,
+`/admin/v1/membership`, `/admin/v1/grants`, `/metrics` — операторский mTLS
+(сертификат оператора из `OperatorCert`), не session cookie. Поток B не должен
+использовать их в Web/TMA.
+
+## Формат ошибок и 401/403
+
+- Auth/session endpoints возвращают `{"error":{"code":"...","message":"..."}}`
+  (`AuthError` в OpenAPI).
+- Остальные Node endpoints (profiles/users/operations/legacy) возвращают
+  `{"error":"..."}` (`Error` в OpenAPI); monitoring — `{"error":"..."}`.
+- `401` — только отсутствие/недействительность/истечение сессии или неверные
+  учётные данные (повторный вход). `403` — отказ без автоматического повтора:
+  недоверенный Origin, отсутствие/неверный CSRF, несовпадение actor/payload,
+  просроченный/отозванный/недостаточный grant, чужая область, запрещённая
+  операция. `409` — конфликт OperationID/версии; `415` — не JSON; `422` —
+  семантическая ошибка/терминальный `Rejected`; `429` — rate limit; `503` —
+  временная недоступность Owner/runtime/каталога/Collector.
+- Клиент после смены API Node: `401` → повторная аутентификация; `403` → показать
+  отказ, не повторять автоматически; черновик и `operation_id` сохраняются.
+
+## Запланированные backend-срезы (появятся в `work/platform-release`)
+
+Ниже — не реализовано на `contracts/e06-v1`; точные пути/схемы будут
+зафиксированы отдельным PR потока A с уведомлением потока B:
+
+1. Session+grant v3 endpoints для чтения/списка профилей (`profile:read`,
+   `self:profile:read`), self-профилей TMA (`GET /api/v1/me/profiles` или
+   согласованный аналог), block/unblock (`PATCH /api/v1/profiles/{id}`).
+2. Session+grant v3 Owner export для Web/TMA (`self:profile:export`/
+   `critical:export`) с сохранением прямого обращения только к Owner.
+3. Session+grant v3 операции каталога пользователей (create/rename/delete)
+   вместо catalog grant v1.
+4. Read API для E07-S05 и/или проксирующий контракт Collector для Web Admin;
+   сейчас доступен только Collector API с отдельным bearer token.
+5. Web/TMA сценарии E2E и passkey UI — поток B; серверные контракты уже
+   заморожены для auth/session/passkey/session-command.
+
+## Правило изменений после заморозки
+
+Любое изменение OpenAPI/Proto/auth-схем/OperationID/статусов/export/fixtures —
+только PR потока A в `backend/api`/`backend/internal/node/transport`/`_docs/development/poc-010`
+с явным уведомлением потока B и новой версией тега контракта
+(`contracts/e06-v2`). Поток B результаты E2E привязывает к тегу/SHA контракта
+и к фактическому SHA backend-сборки.
