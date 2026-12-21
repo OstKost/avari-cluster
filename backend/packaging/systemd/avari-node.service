@@ -1,0 +1,29 @@
+[Unit]
+Description=Avari Cluster Node
+After=network.target avari-runtime.service
+ConditionPathExists=!/var/lib/avari-runtime/node-paused
+ConditionPathExists=!/var/lib/avari-runtime/maintenance
+
+[Service]
+Type=exec
+User=avari-node
+Group=avari-node
+StateDirectory=avari-node
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/local/libexec/avari/avari-node -config /etc/avari-node/node.json
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

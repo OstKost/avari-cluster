@@ -6,6 +6,7 @@ export PATH
 umask 077
 state=/var/lib/avari-runtime
 unit=avari-runtime.service
+node=avari-node.service
 [ "$(id -u)" = 0 ] && [ "$(realpath -e "$state")" = "$state" ] &&
     [ "$(stat -c '%u:%a' "$state")" = 0:700 ] || exit 1
 cd "$state"
@@ -14,22 +15,51 @@ flock -n 9
 [ "$#" = 1 ] || exit 2
 case "$1" in
     pause)
+        if [ ! -d node-paused ]; then mkdir node-paused; fi
+        sync -f .
+        systemctl stop "$node"
+        [ "$(systemctl show "$node" -p ActiveState --value)" = inactive ]
         mkdir maintenance
         sync -f .
         systemctl stop "$unit"
         ;;
     release-after-verification)
         ;;
-    *) echo 'usage: maintenance pause | release-after-verification' >&2; exit 2 ;;
+    resume-node)
+        [ -d node-paused ] && [ ! -L node-paused ] || exit 1
+        [ ! -e maintenance ] && [ ! -L maintenance ] || exit 1
+        [ "$(systemctl show "$node" -p ActiveState --value)" = inactive ]
+        /usr/local/libexec/avari/check-legacy
+        systemctl is-active --quiet "$unit"
+        generation=$(systemctl show "$unit" -p InvocationID --value)
+        [ -n "$generation" ]
+        # Do not pass root's working directory, lock or environment to Node.
+        (
+            cd /
+            exec 9<&-
+            exec env -i PATH="$PATH" setpriv --reuid=avari-node --regid=avari-node \
+                --clear-groups --no-new-privs --bounding-set=-all \
+                /usr/local/libexec/avari/avari-node -verify-runtime -config /etc/avari-node/node.json
+        )
+        systemctl is-active --quiet "$unit"
+        [ "$(systemctl show "$unit" -p InvocationID --value)" = "$generation" ]
+        rmdir node-paused
+        sync -f .
+        systemctl start "$node"
+        systemctl is-active --quiet "$node"
+        exit 0
+        ;;
+    *) echo 'usage: maintenance pause | release-after-verification | resume-node' >&2; exit 2 ;;
 esac
 [ "$(systemctl show "$unit" -p ActiveState --value)" = inactive ]
+[ "$(systemctl show "$node" -p ActiveState --value)" = inactive ]
 exec 8<.
 flock -n 8
 if [ "$1" = release-after-verification ]; then
     /usr/local/libexec/avari/check-legacy
     rmdir maintenance
     sync -f .
-    echo 'Maintenance released. Start the runtime separately and verify Observe before enabling Node.'
+    echo 'Start runtime separately. Node remains paused until resume-node.'
 else
     echo 'Runtime offline. Keep Node stopped until verification.'
 fi
