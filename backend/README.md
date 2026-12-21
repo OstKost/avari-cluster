@@ -210,12 +210,18 @@ go test -race ./internal/cascade ./internal/runtimeport
 после потери ответа/рестарта, TCP/UDP/DNS split, sticky failover без failback,
 fail closed, ручное переключение с аудитом и независимость от Collector.
 Реальный Linux VM datapath POC-001–005 (AWG/Hy2/Mieru Double Hop, фактический
-egress, split на маршрутах, Collector down во время failover) остаётся
-обязательным свидетельством RC и не подменяется этими тестами.
+egress, split на маршрутах, Collector down во время failover) подтверждён
+отдельными VM-прогонами: `_docs/development/release/evidence/vm-cascade-2026-12-21.md`.
 
-## Импорт пользователей Avari Keys E08-S09
+## Импорт пользователей Avari Keys E08-S09 — отменён, вне scope
 
-Пакет `internal/importusers` реализует синтетическую репетицию импорта:
+**Решение владельца 22.12.2026: E08-S09 отменён полностью.** Экспорт/миграция
+пользователей Avari Keys не выполняются; production CLI/экспортёр/runbook не
+нужны; пакет `internal/importusers` не подключается к production и сохранён
+только как исторический синтетический артефакт. Старые пользователи Avari Keys
+регистрируются в v2 заново; старые профили, ключи и пароли не переносятся.
+
+Пакет `internal/importusers` (исторический) реализует синтетическую репетицию:
 - `ParseExport` принимает только белый список полей (`source`,
   `legacy_user_id`, `name`, `login`, `telegram_user_id`). Любые лишние поля
   (`profiles`, `credentials`, права/роли/токены и т.п.) помечают строку
@@ -241,8 +247,8 @@ go test -race -v ./internal/importusers
 ```
 
 Профили, credentials и прежние права в переносимых данных отсутствуют по
-построению; реальная выгрузка Avari Keys и переход пользователей выполняются по
-runbook E08-S09 на изолированном стенде (см. release-документацию).
+построению; реальная выгрузка Avari Keys не выполняется — импорт отменён,
+пользователи регистрируются в v2 заново (см. release-документацию).
 
 ## Клиентские session/admin/self маршруты (ревизия v2)
 

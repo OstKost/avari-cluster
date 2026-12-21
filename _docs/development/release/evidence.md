@@ -8,7 +8,22 @@
 
 Обозначения вердикта: **PASS (synthetic/local)** — воспроизводимая локальная
 проверка на синтетике; **BLOCKER RC** — обязательная проверка не выполнена или
-не подтверждена на требуемом окружении; **PASS (client B)** — вне потока A.
+не подтверждена на требуемом окружении; **PASS (client B)** — вне потока A;
+**вне scope RC** — вынесено/отменено решением владельца и не блокирует RC.
+
+**Решения владельца о scope первого релиза (22.12.2026):**
+1. **E08-S02/POC-006** (30-дневные измерения доступности) вынесены за первый
+   релиз (post-RC), не RC-блокер; SLO/методика сохранены как отложенные
+   измерения после релиза ([poc-006-measurements.md](poc-006-measurements.md)).
+2. **Реальный Telegram QA для TMA** перенесён на этап выпуска/эксплуатации
+   (release-time QA: проверка после выкладки и хотфиксы по необходимости), не
+   RC-блокер; чек-лист и фикстуры сохранены
+   ([tma-real-telegram-qa.md](tma-real-telegram-qa.md)).
+3. **E08-S09** (импорт/экспорт пользователей Avari Keys) отменён полностью:
+   экспорт/миграция не выполняются, production CLI/экспортёр/runbook не нужны,
+   `internal/importusers` не подключается к production; старые пользователи
+   Avari Keys регистрируются в v2 заново, старые профили/ключи/пароли не
+   переносятся. E08-S09 и импорт пользователей — вне scope первого релиза.
 
 ## Свидетельства по областям go/no-go
 
@@ -22,16 +37,16 @@
 | Доступность и целостность | E07-S04 + E05-S05 (Collector down + VM failover) | Linux VM AWG/Hy2/Mieru Entry+2 Exit; Collector не запущен/недоступен | [vm-cascade-2026-12-21.md](evidence/vm-cascade-2026-12-21.md); `internal/cascade TestLocalFailoverWorksWithCollectorDown` | На VM всех трёх протоколов failover/fail-closed работают локально без Collector; Direct продолжает работать при отказе всех Exit; синтетический тест Collector-down PASS | **PASS (VM, AWG/Hy2/Mieru)** | QA + Monitoring + Runtime |
 | Доверие и UX | E02-S01–S05, POC-009 | macOS, Go 1.27.5, SQLite/mTLS/FakeGate | `go test -race ./internal/node/trust ./internal/node/commands ./internal/node/storage ./cmd/avari-node ./internal/node/transport/trustgrpc` | Grant v2/v3, freshness 300 с, отзыв, аудит без секретов, POC-009 на двух процессах — PASS. **Решение владельца 2026-12-21:** `expires_at` профиля и предельный срок длительной изоляции отложены в post-RC; в первом релизе не реализуются, известное ограничение/вне scope, не RC-блокер | **PASS (реализованный срез)** / post-RC ограничение | Security + QA |
 | Доверие и UX | E06 backend (auth/session/CSRF/grant v3/TMA/passkey/export) | macOS, Go 1.27.5, SQLite | `go test -race ./internal/node/auth/... ./internal/node/transport/httpapi ./internal/node/trust`; `TestAuthOpenAPIContract` | Login/logout cookie+CSRF+Origin, TMA Ed25519/fallback/replay, passkey, grant v3/session command, отказ без изменения состояния, аудит без секретов — PASS | PASS (synthetic/local) | Platform stream A |
-| Доверие и UX | E06-S02/S04/S05, POC-010 клиенты | macOS, Node 26, Chrome headless + real `avari-node` (1 и 2 узла, `contracts/e06-v5`) | `npm run lint/typecheck/test/build:apps`; `npm run e2e:fixtures`; `npm run e2e:real`; [client-release-evidence.md](client-release-evidence.md) | Fixtures 17/17; реальный E2E на v5: 1 узел **14/14** (CORS trusted/untrusted без proxy, grant-проверки read, read-формы, block/unblock, Collector proxy, passkey CDP, rotate metadata/self-export, UI-скрытие admin-мутаций вне релиза) и 2 узла **5/5** (реальные origin + Node CORS, автодоставка `create` через Peers → Owner Applied, failover, 401 reauth, OperationID/статус/черновик, Owner export/VPN). **BLOCKER:** реальные Telegram-клиенты/тестовый бот не проверены — [manual QA TMA](tma-real-telegram-qa.md); admin-мутации и `expires_at`/длительная изоляция — post-RC (решение владельца 21.12.2026), UI скрывает/помечает их как недоступные в первом релизе | **PASS (client B, v5 real Node)**; реальный Telegram — **BLOCKER QA**; admin-мутации и `expires_at`/длительная изоляция — post-RC (решение владельца 21.12.2026), SLO 99.5%/30д утверждены (для справки) | Client (поток B) + QA + поток A |
+| Доверие и UX | E06-S02/S04/S05, POC-010 клиенты | macOS, Node 26, Chrome headless + real `avari-node` (1 и 2 узла, `contracts/e06-v5`) | `npm run lint/typecheck/test/build:apps`; `npm run e2e:fixtures`; `npm run e2e:real`; [client-release-evidence.md](client-release-evidence.md) | Fixtures 17/17; реальный E2E на v5: 1 узел **14/14** (CORS trusted/untrusted без proxy, grant-проверки read, read-формы, block/unblock, Collector proxy, passkey CDP, rotate metadata/self-export, UI-скрытие admin-мутаций вне релиза) и 2 узла **5/5** (реальные origin + Node CORS, автодоставка `create` через Peers → Owner Applied, failover, 401 reauth, OperationID/статус/черновик, Owner export/VPN). Реальные Telegram-клиенты/тестовый бот не проверены — [release-time QA TMA](tma-real-telegram-qa.md) после выкладки (решение владельца 22.12.2026, не RC-блокер); admin-мутации и `expires_at`/длительная изоляция — post-RC (решение владельца 21.12.2026), UI скрывает/помечает их как недоступные в первом релизе | **PASS (client B, v5 real Node)**; реальный Telegram — release-time QA (не RC-блокер); admin-мутации и `expires_at`/длительная изоляция — post-RC (решение владельца 21.12.2026); SLO 99.5%/30д утверждены (измерения post-RC) | Client (поток B) + QA + поток A |
 | Доверие и UX | E06-S02/S04/S05, backend v3–v5 | macOS, Go 1.27.5, SQLite/gRPC; `work/platform-release` @ `contracts/e06-v5` | `go test ./...`; `go test -race` изменённых пакетов; `sh scripts/check-proto.sh` | Реализованы: `block/unblock` профиля (critical grant + fresh trust, status Blocked, export 403, runtime снятие/восстановление доступа, owner result replication), metadata после rotate, `PendingCommand` metadata, CORS/Origin, `validGrantActions`/критические действия, grant-проверки read-маршрутов, read-формы membership/trust/grants/roles/nodes, Collector proxy для `monitoring/overview`, подтверждён Owner export на origin владельца. **Решение владельца 2026-12-21:** session-мутации membership/trust:checkpoint/grants/roles/nodes/cascades/requests/billing/limits вынесены post-RC (400 `unsupported_action`), UI скрывает разделы ([admin-scope-first-release.md](admin-scope-first-release.md)); это не RC-блокер | **PASS (реализованный срез)** / post-RC scope утверждён | Platform A (backend) |
 | Доверие и UX | E07-S05 UI-диагностика | Web Admin потока B (fixtures E2E `P10-S02-06`), backend Node | `client-release-evidence.md`, `TestMonitoringOverviewProxiesCollector`, запрос B v3 §4 | UI-экран и баннер Collector down проверены на fixtures; Node `GET /api/v1/monitoring/overview` проксирует Collector server-side при `Monitoring: {CollectorURL, CollectorToken}` (sources/zones, Collector down → `200 collector_available:false`, токен не отдаётся); реальный Collector proxy проверен B в E2E v5 | **PASS (backend proxy + B real E2E)** | Client (поток B) + Monitoring + Platform A |
 | Эксплуатация | E08-S01 | Linux VM Debian 13 ARM64 (QEMU 11.2.0), release bundle `0.1.0-rc.1`, синтетические конфиги | [vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md), `scripts/lab/release.sh --release-bundle`; `scripts/release/test_release.py` | `Release deploy OK`: deploy.sh → systemd Node/runtime/Collector/Probe, check-config, smoke, diagnose, Probe→Collector observation; локальные тесты скриптов PASS | **PASS (VM)** | Ops + Integration |
-| Эксплуатация | E08-S02, POC-006 | macOS, локальный HTTP harness; внешние сети/VM — нет | `poc-006-measurements.md`, `scripts/release/measure.sh`, `test_release.py` | **SLO утверждён владельцем 2026-12-21:** доступность ≥ **99.5% за 30-дневное окно наблюдения**. Harness вернул `availability_percent=100.0` на локальном HTTP (синтетика). Реальные 30-дневные внешние измерения отсутствуют и остаются внешним/временным блокером до накопления данных (не pass) | **BLOCKER RC (внешний/временной)** — 30-дневные измерения | Ops + QA |
+| Эксплуатация | E08-S02, POC-006 | macOS, локальный HTTP harness; внешние сети/VM — нет | `poc-006-measurements.md`, `scripts/release/measure.sh`, `test_release.py` | **SLO утверждён владельцем 2026-12-21:** доступность ≥ **99.5% за 30-дневное окно наблюдения**; методика/порог сохранены. Harness вернул `availability_percent=100.0` на локальном HTTP (синтетика). **Решение владельца 22.12.2026:** 30-дневные измерения вынесены за первый релиз (post-RC), не RC-блокер; выполняются после релиза | **Вне scope RC (post-RC)** — отложенные измерения после релиза | Ops + QA |
 | Эксплуатация | E08-S03 | Linux VM Debian 13 ARM64, QEMU 11.2.0, синтетические ключи/БД | [vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md), `scripts/lab/run.py --reboot --service-bin`; `go test -v ./cmd/avari-backup` | `AWG Direct SAVED` / `AWG Direct RESTORED` (backup/stage/compare-current, reboot, revoke, quarantine stale archive, Owner replacement, fresh/retired); `TestOfflineRoundTrip` PASS | **PASS (VM)** | Ops + Security |
 | Эксплуатация | E08-S04 | Linux VM Debian 13 ARM64; baseline `main` `1b1a71c` → current; Node storage schema 7→9 | [vm-upgrade-2026-12-21.md](evidence/vm-upgrade-2026-12-21.md), `scripts/lab/run.py --release-bundle <rc1> --previous-bundle <rc0>`; `scripts/release/test_release.py` | `0.1.0-rc.0 → 0.1.0-rc.1`: deploy baseline, реальная операция `op`, upgrade+активация, миграция БД 7→9 (таблица `profile_metadata`, операция сохранена), smoke/diagnose PASS; mixed-version: старый Node отвергает v9 (`unsupported database version 9`); rollback `rc1→rc0` + восстановление согласованной pre-upgrade БД (schema 7), операция доступна, baseline smoke PASS. Исправлен дефект symlink switch в deploy/rollback. В `compat.json` пара `rc0→rc1` verified, обратный rollback verified | **PASS (VM)** | Ops + QA |
-| Эксплуатация | E08-S09 | macOS, Go 1.27.5, SQLite/FakeGate, синтетическая выгрузка | `go test -race -v ./internal/importusers` | Dry-run не мутирует; конфликты/дубликаты/лишние поля отклоняются; повторный импорт без дубля профиля; привязка login/Telegram; новый профиль Applied в FakeGate; аудит без секретов — PASS | PASS (synthetic/local); production-репетиция на изолированном стенде — до RC | Node + Ops + QA |
-| Эксплуатация | E08-S07/S08 | — | этот файл, `e08-deployment-runbook.md` | Отчёт RC/go-no-go и контрольная выкладка не могут быть приняты до закрытия блокеров выше и клиентских сборок потока B | **BLOCKER RC** | QA + владелец релиза |
-| Выпуск | E08-S07 | — | шаблон go/no-go ниже | Риски/блокеры перечислены; ответственный за go/no-go назначается владельцем | Ожидает решения владельца | Владелец релиза |
+| Эксплуатация | E08-S09 (отменён) | macOS, Go 1.27.5, SQLite/FakeGate, синтетическая выгрузка | `go test -race -v ./internal/importusers` | **Решение владельца 22.12.2026: E08-S09 отменён полностью** — экспорт/миграция пользователей Avari Keys не выполняются, production CLI/экспортёр/runbook не нужны, `internal/importusers` не подключается к production. Старые пользователи Avari Keys регистрируются в v2 заново; старые профили/ключи/пароли не переносятся. Синтетический тест пакета сохранён только как исторический артефакт | **Вне scope RC (отменено)** | Product + Security |
+| Эксплуатация | E08-S07/S08 | — | этот файл, `go-no-go-e08-s07.md`, `e08-deployment-runbook.md` | Инженерные RC-свидетельства закрыты: E05/POC-001–005 + domain-suffix split на VM AWG/Hy2/Mieru, E08-S04 upgrade/rollback VM, клиент B v5 real E2E 14/14 + 5/5. Открытых инженерных RC-блокеров нет; E08-S02/POC-006 post-RC, TMA release-time QA, E08-S09 отменён. Ожидается решение go/no-go владельца и merge PR #147 | **ГОТОВ К GO/NO-GO (решение владельца)** | QA + владелец релиза |
+| Выпуск | E08-S07 | — | шаблон go/no-go ниже | Инженерных RC-блокеров нет; риски/решения по scope зафиксированы в `go-no-go-e08-s07.md`; ответственный за go/no-go и дата контрольной выкладки назначаются владельцем | Ожидает решения владельца | Владелец релиза |
 
 ## Проверки кода и контрактов (фактические результаты)
 
@@ -39,14 +54,14 @@
 
 | Проверка | Команда | Результат |
 |---|---|---|
-| Тесты с race | `go test -race ./...` | PASS (все пакеты, включая auth/passkey/session/tma, cascade, monitoring, importusers, catalog, runtime, httpapi, trustgrpc) |
+| Тесты с race | `go test -race ./...` | PASS (все пакеты, включая auth/passkey/session/tma, cascade, monitoring, catalog, runtime, httpapi, trustgrpc; `importusers` — исторический пакет, к production не подключён) |
 | Vet | `go vet ./...` | PASS |
 | Границы импортов | `sh scripts/check-boundaries.sh` | PASS |
 | Секреты | `gitleaks dir --verbose --redact --no-banner ..` | PASS, `no leaks found` |
 | Release-скрипты | `python3 -B scripts/release/test_release.py` | PASS, 5 тестов (deploy/rollback, SHA256/path traversal, config, smoke, measure) |
 | Lab VM harness | `bash -n scripts/lab/*.sh`, `python3 -B scripts/lab/test_lab.py`, `build_test.py`, `awg_test.py`, `go run ./cmd/avari-lab` | PASS (15+3+2 Python тестов, синтетический сценарий Node/FakeGate) |
 | E08-S03 backup | `go test -v ./cmd/avari-backup` | PASS `TestOfflineRoundTrip` |
-| E08-S09 импорт | `go test -race -v ./internal/importusers` | PASS `TestSyntheticImportRehearsal` |
+| E08-S09 импорт (отменён) | `go test -race -v ./internal/importusers` | PASS `TestSyntheticImportRehearsal` (исторический пакет; E08-S09 отменён решением владельца 22.12.2026, к production не подключён) |
 | VM POC-011/E08-S01/S03 | `python3 -B scripts/lab/run.py <image> --sha512 …` с `--runtime/--hy2-test/--mieru-test/--xray/--cluster/--combined/--mieru-cluster/--vless-cluster/--reboot/--release-bundle` | PASS: `AWG Direct OK`, `Hy2 Direct OK`, `Mieru Direct OK`, `VLESS RuntimePort OK`, `AWG Direct CLUSTER`, `AWG Direct COMBINED`, `AWG Direct MIERU_CLUSTER`, `VLESS cluster OK`, `AWG Direct SAVED/RESTORED`, `Release deploy OK` (см. [vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md)) |
 | POC-011/Proto | `sh scripts/check-proto.sh` (pinned `protoc 29.3`, `protoc-gen-go v1.36.5`, `protoc-gen-go-grpc 1.5.1`) | PASS после добавления metadata-полей в `PendingCommand`; `trust.pb.go` перегенерирован, proto-изменение аддитивно |
 | CI/PR ревью | PR [#147](https://github.com/OstKost/avari-cluster/pull/147) → `main` (`ca689e7`); PR #145 смержен (`3a62fbc`), клиентский PR #146 смержен (`74cf155`); CI run [50897197648](https://github.com/OstKost/avari-cluster/actions/runs/50897197648) | Backend CI PASS (pinned tools, gitleaks, check-proto, compare contracts/oasdiff+buf, lab/release harness, Node imports, `go test -race ./...`, vet, integration scenario) и GitGuardian PASS на `ca689e7`; локально `go test ./...`, race затронутых пакетов, `go vet ./...`, `test_lab.py` 15/15, `test_release.py` 5/5, boundaries/proto PASS | **PASS (CI) / готов к ревью и merge владельцем** |
@@ -99,8 +114,9 @@ E02-S04-T01. Подтверждено `go test -race ./cmd/avari-node
 ./internal/node/transport/trustgrpc` (`TestHybridPartition`/trust backlog/
 membership change): истечение подтверждения блокирует критическое действие,
 обычная команда в пределах локального grant проходит, отзыв даёт Denied/Rejected,
-ранее применённый профиль остаётся активным. Ограничение: реальные клиенты и
-runtime, а также `expires_at`/предел длительной изоляции — блокер RC.
+ранее применённый профиль остаётся активным. Реальные клиенты/runtime
+проверены в VM/клиентских E2E; `expires_at`/предел длительной изоляции
+вынесены post-RC решением владельца 21.12.2026 (не RC-блокер).
 
 ### Окончательный отказ Owner
 
@@ -154,15 +170,17 @@ E03-S05-T01. `go test -race ./internal/node/transport/httpapi
 
 E04-S02-T01. В baseline есть код, адаптеры и VM-сценарий `scripts/lab/awg.md`
 + `cmd/avari-node/process_test.go`; локальные unit/integration-тесты на
-FakeGate/адаптерах проходят. **Фактический VM-лог AWG (импорт awg-quick, HTTP
-через AWG, ротация/отзыв, reboot) в этом окружении не запускался — блокер RC.**
+FakeGate/адаптерах проходят. **VM-прогон выполнен:** `AWG Direct OK` (импорт
+awg-quick, HTTP через AWG, ротация/отзыв, reboot) —
+[vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md).
 
 ### Автозапуск AWG и восстановление Node
 
 E04-S01-T01. `packaging/systemd` и `cmd/avari-runtime` fence/maintenance
 проверены тестами `go test -race ./cmd/avari-runtime` (Linux-специфичные тесты
 пропускаются на macOS) и описаны в `packaging/systemd/README.md`.
-**systemd-прогон на Debian 13 ARM64 (guest-only) — блокер RC.**
+**systemd-прогон на Debian 13 ARM64 выполнен:** `Release deploy OK`,
+`AWG Direct SAVED/RESTORED` — [vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md).
 
 ### Конфликт ID операции
 
@@ -174,31 +192,37 @@ E04-S03-T01. `go test -race ./internal/runtimeport ./internal/node/runtime
 ### Проверка в одноразовой VM
 
 E04-S03-T01. Локально проверены адаптеры/скрипты и `scripts/lab/test_lab.py`
-(15 тестов) / `build_test.py` (3) / `awg_test.py` (2). **QEMU VM-прогон AWG,
-Hy2, Mieru, VLESS (POC-011) не выполнялся в этом окружении — блокер RC.**
+(15 тестов) / `build_test.py` (3) / `awg_test.py` (2). **QEMU VM-прогон
+выполнен:** AWG/Hy2/Mieru/VLESS Direct, cluster/combined/reboot — PASS,
+[vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md).
 
 ### Проверка systemd на Debian 13 ARM64
 
 E04-S03-T01 / E08-S01. Юниты и release-скрипты проверены синтаксически и в
 изолированном root (`test_release.py`). **Чистый Linux VM прогон systemd
-(avari-node/runtime/collector/probe) — блокер RC.**
+(avari-node/runtime/collector/probe) выполнен:** `Release deploy OK` и
+E08-S04 upgrade/rollback VM PASS — [vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md),
+[vm-upgrade-2026-12-21.md](evidence/vm-upgrade-2026-12-21.md).
 
 ### Hy2 Direct на Linux
 
 E04-S04-T01. `go test -race ./internal/hy2runtime ./internal/node/transport/httpapi`
 проходят (auth, QUIC/TCP/UDP, TLS, ротация, отзыв, SIGKILL-сценарии в адаптере).
-**VM-прогон `--hy2-test`/`--combined` с логом — блокер RC.**
+**VM-прогон выполнен:** `Hy2 Direct OK`, `--combined` PASS —
+[vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md).
 
 ### Mieru Direct на Linux
 
 E04-S05-T01. `go test -race ./internal/mieruruntime` проходит (TCP/UDP/DNS,
-ротация/отзыв, SIGKILL). **VM-прогон `--mieru-test`/`--mieru-cluster` — блокер RC.**
+ротация/отзыв, SIGKILL). **VM-прогон выполнен:** `Mieru Direct OK`,
+`--mieru-cluster` PASS — [vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md).
 
 ### VLESS+REALITY Direct
 
 E04-S06-T01. `go test -race ./internal/vlessruntime` проходит (Xray config,
 UUID/REALITY, ротация/отзыв, закрытие активных сессий, runtime port). **VM-прогон
-`--xray-test`/`--vless-cluster` — блокер RC.**
+выполнен:** `VLESS RuntimePort OK`, `--vless-cluster` PASS —
+[vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md).
 
 ## Шаблон решения go/no-go (E08-S07/S08)
 
@@ -216,15 +240,18 @@ UUID/REALITY, ротация/отзыв, закрытие активных се�
 }
 ```
 
-**Текущий вывод:** E05/POC-001–005 и domain-suffix split закрыты реальными
+**Текущий вывод:** инженерных **BLOCKER RC** не осталось. E05/POC-001–005
+(Hy2/Mieru Double Hop, AWG) и DNS-aware domain-suffix split закрыты реальными
 VM-прогонами AWG/Hy2/Mieru; E08-S04 закрыт VM-прогоном. Перепроверка B на
 `contracts/e06-v5` выполнена (`e2e:real` **14/14** + **5/5** без CORS proxy).
-go/no-go не может быть `go` до закрытия оставшихся **BLOCKER RC**: реальные
-30-дневные внешние измерения E08-S02/POC-006 при утверждённом SLO 99.5% за
-30 дней (внешний/временной блокер) и реальный Telegram QA TMA; также требуется
-merge нового PR после зелёного CI. Решениями владельца от 2026-12-21
-admin-мутации и `expires_at`/предел длительной изоляции вынесены в post-RC и
-не являются RC-блокерами.
+Решениями владельца от 2026-12-22: E08-S02/POC-006 (30-дневные измерения)
+вынесен post-RC (SLO/методика сохранены), реальный Telegram QA TMA перенесён на
+этап выпуска/эксплуатации (release-time QA, чек-лист/фикстуры сохранены),
+E08-S09 (импорт/экспорт Avari Keys) отменён полностью — пользователи
+регистрируются в v2 заново, старые профили/ключи/пароли не переносятся.
+Решениями владельца от 2026-12-21 admin-мутации и `expires_at`/предел
+длительной изоляции также вынесены в post-RC. go/no-go и merge PR #147
+ожидают решения владельца/оркестратора.
 
 
 ## Дополнительные артефакты VM (2026-12-21)
