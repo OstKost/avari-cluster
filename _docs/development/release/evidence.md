@@ -49,7 +49,7 @@
 | E08-S09 импорт | `go test -race -v ./internal/importusers` | PASS `TestSyntheticImportRehearsal` |
 | VM POC-011/E08-S01/S03 | `python3 -B scripts/lab/run.py <image> --sha512 …` с `--runtime/--hy2-test/--mieru-test/--xray/--cluster/--combined/--mieru-cluster/--vless-cluster/--reboot/--release-bundle` | PASS: `AWG Direct OK`, `Hy2 Direct OK`, `Mieru Direct OK`, `VLESS RuntimePort OK`, `AWG Direct CLUSTER`, `AWG Direct COMBINED`, `AWG Direct MIERU_CLUSTER`, `VLESS cluster OK`, `AWG Direct SAVED/RESTORED`, `Release deploy OK` (см. [vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md)) |
 | POC-011/Proto | `sh scripts/check-proto.sh` (pinned `protoc 29.3`, `protoc-gen-go v1.36.5`, `protoc-gen-go-grpc 1.5.1`) | PASS после добавления metadata-полей в `PendingCommand`; `trust.pb.go` перегенерирован, proto-изменение аддитивно |
-| CI/PR ревью | PR [#145](https://github.com/OstKost/avari-cluster/pull/145) → `main`; CI run `50838375668`/`50845086963` и финальный run для нового SHA | PR открыт; Backend CI и GitGuardian PASS на предыдущих SHA; финальный run фиксируется после push (см. PR #145). Merge требует решения владельца | **PASS (CI) / ожидает ревью владельца** |
+| CI/PR ревью | PR [#145](https://github.com/OstKost/avari-cluster/pull/145) → `main`; PR CI run [50846528868](https://github.com/OstKost/avari-cluster/actions/runs/50846528868) на `5a5359a` | PR открыт; Backend CI PASS (pinned tools, gitleaks, check-proto, compare contracts/oasdiff+buf, lab/release harness, Node imports, `go test -race ./...`, vet, integration scenario) и GitGuardian PASS; `contracts/e06-v4` указывает на `5a5359a`. Merge требует решения владельца | **PASS (CI) / ожидает ревью владельца** |
 
 ## Локальные свидетельства по разделам
 

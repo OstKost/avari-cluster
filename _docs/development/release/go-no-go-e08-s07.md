@@ -11,8 +11,8 @@ origin, metadata профиля после rotate, `PendingCommand` metadata, gr
 
 | Компонент | Версия/SHA | Свидетельство |
 |---|---|---|
-| Backend/Node/runtime/Collector/Probe | `work/platform-release` @ финальный SHA PR #145 (после VM-прогонов и исправлений B) | CI PR #145, `go test ./...`, VM-отчёт |
-| Контракт API/auth | `contracts/e06-v4` (`contracts/e06-v3` + исправления по реальному E2E B) | `_docs/development/release/e06-contract-freeze.md`, [e06-contract-v4-notice.md](e06-contract-v4-notice.md) |
+| Backend/Node/runtime/Collector/Probe | `work/platform-release` @ `5a5359a` (исправления B; VM-прогоны на `9887d69`/`0b201fb`, финальный docs-коммит — в PR #145) | PR CI [50846528868](https://github.com/OstKost/avari-cluster/actions/runs/50846528868) PASS, `go test ./...` + race изменённых пакетов, VM-отчёт |
+| Контракт API/auth | `contracts/e06-v4` @ `5a5359a` (`contracts/e06-v3` + исправления по реальному E2E B) | `_docs/development/release/e06-contract-freeze.md`, [e06-contract-v4-notice.md](e06-contract-v4-notice.md) |
 | Linux VM образ | Debian 13 ARM64 `lab-awg-verified.qcow2`, SHA-512 `4322dbe8…` | [vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md) |
 | Клиенты потока B | `feat/client-release` @ `c79aaf7` (`contracts/e06-v2`); после merge v4 нужна перепроверка | Пакет B: unit 24+5, fixtures E2E 17/17, A11Y, production builds; реальный `e2e:real` **11/11** одноузловой (passkey CDP, TMA synthetic) + **5/5** двухузловой; реальный Telegram QA **blocked** |
 
