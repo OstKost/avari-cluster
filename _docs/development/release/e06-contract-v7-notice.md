@@ -2,7 +2,7 @@
 
 Статус: **выпущен поверх `contracts/e06-v6`** (`6d1d0f2`, ветка
 `work/platform-release`; включает регистрацию/одобрение и `role:assign`) в
-ветке `feat/billing`; тег `contracts/e06-v7` = `0cd8d05`
+ветке `feat/billing`; тег `contracts/e06-v7` = `50b684f`
 (`git show contracts/e06-v7`). Финальный коммит ветки после тега добавляет
 только обновлённые evidence-логи/артефакты.
 База — `origin/main` `460b205` (E05) + `contracts/e06-v5` + v6

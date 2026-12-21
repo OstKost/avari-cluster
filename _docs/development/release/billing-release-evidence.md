@@ -3,7 +3,7 @@
 Дата: 22.12.2026. Ветка: `feat/billing` (worktree `Billing`).
 База: `origin/main` `460b205` (E05) + `contracts/e06-v5` (`a2113db`) +
 `contracts/e06-v6` (`6d1d0f2`, регистрация/одобрение/`role:assign`) + billing-слой;
-опубликованный тег **`contracts/e06-v7`** = `0cd8d05` (см. `git show
+опубликованный тег **`contracts/e06-v7`** = `50b684f` (см. `git show
 contracts/e06-v7`; финальный коммит ветки добавляет только обновлённые
 evidence-логи). Контракт и notice:
 [e06-contract-v7-notice.md](e06-contract-v7-notice.md), ownership:
@@ -82,6 +82,7 @@ session-команда `self:billing:pay` → `200 Applied`, заявка вид
 | Реальный E2E, 1 узел | `npm run e2e:real:single` | **PASS 16/16** на реальном `avari-node`: `P10-REAL-12` billing, `P10-REAL-13` register→approve→login→billing, плюс все прежние сценарии | [billing-real-api-summary.log](evidence/billing-real-api-summary.log), [billing-real-api-report.json](evidence/billing-real-api-report.json), [billing-real-api-run.log](evidence/billing-real-api-run.log), [billing-real-node.log](evidence/billing-real-node.log) |
 | Реальный E2E, 2 узла | `npm run e2e:real:multinode` | **PASS 5/5** (регрессия failover/Peers/OperationID/export) | [billing-real-multinode-summary.log](evidence/billing-real-multinode-summary.log), [billing-real-multinode-report.json](evidence/billing-real-multinode-report.json), [billing-real-multinode-run.log](evidence/billing-real-multinode-run.log) |
 | Release scripts | `python3 -B backend/scripts/release/test_release.py` | **PASS 5/5** (compat schema 10; `bash -n upgrade.sh` ok) | [billing-release-script-tests.log](evidence/billing-release-script-tests.log) |
+| Совместимость контракта | `sh scripts/check-compatibility.sh` (CI «Compare contracts with PR base» против `main`) | **PASS** после восстановления схем `Error{error:string}` для существующих `POST /api/v1/session/commands` `400/404/409/415`; новые `200 BillingMutationApplied`, `429`, `500` добавлены аддитивно; billing-мутации возвращают плоский `{"error":"..."}` для `400/404/409` и `AuthError` для `403/429/5xx`. Контрактный тег `contracts/e06-v7` обновлён на коммит исправления `50b684f` (поверх v6 `6d1d0f2`) | GitHub Actions PR #152 (`test` + `Compare contracts with PR base` + GitGuardian — PASS) |
 | Секреты | `gitleaks dir --no-banner --redact .` (после удаления ignored dist/.tmp) | **PASS**, `no leaks found` | [billing-gitleaks.log](evidence/billing-gitleaks.log) |
 
 Примечание: `gitleaks` по рабочему дереву с собранными `apps/*/dist` даёт
