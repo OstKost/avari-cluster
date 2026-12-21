@@ -47,11 +47,15 @@ func (p CatalogPage) valid(limit int) bool {
 		return false
 	}
 	cursor := p.After
-	seen := map[string]bool{}
+	versions := map[string]int64{}
 	for _, r := range p.Rows {
-		if !canonicalID(r.ID) || seen[r.ID] || r.Version < 1 || r.Sequence <= cursor || r.Sequence > p.Head {
+		if !canonicalID(r.ID) || r.Version < 1 || r.Sequence <= cursor || r.Sequence > p.Head {
 			return false
 		}
+		if previous, ok := versions[r.ID]; ok && r.Version <= previous {
+			return false
+		}
+		versions[r.ID] = r.Version
 		if r.Deleted {
 			if r.Name != "" {
 				return false
@@ -59,7 +63,6 @@ func (p CatalogPage) valid(limit int) bool {
 		} else if !valid(r.Name) {
 			return false
 		}
-		seen[r.ID] = true
 		cursor = r.Sequence
 	}
 	return true
@@ -213,19 +216,19 @@ func (c *Catalog) ImportPage(ctx context.Context, token string, limit int) error
 	if _, err := tx.ExecContext(ctx, "DELETE FROM catalog_replica_state WHERE NOT(owner=? AND epoch=?)", owner, epoch); err != nil {
 		return err
 	}
-	var cursor, scanHead, floor int64
+	var cursor, scanHead int64
 	var synced int
-	err = tx.QueryRowContext(ctx, "SELECT cursor,scan_head,floor,synced FROM catalog_replica_state WHERE owner=? AND epoch=?", owner, epoch).Scan(&cursor, &scanHead, &floor, &synced)
+	err = tx.QueryRowContext(ctx, "SELECT cursor,scan_head,synced FROM catalog_replica_state WHERE owner=? AND epoch=?", owner, epoch).Scan(&cursor, &scanHead, &synced)
 	if errors.Is(err, sql.ErrNoRows) {
-		cursor, scanHead, floor, synced = 0, 0, 0, 0
+		cursor, scanHead, synced = 0, 0, 0
 	} else if err != nil {
 		return err
 	}
 	page := data.Page
-	if page.After != cursor || page.Head < floor {
+	if page.After != cursor {
 		return ErrConflict
 	}
-	if cursor == 0 {
+	if scanHead == 0 {
 		scanHead = page.Head
 	} else if page.Head != scanHead {
 		return ErrConflict
@@ -261,17 +264,14 @@ func (c *Catalog) ImportPage(ctx context.Context, token string, limit int) error
 		}
 	}
 	if len(page.Rows) < limit {
-		cursor, scanHead, synced = 0, 0, 1
-		if page.Head > floor {
-			floor = page.Head
-		}
+		cursor, scanHead, synced = page.Head, 0, 1
 	} else {
 		cursor = page.Rows[len(page.Rows)-1].Sequence
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_replica_state(owner,epoch,cursor,scan_head,floor,synced)
- VALUES(?,?,?,?,?,?) ON CONFLICT(owner,epoch) DO UPDATE SET
- cursor=excluded.cursor,scan_head=excluded.scan_head,floor=excluded.floor,synced=excluded.synced`,
-		owner, epoch, cursor, scanHead, floor, synced); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_replica_state(owner,epoch,cursor,scan_head,synced)
+ VALUES(?,?,?,?,?) ON CONFLICT(owner,epoch) DO UPDATE SET
+ cursor=excluded.cursor,scan_head=excluded.scan_head,synced=excluded.synced`,
+		owner, epoch, cursor, scanHead, synced); err != nil {
 		return err
 	}
 	return tx.Commit()

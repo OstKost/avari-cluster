@@ -160,8 +160,8 @@ func TestCatalogProjectionReplication(t *testing.T) {
 	}
 
 	pages, firstTokens := pullProjectionPass(t, ctx, owner, replica, ownerKey, 1)
-	if pages < 3 {
-		t.Fatalf("expected multiple bounded pages, got %d", pages)
+	if pages != 6 {
+		t.Fatalf("expected six bounded pages, got %d", pages)
 	}
 	after, err := replica.List(ctx, scope, "", 10)
 	if err != nil || after.Stale || len(after.Users) != 2 {
@@ -225,21 +225,21 @@ func TestCatalogProjectionReplication(t *testing.T) {
 	}
 
 	// A tombstone and later versions cannot be rolled back or resurrected.
-	resurrect, err := json.Marshal(signedCatalogPage{Cluster: "lab", Limit: 1, Page: CatalogPage{Owner: "a", Epoch: 1, After: 0, Head: 100, Rows: []CatalogPageRow{{Sequence: 1, ID: boris.ID, Name: "Boris", Version: 3}}}})
+	resurrect, err := json.Marshal(signedCatalogPage{Cluster: "lab", Limit: 1, Page: CatalogPage{Owner: "a", Epoch: 1, After: 5, Head: 100, Rows: []CatalogPageRow{{Sequence: 6, ID: boris.ID, Name: "Boris", Version: 3}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := replica.ImportPage(ctx, signProjectionPage(t, ownerKey, resurrect), 1); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
-	rollback, err := json.Marshal(signedCatalogPage{Cluster: "lab", Limit: 1, Page: CatalogPage{Owner: "a", Epoch: 1, After: 0, Head: 100, Rows: []CatalogPageRow{{Sequence: 1, ID: eva.ID, Name: "Ana", Version: 1}}}})
+	rollback, err := json.Marshal(signedCatalogPage{Cluster: "lab", Limit: 1, Page: CatalogPage{Owner: "a", Epoch: 1, After: 5, Head: 100, Rows: []CatalogPageRow{{Sequence: 6, ID: eva.ID, Name: "Ana", Version: 1}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := replica.ImportPage(ctx, signProjectionPage(t, ownerKey, rollback), 1); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
-	fork, err := json.Marshal(signedCatalogPage{Cluster: "lab", Limit: 1, Page: CatalogPage{Owner: "a", Epoch: 1, After: 0, Head: 100, Rows: []CatalogPageRow{{Sequence: 1, ID: eva.ID, Name: "Fork", Version: eva.Version}}}})
+	fork, err := json.Marshal(signedCatalogPage{Cluster: "lab", Limit: 1, Page: CatalogPage{Owner: "a", Epoch: 1, After: 5, Head: 100, Rows: []CatalogPageRow{{Sequence: 6, ID: eva.ID, Name: "Fork", Version: eva.Version}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,5 +279,80 @@ func TestCatalogProjectionReplication(t *testing.T) {
 	stale, err := replica.List(ctx, newScope, "", 10)
 	if err != nil || !stale.Stale || len(stale.Users) != 0 {
 		t.Fatal(stale, err)
+	}
+}
+
+func TestCatalogProjectionUpdateDuringScan(t *testing.T) {
+	ctx := t.Context()
+	_, root, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ownerKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, replicaKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operator := root.Public().(ed25519.PublicKey)
+	keys := map[string]ed25519.PublicKey{
+		"a": ownerKey.Public().(ed25519.PublicKey),
+		"b": replicaKey.Public().(ed25519.PublicKey),
+	}
+	dir := t.TempDir()
+	owner, _ := openProjectionNode(t, ctx, filepath.Join(dir, "owner.db"), "lab", "a", operator, keys)
+	replica, _ := openProjectionNode(t, ctx, filepath.Join(dir, "replica.db"), "lab", "b", operator, keys)
+	for _, c := range []*Catalog{owner, replica} {
+		if err := c.ApplyEpoch(ctx, decision(t, root, "lab", "a", 1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ana, err := owner.Create(ctx, 1, "create-ana", "Ana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Create(ctx, 1, "create-boris", "Boris"); err != nil {
+		t.Fatal(err)
+	}
+	// Read the first page of a scan pinned before the rename is appended.
+	after, head, err := replica.pageCursor(ctx, "a", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := owner.PublishPage(ctx, after, head, 1, ownerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := replica.ImportPage(ctx, first, 1); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := owner.Rename(ctx, 1, "rename-ana", ana.ID, 1, "Eva")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages, _ := pullProjectionPass(t, ctx, owner, replica, ownerKey, 1)
+	if pages != 2 { // remaining pinned event plus the terminal empty page
+		t.Fatalf("unexpected pinned scan pages: %d", pages)
+	}
+	scope := ReadScope{Cluster: "lab", Owner: "a", Epoch: 1, All: true}
+	page, err := replica.List(ctx, scope, "", 10)
+	if err != nil || page.Stale {
+		t.Fatal(page, err)
+	}
+	seen := map[string]User{}
+	for _, user := range page.Users {
+		seen[user.ID] = user
+	}
+	// The first completed scan represents the old pinned head; the next incremental pass
+	// picks up the rename without rescanning from zero.
+	if seen[ana.ID] != ana {
+		t.Fatal(seen)
+	}
+	pullProjectionPass(t, ctx, owner, replica, ownerKey, 1)
+	detail, err := replica.Get(ctx, scope, ana.ID)
+	if err != nil || detail.User != updated || detail.Stale {
+		t.Fatal(detail, err)
 	}
 }
