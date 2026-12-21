@@ -221,27 +221,43 @@ func (v *Verifier) verifySessionScoped(ctx context.Context, cmd profiles.Command
 	}
 	switch cmd.Kind {
 	case profiles.Create:
-		if sc.Action != "create" && sc.Action != "critical:create" {
+		if sc.Action != "create" && sc.Action != "critical:create" && sc.Action != "self:profile:create" {
 			return [32]byte{}, ErrUnauthorized
 		}
 		var payload struct {
-			Protocol string `json:"protocol"`
+			Protocol  string `json:"protocol"`
+			Name      string `json:"name"`
+			Route     string `json:"route"`
+			OwnerID   string `json:"owner_id"`
+			UserID    string `json:"user_id"`
+			ProfileID string `json:"profile_id"`
+			ServerID  string `json:"server_id"`
 		}
 		pd := json.NewDecoder(strings.NewReader(tokens[2]))
 		pd.DisallowUnknownFields()
 		if pd.Decode(&payload) != nil || pd.Decode(new(any)) == nil || payload.Protocol == "" || payload.Protocol != cmd.Protocol {
 			return [32]byte{}, ErrUnauthorized
 		}
+		if payload.OwnerID != "" && payload.OwnerID != cmd.OwnerID || payload.ProfileID != "" && payload.ProfileID != cmd.ProfileID || payload.Name != cmd.Name || payload.Route != cmd.Route || payload.ServerID != cmd.ServerID {
+			return [32]byte{}, ErrUnauthorized
+		}
+		if sc.Action == "self:profile:create" {
+			if cmd.UserID != sc.ActorID || payload.UserID != "" && payload.UserID != sc.ActorID {
+				return [32]byte{}, ErrUnauthorized
+			}
+		} else if payload.UserID != cmd.UserID {
+			return [32]byte{}, ErrUnauthorized
+		}
 	case profiles.Revoke:
-		if sc.Action != "revoke" {
+		if sc.Action != "revoke" && sc.Action != "critical:revoke" {
 			return [32]byte{}, ErrUnauthorized
 		}
 	case profiles.Rotate:
-		if sc.Action != "critical:rotate" {
+		if sc.Action != "critical:rotate" && sc.Action != "rotate" {
 			return [32]byte{}, ErrUnauthorized
 		}
 	case "export":
-		if sc.Action != "critical:export" {
+		if sc.Action != "critical:export" && sc.Action != "self:profile:export" {
 			return [32]byte{}, ErrUnauthorized
 		}
 	default:

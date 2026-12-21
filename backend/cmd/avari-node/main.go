@@ -49,6 +49,12 @@ type config struct {
 	Membership, Grants                                                []string
 	Peers                                                             []struct{ ID, Address, ServerName string }
 	Auth                                                              *authConfig
+	Discovery                                                         *discoveryConfig
+}
+
+type discoveryConfig struct {
+	Payload   []byte
+	Signature []byte
 }
 
 type authConfig struct {
@@ -346,6 +352,22 @@ func run(ctx context.Context, c config) error {
 		return err
 	}
 	defer authSvc.Accounts.Close()
+	authSvc.Catalog = users
+	authSvc.Registry = reg
+	authSvc.Freshness = freshness
+	authSvc.NodeID = id
+	authSvc.ClusterID = c.Cluster
+	rootPub := ed25519.PublicKey(c.Root)
+	authSvc.VerifyGrant = func(ctx context.Context, token string, cmd trust.SessionCommand, role string) error {
+		g, err := trust.VerifySessionCommand(ctx, freshness, rootPub, c.Cluster, token, cmd, time.Now())
+		if err != nil {
+			return err
+		}
+		if role != "" && g.Role != role {
+			return trust.ErrUnauthorized
+		}
+		return nil
+	}
 	readAuth := readAuthorizer{operator: auth, sessions: authSvc}
 	api, err := httpapi.New(service, store, readAuth)
 	if err != nil {
@@ -353,20 +375,61 @@ func run(ctx context.Context, c config) error {
 	}
 	var failures atomic.Uint64
 	mux := http.NewServeMux()
+	directory := httpapi.NewDirectory(c.Cluster, rootPub, store)
+	if c.Discovery != nil {
+		var d httpapi.Directory
+		if err := json.Unmarshal(c.Discovery.Payload, &d); err != nil {
+			return err
+		}
+		if err := directory.Publish(d, c.Discovery.Signature); err != nil {
+			return err
+		}
+	}
+	directory.Register(mux, id)
 	if err := httpapi.RegisterAuth(mux, authSvc); err != nil {
 		return err
 	}
 	if err := httpapi.RegisterSessionCommands(mux, service, authSvc); err != nil {
 		return err
 	}
+	if err := httpapi.RegisterClientRoutes(mux, &httpapi.ClientAPI{Auth: authSvc, Store: store, Catalog: users, Registry: reg, Freshness: freshness, NodeID: id, ClusterID: c.Cluster, OperatorAllowed: func(r *http.Request) bool { return auth.AuthorizeOperation(r.Context(), r, "") == nil }}); err != nil {
+		return err
+	}
+	mux.HandleFunc("POST /admin/v1/discovery", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Header.Get("Content-Type") != "application/json" {
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+			return
+		}
+		var body struct {
+			Payload   []byte `json:"payload"`
+			Signature []byte `json:"signature"`
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&body) != nil || len(body.Payload) == 0 || len(body.Signature) == 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var d httpapi.Directory
+		if json.Unmarshal(body.Payload, &d) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if err := directory.Publish(d, body.Signature); err != nil {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.Handle("/", httpapi.WithCatalogOperations(api, users, readAuth))
 	if err := httpapi.RegisterUserWrites(mux, users); err != nil {
 		return err
 	}
-	if err := httpapi.RegisterSignedUserReads(mux, users, id, verifier); err != nil {
+	if err := httpapi.RegisterSignedUserReads(mux, users, id, verifier, authSvc); err != nil {
 		return err
 	}
-	httpapi.RegisterExport(mux, id, store, verifier, gate)
+	httpapi.RegisterExport(mux, id, store, verifier, gate, authSvc)
 	mux.HandleFunc("GET /admin/v1/confirmed/{owner}/{id}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		owner := r.PathValue("owner")
@@ -605,7 +668,7 @@ func (r liveRegistry) ApplySigned(ctx context.Context, token string) error {
 func authDBPath(dataDir string) string { return filepath.Join(dataDir, "auth.db") }
 
 func publicPath(path string) bool {
-	return path == "/live" || path == "/api/v1/node" || path == "/api/v1/discovery" || strings.HasPrefix(path, "/api/v1/auth/")
+	return path == "/live" || path == "/api/v1/node" || path == "/api/v1/discovery" || path == "/api/v1/operations/session-probe" || strings.HasPrefix(path, "/api/v1/auth/")
 }
 
 type readAuthorizer struct {

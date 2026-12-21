@@ -243,3 +243,30 @@ go test -race -v ./internal/importusers
 Профили, credentials и прежние права в переносимых данных отсутствуют по
 построению; реальная выгрузка Avari Keys и переход пользователей выполняются по
 runbook E08-S09 на изолированном стенде (см. release-документацию).
+
+## Клиентские session/admin/self маршруты (ревизия v2)
+
+Подключено в `cmd/avari-node/main.go`:
+`GET /api/v1/node`, `GET /api/v1/discovery` (проверенный подписанный registry из
+`Discovery` конфигурации или `POST /admin/v1/discovery`), `GET /api/v1/session`
+(actor/role/node/cluster/grants), `GET /api/v1/operations/session-probe`,
+`GET /api/v1/profiles`, `GET /api/v1/self/profiles[/{id}]`,
+`GET /api/v1/self/availability`, `GET /api/v1/audit?operation_id=`,
+`GET /api/v1/users[/{id}]` (session admin или прежний signed catalog),
+`GET /api/v1/{membership,trust,grants,nodes,cascades,requests,roles,billing,monitoring/overview}`.
+
+`POST /api/v1/session/commands` принимает `{grant, command, payload}`; расширенный
+payload профиля `{protocol, name?, route?, owner_id?, user_id?, profile_id?,
+server_id?}` поддержан для `create`/`critical:create`/`self:profile:create`;
+`revoke`/`critical:revoke`, `rotate`/`critical:rotate` и `user:write`
+(каталог через session) также поддержаны. Owner export
+`/api/v1/profiles/{id}/config/{challenge,}` работает по session cookie
+(web-admin/desktop-admin — любой профиль, user — только свой) и по прежнему
+operator mTLS+proof.
+
+Конфигурация стенда: `Auth.TrustedOrigins`, `Auth.Accounts` (Argon2id-хеш через
+`go run ./cmd/avari-auth -hash-password`), `Grants` (события
+`avari-membership issue-session-grant`), `Discovery` (подписанный registry).
+Подробности и ограничения: `_docs/development/release/e06-contract-freeze.md`
+(ревизия v2). Проверки: `go test -race ./internal/node/transport/httpapi
+./internal/node/trust ./cmd/avari-node`.

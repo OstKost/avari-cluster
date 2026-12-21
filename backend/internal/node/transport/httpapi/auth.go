@@ -19,6 +19,8 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/passkey"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/session"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/tma"
+	"github.com/OstKost/avari-cluster/backend/internal/node/catalog"
+	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 )
 
 // AuthService wires Web Admin/Web ЛК/TMA authentication endpoints. It never
@@ -35,6 +37,13 @@ type AuthService struct {
 	Now         func() time.Time
 	limiter     *loginLimiter
 	limiterMu   sync.Mutex
+	// Optional composition used by session commands and client read routes.
+	Catalog     *catalog.Catalog
+	Registry    *trust.SignedRegistry
+	Freshness   *trust.Freshness
+	NodeID      string
+	ClusterID   string
+	VerifyGrant func(context.Context, string, trust.SessionCommand, string) error
 }
 
 type authErrorBody struct {
@@ -118,6 +127,13 @@ func (a *AuthService) checkMutationOrigin(w http.ResponseWriter, r *http.Request
 		return false
 	}
 	return true
+}
+
+// RequestSession exposes cookie authentication to handlers that need the
+// session principal without writing an HTTP error.
+func (a *AuthService) RequestSession(r *http.Request) (session.Session, error) {
+	s, _, err := a.sessionFromRequest(r)
+	return s, err
 }
 
 func (a *AuthService) sessionFromRequest(r *http.Request) (session.Session, string, error) {
@@ -345,6 +361,17 @@ func (a *AuthService) loginTMA(w http.ResponseWriter, r *http.Request) {
 		if value != "" {
 			signaturePresent = true
 		}
+	}
+	hashPresent := false
+	for _, value := range values["hash"] {
+		if value != "" {
+			hashPresent = true
+		}
+	}
+	if !signaturePresent && !hashPresent {
+		_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{Action: "tma_login", Outcome: "Denied"})
+		writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid init data")
+		return
 	}
 	var identity tma.Identity
 	if signaturePresent {
