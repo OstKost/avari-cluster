@@ -18,6 +18,16 @@ type ReadScope struct {
 	Epoch          int64
 	All            bool
 	IDs            []string
+	permit         *trust.CatalogReadPermit
+}
+
+func SignedScope(p trust.CatalogReadPermit) ReadScope {
+	cluster, owner, epoch, id := p.Scope()
+	scope := ReadScope{Cluster: cluster, Owner: owner, Epoch: epoch, All: id == "", permit: &p}
+	if id != "" {
+		scope.IDs = []string{id}
+	}
+	return scope
 }
 
 type ReadState struct {
@@ -76,6 +86,15 @@ func (c *Catalog) read(ctx context.Context, scope ReadScope, id, after string, l
 		return Page{}, err
 	}
 	defer tx.Rollback()
+	if scope.permit != nil {
+		cluster, boundOwner, boundEpoch, boundID := scope.permit.Scope()
+		if cluster != scope.Cluster || boundOwner != scope.Owner || boundEpoch != scope.Epoch || id != boundID || scope.All != (boundID == "") || !scope.All && (len(scope.IDs) != 1 || scope.IDs[0] != boundID) {
+			return Page{}, trust.ErrUnauthorized
+		}
+		if err := scope.permit.Check(ctx, tx); err != nil {
+			return Page{}, err
+		}
+	}
 	owner, epoch, err := c.assignment(ctx, tx)
 	if err != nil {
 		return Page{}, err

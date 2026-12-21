@@ -6,7 +6,8 @@ info:
     Предварительный контракт первого вертикального среза. Команды содержат
     подписанный конверт и проверяются при приёме и на Owner. Формат конверта,
     полномочия для чтения и конфигурация TLS определяются Security ADR.
-    Маршруты /users описывают проект контракта до подключения обработчиков.
+    Для /users подключено экспериментальное чтение через операторский mTLS.
+    Обработчики изменений карточек ещё не подключены.
 paths:
   /api/v1/node:
     get:
@@ -46,6 +47,30 @@ paths:
                   signature: {type: string, format: byte}
         '503':
           description: No current verified registry
+  /api/v1/users/challenge:
+    post:
+      operationId: catalogReadChallenge
+      description: >-
+        Только через операторский mTLS. Без тела и параметров. Одноразовый
+        nonce действует 30 секунд на выдавшем Node для того же сертификата.
+      responses:
+        '200':
+          description: Подтверждение для одного запроса чтения
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [nonce, node_id]
+                additionalProperties: false
+                properties:
+                  nonce: {type: string, minLength: 1}
+                  node_id: {type: string, minLength: 1}
+        '400':
+          description: Unexpected body or query
+        '403':
+          description: Operator certificate required
+        '429':
+          description: Challenge capacity reached
   /api/v1/users:
     get:
       operationId: listUsers
@@ -401,7 +426,15 @@ components:
       type: apiKey
       in: header
       name: Authorization
-      description: Подтверждение полномочий чтения каталога. Формат ожидает Security ADR.
+      description: >-
+        Экспериментальный формат до утверждения Security ADR. Получите nonce
+        через POST /api/v1/users/challenge. Передайте Avari, пробел и base64url
+        без заполнения от UTF-8 JSON-массива [nonce, grantJWS, proofJWS].
+        proofJWS подписан ключом субъекта grant (EdDSA, typ avari-catalog-read-v1).
+        Payload — JSON-массив ["avari-catalog-read-v1",cluster,node_id,grant_id,nonce,"GET",target].
+        target — точный путь с исходной строкой запроса, без схемы и хоста.
+        Для списка нужен list, для карточки — get с UUID этой карточки.
+        Каждый повтор требует новый nonce. Размер декодированного массива до 65536 байт.
     ExportProof:
       type: apiKey
       in: header
