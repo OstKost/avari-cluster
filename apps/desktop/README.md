@@ -4,6 +4,8 @@
 **Решение:** [Client Connection ADR (проект)](../../_docs/development/client-connection-adr.md).  
 **Визуальный референс:** [design-system/desktop.html](../../design-system/desktop.html) и [desktop-spec.md](../../design-system/desktop-spec.md).
 
+**Актуальная редакция ADR-037 (21.12.2026):** Web Admin — основной полный админ-контур; Desktop Admin — удобная тонкая Tauri v2-оболочка Web Admin с теми же правами, разделами и входом (логин и пароль; passkey дополнительно). Rust-ядро с Ed25519-ключом, OS keychain и подписью команд — техническая проверка спайка; обязательным требованием первого релиза она не является. Вход первого релиза и серверные проверки описаны в [Client Connection ADR-037](../../_docs/development/client-connection-adr.md) и [Security ADR](../../_docs/development/security-adr.md).
+
 ## Что проверяет спайк
 
 - Tauri v2 shell с узким allowlist команд и capability `core:default` без shell/fs/http-плагинов.

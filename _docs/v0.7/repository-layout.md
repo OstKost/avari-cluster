@@ -53,7 +53,7 @@ avari-cluster/
       gen/                          # generated proto/OpenAPI Go types
   apps/
     web/
-    desktop/                        # Tauri v2 + Rust-ядро + React/TS UI (ADR-037)
+    desktop/                        # Tauri v2-оболочка Web Admin на общем React/TS UI (ADR-037)
     tma/
   packages/
     api-client/                     # generated TS transport types/client
@@ -75,7 +75,7 @@ avari-cluster/
   package.json
 ```
 
-Не размножать независимые Go modules внутри backend на каждом feature. Desktop — отдельный build target (Tauri v2 + Rust-ядро + React/TS UI по [ADR-037](../development/client-connection-adr.md); Wails остаётся альтернативой) из-за платформенного окружения. TypeScript packages управляются workspace; рекомендуемый единый pnpm lockfile. Конкретный Rust/Node toolchain зафиксировать на этапе scaffolding; не переносить версии из legacy автоматически.
+Не размножать независимые Go modules внутри backend на каждом feature. Desktop — отдельный build target (тонкая Tauri v2-оболочка общего React/TS UI Web Admin по [ADR-037](../development/client-connection-adr.md); Wails остаётся альтернативой) из-за платформенного окружения. TypeScript packages управляются workspace; рекомендуемый единый pnpm lockfile. Конкретный Rust/Node toolchain зафиксировать на этапе scaffolding; не переносить версии из legacy автоматически.
 
 ### 17.2 Варианты, которые отклоняем
 
