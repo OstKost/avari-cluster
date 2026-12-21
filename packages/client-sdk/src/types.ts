@@ -72,6 +72,9 @@ export interface SessionState {
   cluster: string;
   grants: SessionGrant[];
   authenticated: boolean;
+  /** Login used for password/passkey step-up; never the password itself. */
+  login?: string;
+  passkey_enrolled?: boolean;
 }
 
 export interface SessionInfoResponse {

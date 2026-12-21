@@ -54,8 +54,30 @@
     },
     "e2e_real_api": {
       "command": "npm run e2e:real",
-      "result": "pass 10/10 against real avari-node (contracts/e06-v2)",
+      "result": "pass 11/11 single-node + 5/5 multi-node against real avari-node (contracts/e06-v2)",
+      "reports": [
+        "evidence/real-api-report.json",
+        "evidence/real-multinode-report.json"
+      ]
+    },
+    "e2e_real_multinode": {
+      "command": "npm run e2e:real:multinode",
+      "result": "pass 5/5: two real avari-node, signed discovery, Peers, RTT, failover, 401 reauth, OperationID/status/draft, Owner export",
+      "report": "evidence/real-multinode-report.json"
+    },
+    "e2e_real_passkey": {
+      "command": "node tests/e2e/run-real.mjs (P10-REAL-08)",
+      "result": "pass: Chromium CDP virtual authenticator WebAuthn register/login/step-up in Web Admin and Web LK",
       "report": "evidence/real-api-report.json"
+    },
+    "tma_real_telegram": {
+      "status": "blocked (external QA)",
+      "checklist": "_docs/development/release/tma-real-telegram-qa.md",
+      "fixtures": [
+        "_docs/development/poc-010/fixtures/tma-real-qa-matrix.json",
+        "_docs/development/poc-010/fixtures/tma-real-qa-evidence.template.json"
+      ],
+      "note": "Real Telegram clients/test bot unavailable; not claimed as pass."
     }
   },
   "builds": {
@@ -67,5 +89,6 @@
   },
   "secrets": "Synthetic fixtures/PKI/accounts only. No real profiles, credentials, Bot Token, initData or infrastructure data.",
   "base_merge_commit": "4d4dd47be713154e8fee66487220f5e6d193115b",
-  "tested_working_tree": "client fixes and real E2E harness over merge 4d4dd47 (committed in feat/client-release)"
+  "tested_working_tree": "client fixes and real E2E harness over merge 4d4dd47 (committed in feat/client-release)",
+  "retained_contract_gaps": "see _docs/development/release/e06-contract-v3-request.md (block/unblock, admin session mutations, billing/limit grants, Collector proxy, rotate ProfileView metadata, PendingCommand peer replication, CORS, owner export session scope)"
 }

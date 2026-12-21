@@ -249,6 +249,7 @@ export function RequestsPage({ client, opsTick, askConfirm, reportOperation }: P
         : 'Заявка будет отклонена. Причина сохранится в истории решений.',
       confirmLabel: decision === 'approve' ? 'Одобрить' : 'Отклонить',
       danger: decision === 'reject',
+      requirePasskey: true,
       extra: decision === 'approve' ? (
         <div className="av-field">
           <label htmlFor="approve-role">Роль</label>
@@ -533,6 +534,7 @@ export function TrustPage({ client, opsTick, askConfirm, reportOperation }: Page
         : 'Изменение membership критическое: сервер проверит роль, grant и свежесть доверия, результат попадёт в аудит.',
       confirmLabel: status === 'Revoked' ? 'Отозвать' : 'Подтвердить',
       danger: status === 'Revoked',
+      requirePasskey: true,
       action: async () => {
         const operation = await client.api.changeMembership({ subject, role: member.role, status });
         reportOperation(operation);
@@ -558,6 +560,7 @@ export function TrustPage({ client, opsTick, askConfirm, reportOperation }: Page
       target: `${input.action} · ${input.actor_id} · роль ${input.role}`,
       consequence: 'Выдача полномочия критическая. Grant будет проверяться Node и Owner независимо; отзыв действует на новые команды и ожидающие операции.',
       confirmLabel: 'Выдать grant',
+      requirePasskey: true,
       action: async () => {
         const operation = await client.api.issueGrant(input);
         reportOperation(operation);
@@ -607,6 +610,7 @@ export function TrustPage({ client, opsTick, askConfirm, reportOperation }: Page
                     target: trust.cluster,
                     consequence: 'Сервер запросит свежий подписанный снимок истории. При устаревшем доверии критическое действие будет отклонено.',
                     confirmLabel: 'Обновить checkpoint',
+                    requirePasskey: true,
                     action: async () => {
                       const operation = await client.api.refreshTrustCheckpoint();
                       reportOperation(operation);
@@ -797,6 +801,7 @@ export function RolesPage({ client, opsTick, askConfirm, reportOperation }: Page
       target: changes.length > 0 ? changes.join('; ') : 'Матрица без изменений',
       consequence: 'Изменение доступа ролей к серверам пересматривает доступ пользователей. Критическое действие требует свежего доверия и аудита.',
       confirmLabel: 'Сохранить',
+      requirePasskey: true,
       action: async () => {
         const operation = await client.api.saveRoleMatrix(draft);
         reportOperation(operation);
@@ -1029,6 +1034,7 @@ export function ProfilesPage({ client, opsTick, askConfirm, reportOperation }: P
                               : 'Новые подключения по профилю будут запрещены после подтверждения Owner и runtime. Действие попадёт в аудит.',
                             confirmLabel: profile.status === 'Blocked' ? 'Разблокировать' : 'Заблокировать',
                             danger: profile.status !== 'Blocked',
+                            requirePasskey: true,
                             action: async () => {
                               const operation = await client.api.blockProfile(profile, profile.status !== 'Blocked');
                               reportOperation(operation);
@@ -1053,6 +1059,7 @@ export function ProfilesPage({ client, opsTick, askConfirm, reportOperation }: P
                           consequence: 'Старые credentials перестанут действовать после подтверждения Owner и runtime. Критическое действие требует свежего доверия, подтверждения в UI и аудита.',
                           confirmLabel: 'Ротировать',
                           danger: true,
+                          requirePasskey: true,
                           action: async () => {
                             const operation = await client.api.rotateProfile(profile);
                             reportOperation(operation);
@@ -1074,6 +1081,7 @@ export function ProfilesPage({ client, opsTick, askConfirm, reportOperation }: P
                           consequence: 'Отзыв остаётся Pending до подтверждения Owner и runtime. Revoked показывается только после подтверждения runtime. Повтор безопасен.',
                           confirmLabel: 'Отозвать',
                           danger: true,
+                          requirePasskey: true,
                           action: async () => {
                             const operation = await client.api.revokeProfile(profile);
                             reportOperation(operation);
@@ -1165,6 +1173,7 @@ export function NodesPage({ client, opsTick, askConfirm, reportOperation }: Page
       target: `${input.id} · ${input.role} · ${input.address} · ${input.access}`,
       consequence: 'Узел начнёт проверку доступности и регистрацию identity. Критическое действие требует свежего доверия и аудита.',
       confirmLabel: 'Добавить узел',
+      requirePasskey: true,
       action: async () => {
         const operation = await client.api.addNode(input);
         reportOperation(operation);
@@ -1247,6 +1256,7 @@ export function CascadesPage({ client, opsTick, askConfirm, reportOperation }: P
       consequence: 'Каскад будет переведён на новый Exit после подтверждения Owner и runtime. Текущие подключения могут прерваться; автоматического возврата на прежний Exit нет.',
       confirmLabel: 'Переключить Exit',
       danger: true,
+      requirePasskey: true,
       extra: (
         <div className="av-field">
           <label htmlFor={`switch-exit-${cascade.id}`}>Новый Exit</label>
@@ -1333,6 +1343,7 @@ export function BillingPage({ client, opsTick, askConfirm, reportOperation }: Pa
         : 'Заявка на пополнение будет отклонена; причина сохранится в истории.',
       confirmLabel: decision === 'approve' ? 'Подтвердить' : 'Отклонить',
       danger: decision === 'reject',
+      requirePasskey: true,
       extra: (
         <div className="av-field">
           <label htmlFor={`topup-reason-${topup.id}`}>Комментарий (необязательно)</label>
@@ -1488,6 +1499,7 @@ export function OperationsPage({ client, operations, drafts, opsTick }: PageProp
 
 export function SettingsPage({
   client,
+  passkeyEnabled,
   theme,
   setTheme,
   onLogout,
@@ -1503,6 +1515,7 @@ export function SettingsPage({
   const state = snapshot ?? client.snapshot;
   const session = client.auth.session;
   const [message, setMessage] = useState<string | null>(null);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
   const grants = session?.grants ?? [];
   return (
     <section className="ad-panel" aria-labelledby="settings-title">
@@ -1589,7 +1602,31 @@ export function SettingsPage({
               </table>
             </div>
           )}
-          <p className="av-help">Passkey — дополнительный способ входа и step-up подтверждения; настраивается на сервере (поток A). Обязательный клиентский ключ в первом релизе не требуется.</p>
+          <p className="av-help">Passkey — дополнительный способ входа и step-up подтверждения критических действий. Обязательный клиентский ключ в первом релизе не требуется.</p>
+          <div className="av-row">
+            <button
+              type="button"
+              className="av-btn av-btn--secondary av-btn--sm"
+              disabled={!passkeyEnabled || passkeyBusy}
+              title={!passkeyEnabled ? 'Passkey не настроен на сервере' : undefined}
+              onClick={async () => {
+                setPasskeyBusy(true);
+                setMessage(null);
+                try {
+                  const result = await client.registerPasskey(session?.actorId);
+                  setMessage(`Passkey зарегистрирован: ${result.credential_id.slice(0, 12)}…`);
+                } catch (cause) {
+                  setMessage(describeError(cause).message);
+                } finally {
+                  setPasskeyBusy(false);
+                }
+              }}
+              data-testid="register-passkey"
+            >
+              {passkeyBusy ? 'Регистрируем passkey…' : client.auth.hasPasskeyCredential ? 'Добавить ещё passkey' : 'Зарегистрировать passkey'}
+            </button>
+            <span className="av-badge av-badge--info">{client.auth.hasPasskeyCredential ? 'Passkey зарегистрирован' : passkeyEnabled ? 'Passkey доступен' : 'Passkey недоступен'}</span>
+          </div>
         </section>
       </div>
     </section>

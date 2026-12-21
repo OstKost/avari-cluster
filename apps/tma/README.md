@@ -31,4 +31,5 @@ npm run preview -w @avari/tma-user   # http://127.0.0.1:4175/
 
 - `npm run typecheck`, `npm run build -w @avari/tma-user`
 - Fixtures E2E: `P10-S04-01`, `P10-12/P10-15`, `P10-05/P10-09/P10-14`, `P10-07/P10-15`, `P10-TMA-A11Y` (`node tests/e2e/run-fixtures.mjs`).
-- Реальный API: `P10-REAL-06`, `P10-REAL-07`, `P10-A11Y-REAL-TMA` — **pass**; реальное Telegram-окружение — отдельный блокер QA/потока A.
+- Реальный API: `P10-REAL-06`, `P10-REAL-07`, `P10-A11Y-REAL-TMA` — **pass**; реальное Telegram-окружение — отдельный внешний блокер QA.
+- Реальный Telegram (iOS/Android/Desktop/Web/WebView, тестовый бот, `signature`/fallback `cmd/avari-auth`): **blocked**; воспроизводимый чеклист и фикстуры — [_docs/development/release/tma-real-telegram-qa.md](../../_docs/development/release/tma-real-telegram-qa.md), `_docs/development/poc-010/fixtures/tma-real-qa-matrix.json`, `tma-real-qa-evidence.template.json`.

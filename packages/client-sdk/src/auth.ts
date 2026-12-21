@@ -1,4 +1,4 @@
-import { fromBase64Url, toBase64Url } from './encoding';
+import { fromBase64Url, toBase64Url, utf8 } from './encoding';
 import { AvariError, isAvariError } from './errors';
 import type { HttpTransport } from './http';
 import type { KeyValueStorage } from './storage';
@@ -50,6 +50,8 @@ export class AuthSession {
         cluster: parsed.cluster,
         grants: Array.isArray(parsed.grants) ? parsed.grants : [],
         authenticated: true,
+        login: typeof parsed.login === 'string' ? parsed.login : undefined,
+        passkey_enrolled: parsed.passkey_enrolled === true,
       };
     } catch {
       return null;
@@ -77,10 +79,11 @@ export class AuthSession {
     return !!this.state?.authenticated;
   }
 
-  private setFromIssued(issued: SessionIssued, nodeId: string): SessionState {
+  private setFromIssued(issued: SessionIssued, nodeId: string, login?: string): SessionState {
     if (!issued || typeof issued.actor_id !== 'string' || typeof issued.role !== 'string' || typeof issued.csrf_token !== 'string' || issued.csrf_token.length < 32) {
       throw new AvariError('unavailable', 'Некорректный ответ входа');
     }
+    const previousEnrolled = this.state?.actorId === issued.actor_id ? this.state.passkey_enrolled === true : false;
     this.state = {
       actorId: issued.actor_id,
       role: issued.role,
@@ -89,6 +92,8 @@ export class AuthSession {
       cluster: issued.cluster ?? this.options.cluster,
       grants: [],
       authenticated: true,
+      login: login ?? this.state?.login,
+      passkey_enrolled: previousEnrolled,
     };
     this.persist();
     return this.state;
@@ -100,7 +105,7 @@ export class AuthSession {
       body: { login: login.trim(), password },
       authenticated: false,
     });
-    const state = this.setFromIssued(issued, nodeId);
+    const state = this.setFromIssued(issued, nodeId, login.trim());
     await this.loadSessionInfo(nodeId).catch(() => undefined);
     return this.state ?? state;
   }
@@ -249,8 +254,61 @@ export class AuthSession {
       body,
       authenticated: false,
     });
-    const state = this.setFromIssued(issued, nodeId);
+    const state = this.setFromIssued(issued, nodeId, login.trim());
+    this.state = { ...state, passkey_enrolled: true };
+    this.persist();
     await this.loadSessionInfo(nodeId).catch(() => undefined);
     return this.state ?? state;
+  }
+
+  get hasPasskeyCredential(): boolean {
+    return this.state?.passkey_enrolled === true;
+  }
+
+  get loginName(): string | null {
+    return this.state?.login ?? null;
+  }
+
+  async registerPasskey(displayName?: string): Promise<{ credential_id: string }> {
+    if (!this.isPasskeySupported()) {
+      throw new AvariError('not-supported', 'Passkey не поддерживается этим браузером');
+    }
+    if (!this.state) throw new AvariError('unauthorized', 'Требуется вход');
+    const challenge = await this.options.transport.request<PasskeyChallengeResponse>('POST', '/api/v1/auth/passkey/register/challenge', {
+      authenticated: true,
+    });
+    if (!challenge || typeof challenge.challenge !== 'string' || typeof challenge.challenge_id !== 'string' || typeof challenge.rp_id !== 'string') {
+      throw new AvariError('not-supported', 'Сервер не поддерживает регистрацию passkey');
+    }
+    const publicKey: PublicKeyCredentialCreationOptions = {
+      challenge: toArrayBuffer(fromBase64Url(challenge.challenge)),
+      rp: { id: challenge.rp_id, name: 'Avari Cluster' },
+      user: {
+        id: toArrayBuffer(utf8(this.state.actorId)),
+        name: this.state.login ?? this.state.actorId,
+        displayName: displayName ?? this.state.actorId,
+      },
+      pubKeyCredParams: [
+        { type: 'public-key', alg: -7 },
+        { type: 'public-key', alg: -8 },
+      ],
+      timeout: 60000,
+      attestation: 'none',
+      authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
+    };
+    const credential = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
+    if (!credential) throw new AvariError('invalid', 'Passkey не создан');
+    const attestation = credential.response as AuthenticatorAttestationResponse;
+    const result = await this.options.transport.request<{ credential_id: string }>('POST', '/api/v1/auth/passkey/register', {
+      body: {
+        challenge_id: challenge.challenge_id,
+        client_data_json: toBase64Url(new Uint8Array(attestation.clientDataJSON)),
+        attestation_object: toBase64Url(new Uint8Array(attestation.attestationObject)),
+      },
+      authenticated: true,
+    });
+    this.state = { ...this.state, passkey_enrolled: true };
+    this.persist();
+    return result;
   }
 }

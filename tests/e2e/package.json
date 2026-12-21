@@ -4,9 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "e2e": "node run-fixtures.mjs && node run-real.mjs",
+    "e2e": "node run-fixtures.mjs && node run-real.mjs && node run-real-multinode.mjs",
     "e2e:fixtures": "node run-fixtures.mjs",
-    "e2e:real": "node run-real.mjs"
+    "e2e:real": "node run-real.mjs && node run-real-multinode.mjs",
+    "e2e:real:single": "node run-real.mjs",
+    "e2e:real:multinode": "node run-real-multinode.mjs"
   },
   "dependencies": {
     "playwright-core": "1.66.1"

@@ -136,6 +136,19 @@ export class AvariClient {
     await this.auth.logout();
   }
 
+  async registerPasskey(displayName?: string): Promise<{ credential_id: string }> {
+    return this.auth.registerPasskey(displayName);
+  }
+
+  /** Re-authenticates the current account with a passkey (step-up confirmation). */
+  async stepUpWithPasskey(): Promise<void> {
+    const selected = this.selector.getSelected();
+    if (!selected) throw new AvariError('no-trusted-nodes', 'Нет активного API Node');
+    const login = this.auth.loginName;
+    if (!login) throw new AvariError('invalid', 'Неизвестен логин для подтверждения passkey; войдите по паролю заново');
+    await this.auth.loginWithPasskey(login, selected.id);
+  }
+
   async refreshSession(): Promise<void> {
     const selected = this.selector.getSelected();
     if (!selected) return;

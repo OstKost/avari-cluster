@@ -32,4 +32,4 @@ npm run preview -w @avari/web-lk     # http://127.0.0.1:4174/
 
 - `npm run typecheck`, `npm run build -w @avari/web-lk`
 - Fixtures E2E: `P10-S02-LK-01`, `P10-S02-LK-02`, `P10-09/P10-10`, `P10-LK-A11Y` (`node tests/e2e/run-fixtures.mjs`).
-- Реальный API: `P10-REAL-05` — **pass** на `avari-node` (`contracts/e06-v2`): вход, только свои профили, создание→Applied, Owner export по session, 403 на чужие/админские ресурсы.
+- Реальный API: `P10-REAL-05` и `P10-REAL-08` — **pass** на `avari-node` (`contracts/e06-v2`): вход, только свои профили, создание→Applied, Owner export по session, 403 на чужие/админские ресурсы, passkey register/login через Chromium CDP virtual authenticator; `P10-MULTI-REAL-03/05` — **pass** two-node failover: 401 reauth на node-b, сохранение OperationID/статуса/черновика, новый профиль на node-b и Owner export.

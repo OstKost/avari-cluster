@@ -64,6 +64,7 @@ export function App() {
 
 function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme: ThemeName; setTheme: (theme: ThemeName) => void }) {
   const { client, fixtureMode } = loaded;
+  const passkeyEnabled = !!loaded.runtimeConfig?.passkeyEnabled;
   const state = useClientState(client);
   const [section, setSection] = useState<LkSection>(readSection);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -296,6 +297,7 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
                 refresh={state.refresh}
                 onLogout={async () => { await client.logout().catch(() => undefined); state.refresh(); }}
                 fixtureMode={fixtureMode}
+                passkeyEnabled={passkeyEnabled}
               />
             ) : null}
           </div>
@@ -721,6 +723,7 @@ function SettingsSection({
   refresh,
   onLogout,
   fixtureMode,
+  passkeyEnabled,
 }: {
   client: LoadedClient['client'];
   theme: ThemeName;
@@ -729,10 +732,12 @@ function SettingsSection({
   refresh: () => void;
   onLogout: () => Promise<void>;
   fixtureMode: boolean;
+  passkeyEnabled: boolean;
 }) {
   const session = client.auth.session;
   const state = snapshot;
   const [message, setMessage] = useState<string | null>(null);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
   return (
     <div className="lk-page-stack" aria-labelledby="lk-settings-title">
       <div className="lk-section-head">
@@ -752,7 +757,31 @@ function SettingsSection({
           <div><span>Режим</span><strong>{fixtureMode ? 'fixtures (синтетические данные)' : 'реальный API'}</strong></div>
           <div><span>Синхронизация</span><strong>{state.lastSyncAt ? new Date(state.lastSyncAt).toLocaleString('ru-RU') : '—'}</strong></div>
         </div>
-        <p className="av-help">Passkey — дополнительный способ входа, настраивается сервером. Сессия Node-локальна; после смены API Node требуется подтвердить вход, черновик и OperationID сохраняются.</p>
+        <p className="av-help">Passkey — дополнительный способ входа. Сессия Node-локальна; после смены API Node требуется подтвердить вход, черновик и OperationID сохраняются.</p>
+        <div className="av-row">
+          <button
+            type="button"
+            className="av-btn av-btn--secondary av-btn--sm"
+            disabled={!passkeyEnabled || passkeyBusy}
+            title={!passkeyEnabled ? 'Passkey не настроен на сервере' : undefined}
+            onClick={async () => {
+              setPasskeyBusy(true);
+              setMessage(null);
+              try {
+                const result = await client.registerPasskey(session?.actorId);
+                setMessage(`Passkey зарегистрирован: ${result.credential_id.slice(0, 12)}…`);
+              } catch (cause) {
+                setMessage(describe(cause));
+              } finally {
+                setPasskeyBusy(false);
+              }
+            }}
+            data-testid="register-passkey"
+          >
+            {passkeyBusy ? 'Регистрируем passkey…' : client.auth.hasPasskeyCredential ? 'Добавить ещё passkey' : 'Зарегистрировать passkey'}
+          </button>
+          <span className="av-badge av-badge--info">{client.auth.hasPasskeyCredential ? 'Passkey зарегистрирован' : passkeyEnabled ? 'Passkey доступен' : 'Passkey недоступен'}</span>
+        </div>
       </section>
       <section className="av-card lk-card-list">
         <h2 className="av-card__title">Оформление</h2>

@@ -1,0 +1,5 @@
+PASS P10-MULTI-REAL-01 Два реальных avari-node: подписанный discovery/registry на два узла, Peers, выбор API Node по RTT
+PASS P10-MULTI-REAL-02 Web Admin на node-a: профиль owner node-a → Applied и Owner export; межузловая команда owner node-b остаётся AcceptedLocally (backend gap PendingCommand)
+PASS P10-MULTI-REAL-03 Web ЛК на node-a: профиль → Applied, Owner export и сохранённый черновик формы
+PASS P10-MULTI-REAL-04 Failover Web Admin: остановка node-a → подтверждаемое переключение на node-b → 401/повторный вход → OperationID/статус, Owner export и VPN-профиль
+PASS P10-MULTI-REAL-05 Failover Web ЛК: 401/повторный вход с сохранением OperationID, черновика и статуса; новый профиль node-b и Owner export

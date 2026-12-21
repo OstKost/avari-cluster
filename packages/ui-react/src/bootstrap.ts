@@ -24,6 +24,7 @@ export interface LoadedClient {
   client: AvariClient;
   mode: 'api' | 'fixtures';
   fixtureMode: boolean;
+  runtimeConfig?: RuntimeClientConfig;
   connectError?: string;
   configError?: string;
 }
@@ -115,5 +116,5 @@ export async function loadClient(): Promise<LoadedClient> {
   } catch (error) {
     connectError = error instanceof Error ? error.message : 'Не удалось подключиться';
   }
-  return { client, mode: 'api', fixtureMode: false, connectError };
+  return { client, mode: 'api', fixtureMode: false, runtimeConfig: config, connectError };
 }

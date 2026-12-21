@@ -23,13 +23,13 @@ const NODE_ID = 'node-a';
 const NODE_PORT = 28443;
 const GRPC_PORT = 28444;
 const PROXY_PORT = 29443;
-const PROXY_ORIGIN = `https://127.0.0.1:${PROXY_PORT}`;
+const PROXY_ORIGIN = `https://localhost:${PROXY_PORT}`;
 const BOT_ID = 424242;
 const ADMIN = { actorId: 'admin-main', login: 'admin@lab.invalid', password: 'admin-synthetic-pass', role: 'web-admin' };
 const USER = { actorId: 'user-main', login: 'user@lab.invalid', password: 'user-synthetic-pass', role: 'user', telegramId: 424242 };
 
 const ADMIN_ACTIONS = [
-  'profile:read', 'create', 'revoke', 'rotate',
+  'profile:read', 'create', 'revoke', 'rotate', 'critical:rotate',
   'user:read', 'user:write',
   'membership:read', 'trust:read', 'grant:read',
   'node:read', 'cascade:read', 'request:read',
@@ -165,7 +165,7 @@ async function startProxyServer({ certDir, tmaPrivateKey, pinnedKeyHex }) {
         const url = new URL(req.url ?? '/', PROXY_ORIGIN);
         if (url.pathname === '/avari-config.json') {
           res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-          res.end(JSON.stringify({ cluster: CLUSTER, pinnedRegistryKeyHex: pinnedKeyHex, seedUrls: [PROXY_ORIGIN] }));
+          res.end(JSON.stringify({ cluster: CLUSTER, pinnedRegistryKeyHex: pinnedKeyHex, seedUrls: [PROXY_ORIGIN], passkeyEnabled: true }));
           return;
         }
         for (const [prefix, dir] of appDirs) {
@@ -297,6 +297,7 @@ async function startRealStack() {
       ],
       TrustedOrigins: [PROXY_ORIGIN],
       TMA: { BotID: BOT_ID, PublicKey: tmaPublicHex, MaxAge: '5m' },
+      Passkey: { RPID: 'localhost', Origins: [PROXY_ORIGIN] },
     },
   };
   const configPath = path.join(tmpRoot, 'node.json');
@@ -309,6 +310,12 @@ async function startRealStack() {
   child.stderr.on('data', (chunk) => logStream.push(chunk.toString()));
   await waitForNode(NODE_PORT, async () => (await httpsRequest({ port: NODE_PORT, path: '/live', certDir })).status === 204);
   const epoch = await httpsRequest({ port: NODE_PORT, path: '/admin/v1/catalog/epoch', method: 'POST', certDir, body: catalogEpoch, contentType: 'application/jose' });
+  const challengeRes = await httpsRequest({ port: NODE_PORT, path: '/admin/v1/trust/challenge', certDir });
+  assert.equal(challengeRes.status, 200);
+  const challenge = challengeRes.body.trim();
+  const checkpointToken = run(membershipBin, ['checkpoint', ...membershipArgs, '-node', NODE_ID, '-challenge', challenge, '-ttl', '5m']);
+  const checkpointRes = await httpsRequest({ port: NODE_PORT, path: '/admin/v1/trust/checkpoint', method: 'POST', certDir, body: checkpointToken, contentType: 'application/jose' });
+  assert.equal(checkpointRes.status, 204, `trust checkpoint status ${checkpointRes.status} ${checkpointRes.body}`);
   const proxy = await startProxyServer({ certDir, tmaPrivateKey: tma.privateKey, pinnedKeyHex });
   const logPath = path.join(artifactsDir, 'real-node.log');
   await writeFile(logPath, logStream.join(''));
@@ -363,6 +370,7 @@ async function main() {
   await ensureArtifacts();
   const runner = new TestRunner('real-api');
   let stack;
+  let adminProfileId = '';
 
   try {
     await runner.run('P10-REAL-01', 'Реальный avari-node + discovery + auth-маршруты + session-probe', async (entry) => {
@@ -433,6 +441,7 @@ async function main() {
         const row = adminPage.locator('tr', { hasText: 'Real Admin Profile' });
         const profileId = (await row.getAttribute('data-testid'))?.replace('profile-row-', '') ?? '';
         assert.ok(profileId.length > 0);
+        adminProfileId = profileId;
         await row.getByRole('button', { name: 'Экспорт' }).click();
         await adminPage.waitForSelector('[data-testid="export-ready"]', { timeout: 10000 });
         const exportText = await adminPage.locator('[data-testid="config-export-sheet"]').innerText();
@@ -734,6 +743,91 @@ async function main() {
         assert.equal(tmaResponses.includes(403), true, `expected 403 from /api/v1/auth/tma, got ${tmaResponses}`);
         entry.evidence.push({ authTmaStatuses: tmaResponses });
         await badPage.close();
+      });
+
+      await runner.run('P10-REAL-08', 'Passkey WebAdmin/WebЛК: регистрация, вход и step-up критического действия (Chromium CDP virtual authenticator)', async (entry) => {
+        const passkeyContext = await browser.newContext({ viewport: { width: 1440, height: 960 }, ignoreHTTPSErrors: true });
+        const passkeyPage = await passkeyContext.newPage();
+        const passkeyErrors = attachPageDiagnostics(passkeyPage, entry, 'passkey-web-admin');
+        const passkeyResponses = [];
+        passkeyPage.on('response', (response) => {
+          if (response.url().includes('/api/v1/auth/passkey')) passkeyResponses.push({ url: new URL(response.url()).pathname, status: response.status() });
+        });
+        const cdp = await passkeyContext.newCDPSession(passkeyPage);
+        await cdp.send('WebAuthn.enable');
+        await cdp.send('WebAuthn.addVirtualAuthenticator', {
+          options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+        });
+        await passkeyPage.goto(`${PROXY_ORIGIN}/admin/`);
+        await passkeyPage.waitForSelector('[data-testid="login-screen"]');
+        await passkeyPage.fill('#login-name', ADMIN.login);
+        await passkeyPage.fill('#login-password', ADMIN.password);
+        await passkeyPage.click('[data-testid="login-submit"]');
+        await passkeyPage.waitForSelector('.ad-shell', { timeout: 15000 });
+        await passkeyPage.locator('.ad-nav a[href="#settings"]').click();
+        await passkeyPage.waitForSelector('#settings-title');
+        await passkeyPage.locator('[data-testid="register-passkey"]').click();
+        await passkeyPage.waitForFunction(() => document.body.innerText.includes('Passkey зарегистрирован'), null, { timeout: 10000 });
+        const registered = await passkeyPage.evaluate(() => {
+          const raw = sessionStorage.getItem('avari-session.auth.v1.lab');
+          return raw ? JSON.parse(raw).passkey_enrolled === true : false;
+        });
+        assert.equal(registered, true, 'passkey enrollment flag in session state');
+        // Logout and sign in with passkey as the additional login method.
+        await passkeyPage.getByRole('button', { name: 'Выйти' }).click();
+        await passkeyPage.waitForSelector('[data-testid="login-screen"]');
+        await passkeyPage.fill('#login-name', ADMIN.login);
+        await passkeyPage.click('[data-testid="passkey-login"]');
+        await passkeyPage.waitForSelector('.ad-shell', { timeout: 15000 });
+        // Critical action with passkey step-up: rotate uses critical:rotate grant and fresh checkpoint.
+        await passkeyPage.locator('.ad-nav a[href="#profiles"]').click();
+        await passkeyPage.waitForSelector('#profiles-title');
+        await passkeyPage.waitForSelector(`[data-testid="profile-row-${adminProfileId}"]`);
+        const row = passkeyPage.locator(`[data-testid="profile-row-${adminProfileId}"]`);
+        await row.getByRole('button', { name: 'Ротация' }).click();
+        const confirm = passkeyPage.locator('[data-testid="confirm-dialog"]');
+        await confirm.waitFor();
+        await confirm.locator('[data-testid="confirm-action"]').click();
+        await passkeyPage.waitForSelector('.operation-card:has-text("Ротация credentials")');
+        const opCard = passkeyPage.locator('.operation-card', { hasText: 'Ротация credentials' }).first();
+        const finalStatus = await pollOperationUi(passkeyPage, opCard, 25000);
+        assert.equal(finalStatus, 'Applied', `passkey-confirmed rotate status ${finalStatus}`);
+        assert.equal(passkeyErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `passkey WebAdmin console errors: ${passkeyErrors.join('; ')}`);
+        await screenshot(passkeyPage, entry, 'real-passkey-admin');
+        await passkeyContext.close();
+
+        // Web ЛК: register and login with passkey as well.
+        const lkPasskeyContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, ignoreHTTPSErrors: true });
+        const lkPasskeyPage = await lkPasskeyContext.newPage();
+        const lkPasskeyErrors = attachPageDiagnostics(lkPasskeyPage, entry, 'passkey-web-lk');
+        const lkPasskeyResponses = [];
+        lkPasskeyPage.on('response', (response) => {
+          if (response.url().includes('/api/v1/auth/passkey')) lkPasskeyResponses.push({ url: new URL(response.url()).pathname, status: response.status() });
+        });
+        const lkCdp = await lkPasskeyContext.newCDPSession(lkPasskeyPage);
+        await lkCdp.send('WebAuthn.enable');
+        await lkCdp.send('WebAuthn.addVirtualAuthenticator', {
+          options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+        });
+        await lkPasskeyPage.goto(`${PROXY_ORIGIN}/lk/`);
+        await lkPasskeyPage.waitForSelector('[data-testid="login-screen"]');
+        await lkPasskeyPage.fill('#login-name', USER.login);
+        await lkPasskeyPage.fill('#login-password', USER.password);
+        await lkPasskeyPage.click('[data-testid="login-submit"]');
+        await lkPasskeyPage.waitForSelector('[data-lk-shell]', { timeout: 15000 });
+        await lkPasskeyPage.locator('.lk-sidebar .av-nav a[href="#settings"]').click();
+        await lkPasskeyPage.waitForSelector('#lk-settings-title');
+        await lkPasskeyPage.locator('[data-testid="register-passkey"]').click();
+        await lkPasskeyPage.waitForFunction(() => document.body.innerText.includes('Passkey зарегистрирован'), null, { timeout: 10000 });
+        await lkPasskeyPage.getByRole('button', { name: 'Выйти' }).click();
+        await lkPasskeyPage.waitForSelector('[data-testid="login-screen"]');
+        await lkPasskeyPage.fill('#login-name', USER.login);
+        await lkPasskeyPage.click('[data-testid="passkey-login"]');
+        await lkPasskeyPage.waitForSelector('[data-lk-shell]', { timeout: 15000 });
+        assert.equal(lkPasskeyErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `passkey WebLK console errors: ${lkPasskeyErrors.join('; ')}`);
+        await screenshot(lkPasskeyPage, entry, 'real-passkey-lk');
+        await lkPasskeyContext.close();
+        entry.evidence.push({ adminPasskeyResponses: passkeyResponses, lkPasskeyResponses, adminRotateStatus: finalStatus });
       });
 
       await runner.run('P10-A11Y-REAL-TMA', 'TMA реальный API: доступность/консоль/ширина', async (entry) => {

@@ -86,6 +86,7 @@ const SECTION_TITLES: Record<SectionId, string> = {
 export interface PageProps {
   client: AvariClient;
   fixtureMode: boolean;
+  passkeyEnabled: boolean;
   opsTick: number;
   askConfirm: (input: ConfirmRequest) => void;
   reportOperation: (operation: OperationRecord) => void;
@@ -101,6 +102,7 @@ export interface ConfirmRequest {
   consequence: string;
   confirmLabel: string;
   danger?: boolean;
+  requirePasskey?: boolean;
   extra?: React.ReactNode;
   action: () => Promise<OperationRecord | void>;
   onSuccess?: () => void;
@@ -146,6 +148,7 @@ function AdminWorkspace({
   setTheme: (theme: 'dark' | 'light' | 'fantasy') => void;
 }) {
   const { client, fixtureMode } = loaded;
+  const passkeyEnabled = !!loaded.runtimeConfig?.passkeyEnabled;
   const state = useClientState(client);
   const [section, setSection] = useState<SectionId>(readInitialSection);
   const [navOpen, setNavOpen] = useState(false);
@@ -236,6 +239,10 @@ function AdminWorkspace({
     setConfirmBusy(true);
     setConfirmError(null);
     try {
+      const passkeyEnabled = !!loaded.runtimeConfig?.passkeyEnabled;
+      if (confirm.requirePasskey && passkeyEnabled && client.auth.hasPasskeyCredential) {
+        await client.stepUpWithPasskey();
+      }
       const operation = await confirm.action();
       setConfirm(null);
       confirm.onSuccess?.();
@@ -264,7 +271,7 @@ function AdminWorkspace({
     } finally {
       setConfirmBusy(false);
     }
-  }, [confirm]);
+  }, [confirm, client, loaded.runtimeConfig?.passkeyEnabled]);
 
   const reportOperation = useCallback((operation: OperationRecord) => {
     setRecentOperationId(operation.operationId);
@@ -303,6 +310,7 @@ function AdminWorkspace({
   const pageProps: PageProps = {
     client,
     fixtureMode,
+    passkeyEnabled,
     opsTick,
     askConfirm,
     reportOperation,

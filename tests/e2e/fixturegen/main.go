@@ -43,12 +43,12 @@ func genKey(dir, name string) ed25519.PrivateKey {
 }
 
 func main() {
-	if len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: fixturegen <dir> <node-id>")
+	if len(os.Args) < 3 {
+		fmt.Fprintln(os.Stderr, "usage: fixturegen <dir> <node-id> [node-id...]")
 		os.Exit(2)
 	}
 	dir := os.Args[1]
-	nodeID := os.Args[2]
+	nodeIDs := os.Args[2:]
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		panic(err)
 	}
@@ -92,8 +92,29 @@ func main() {
 		}
 		write(filepath.Join(dir, name+".crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0644)
 	}
-	leaf("node", 2, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth})
 	leaf("operator", 3, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth})
+	for i, nodeID := range nodeIDs {
+		base := "node-" + nodeID
+		leaf(base, int64(10+i), []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth})
+		genKey(dir, "result-"+nodeID)
+		if i == 0 {
+			// Backwards compatible aliases for the single-node harness.
+			for _, suffix := range []string{".crt", ".key"} {
+				data, err := os.ReadFile(filepath.Join(dir, base+suffix))
+				if err != nil {
+					panic(err)
+				}
+				write(filepath.Join(dir, "node"+suffix), data, 0644)
+			}
+			for _, suffix := range []string{".key", ".pub"} {
+				data, err := os.ReadFile(filepath.Join(dir, "result-"+nodeID+suffix))
+				if err != nil {
+					panic(err)
+				}
+				write(filepath.Join(dir, "result"+suffix), data, 0644)
+			}
+		}
+	}
 
 	// RSA TLS leaf for the test-only same-origin browser proxy (Chrome rejects
 	// Ed25519 server certificates on some platforms).
@@ -124,8 +145,7 @@ func main() {
 	write(filepath.Join(dir, "proxy.key"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: proxyDERKey}), 0600)
 
 	root := genKey(dir, "root")
-	genKey(dir, "result")
 	rootPub := root.Public().(ed25519.PublicKey)
 	write(filepath.Join(dir, "root_raw.b64"), []byte(base64.StdEncoding.EncodeToString(rootPub)), 0644)
-	write(filepath.Join(dir, "node_id.txt"), []byte(nodeID), 0644)
+	write(filepath.Join(dir, "node_id.txt"), []byte(nodeIDs[0]), 0644)
 }
