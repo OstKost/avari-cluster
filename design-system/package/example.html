@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23023661'/%3E%3Cpath d='M9 38 19 14l6 11-5 13z' fill='%230DC6FF'/%3E%3Cpath d='M22 12 38 38h-8l-8-14z' fill='%23FFB020'/%3E%3C/svg%3E">
+  <title>Пакет компонентов — Avari Keys v2.0</title>
+  <!-- Only package entries: index.css (tokens + brand + core) and core.js -->
+  <link rel="stylesheet" href="index.css">
+  <script defer src="core.js"></script>
+  <style>
+    .ex-wrap { width: min(1180px, calc(100% - 48px)); margin-inline: auto; }
+    .ex-topbar { position: sticky; top: 0; z-index: var(--z-sticky); background: var(--color-glass-bg); border-bottom: 1px solid var(--color-glass-border); backdrop-filter: blur(18px); }
+    .ex-topbar__inner { min-height: 64px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; padding-block: 8px; }
+    .ex-topbar .av-brand { min-width: 44px; min-height: 44px; }
+    .ex-main { padding: 32px 0 80px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+    .ex-main > *, .ex-hero > * { min-width: 0; }
+    .ex-hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .ex-hero p { max-width: 72ch; color: var(--color-text-secondary); }
+    .ex-main h1, .ex-hero p, .ex-hero code, .ex-card h2, .ex-card h3, .ex-card p, .ex-label,
+    .av-field label, .av-state-card strong, .av-state-card p { overflow-wrap: anywhere; }
+    .ex-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .ex-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .ex-grid > *, .ex-grid-3 > * { min-width: 0; }
+    .ex-card { padding: 18px; border: 1px solid var(--color-border-default); border-radius: var(--radius-lg); background: var(--color-surface-default); display: grid; gap: 12px; align-content: start; min-width: 0; }
+    .ex-card > * { min-width: 0; }
+    .ex-label { color: var(--color-text-muted); font: 500 11px/1.3 var(--font-mono); letter-spacing: var(--tracking-wide); text-transform: uppercase; overflow-wrap: anywhere; }
+    .ex-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
+    .ex-state-slot { display: grid; gap: 10px; min-width: 0; }
+    .ex-sheet-fields { display: grid; gap: 12px; }
+    .ex-event-log { min-height: 20px; color: var(--color-text-muted); font: 400 12px/1.45 var(--font-mono); overflow-wrap: anywhere; }
+    .ex-footer { padding: 20px 0 32px; color: var(--color-text-muted); font-size: var(--text-sm); display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; }
+
+    @media (max-width: 900px) {
+      .ex-grid, .ex-grid-3 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 767px) {
+      .ex-wrap { width: calc(100% - 32px); }
+      .av-theme-switch button { min-height: 44px; }
+    }
+    @media (max-width: 390px) {
+      .ex-wrap { width: calc(100% - 24px); }
+      .ex-card { padding: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="av-sr-only" aria-hidden="true" focusable="false">
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="14" cy="10" r="4"/><path d="M10.5 13.5 4 20v2h3v-2h2v-2h2l1-1"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12v4M4 7v10a2 2 0 0 0 2 2h14V9H6a2 2 0 0 1-2-2Z"/><path d="M15.5 13.5h2.5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM5 15V4h10"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3 20h18zM12 9v5M12 17h.01"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 7.5 7 10 4-2.5 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><path d="M5 4h14v6H5zM5 14h14v6H5zM8 7h.01M8 17h.01M16 7h.01M16 17h.01"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M5 5h14v10H5zM3 19h18l-2-4H5z"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M8 3h8v18H8zM11 18h2"/></symbol>
+    <symbol id="i-tablet" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM10 18h4"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><path d="M4 7h16v4H4zM6 11v9h12v-9M9 15h6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  </svg>
+
+  <header class="ex-topbar">
+    <div class="ex-wrap ex-topbar__inner">
+      <a class="av-brand" href="example.html" aria-label="Avari Keys v2.0 — пакет компонентов">
+        <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+        <span class="av-brand__text">
+          <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+          <small>v2.0 · @avari/ui</small>
+        </span>
+      </a>
+      <div class="av-theme-switch" role="group" aria-label="Тема оформления">
+        <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
+        <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+        <button type="button" data-set-theme="fantasy" aria-pressed="false">Fantasy</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="ex-wrap ex-main">
+    <section class="ex-hero" aria-labelledby="ex-title">
+      <p class="av-eyebrow">Avari Cluster · UI package · демо</p>
+      <h1 id="ex-title">Компоненты пакета на токенах</h1>
+      <p>Страница подключает только <code>package/index.css</code> и <code>package/core.js</code>. Темы, шторки, селекты, вкладки, segmented, copy и toast работают через публичный API <code>AvariUI</code>.</p>
+    </section>
+
+    <section aria-labelledby="ex-actions-title">
+      <h2 id="ex-actions-title">Действия и бренд</h2>
+      <div class="ex-grid">
+        <div class="ex-card">
+          <span class="ex-label">Кнопки</span>
+          <div class="ex-row">
+            <button class="av-btn av-btn--primary" type="button">Primary</button>
+            <button class="av-btn av-btn--secondary" type="button">Secondary</button>
+            <button class="av-btn av-btn--ghost" type="button">Ghost</button>
+            <button class="av-btn av-btn--soft" type="button">Soft</button>
+            <button class="av-btn av-btn--danger" type="button">Danger</button>
+            <button class="av-btn av-btn--priority" type="button">Priority</button>
+            <button class="av-btn av-btn--icon av-btn--icon-info" type="button" aria-label="Скопировать ссылку"><svg class="av-icon" aria-hidden="true"><use href="#i-copy"></use></svg></button>
+          </div>
+          <div class="ex-row">
+            <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-copy="avari://demo/profile/laptop"><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-copy"></use></svg><span data-copy-label>Скопировать ссылку</span></button>
+            <button class="av-btn av-btn--soft av-btn--sm" type="button" id="ex-toast-btn">Показать toast</button>
+            <button class="av-btn av-btn--ghost av-btn--sm" type="button" disabled>Disabled</button>
+          </div>
+          <div class="ex-row">
+            <span class="av-badge av-badge--success"><span class="av-badge__dot" aria-hidden="true"></span>Успешно</span>
+            <span class="av-badge av-badge--warning"><span class="av-badge__dot" aria-hidden="true"></span>Ожидает</span>
+            <span class="av-badge av-badge--danger"><span class="av-badge__dot" aria-hidden="true"></span>Ошибка</span>
+            <span class="av-badge av-badge--info"><span class="av-badge__dot" aria-hidden="true"></span>В обработке</span>
+            <span class="av-badge av-badge--neutral">Архив</span>
+          </div>
+        </div>
+
+        <div class="ex-card">
+          <span class="ex-label">Поля, select и segmented</span>
+          <div class="av-field">
+            <label for="ex-name">Имя ключа</label>
+            <input class="av-input" id="ex-name" value="Ноутбук">
+            <span class="av-help">Подпись остаётся видимой; placeholder не заменяет label.</span>
+          </div>
+          <div class="av-field">
+            <label for="ex-server">Сервер</label>
+            <select class="av-select" id="ex-server">
+              <option>Финляндия · Exit B</option>
+              <option>Нидерланды · Exit A</option>
+              <option>Германия · Exit C</option>
+            </select>
+            <span class="av-help">На ≥ 768 px — кастомный combobox/listbox, на &lt; 768 px — нативный select.</span>
+          </div>
+          <div class="av-field">
+            <label for="ex-note">Комментарий</label>
+            <textarea class="av-textarea" id="ex-note" rows="2" placeholder="Необязательно"></textarea>
+          </div>
+          <div class="ex-row">
+            <div class="av-segmented av-segmented--primary" role="group" aria-label="Режим выбора" data-segmented>
+              <button type="button" aria-pressed="true">Авто</button>
+              <button type="button" aria-pressed="false">Вручную</button>
+            </div>
+            <label class="av-switch">
+              <input type="checkbox" checked>
+              <span class="av-switch__track"></span>
+              <span class="av-sr-only">Уведомления в Telegram</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="ex-tabs-title">
+      <h2 id="ex-tabs-title">Вкладки-фильтры и состояния</h2>
+      <div class="ex-card">
+        <div class="av-tabs" role="tablist" aria-label="Фильтр примеров" data-key-tabs>
+          <button class="av-tab" type="button" role="tab" id="ex-tab-all" aria-selected="true" aria-controls="ex-list" data-key-filter="all">Все <span class="av-tab__count">2</span></button>
+          <button class="av-tab" type="button" role="tab" id="ex-tab-active" aria-selected="false" aria-controls="ex-list" data-key-filter="active" tabindex="-1">Активные <span class="av-tab__count">1</span></button>
+          <button class="av-tab" type="button" role="tab" id="ex-tab-pending" aria-selected="false" aria-controls="ex-list" data-key-filter="pending" tabindex="-1">Ожидают <span class="av-tab__count">1</span></button>
+          <button class="av-tab" type="button" role="tab" id="ex-tab-draft" aria-selected="false" aria-controls="ex-list" data-key-filter="draft" tabindex="-1">Черновик <span class="av-tab__count">0</span></button>
+          <span class="av-tabs__indicator" aria-hidden="true"></span>
+        </div>
+        <div id="ex-list" role="tabpanel" aria-labelledby="ex-tab-all" style="display:grid;gap:12px;">
+          <article class="av-key-card" data-key-state="active">
+            <div class="av-key-card__head">
+              <div class="av-key-card__device">
+                <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-laptop"></use></svg></span>
+                <div><h3>Ноутбук</h3><p>AmneziaWG · Direct</p></div>
+              </div>
+              <span class="av-badge av-badge--success"><span class="av-badge__dot" aria-hidden="true"></span>Применено</span>
+            </div>
+            <div class="av-key-card__meta">
+              <div><span>Сервер</span><strong>Exit B · Финляндия</strong></div>
+              <div><span>Трафик</span><strong>14,2 ГБ</strong></div>
+            </div>
+            <div class="av-key-card__actions">
+              <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="ex-sheet">Открыть шторку</button>
+            </div>
+          </article>
+          <article class="av-key-card" data-key-state="pending">
+            <div class="av-key-card__head">
+              <div class="av-key-card__device">
+                <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-phone"></use></svg></span>
+                <div><h3>iPhone</h3><p>AmneziaWG · Direct</p></div>
+              </div>
+              <span class="av-badge av-badge--warning"><span class="av-badge__dot" aria-hidden="true"></span>Ожидает узел-владелец</span>
+            </div>
+            <div class="av-key-card__meta">
+              <div><span>Сервер</span><strong>Exit B · Финляндия</strong></div>
+              <div><span>Статус</span><strong>Команда принята локально</strong></div>
+            </div>
+          </article>
+          <div class="av-state-card" data-key-empty hidden>
+            <svg class="av-icon" aria-hidden="true"><use href="#i-key"></use></svg>
+            <strong data-empty-title>В этом разделе пока нет ключей</strong>
+            <p data-empty-text>Создайте ключ, чтобы он появился здесь.</p>
+            <button class="av-btn av-btn--primary av-btn--sm" type="button" data-key-reset hidden>Показать все</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="ex-states-title">
+      <h2 id="ex-states-title">Состояния: loading / empty / error / success / stale</h2>
+      <div class="ex-grid-3">
+        <div class="ex-card">
+          <span class="ex-label">Loading</span>
+          <div class="av-skeleton" aria-label="Загрузка данных"><span></span><span></span><span></span></div>
+          <p class="av-small av-muted">Skeleton сохраняет геометрию блока.</p>
+        </div>
+        <div class="ex-card">
+          <span class="ex-label">Empty</span>
+          <div class="av-state-card">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-key"></use></svg>
+            <strong>Ключей пока нет</strong>
+            <p>Создайте первый ключ — он появится здесь.</p>
+            <button class="av-btn av-btn--primary av-btn--sm" type="button">Создать ключ</button>
+          </div>
+        </div>
+        <div class="ex-card">
+          <span class="ex-label">Error</span>
+          <div class="av-state-card">
+            <svg class="av-icon" style="color:var(--color-status-danger)" aria-hidden="true"><use href="#i-alert"></use></svg>
+            <strong>Не удалось загрузить ключи</strong>
+            <p>Проверьте соединение с API и повторите запрос.</p>
+            <button class="av-btn av-btn--secondary av-btn--sm" type="button">Повторить</button>
+          </div>
+        </div>
+      </div>
+      <div class="ex-grid" style="margin-top:16px;">
+        <div class="av-notice av-notice--success">
+          <svg class="av-icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+          <div><strong>Успешно</strong>Действие подтверждено, результат остаётся в контексте.</div>
+        </div>
+        <div class="av-notice av-notice--warning" role="status">
+          <svg class="av-icon" aria-hidden="true"><use href="#i-clock"></use></svg>
+          <div><strong>Устаревшие данные</strong>Последняя синхронизация 14:30 — данные могут быть неактуальны.</div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="ex-billing-title">
+      <h2 id="ex-billing-title">Презентационные элементы оплаты</h2>
+      <div class="ex-grid-3">
+        <div class="ex-card">
+          <span class="ex-label">Баланс</span>
+          <div class="av-balance">
+            <span class="av-balance__label">Баланс</span>
+            <span class="av-amount av-amount--md av-balance__value"><strong>320</strong><svg class="av-currency" viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M10 10h44l-4 9H38v37H26V19H14z"/><path fill="currentColor" fill-opacity=".55" d="M10 52C20 34 36 24 56 16 44 27 30 39 20 55c-3-3-6-4-10-3z"/></svg></span>
+            <span class="av-balance__meta">Отрицательный баланс показывается явно.</span>
+          </div>
+        </div>
+        <div class="ex-card">
+          <span class="ex-label">Структура</span>
+          <div class="av-progress-stack" aria-hidden="true"><span></span><span></span><span></span></div>
+          <p class="av-small av-muted">Только визуальные сегменты; расчёт и параметры — вне пакета.</p>
+        </div>
+        <div class="ex-card">
+          <span class="ex-label">Карточка</span>
+          <div class="av-row av-between">
+            <span class="av-avatar" aria-hidden="true">А</span>
+            <span class="av-badge av-badge--info">Стандарт</span>
+          </div>
+          <div class="av-amount av-amount--sm"><strong>300</strong><svg class="av-currency" viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M10 10h44l-4 9H38v37H26V19H14z"/><path fill="currentColor" fill-opacity=".55" d="M10 52C20 34 36 24 56 16 44 27 30 39 20 55c-3-3-6-4-10-3z"/></svg></div>
+          <button class="av-btn av-btn--primary av-btn--full" type="button" data-sheet-open="ex-sheet">Открыть шторку оплаты</button>
+        </div>
+      </div>
+    </section>
+
+    <p class="ex-event-log" id="ex-event-log" role="status" aria-live="polite">Событие: —</p>
+  </main>
+
+  <footer class="ex-wrap ex-footer">
+    <span>Avari Cluster · @avari/ui 1.0.0</span>
+    <span>Только package/index.css · package/core.js</span>
+  </footer>
+
+  <div class="av-overlay" id="ex-overlay" aria-hidden="true"></div>
+  <section class="av-sheet av-sheet--desktop" id="ex-sheet" role="dialog" aria-modal="true" aria-labelledby="ex-sheet-title" aria-hidden="true" data-overlay="ex-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="ex-sheet-title">Демонстрационная шторка</h2>
+        <p class="av-sheet__sub">Фокус-трап, Escape, подложка и возврат фокуса на кнопку-триггер</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="av-notice">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-info"></use></svg>
+      <div><strong>Фокус и Escape</strong>Закрытие возвращает фокус на элемент, который открыл шторку.</div>
+    </div>
+    <div class="ex-sheet-fields">
+      <div class="av-field">
+        <label for="ex-sheet-select">Select внутри шторки</label>
+        <select class="av-select" id="ex-sheet-select">
+          <option>Основной вариант</option>
+          <option>Резервный вариант</option>
+        </select>
+      </div>
+    </div>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--primary" type="button" data-sheet-close>Понятно</button>
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Закрыть</button>
+    </div>
+  </section>
+
+  <script>
+    (function () {
+      var log = document.getElementById('ex-event-log');
+      function write(name, detail) {
+        if (!log) return;
+        log.textContent = 'Событие: ' + name + (detail ? ' · ' + detail : '');
+      }
+      document.addEventListener('avari:sheet-open', function (event) {
+        write('avari:sheet-open', event.detail && event.detail.id);
+      });
+      document.addEventListener('avari:sheet-close', function (event) {
+        write('avari:sheet-close', event.detail && event.detail.id);
+      });
+      document.addEventListener('avari:change', function (event) {
+        var d = event.detail || {};
+        write('avari:change', (d.type || '') + (d.value !== undefined ? ' = ' + d.value : ''));
+      });
+      document.addEventListener('avari:result', function (event) {
+        var d = event.detail || {};
+        write('avari:result', (d.type || '') + (d.message ? ' · ' + d.message : ''));
+      });
+      var toastBtn = document.getElementById('ex-toast-btn');
+      if (toastBtn) toastBtn.addEventListener('click', function () {
+        window.AvariUI.toast.show('Данные обновлены');
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -9,7 +9,7 @@
 - [Client и полномочия, §4](../_docs/v0.7/clients.md)
 - [PRD v0.8: Self Service](../_docs/v0.8/prd.md)
 
-Прототип: [tma.html](tma.html) · стили [components/tma.css](components/tma.css) · сценарии [components/tma.js](components/tma.js). Общие компоненты и шторки берутся из [components/ui-kit.css](components/ui-kit.css) и [components/ui-kit.js](components/ui-kit.js).
+Прототип: [tma.html](tma.html) · стили [components/tma.css](components/tma.css), вход пакета [package/tma.css](package/tma.css) · сценарии [components/tma.js](components/tma.js) · общие поведения [package/core.js](package/core.js). Вход `package/tma.css` включает `package/index.css` (токены, бренд, общие компоненты).
 
 ---
 

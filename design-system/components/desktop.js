@@ -2492,7 +2492,7 @@
       return;
     }
     if (target.matches && target.matches('[data-set-theme]')) {
-      // ui-kit.js handles theme application; keep the toast out of the way.
+      // package/core.js handles theme application; keep the toast out of the way.
       return;
     }
   });

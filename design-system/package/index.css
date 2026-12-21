@@ -1,0 +1,6 @@
+/* Avari Cluster UI package — base entry point.
+   Tokens + brand + core components. Add a pattern entry (admin.css,
+   desktop.css, tma.css or mobile.css) on top when needed. */
+@import url("tokens.css");
+@import url("brand.css");
+@import url("core.css");
