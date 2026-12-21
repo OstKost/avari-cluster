@@ -74,9 +74,9 @@ for name in $required $optional; do
   fi
 done
 printf '%s\n' "$version" > "$release_dir/VERSION"
-# Atomic-ish symlink switch; previous release directory is retained for rollback.
-ln -sfn "releases/$version" "$current_link.tmp"
-mv -f "$current_link.tmp" "$current_link"
+# Replace the symlink itself (never follow a symlink-to-directory); the
+# previous release directory is retained for rollback.
+ln -sfn "releases/$version" "$current_link"
 # Stable entry points used by the packaged systemd units; switching current
 # atomically changes the version they execute.
 for name in $required $optional; do

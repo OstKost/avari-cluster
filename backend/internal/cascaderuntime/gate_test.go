@@ -1,0 +1,247 @@
+package cascaderuntime
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/OstKost/avari-cluster/backend/internal/cascade"
+)
+
+type fakeDriver struct {
+	mu        sync.Mutex
+	active    string
+	failClose int
+	applies   int
+	closed    bool
+}
+
+func (d *fakeDriver) Apply(_ context.Context, active string, exit ExitConfig, _ cascade.Policy) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if exit.ID != active {
+		return errors.New("exit mismatch")
+	}
+	d.active = active
+	d.applies++
+	return nil
+}
+
+func (d *fakeDriver) FailClosed(context.Context, cascade.Policy) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.active = ""
+	d.failClose++
+	return nil
+}
+
+func (d *fakeDriver) Close() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.closed = true
+	return nil
+}
+
+func (d *fakeDriver) state() (string, int, int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.active, d.applies, d.failClose
+}
+
+func testFileConfig() FileConfig {
+	return FileConfig{
+		CascadeID: "c1", Protocol: "awg",
+		Policy: cascade.Policy{Version: 1, Rules: []cascade.Rule{
+			{Kind: "ip-cidr", Value: "10.90.0.20/32", Action: cascade.Direct},
+			{Kind: "port", Value: "53", Action: cascade.Cascade},
+		}},
+		Exits: []ExitConfig{
+			{ID: "exit-1", Interface: "ce1", ProbeURL: "http://10.90.0.10/"},
+			{ID: "exit-2", Interface: "ce2", ProbeURL: "http://10.90.0.10/"},
+		},
+	}
+}
+
+func testCascadeConfig(op string, version uint64) cascade.Config {
+	return cascade.Config{
+		OperationID: op, CascadeID: "c1", Version: version, PolicyVersion: 1, Protocol: "awg",
+		Exits:  []cascade.Exit{{ID: "exit-1", Priority: 1, Enabled: true}, {ID: "exit-2", Priority: 2, Enabled: true}},
+		Health: cascade.HealthConfig{Interval: 20 * time.Millisecond, Timeout: 20 * time.Millisecond, UnhealthyThreshold: 1, HealthyThreshold: 1, Cooldown: 10 * time.Millisecond},
+	}
+}
+
+func openTestGate(t *testing.T, driver *fakeDriver, probe ProbeFunc) (*Gate, *time.Time) {
+	t.Helper()
+	now := time.Unix(1_700_000_000, 0)
+	g, err := Open(filepath.Join(t.TempDir(), "cascade.db"), testFileConfig(), WithDriver(driver), WithProbe(probe), WithNow(func() time.Time { return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = g.Close() })
+	return g, &now
+}
+
+func TestApplyObserveIdempotencyAndVersioning(t *testing.T) {
+	ctx := context.Background()
+	driver := &fakeDriver{}
+	healthy := map[string]bool{"exit-1": true, "exit-2": true}
+	g, _ := openTestGate(t, driver, func(_ context.Context, exit ExitConfig, _ time.Duration) error {
+		if !healthy[exit.ID] {
+			return errors.New("unhealthy")
+		}
+		return nil
+	})
+	cfg := testCascadeConfig("op-1", 1)
+	if err := g.ApplyCascade(ctx, "op-1", cfg); err != nil {
+		t.Fatal(err)
+	}
+	obs, err := g.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.ActiveExit != "exit-1" || obs.Status != "active" || obs.Version != 1 {
+		t.Fatalf("observe: %+v %v", obs, err)
+	}
+	active, applies, _ := driver.state()
+	if active != "exit-1" || applies != 1 {
+		t.Fatalf("driver: %q %d", active, applies)
+	}
+	if err := g.ApplyCascade(ctx, "op-1", cfg); err != nil || driver.stateApplies() != 1 {
+		t.Fatalf("idempotent retry: %v", err)
+	}
+	changed := cfg
+	changed.PolicyVersion = 1
+	changed.Exits = []cascade.Exit{{ID: "exit-2", Priority: 1, Enabled: true}}
+	if err := g.ApplyCascade(ctx, "op-1", changed); !errors.Is(err, cascade.ErrOperationConflict) {
+		t.Fatalf("operation reuse: %v", err)
+	}
+	v2 := testCascadeConfig("op-2", 2)
+	if err := g.ApplyCascade(ctx, "op-2", v2); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.ApplyCascade(ctx, "op-3", testCascadeConfig("op-3", 1)); !errors.Is(err, cascade.ErrStaleVersion) {
+		t.Fatalf("stale version: %v", err)
+	}
+	conflict := testCascadeConfig("op-4", 2)
+	conflict.Exits[1].Enabled = false
+	if err := g.ApplyCascade(ctx, "op-4", conflict); !errors.Is(err, cascade.ErrVersionConflict) {
+		t.Fatalf("version conflict: %v", err)
+	}
+}
+
+func (d *fakeDriver) stateApplies() int {
+	_, n, _ := d.state()
+	return n
+}
+
+func TestStickyFailoverFailClosedAndNoFailback(t *testing.T) {
+	ctx := context.Background()
+	driver := &fakeDriver{}
+	healthy := map[string]bool{"exit-1": true, "exit-2": true}
+	g, now := openTestGate(t, driver, func(_ context.Context, exit ExitConfig, _ time.Duration) error {
+		if !healthy[exit.ID] {
+			return errors.New("egress down")
+		}
+		return nil
+	})
+	if err := g.ApplyCascade(ctx, "op-1", testCascadeConfig("op-1", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if active, _, _ := driver.state(); active != "exit-1" {
+		t.Fatalf("initial active=%q", active)
+	}
+	// Exit 1 fails: failover to exit 2.
+	healthy["exit-1"] = false
+	if err := g.tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	obs, _ := g.ObserveCascade(ctx, "c1")
+	if obs.ActiveExit != "exit-2" || obs.LastSwitchReason != "failover" {
+		t.Fatalf("failover: %+v", obs)
+	}
+	if active, _, _ := driver.state(); active != "exit-2" {
+		t.Fatalf("driver failover=%q", active)
+	}
+	// Exit 1 recovers: sticky policy must not fail back.
+	healthy["exit-1"] = true
+	if err := g.tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	obs, _ = g.ObserveCascade(ctx, "c1")
+	if obs.ActiveExit != "exit-2" {
+		t.Fatalf("unexpected failback: %+v", obs)
+	}
+	// Both fail: fail closed and direct stays independent.
+	healthy["exit-2"] = false
+	if err := g.tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	obs, _ = g.ObserveCascade(ctx, "c1")
+	if obs.Status != "unavailable" || obs.ActiveExit != "" || obs.LastSwitchReason != "fail_closed_no_healthy_exit" {
+		t.Fatalf("fail closed: %+v", obs)
+	}
+	if active, _, fails := driver.state(); active != "" || fails < 2 {
+		t.Fatalf("driver fail closed active=%q fails=%d", active, fails)
+	}
+	// After cooldown and recovery, priority selection restores exit-1.
+	*now = now.Add(20 * time.Millisecond)
+	healthy["exit-1"] = true
+	healthy["exit-2"] = true
+	if err := g.tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	obs, _ = g.ObserveCascade(ctx, "c1")
+	if obs.ActiveExit != "exit-1" || obs.Status != "active" {
+		t.Fatalf("recovery: %+v", obs)
+	}
+}
+
+func TestManualSwitchAndRestartRecovery(t *testing.T) {
+	ctx := context.Background()
+	driver := &fakeDriver{}
+	g, _ := openTestGate(t, driver, func(context.Context, ExitConfig, time.Duration) error { return nil })
+	cfg := testCascadeConfig("op-1", 1)
+	if err := g.ApplyCascade(ctx, "op-1", cfg); err != nil {
+		t.Fatal(err)
+	}
+	manual := testCascadeConfig("op-2", 2)
+	manual.ManualExit = "exit-2"
+	if err := g.ApplyCascade(ctx, "op-2", manual); err != nil {
+		t.Fatal(err)
+	}
+	obs, _ := g.ObserveCascade(ctx, "c1")
+	if obs.ActiveExit != "exit-2" || obs.LastSwitchReason != "manual" {
+		t.Fatalf("manual: %+v", obs)
+	}
+	if err := g.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Restart with the same DB and a fresh driver: recovered active exit is applied.
+	path := filepath.Join(t.TempDir(), "recover.db")
+	first, err := Open(path, testFileConfig(), WithDriver(&fakeDriver{}), WithProbe(func(context.Context, ExitConfig, time.Duration) error { return nil }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.ApplyCascade(ctx, "op-1", cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	secondDriver := &fakeDriver{}
+	second, err := Open(path, testFileConfig(), WithDriver(secondDriver), WithProbe(func(context.Context, ExitConfig, time.Duration) error { return nil }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if err := second.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if active, _, _ := secondDriver.state(); active != "exit-1" {
+		t.Fatalf("recovered active=%q", active)
+	}
+	obs, err = second.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.ActiveExit != "exit-1" {
+		t.Fatalf("recovered observation: %+v %v", obs, err)
+	}
+}

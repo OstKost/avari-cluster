@@ -37,8 +37,7 @@ if [ "$dry_run" = 1 ]; then
   log "DRY-RUN rollback $from -> $to target=$release_dir"
   exit 0
 fi
-ln -sfn "releases/$to" "$root$prefix/current.tmp"
-mv -f "$root$prefix/current.tmp" "$root$prefix/current"
+ln -sfn "releases/$to" "$root$prefix/current"
 if [ "$activate" = 1 ]; then
   [ "$no_systemd" = 0 ] || die "--activate cannot be combined with --no-systemd"
   systemctl daemon-reload

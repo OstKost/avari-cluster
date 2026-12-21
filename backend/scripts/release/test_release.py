@@ -64,10 +64,11 @@ class ReleaseScriptsTest(unittest.TestCase):
     def test_compat_matrix_shape(self):
         m = json.loads(COMPAT.read_text())
         self.assertEqual(m["schema"], 1)
-        self.assertEqual(m["node_storage_schema"], 7)
+        self.assertEqual(m["node_storage_schema"], 9)
         self.assertIn("awg", m["protocols"]["direct"])
         self.assertIn("mieru", m["protocols"]["double_hop"])
         self.assertTrue(any(p["from"] == self.version and p["to"] == self.version for p in m["accepted_pairs"]))
+        self.assertTrue(any(p["from"] == "0.1.0-rc.0" and p["to"] == "0.1.0-rc.1" and p["upgrade"] == "verified" for p in m["accepted_pairs"]))
 
     def test_deploy_and_rollback_isolated_root(self):
         root = self.tmp / "root"
@@ -88,9 +89,21 @@ class ReleaseScriptsTest(unittest.TestCase):
             "--root", str(root), "--dry-run",
         )
         self.assertIn("DRY-RUN", out.stderr)
-        # Rollback to the accepted pair switches the symlink.
+        # Deploying a second version must switch the current symlink itself.
+        second = self.tmp / "bundle2"
+        shutil.copytree(self.bundle, second)
+        (second / "avari-node").write_bytes(b"synthetic-avari-node-v2")
+        sums = "".join(f"{sha256(second / n)}  {n}\n" for n in sorted(p.name for p in second.iterdir() if p.name != "SHA256SUMS"))
+        (second / "SHA256SUMS").write_text(sums)
+        out = self.run_script(
+            "deploy.sh", "--version", "0.1.0-rc.2", "--bundle", str(second),
+            "--root", str(root), "--no-systemd",
+        )
+        self.assertEqual(os.readlink(current), "releases/0.1.0-rc.2")
+        # Rollback to the accepted pair switches the symlink back.
         out = self.run_script("rollback.sh", "--from", self.version, "--to", self.version, "--root", str(root))
         self.assertIn("rolled back", out.stderr)
+        self.assertEqual(os.readlink(current), "releases/" + self.version)
         # Unknown pair is rejected.
         bad = self.run_script("rollback.sh", "--from", "0.1.0-rc.1", "--to", "9.9.9", "--root", str(root), check=False)
         self.assertNotEqual(bad.returncode, 0)

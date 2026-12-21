@@ -77,7 +77,15 @@ smoke/measure против локального HTTP, upgrade/rollback-матр�
 наблюдения Probe→Collector (`Release deploy OK`). Детали и SHA бинарников:
 [evidence/vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md).
 
-**Оставшийся блокер RC:** реальная кросс-версионная пара upgrade → миграция БД
-→ rollback/recovery и mixed versions (в окружении есть только сборка
-`0.1.0-rc.1`, предыдущих артефактов/пар в `compat.json` нет). Локальный
-same-artifact deploy/rollback и VM deploy не заменяют кросс-версионную проверку.
+**E08-S04 выполнено на VM (2026-12-21):** baseline-артефакт `0.1.0-rc.0`
+(`main` `1b1a71c`: Node/runtime/backup/membership; для отсутствующих в baseline
+E06/E07 бинарников collector/probe/auth использована текущая сборка) →
+`0.1.0-rc.1`: deploy baseline, реальная операция через API, `upgrade.sh
+--activate`, миграция Node DB schema 7→9, smoke/diagnose PASS; mixed-version —
+старый Node отвергает v9; `rollback.sh` rc1→rc0 + восстановление согласованной
+pre-upgrade БД (schema 7), smoke PASS. В `compat.json` зафиксированы пары
+`0.1.0-rc.0→0.1.0-rc.1` (upgrade/rollback verified) и
+`0.1.0-rc.1→0.1.0-rc.0` (rollback verified, требует backup БД). Найден и
+исправлен дефект `deploy.sh`/`rollback.sh`: `mv current.tmp current` при
+`current`-symlink на каталог не переключал версию; заменено на `ln -sfn`.
+Детали: [evidence/vm-upgrade-2026-12-21.md](evidence/vm-upgrade-2026-12-21.md).

@@ -69,6 +69,9 @@ func newServer(gate runtime.Gate, allow func(*net.UnixConn) bool, observer bool)
 		w.Header().Set("Content-Type", "application/json")
 		_, canExport := gate.(exporter)
 		_, canCascade := gate.(cascadeGate)
+		if checker, ok := gate.(interface{ CascadeAvailable() bool }); ok && !checker.CascadeAvailable() {
+			canCascade = false
+		}
 		json.NewEncoder(w).Encode(Capabilities{Version: 1, Protocols: provider.Protocols(), Export: canExport && !observer, Cascade: canCascade && !observer})
 	})
 	mux.HandleFunc("POST "+prefix+"profile-count", func(w http.ResponseWriter, r *http.Request) {
