@@ -23,8 +23,8 @@ metadata профиля после rotate, `PendingCommand` metadata, grant/кр
 |---|---|---|---|
 | Сквозной сценарий | Чистое развёртывание, выдача, экспорт с Owner, реальное подключение, обновление и отзыв | Clean VM deploy Node/runtime/Collector/Probe + smoke/diagnose PASS (`Release deploy OK`); AWG/Hy2/Mieru/VLESS Direct и Owner/cluster/reboot сценарии на VM PASS; реальные Web Admin/Web ЛК/TMA E2E потока B на `contracts/e06-v5` PASS (**14/14** + **5/5**), включая CORS без proxy, grant-проверки/read-формы, Collector proxy, block/unblock, автодоставку `create` через Peers, выдачу/экспорт с Owner и passkey | **PASS (VM + client B v5)** |
 | Доступность и целостность | Партиция Owner, повтор/конфликт, рестарт, сходимость; отказ активного/всех Exit, split, отсутствие failback, потеря Collector | Pending/Conflict/Rejected/повтор/сходимость и Collector-down проверены синтетикой; на VM подтверждены restart/reboot/backup/owner replacement/revocation. Каскадный Entry→Exit datapath (POC-001–005) в runtime отсутствует; split/failover/fail-closed/Collector-down на реальном VM не выполнены | **BLOCKER RC** — E05 runtime datapath + VM POC-001–005 |
-| Доверие и UX | Матрица прав и Hybrid Policy, аудит без секретов, критические сценарии клиентов и смены API, доступность интерфейса | Grant v2/v3/v5, freshness, отзыв, аудит без секретов, auth/session/CSRF/TMA/passkey — PASS локально/CI; реальный E2E B на `contracts/e06-v5` PASS (**14/14** + **5/5**: CORS без proxy, grant-проверки read-маршрутов, read-формы, `block/unblock`, Collector proxy, passkey, metadata после rotate, автодоставка `PendingCommand`, смена API Node, UI-скрытие admin-мутаций вне релиза, доступность). Реальный Telegram QA TMA — **blocked** (внешний стенд/бот/клиенты); `expires_at` и численный предел длительной изоляции не реализованы/не утверждены; admin-мутации membership/trust:checkpoint/grants/roles/nodes/cascades/requests/billing/limits сознательно вне первого релиза (`400 unsupported_action`), read cascades/requests/billing — пустые формы с grant-проверкой и скрыты в UI | **BLOCKER RC** — реальный Telegram QA, `expires_at`/POC-009, решение по scope admin-мутаций |
-| Эксплуатация | Утверждённые SLO, пакет/версии Cluster/Gate, матрица OS/архитектур/протоколов, runbooks, upgrade, backup/restore, runbook импорта и журнал репетиции | VM deploy/smoke/diagnose PASS; backup/restore/reboot/owner-loss PASS на VM; E08-S09 синтетическая репетиция PASS; runbooks и `compat.json` есть. Нет реальных внешних измерений POC-006 и утверждённых SLO; нет кросс-версионной пары upgrade/rollback/mixed versions | **BLOCKER RC** — E08-S02 внешние измерения/SLO, E08-S04 кросс-версия |
+| Доверие и UX | Матрица прав и Hybrid Policy, аудит без секретов, критические сценарии клиентов и смены API, доступность интерфейса | Grant v2/v3/v5, freshness, отзыв, аудит без секретов, auth/session/CSRF/TMA/passkey — PASS локально/CI; реальный E2E B на `contracts/e06-v5` PASS (**14/14** + **5/5**: CORS без proxy, grant-проверки read-маршрутов, read-формы, `block/unblock`, Collector proxy, passkey, metadata после rotate, автодоставка `PendingCommand`, смена API Node, UI-скрытие admin-мутаций вне релиза, доступность). Реальный Telegram QA TMA — **blocked** (внешний стенд/бот/клиенты); решением владельца 21.12.2026 admin-мутации membership/trust:checkpoint/grants/roles/nodes/cascades/requests/billing/limits и `expires_at`/предел длительной изоляции вынесены за первый релиз (post-RC); UI read-only/скрывает их как недоступные, read cascades/requests/billing — пустые формы с grant-проверкой | **BLOCKER RC** — только реальный Telegram QA (внешний); admin-мутации и `expires_at` — post-RC |
+| Эксплуатация | Утверждённые SLO, пакет/версии Cluster/Gate, матрица OS/архитектур/протоколов, runbooks, upgrade, backup/restore, runbook импорта и журнал репетиции | VM deploy/smoke/diagnose PASS; backup/restore/reboot/owner-loss PASS на VM; E08-S09 синтетическая репетиция PASS; runbooks и `compat.json` есть. SLO 99.5% за 30 дней утверждены владельцем (для справки); фактические внешние измерения POC-006 не приложены; нет кросс-версионной пары upgrade/rollback/mixed versions | **BLOCKER RC** — E08-S04 кросс-версия; внешние измерения POC-006 не выдаются за выполненные |
 | Выпуск | Утверждённые риски/блокеры, план контрольной выкладки и критерии остановки, ответственный за go/no-go | Риски и блокеры перечислены в `evidence.md`; критерии остановки/отката — в `e08-deployment-runbook.md`; ответственный за go/no-go не назначен владельцем | **ОЖИДАЕТ РЕШЕНИЯ ВЛАДЕЛЬЦА** |
 
 ## Текущая рекомендация
@@ -37,25 +37,24 @@ metadata профиля после rotate, `PendingCommand` metadata, grant/кр
    `avari-runtime`/Gate и реальные VM-прогоны Entry + 2 Exit для AWG/Hy2/Mieru
    (split TCP/UDP/DNS, sticky failover без failback, fail closed, Collector
    down). Сейчас есть только backend-движок и синтетические тесты.
-2. **E08-S02/POC-006:** реальные измерения доступности из согласованных сетей
-   и утверждение измеримых SLO владельцем.
+2. **E08-S02/POC-006:** SLO 99.5% за 30 дней утверждены владельцем (для справки); реальные внешние измерения POC-006 из согласованных сетей не приложены и не выдаются за выполненные.
 3. **E08-S04:** кросс-версионная пара upgrade → миграция БД → rollback/recovery
    и mixed versions на VM; нужна предыдущая версия/артефакты и запись в
    `compat.json`.
 4. **E02:** `expires_at` профиля и эксплуатационный предел длительной изоляции
-   по POC-009.
+   по POC-009 — решением владельца 21.12.2026 вынесены за первый релиз
+   (post-RC), не блокируют RC.
 5. **Поток B / TMA:** реальный Telegram QA TMA на целевых клиентах
    (iOS/Android/Desktop/WebView, `signature`/fallback, тестовый бот) —
    внешний QA-блокер (чеклист/фикстуры готовы). Перепроверка B на
    `contracts/e06-v5` выполнена: `e2e:real` **14/14** + **5/5** без CORS proxy,
    обновлённые отчёты в `_docs/development/release/evidence/real-*.json`.
-6. **Scope admin-мутаций:** session-мутации membership/trust:checkpoint/
-   grants/roles/nodes/cascades/requests/billing/limits и полные read-формы
-   cascades/requests/billing/limits сознательно вне первого релиза
-   (`400 unsupported_action`, пустые формы с grant-проверкой); требуется
-   решение владельца — принять scope с скрытием разделов в UI или планировать
-   отдельные backend-модули до RC. Owner export подтверждён на origin
-   владельца (без delegation).
+6. **Scope первого релиза (решение владельца 21.12.2026):** session-мутации
+   membership/trust:checkpoint/grants/roles/nodes/cascades/requests/billing/
+   limits и `expires_at`/предел длительной изоляции вынесены за первый релиз
+   (post-RC). Backend возвращает `400 unsupported_action`; UI скрывает/помечает
+   их как недоступные в первом релизе, read cascades/requests/billing — пустые
+   формы. Owner export подтверждён на origin владельца (без delegation).
 
 ## План контрольной выкладки и критерии остановки (черновик для владельца)
 
@@ -85,9 +84,9 @@ metadata профиля после rotate, `PendingCommand` metadata, grant/кр
 2. Подтвердить, что E05/POC-001–005 и E08-S02/S04 остаются обязательными
    блокерами RC (по OQ-14/OQ-09) и релиз не может быть объявлен до их
    выполнения; либо принять решение об изменении scope первого релиза.
-3. Утвердить `expires_at`/численный предел длительной изоляции по POC-009 или
-   назначить срок/владельца решения.
-4. Утвердить пороги SLO и окно измерений POC-006 (предложение — в
-   `poc-006-measurements.md`).
+3. ~~Утвердить `expires_at`/численный предел длительной изоляции по POC-009~~ —
+   решением владельца вынесено за первый релиз (post-RC).
+4. ~~Утвердить пороги SLO и окно измерений POC-006~~ — SLO 99.5% за 30 дней
+   утверждены владельцем (для справки); внешние измерения POC-006 не приложены.
 5. Назначить предыдущую версию/артефакт для проверки E08-S04 и ответственного
    за итоговое решение go/no-go.

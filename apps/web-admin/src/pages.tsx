@@ -24,7 +24,7 @@ import type {
   TopupRequest,
 } from '@avari/client-sdk';
 import { describeError, formatDate, formatTime, useAsyncData } from './hooks';
-import { OUT_OF_RELEASE_MUTATIONS, OUT_OF_RELEASE_SECTIONS, READ_ONLY_REASON, READ_ONLY_SECTIONS } from './backend-limits';
+import { OUT_OF_RELEASE_MUTATIONS, OUT_OF_RELEASE_SECTIONS, OWNER_SCOPE_DECISION, READ_ONLY_REASON, READ_ONLY_SECTIONS } from './backend-limits';
 import type { PageProps } from './App';
 
 function AsyncContent<T>({
@@ -587,7 +587,7 @@ export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOper
       />
       {readOnly ? (
         <Notice variant="info" role="status" title="Только чтение" testId="readonly-trust">
-          Чтение membership, trust и grants доступно по grant v5. Изменения membership/trust/grants вне первого релиза: admin-мутации возвращают 400 unsupported_action.
+          Чтение membership, trust и grants доступно по grant v5. Изменения membership/trust/grants вынесены за первый релиз (post-RC, решение владельца): admin-мутации возвращают 400 unsupported_action.
         </Notice>
       ) : null}
       <AsyncContent loading={loading} error={error} data={data} reload={reload}>
@@ -830,7 +830,7 @@ export function RolesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
       />
       {readOnly ? (
         <Notice variant="info" role="status" title="Только чтение" testId="readonly-roles">
-          Матрица ролей и серверов доступна для чтения. Изменение матрицы (role:assign) вне первого релиза: admin-мутация возвращает 400 unsupported_action.
+          Матрица ролей и серверов доступна для чтения. Изменение матрицы (role:assign) вынесено за первый релиз (post-RC, решение владельца): admin-мутация возвращает 400 unsupported_action.
         </Notice>
       ) : null}
       <AsyncContent loading={loading} error={error} data={data} reload={reload}>
@@ -854,7 +854,7 @@ export function RolesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
                 </div>
               </div>
               <p className="ad-matrix__status" role="status" aria-live="polite">
-                {readOnly ? 'Режим только для чтения: admin-мутации вне первого релиза.' : editing ? `Режим редактирования. Изменений: ${changes.length}. Сохранение требует подтверждения.` : 'Просмотр матрицы. Нажмите «Редактировать», чтобы изменить доступ ролей к серверам.'}
+                {readOnly ? 'Режим только для чтения: admin-мутации вынесены за первый релиз (post-RC).' : editing ? `Режим редактирования. Изменений: ${changes.length}. Сохранение требует подтверждения.` : 'Просмотр матрицы. Нажмите «Редактировать», чтобы изменить доступ ролей к серверам.'}
               </p>
               {!canEdit ? <Notice variant="warning" title="Только просмотр">{noGrant('role:assign')}</Notice> : null}
               <div className="ad-matrix__scroll" tabIndex={0} role="region" aria-label="Матрица доступа ролей к серверам — прокрутите по горизонтали">
@@ -1213,7 +1213,7 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
       />
       {readOnly ? (
         <Notice variant="info" role="status" title="Только чтение" testId="readonly-nodes">
-          Список узлов реестра и число профилей текущего узла доступны для чтения. Добавление узла (node:write) вне первого релиза: admin-мутация возвращает 400 unsupported_action.
+          Список узлов реестра и число профилей текущего узла доступны для чтения. Добавление узла (node:write) вынесено за первый релиз (post-RC, решение владельца): admin-мутация возвращает 400 unsupported_action.
         </Notice>
       ) : null}
       {!canWrite ? <Notice variant="warning" title="Только просмотр">{noGrant('node:write')}</Notice> : null}
@@ -1650,10 +1650,10 @@ export function SettingsPage({
           </div>
         </section>
         <section className="av-card av-stack" data-testid="backend-limitations" style={{ gridColumn: '1 / -1' }}>
-          <h2 className="av-card__title">Ограничения backend contracts/e06-v5</h2>
+          <h2 className="av-card__title">Ограничения первого релиза (post-RC, contracts/e06-v5)</h2>
           <p className="av-help">
-            Реализовано в v5: block/unblock профиля, grant-проверки и read-формы membership/trust/grants/roles/nodes, Collector proxy для мониторинга.
-            Admin-мутации вне первого релиза возвращают 400 unsupported_action и отключены/скрыты, чтобы не показывать пустые формы как рабочие данные.
+            {OWNER_SCOPE_DECISION} Реализовано в v5: block/unblock профиля, grant-проверки и read-формы membership/trust/grants/roles/nodes, Collector proxy для мониторинга.
+            Admin-мутации вне scope первого релиза возвращают 400 unsupported_action и отключены/скрыты, чтобы не показывать пустые формы как рабочие данные.
             {fixtureMode ? ' В режиме fixtures разделы доступны только для демонстрации UI и не являются свидетельством готовности backend.' : ''}
           </p>
           <ul className="av-stack av-stack--sm av-small">
@@ -1663,7 +1663,7 @@ export function SettingsPage({
             {OUT_OF_RELEASE_SECTIONS.map((item) => (
               <li key={item.id}><strong>Скрыто до следующего релиза · {item.title}:</strong> {item.detail}</li>
             ))}
-            <li><strong>Admin-мутации вне первого релиза (400 unsupported_action):</strong> <span className="av-mono">{OUT_OF_RELEASE_MUTATIONS.join(', ')}</span></li>
+            <li><strong>Admin-мутации вне первого релиза (post-RC, 400 unsupported_action):</strong> <span className="av-mono">{OUT_OF_RELEASE_MUTATIONS.join(', ')}</span></li>
           </ul>
         </section>
       </div>

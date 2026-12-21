@@ -115,7 +115,26 @@
   "secrets": "Synthetic fixtures/PKI/accounts only. No real profiles, credentials, Bot Token, initData or infrastructure data.",
   "base_merge_commit": "6d70f36b6ab45244155587b6c46502a91f15fab3",
   "tested_working_tree": "feat/client-release after merge contracts/e06-v5 (v5 E2E block/read/Collector, UI admin-mutation scope fixes)",
-  "retained_contract_gaps": "Admin mutations intentionally out of first release (400 unsupported_action): membership:write, trust:checkpoint, grant:issue/revoke, role:assign, node:write, cascade:write, request:decide, billing:adjust, limit:write; read cascades/requests/billing are empty forms with grant check (UI hides them); /limits routes absent; roles read-only; real Telegram QA blocked external",
+  "retained_contract_gaps": "Owner decision 21.12.2026: admin session mutations (membership:write, trust:checkpoint, grant:issue/revoke, role:assign, node:write, cascade:write, request:decide, billing:adjust, limit:write) and expires_at/durable isolation are post-RC, not in first release. Backend returns 400 unsupported_action; UI hides/marks them. Read cascades/requests/billing are empty forms (sections hidden). SLO 99.5% / 30 days approved for reference. Real Telegram QA remains external blocker.",
   "client_adaptations_v4": "browser talks directly to real node origins via Node credentialed CORS (frontend static origin only); HttpTransport no longer sends request Cache-Control header; fixturegen uses RSA node TLS leaves for Chrome with Ed25519 CA/root/signing keys; Web Admin disables/marks unfinished backend sections instead of showing stubs",
-  "client_adaptations_v5": "Web Admin enables Monitoring via Node Collector proxy, block/unblock profile, and read-only Trust/Roles/Nodes with disabled mutation controls; hides Cascades/Requests/Billing nav with \"Вне релиза\" badge and explanation; hides OperationCard audit button without audit:read; E2E fixture starts fake Collector (token internal), adds read/mutation grants, verifies refresh/403/block/unblock/collector down"
+  "client_adaptations_v5": "Web Admin enables Monitoring via Node Collector proxy, block/unblock profile, and read-only Trust/Roles/Nodes with disabled mutation controls; hides Cascades/Requests/Billing nav with \"Вне релиза\" badge and explanation; hides OperationCard audit button without audit:read; E2E fixture starts fake Collector (token internal), adds read/mutation grants, verifies refresh/403/block/unblock/collector down",
+  "owner_scope_decision": {
+    "date": "2026-12-21",
+    "post_rc": [
+      "membership:write",
+      "trust:checkpoint",
+      "grant:issue",
+      "grant:revoke",
+      "role:assign",
+      "node:write",
+      "cascade:write",
+      "request:decide",
+      "billing:adjust",
+      "limit:write",
+      "expires_at",
+      "durable isolation limit"
+    ],
+    "first_release_slo": "99.5% / 30 days approved (for reference)",
+    "telegram_qa": "blocked (external QA)"
+  }
 }

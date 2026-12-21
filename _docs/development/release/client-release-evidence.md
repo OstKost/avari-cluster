@@ -21,6 +21,22 @@ grants/roles/nodes/cascades/requests/billing/limits) сознательно вн
 релиза (`400 unsupported_action`) и скрыты/помечены в UI с пояснением; read
 `cascades/requests/billing` — пустые формы и соответствующие разделы скрыты.
 
+## Scope первого релиза: решение владельца (21.12.2026)
+
+- **Session-мутации админ-доменов вынесены за первый релиз (post-RC):**
+  `membership:write`, `trust:checkpoint`, `grant:issue`, `grant:revoke`,
+  `role:assign`, `node:write`, `cascade:write`, `request:decide`,
+  `billing:adjust`, `limit:write`. Backend v5 возвращает на них
+  `400 unsupported_action`; в UI это зафиксировано как «недоступно в первом
+  релизе» (read-only/disabled-кнопки либо скрытые разделы с пояснением, без
+  вводящих в заблуждение заглушек).
+- **`expires_at` профиля и предел длительной изоляции (POC-009) вынесены за
+  первый релиз (post-RC)** — не являются блокером первого релиза; остаются
+  post-RC задачами.
+- **SLO доступности 99.5% за 30 дней утверждены владельцем (для справки).**
+- **Реальный Telegram QA остаётся внешним блокером** (не pass): чеклист и
+  фикстуры сохранены ([tma-real-telegram-qa.md](tma-real-telegram-qa.md)).
+
 ## Версии сборок и окружение
 
 Источник: [evidence/build-info.json](evidence/build-info.json).
@@ -70,7 +86,7 @@ grants/roles/nodes/cascades/requests/billing/limits) сознательно вн
 | `P10-REAL-02` | Web Admin через реальный origin узла (frontend origin отдельный): логин `admin@lab.invalid` (Argon2id, cookie `__Host-avari_session`, CSRF), `GET /api/v1/session` grants v3/v5, создание профиля через `POST /api/v1/session/commands`, Pending → Owner decision → runtime → `Applied`, список `GET /api/v1/profiles`, Owner export по session (`challenge` → `config`, `Cache-Control: no-store`), аудит | **pass** |
 | `P10-REAL-03` | Web Admin Conflict: внешняя ротация версии → stale UI-ротация → Owner decision `Conflict`; отказ 403 на несовпадающий grant/action без автоповтора | **pass** |
 | `P10-REAL-04` | Web Admin каталог: `user:write` session-команда, `GET /api/v1/operations/{id}?kind=catalog` = `Applied` с `user_result`, пользователь виден в `GET /api/v1/users` | **pass** |
-| `P10-REAL-04`/`P10-REAL-09` | UI v5: разделы **Заявки/Каскады/Биллинг** скрыты/disabled с бейджем `Вне релиза` и пояснением, прямой hash рендерит `«раздел вне первого релиза»` (не заглушку); **Мониторинг** доступен и показывает данные Collector proxy (`probe-local-1`, `avari.local/healthz`) без утечки token; **Доступ и доверие/Роли/Узлы** доступны для чтения с реальными формами, admin-мутации disabled с причиной `400 unsupported_action` и readonly-notice; панель `Ограничения backend contracts/e06-v5` в Настройках перечисляет read-only/hidden/admin-мутации | **pass** |
+| `P10-REAL-04`/`P10-REAL-09` | UI v5: разделы **Заявки/Каскады/Биллинг** скрыты/disabled с бейджем `Вне 1-го релиза` и пояснением, прямой hash рендерит `«раздел недоступен в первом релизе»` (не заглушку); **Мониторинг** доступен и показывает данные Collector proxy (`probe-local-1`, `avari.local/healthz`) без утечки token; **Доступ и доверие/Роли/Узлы** доступны для чтения с реальными формами, admin-мутации disabled с причиной `400 unsupported_action` и readonly-notice; панель `Ограничения первого релиза (post-RC, contracts/e06-v5)` в Настройках перечисляет решение владельца, read-only/hidden/admin-мутации | **pass** |
 | `P10-REAL-10` | Block/unblock профиля: создан целевой профиль → `Applied` v1; block через UI/`POST /session/commands` с критическим grant и fresh trust → `Applied`, профиль `Blocked` v2, экспорт disabled, direct `POST /config/challenge` = `403`; unblock → `Applied`, профиль `Applied` v3, Owner export снова работает | **pass** |
 | `P10-REAL-11` | Read-срезы v5 через admin session: `/membership` (`node-a`, `key_fingerprint SHA256:…`), `/trust` (`fresh:true`, `checkpoint_version`, `authority`, `valid_until`), `/grants` (все grants включая `self:profile:read`, `billing:read`), `/roles` (web-admin/desktop-admin/user + node-a), `/nodes` (`node-a`, Owner, protocols, profiles count), `/cascades`/`/requests`/`/billing` (пустые формы с grant-проверкой); Collector proxy `/monitoring/overview`: `collector_available:true`, sources/zones, Bearer token не попадает в браузер/ответ, Collector down → `200 collector_available:false` с ошибкой без токена | **pass** |
 | `P10-A11Y-REAL-ADMIN` | доступность/контраст/фокус/консоль на реальном API | **pass** |
@@ -98,16 +114,16 @@ grants/roles/nodes/cascades/requests/billing/limits) сознательно вн
 ## UI: разделы Web Admin в `contracts/e06-v5`
 
 - **Доступно в реальном API:** Мониторинг (Node-side Collector proxy; при недоступности Collector — явный `collector_available:false`/banner, не пустые зоны), Ключи и профили (создание, ротация, отзыв, **block/unblock**, Owner export; `Blocked` не отдаёт экспорт), Пользователи (каталог), Операции и аудит, Настройки, а также read-разделы **Доступ и доверие**, **Роли**, **Узлы**.
-- **Только чтение (admin-мутации вне первого релиза):** Доступ и доверие — membership/trust/grants отображаются, кнопки `Выдать grant`/`Обновить checkpoint`/`Отозвать` disabled с причиной; Роли — матрица и серверы read-only, `Редактировать` disabled; Узлы — список узлов реестра и число профилей, `Добавить узел` disabled. На каждой странице notice `Только чтение` с причиной `400 unsupported_action`.
-- **Скрыто/помечено `Вне релиза`:** Заявки, Каскады, Биллинг — в навигации `aria-disabled`, бейдж `Вне релиза`, пояснение; клик показывает notice без перехода; прямой hash рендерит страницу `«…: раздел вне первого релиза»` (не пустую форму/заглушку).
-- **Настройки:** панель `Ограничения backend contracts/e06-v5` перечисляет read-only разделы, скрытые разделы и полный список admin-мутаций вне первого релиза (`membership:write`, `trust:checkpoint`, `grant:issue`, `grant:revoke`, `role:assign`, `node:write`, `cascade:write`, `request:decide`, `billing:adjust`, `limit:write`).
+- **Только чтение (admin-мутации вынесены за первый релиз, post-RC):** Доступ и доверие — membership/trust/grants отображаются, кнопки `Выдать grant`/`Обновить checkpoint`/`Отозвать` disabled с причиной; Роли — матрица и серверы read-only, `Редактировать` disabled; Узлы — список узлов реестра и число профилей, `Добавить узел` disabled. На каждой странице notice `Только чтение` с причиной `400 unsupported_action`.
+- **Скрыто/помечено `Вне 1-го релиза`:** Заявки, Каскады, Биллинг — в навигации `aria-disabled`, бейдж `Вне 1-го релиза`, пояснение; клик показывает notice без перехода; прямой hash рендерит страницу `«…: раздел недоступен в первом релизе»` (не пустую форму/заглушку).
+- **Настройки:** панель `Ограничения первого релиза (post-RC, contracts/e06-v5)` перечисляет решение владельца, read-only разделы, скрытые разделы и полный список admin-мутаций вне первого релиза (`membership:write`, `trust:checkpoint`, `grant:issue`, `grant:revoke`, `role:assign`, `node:write`, `cascade:write`, `request:decide`, `billing:adjust`, `limit:write`).
 - **Audit button:** кнопка «Аудит» в OperationCard показывается только при наличии grant `audit:read` (v5 требует grant для `/api/v1/audit`).
 - **Fixtures-режим** (`?fixtures=1`) сохраняет демонстрационные интерактивные экраны; на них показывается бейдж fixtures, и они не являются свидетельством готовности backend.
 
 ## Оставшиеся блокеры и вопросы (поток A)
 
 - **Реальный Telegram — blocked (внешний QA-блокер, не pass):** iOS/Android/Desktop/WebView, тестовый бот, матрица `signature`/fallback `cmd/avari-auth`; чеклист/фикстуры готовы ([tma-real-telegram-qa.md](tma-real-telegram-qa.md)).
-- **Admin-мутации сознательно вне первого релиза** (`400 unsupported_action`): `membership:write`, `trust:checkpoint`, `grant:issue/revoke`, `role:assign`, `node:write`, `cascade:write`, `request:decide`, `billing:adjust`, `limit:write`. В UI они отключены/скрыты; `trust:checkpoint` остаётся operator mTLS потоком; read `/cascades`, `/requests`, `/billing` — пустые формы, соответствующие разделы скрыты; `/limits` маршрутов нет; `/roles` read-only. Требуется решение владельца: принять этот scope первого релиза или планировать backend-модули до RC.
+- **Admin-мутации вынесены за первый релиз (post-RC, решение владельца)** (`400 unsupported_action`): `membership:write`, `trust:checkpoint`, `grant:issue/revoke`, `role:assign`, `node:write`, `cascade:write`, `request:decide`, `billing:adjust`, `limit:write`. В UI они отключены/скрыты как недоступные в первом релизе; `trust:checkpoint` остаётся operator mTLS потоком; read `/cascades`, `/requests`, `/billing` — пустые формы, соответствующие разделы скрыты; `/limits` маршрутов нет; `/roles` read-only. `expires_at` и предел длительной изоляции также post-RC.
 - **Owner export при смене API Node:** контракт v5 подтверждён — вход на origin владельца (delegation не вводится); клиент показывает `owner-unavailable/401` и сохраняет OperationID/черновик. Профиль `node-b` экспортируется после входа на `node-b`; данные `node-a` сохраняются на `node-a`.
 - Найденные ранее дефекты (metadata после rotate, `PendingCommand`, CORS, grant-действия) исправлены в v4/v5 и подтверждены реальным E2E.
 - **Вопрос по CORS allowlist:** клиент не отправляет request-header `Cache-Control` (использует fetch `cache: "no-store"` и проверяет `Cache-Control: no-store` ответа), т.к. allowlist v5 его не содержит; если A хочет разрешить header другим клиентам — добавить отдельной ревизией.
@@ -125,7 +141,7 @@ grants/roles/nodes/cascades/requests/billing/limits) сознательно вн
 | v5 backend-срезы: block/unblock, grant-проверки read, read-формы membership/trust/grants/roles/nodes, Collector proxy | **готово** и подтверждено реальным E2E (`P10-REAL-09/10/11`) |
 | UI не показывает заглушки/мутации вне первого релиза как рабочие | **готово**: read-only/disabled/скрыто с пояснениями, панель ограничений в Настройках |
 | Проверка TMA на реальных Telegram-клиентах (iOS/Android/Desktop/WebView, матрица `signature`/fallback, тестовый бот) | **blocked (внешний QA-блокер)**: чеклист/фикстуры подготовлены; синтетический Ed25519/403 проверены на реальном Node |
-| Решение владельца по scope admin-мутаций (вне первого релиза) | **открытый вопрос**; backend возвращает `400 unsupported_action`, UI скрывает/помечает |
-| E08-S07/S08 приёмка | **клиентский пакет готов как вход**; итоговый go/no-go зависит от внешнего Telegram QA, решения по scope admin-мутаций и других потоков E01–E08 |
+| Scope первого релиза (решение владельца 21.12.2026) | **зафиксировано**: admin-мутации и `expires_at`/предел длительной изоляции вынесены за первый релиз (post-RC); backend `400 unsupported_action`, UI скрывает/помечает как недоступные в первом релизе |
+| E08-S07/S08 приёмка | **клиентский пакет готов как вход**; итоговый go/no-go зависит от внешнего Telegram QA и других потоков E01–E08 (scope первого релиза зафиксирован владельцем, SLO 99.5%/30 дней утверждены для справки) |
 
 Детали контракта: [e06-contract-v5-notice.md](e06-contract-v5-notice.md), [e06-contract-freeze.md](e06-contract-freeze.md) (владелец — поток A), [client-contract-freeze.md](../client-contract-freeze.md), [e06-contract-v3-request.md](e06-contract-v3-request.md).

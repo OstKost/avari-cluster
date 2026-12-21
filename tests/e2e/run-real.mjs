@@ -691,9 +691,9 @@ async function main() {
           assert.equal(await link.count(), 1, `nav item ${id} should be present in API mode`);
           assert.equal(await link.getAttribute('aria-disabled'), 'true', `nav item ${id} should be aria-disabled`);
           const text = await link.innerText();
-          assert.match(text, /Вне релиза/, `nav item ${id} should be marked out of release`);
+          assert.match(text, /Вне 1-го релиза/, `nav item ${id} should be marked out of first release`);
           const title = await link.getAttribute('title');
-          assert.match(title ?? '', /вне первого релиза|unsupported_action/i, `nav item ${id} should explain scope`);
+          assert.match(title ?? '', /первом релизе|post-RC|unsupported_action/i, `nav item ${id} should explain scope`);
           disabledSections.push(id);
         }
         for (const id of ['monitoring', 'trust', 'roles', 'nodes']) {
@@ -748,23 +748,23 @@ async function main() {
         await adminPage.waitForSelector('[data-testid="result-notice"]');
         const noticeText = await adminPage.locator('[data-testid="result-notice"]').innerText();
         assert.match(noticeText, /Заявки/);
-        assert.match(noticeText, /вне первого релиза/i);
+        assert.match(noticeText, /первом релизе|post-RC/i);
         assert.match(noticeText, /unsupported_action/);
         await adminPage.evaluate(() => { location.hash = '#billing'; });
         await adminPage.waitForSelector('[data-testid="out-of-release-section"]');
-        assert.match(await adminPage.locator('[data-testid="out-of-release-section"] h1').innerText(), /Биллинг: раздел вне первого релиза/);
-        assert.match(await adminPage.locator('[data-testid="out-of-release-notice"]').innerText(), /unsupported_action|пустую форму/i);
+        assert.match(await adminPage.locator('[data-testid="out-of-release-section"] h1').innerText(), /Биллинг: раздел недоступен в первом релизе/);
+        assert.match(await adminPage.locator('[data-testid="out-of-release-notice"]').innerText(), /post-RC|первом релизе|unsupported_action/i);
 
         await adminPage.locator('.ad-nav a[href="#settings"]').click();
         await adminPage.waitForSelector('#settings-title');
         const limitations = adminPage.locator('[data-testid="backend-limitations"]');
         await limitations.waitFor();
         const limitationsText = await limitations.innerText();
-        for (const label of ['contracts/e06-v5', 'Доступ и доверие', 'Роли', 'Узлы', 'Заявки', 'Каскады', 'Биллинг', 'membership:write', 'billing:adjust', 'limit:write']) {
+        for (const label of ['contracts/e06-v5', 'post-RC', 'Доступ и доверие', 'Роли', 'Узлы', 'Заявки', 'Каскады', 'Биллинг', 'membership:write', 'billing:adjust', 'limit:write']) {
           assert.match(limitationsText, new RegExp(label.replace('/', '\\/')));
         }
         await screenshot(adminPage, entry, 'real-web-admin-backend-limits');
-        entry.evidence.push({ disabledSections, disabledBadge: 'Вне релиза', readOnlySections: ['trust', 'roles', 'nodes'], monitoringCollectorProxy: true, outOfReleaseSectionRendered: 'billing', settingsLimitationsPanel: true });
+        entry.evidence.push({ disabledSections, disabledBadge: 'Вне 1-го релиза', ownerDecision: 'admin mutations and expires_at/durable isolation post-RC', readOnlySections: ['trust', 'roles', 'nodes'], monitoringCollectorProxy: true, outOfReleaseSectionRendered: 'billing', settingsLimitationsPanel: true });
       });
 
       await runner.run('P10-REAL-10', 'Web Admin реальный API: block/unblock профиля (критический grant + fresh trust), Blocked без экспорта, затем разблокировка', async (entry) => {

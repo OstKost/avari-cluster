@@ -387,7 +387,7 @@ function AdminWorkspace({
                 >
                   <span className="av-nav-icon" aria-hidden="true"><Icon name={item.icon} /></span>
                   <span className="ad-nav__label">{item.label}</span>
-                  {limitation ? <span className="av-badge av-badge--warning" style={{ marginLeft: 'auto', fontSize: 10 }}>Вне релиза</span> : null}
+                  {limitation ? <span className="av-badge av-badge--warning" style={{ marginLeft: 'auto', fontSize: 10 }}>Вне 1-го релиза</span> : null}
                 </a>
               );
             })}
@@ -492,12 +492,12 @@ function OutOfReleaseSection({ limitation }: { limitation: OutOfReleaseSectionIn
       <div className="ad-page-head">
         <div>
           <p className="av-eyebrow">Админка / {limitation.title}</p>
-          <h1 id="out-of-release-title">{limitation.title}: раздел вне первого релиза</h1>
+          <h1 id="out-of-release-title">{limitation.title}: раздел недоступен в первом релизе</h1>
           <p className="av-secondary">{limitation.detail}</p>
         </div>
       </div>
-      <Notice variant="warning" title="Раздел вне первого релиза" testId="out-of-release-notice">
-        Раздел скрыт, чтобы не показывать пустую форму или заглушку как рабочие данные. Admin-мутации вне первого релиза возвращают 400 unsupported_action; чтение соответствующих доменов в contracts/e06-v5 не даёт данных для первого релиза. Сводка ограничений доступна в «Настройках».
+      <Notice variant="warning" title="Недоступно в первом релизе (post-RC)" testId="out-of-release-notice">
+        Решением владельца раздел и его session-мутации вынесены за первый релиз (post-RC). Admin-мутации возвращают 400 unsupported_action, read-форма пустая; раздел скрыт, чтобы не показывать заглушку как рабочие данные. Сводка ограничений доступна в «Настройках».
       </Notice>
     </section>
   );
