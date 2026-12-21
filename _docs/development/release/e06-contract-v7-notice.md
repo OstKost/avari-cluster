@@ -1,12 +1,13 @@
 # Уведомление потоку B: контракт `contracts/e06-v7` (биллинг первого релиза)
 
-Статус: **draft-срез готов в ветке `feat/billing` (PR draft)**. База —
-`origin/main` (`460b205`, включает `contracts/e06-v5` и E05). Тег
-`contracts/e06-v7` **пока не опубликован**: на момент подготовки
-`contracts/e06-v6` (регистрация/одобрение и назначение ролей) ещё не выпущен.
-После публикации v6 этот срез перебазируется/мержится поверх v6 без изменения
-v6-контракта, и только затем создаётся тег `contracts/e06-v7` поверх v6.
-Тег `contracts/e06-v6` не занимается.
+Статус: **выпущен поверх `contracts/e06-v6`** (`f74a601`, ветка
+`work/platform-release`) в ветке `feat/billing`; тег `contracts/e06-v7`
+указывает на финальный коммит ветки (см. `git show contracts/e06-v7`).
+База — `origin/main` `460b205` (E05) + `contracts/e06-v5` + v6
+(регистрация/одобрение) + billing-слой v7. v6-контракт не изменён:
+регистрация/одобрение и их поля/коды сохранены; v7 только добавляет
+billing-маршруты/действия и расширяет baseline grants одобренного
+пользователя billing-действиями (аддитивно).
 
 Связанные документы:
 [billing ownership ADR](billing-ownership-adr.md) ·
@@ -42,6 +43,15 @@ v6-контракта, и только затем создаётся тег `con
 OpenAPI enums обновлены. Критические действия проходят штатную проверку
 `freshness.CheckCritical` и без свежего trust дают `403` с кодом
 `stale_trust` без изменения состояния.
+
+**Связка с v6:** `trust.RegistrationBaselineActions` (v6 approve) дополнены
+аддитивно `self:balance:read`, `self:billing:pay`, `self:billing:snooze`, чтобы
+одобренный self-registered пользователь сразу мог войти и работать с
+биллингом (register→approve→login→billing). Остальные baseline grants v6
+(`self:profile:read/create/export`, `self:limit:read`) не менялись; approve
+по-прежнему требует свежий trust, а новые grant events делают прежний
+checkpoint неактуальным (нужен новый checkpoint для следующего критического
+действия — как и в v6).
 
 ### 2. HTTP endpoints
 
@@ -249,19 +259,23 @@ RFC3339 или `null`.
   соответствующих grant и свежего trust. В `Настройках` обновлена панель
   ограничений (биллинг v7 реализован; остальные admin-мутации post-RC).
 
-## Что нужно потоку B после публикации v6/v7
+## Что нужно потоку B после мержа v6/v7
 
-1. Смержить `contracts/e06-v6`, затем `contracts/e06-v7` (v7 публикуется
-   поверх v6; billing-файлы не пересекаются с регистрацией/ролями, но
-   `session_commands.go`, `grantv3.go`, `session/command.go`, `openapi.yaml`
-   и `client_routes.go` могут потребовать аккуратного merge).
+1. Смержить `contracts/e06-v6` (если ещё не в ветке) и `contracts/e06-v7`
+   поверх v6. Billing-файлы не пересекаются с регистрацией/ролями; в
+   `session_commands.go`, `grantv3.go`, `session/command.go`, `openapi.yaml`,
+   `client_routes.go` и `admin-scope-first-release.md` уже выполнено
+   объединение v6+v7 — при необходимости разрешить конфликт с изменениями
+   клиентской ветки аккуратно, сохранив оба контракта.
 2. Для ролей `user`/admin выдавать grants на новые действия
    (`self:balance:read`, `self:billing:pay`, `self:billing:snooze`,
    `billing:read`, `billing:review`, `billing:adjust`, `billing:configure`);
-   для критических admin-действий — свежий trust checkpoint.
+   одобренный через v6 self-registered пользователь получает baseline grants
+   включая billing-действия автоматически. Для критических admin-действий —
+   свежий trust checkpoint.
 3. Обновить клиентские фикстуры/E2E и проверить связку
-   register→approve→login→billing после v6; повторить
-   `npm run e2e:fixtures`, `npm run e2e:real:single`,
-   `npm run e2e:real:multinode`.
+   register→approve→login→billing (бэкенд-связка проверена в
+   `P10-REAL-13`); повторить `npm run e2e:fixtures`,
+   `npm run e2e:real:single`, `npm run e2e:real:multinode`.
 4. Учесть schema 10 в релизном upgrade/rollback прогоне (backup/restore
    consistent DB), schema 9-сборка не должна запускаться на БД schema 10.

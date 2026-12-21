@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -43,6 +44,40 @@ type PasswordParams struct {
 // DefaultPasswordParams are pilot parameters for the first release. They are
 // stored in every hash so parameters can be raised without breaking old users.
 var DefaultPasswordParams = PasswordParams{Memory: 64 * 1024, Iterations: 3, Threads: 1, SaltLength: 16, KeyLength: 32}
+
+// ErrWeakPassword is returned when a registration password does not meet the
+// account password policy.
+var ErrWeakPassword = errors.New("password does not meet policy")
+
+// MinPasswordLength is the minimum password length for self-registration.
+const MinPasswordLength = 12
+
+// ValidatePasswordPolicy enforces the first-release registration password
+// policy: 12..256 characters, no leading/trailing whitespace, at least one
+// letter and one non-letter character, and not equal to the login.
+func ValidatePasswordPolicy(password, login string) error {
+	if len(password) < MinPasswordLength || len(password) > 256 {
+		return ErrWeakPassword
+	}
+	if strings.TrimSpace(password) != password {
+		return ErrWeakPassword
+	}
+	if login != "" && strings.EqualFold(password, login) {
+		return ErrWeakPassword
+	}
+	hasLetter, hasNonLetter := false, false
+	for _, r := range password {
+		if unicode.IsLetter(r) {
+			hasLetter = true
+		} else {
+			hasNonLetter = true
+		}
+	}
+	if !hasLetter || !hasNonLetter {
+		return ErrWeakPassword
+	}
+	return nil
+}
 
 // HashPassword hashes a password with Argon2id and a per-password random salt.
 func HashPassword(password string) (string, error) {

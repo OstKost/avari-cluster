@@ -374,8 +374,8 @@ CI `oasdiff` отклонил добавление `Failed` в существу�
 
 Точный перечень скрываемых UI-разделов и условия включения:
 [admin-scope-first-release.md](admin-scope-first-release.md). Ревизия v5
-остаётся актуальной для клиентов; новых изменений публичного e06-контракта в
-раунде E05/E08 не было.
+остаётся базой для клиентов; ревизия v6 возвращает регистрацию/одобрение
+заявок (см. ниже).
 
 
 ## Утверждённые решения владельца (2026-12-21)
@@ -391,3 +391,36 @@ CI `oasdiff` отклонил добавление `Failed` в существу�
 3. **SLO E08-S02/POC-006 утверждён:** доступность **99.5% за 30-дневное окно
    наблюдения**. Реальные 30-дневные измерения остаются RC-блокером до
    накопления данных (внешний/временной блокер, не pass).
+
+
+## Ревизия v6 (самостоятельная регистрация и одобрение заявок)
+
+Тег: `contracts/e06-v6`. Уведомление потоку B:
+[e06-contract-v6-notice.md](e06-contract-v6-notice.md). Фикстуры:
+`_docs/development/poc-010/fixtures/registration-cases.json`.
+
+- **Публичная регистрация:** `POST /api/v1/auth/register` body
+  `{login,password,name?}` → `202 {"status":"Pending"}` без сессии; Argon2id,
+  политика пароля (12–256, буквы + не-буква), rate limit, Origin/CORS,
+  аудит без секретов, generic `202` для дубликата (анти-перечисление).
+- **Вход до одобрения:** password/TMA/passkey login возвращают `403
+  registration_pending` или `403 registration_rejected` без cookie/grants.
+- **Заявки Web Admin:** `GET /api/v1/requests` (grant `request:read`) отдаёт
+  self-registered заявки в форме `AccessRequest` (`New|Approved|Rejected`,
+  `id`, `subject`, `username`, `name`, `kind:"registration"`, `created_at`,
+  `decided_at`, `decided_by`, `reason`, `requested_role:"user"`).
+- **Решение:** `POST /api/v1/session/commands` action `request:decide`
+  (критический grant + свежий trust; owner `cluster` или wildcard; payload
+  `{decision:"approve"|"reject",reason?,role?}`) → `202
+  {"operation_id","status":"Applied"}`. Approve: Active + роль `user` +
+  автоматические baseline grants `self:profile:read/create/export` и
+  `self:limit:read`; reject: вход запрещён. Ошибки `400/403 stale_trust/404/
+  409/503 registration_unavailable`.
+- **Конфигурация:** `Auth.Registration.AuthorityKeyFile` (Ed25519 PKCS#8,
+  0600, совпадает с `Root`) и опциональный `GrantTTL` (по умолчанию 30 дней)
+  для автоматической выдачи baseline grants. Proto не менялся.
+- **Вне scope RC (без изменений):** остальные admin-мутации
+  `membership:write`, `trust:checkpoint`, `grant:issue`, `grant:revoke`,
+  `role:assign`, `node:write`, `cascade:write`, `billing:adjust`,
+  `limit:write` → `400 unsupported_action`; `request:read`/`request:decide`
+  возвращены в scope.

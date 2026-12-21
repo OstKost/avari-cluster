@@ -288,7 +288,10 @@ async function startRealStack() {
 
   const grantEvents = [];
   const issueGrant = (id, actorId, role, action) => {
-    const output = run(membershipBin, ['issue-session-grant', ...membershipArgs, '-grant', id, '-actor', actorId, '-role', role, '-node', NODE_ID, '-profile', '*', '-scope', action, '-ttl', '1h']);
+    // v6: request:decide uses command owner_id "cluster" and requires a grant
+    // that allows owner "cluster" or wildcard "*". Other actions keep node scope.
+    const ownerArgs = action === 'request:decide' ? [] : ['-node', NODE_ID];
+    const output = run(membershipBin, ['issue-session-grant', ...membershipArgs, '-grant', id, '-actor', actorId, '-role', role, ...ownerArgs, '-profile', '*', '-scope', action, '-ttl', '1h']);
     const parsed = JSON.parse(output);
     grantEvents.push(parsed.event);
   };
@@ -337,6 +340,7 @@ async function startRealStack() {
       TrustedOrigins: [FRONTEND_ORIGIN],
       TMA: { BotID: BOT_ID, PublicKey: tmaPublicHex, MaxAge: '5m' },
       Passkey: { RPID: 'localhost', Origins: [FRONTEND_ORIGIN] },
+      Registration: { AuthorityKeyFile: path.join(certDir, 'root.key'), GrantTTL: '1h' },
     },
     Monitoring: { CollectorURL: collector.url, CollectorToken: collector.token },
   };
@@ -1452,6 +1456,167 @@ async function main() {
         entry.evidence.push({ adminPasskeyResponses: passkeyResponses, lkPasskeyResponses, adminRotateStatus: finalStatus, lkRotateStatus, metadataAfterRotate: { admin: adminRotatedView, lk: lkRotatedView }, selfListAndExportAfterRotate: true });
       });
 
+      await runner.run('P10-REAL-13', 'Регистрация v6 → одобрение admin → вход → биллинг v7: baseline grants и pending-заявка', async (entry) => {
+        const regAdminCtx = await browser.newContext({ viewport: { width: 1280, height: 900 }, ignoreHTTPSErrors: true });
+        const regUserCtx = await browser.newContext({ viewport: { width: 1280, height: 900 }, ignoreHTTPSErrors: true });
+        const regAdminPage = await regAdminCtx.newPage();
+        const regUserPage = await regUserCtx.newPage();
+        try {
+          await regAdminPage.goto(`${FRONTEND_ORIGIN}/admin/`);
+          await regAdminPage.waitForSelector('[data-testid="login-screen"]');
+          await regAdminPage.fill('#login-name', ADMIN.login);
+          await regAdminPage.fill('#login-password', ADMIN.password);
+          await regAdminPage.click('[data-testid="login-submit"]');
+          await regAdminPage.waitForSelector('.ad-shell', { timeout: 15000 });
+
+          const newLogin = `new.user.${Date.now()}@lab.invalid`;
+          const newPassword = 'synthetic strong pass 2026';
+          const displayName = 'New Billing User';
+          await regUserPage.goto(`${FRONTEND_ORIGIN}/lk/`);
+          await regUserPage.waitForSelector('[data-testid="login-screen"]');
+          const register = await regUserPage.evaluate(async ({ nodeOrigin, login, password, name }) => {
+            const response = await fetch(`${nodeOrigin}/api/v1/auth/register`, {
+              method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ login, password, name }),
+            });
+            return { status: response.status, body: await response.json().catch(() => null), setCookie: response.headers.get('set-cookie') };
+          }, { nodeOrigin: NODE_ORIGIN, login: newLogin, password: newPassword, name: displayName });
+          assert.equal(register.status, 202, `register status ${register.status} ${JSON.stringify(register.body)}`);
+          assert.equal(register.body?.status, 'Pending');
+          assert.equal(register.setCookie, null, 'registration must not issue a session cookie');
+
+          const pendingLogin = await regUserPage.evaluate(async ({ nodeOrigin, login, password }) => {
+            const response = await fetch(`${nodeOrigin}/api/v1/auth/password/login`, {
+              method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ login, password }),
+            });
+            return { status: response.status, body: await response.json().catch(() => null) };
+          }, { nodeOrigin: NODE_ORIGIN, login: newLogin, password: newPassword });
+          assert.equal(pendingLogin.status, 403);
+          assert.equal(pendingLogin.body?.error?.code, 'registration_pending');
+
+          const adminRequests = await regAdminPage.evaluate(async (nodeOrigin) => {
+            const response = await fetch(`${nodeOrigin}/api/v1/requests`, { credentials: 'include' });
+            return { status: response.status, body: await response.json().catch(() => null) };
+          }, NODE_ORIGIN);
+          assert.equal(adminRequests.status, 200);
+          const registration = adminRequests.body.requests.find((item) => item.username === newLogin);
+          assert.ok(registration, 'registered request visible to admin');
+          assert.equal(registration.status, 'New');
+          assert.equal(registration.kind, 'registration');
+          assert.equal(registration.requested_role, 'user');
+          assert.equal(JSON.stringify(registration).includes(newPassword), false, 'registration list has no password/hash');
+
+          const adminSession = await regAdminPage.evaluate(async (nodeOrigin) => {
+            const response = await fetch(`${nodeOrigin}/api/v1/session`, { credentials: 'include' });
+            return await response.json();
+          }, NODE_ORIGIN);
+          const decideGrant = adminSession.grants.find((grant) => grant.action === 'request:decide' && (!grant.owner_id || grant.owner_id === 'cluster' || grant.owner_id === '*'));
+          assert.ok(decideGrant?.token, 'request:decide grant with cluster wildcard owner');
+          const approvePayload = { decision: 'approve' };
+          const approveBody = {
+            grant: decideGrant.token,
+            command: {
+              v: 'avari-session-command-v1', cluster: CLUSTER, operation_id: `op-reg-approve-${Date.now()}`,
+              actor_id: ADMIN.actorId, grant_id: decideGrant.grant_id, action: 'request:decide',
+              owner_id: 'cluster', profile_id: registration.id, expected_version: 0,
+              payload_sha256: sha256Hex(JSON.stringify(approvePayload)),
+            },
+            payload: approvePayload,
+          };
+          const approve = await regAdminPage.evaluate(async ({ nodeOrigin, body }) => {
+            const raw = sessionStorage.getItem('avari-session.auth.v1.lab');
+            const csrf = raw ? JSON.parse(raw).csrfToken : '';
+            const response = await fetch(`${nodeOrigin}/api/v1/session/commands`, {
+              method: 'POST', credentials: 'include',
+              headers: { 'Content-Type': 'application/json', 'X-Avari-CSRF': csrf },
+              body: JSON.stringify(body),
+            });
+            return { status: response.status, body: await response.json().catch(() => null) };
+          }, { nodeOrigin: NODE_ORIGIN, body: approveBody });
+          assert.equal(approve.status, 202, `approve status ${approve.status} ${JSON.stringify(approve.body)}`);
+          assert.equal(approve.body?.status, 'Applied');
+
+          const userLogin = await regUserPage.evaluate(async ({ nodeOrigin, login, password }) => {
+            const response = await fetch(`${nodeOrigin}/api/v1/auth/password/login`, {
+              method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ login, password }),
+            });
+            return { status: response.status, body: await response.json().catch(() => null) };
+          }, { nodeOrigin: NODE_ORIGIN, login: newLogin, password: newPassword });
+          assert.equal(userLogin.status, 200, `approved login ${userLogin.status} ${JSON.stringify(userLogin.body)}`);
+          assert.equal(userLogin.body?.role, 'user');
+          assert.ok(userLogin.body?.csrf_token);
+          const userCsrf = userLogin.body.csrf_token;
+
+          const userSession = await regUserPage.evaluate(async (nodeOrigin) => {
+            const response = await fetch(`${nodeOrigin}/api/v1/session`, { credentials: 'include' });
+            return await response.json();
+          }, NODE_ORIGIN);
+          for (const action of ['self:profile:read', 'self:profile:create', 'self:profile:export', 'self:limit:read', 'self:balance:read', 'self:billing:pay', 'self:billing:snooze']) {
+            assert.ok(userSession.grants.some((grant) => grant.action === action && !grant.revoked), `approved user missing baseline grant ${action}`);
+          }
+
+          const beforeBilling = await regUserPage.evaluate(async (nodeOrigin) => {
+            const response = await fetch(`${nodeOrigin}/api/v1/self/billing`, { credentials: 'include' });
+            return { status: response.status, body: await response.json().catch(() => null) };
+          }, NODE_ORIGIN);
+          assert.equal(beforeBilling.status, 200, `new user self billing ${beforeBilling.status} ${JSON.stringify(beforeBilling.body)}`);
+          assert.equal(beforeBilling.body.actor_id, registration.id);
+          assert.equal(beforeBilling.body.status, 'due');
+          assert.ok(Number.isInteger(beforeBilling.body.recommended_amount_kopecks) && beforeBilling.body.recommended_amount_kopecks > 0);
+
+          const payGrant = userSession.grants.find((grant) => grant.action === 'self:billing:pay');
+          const payPayload = { amount_kopecks: beforeBilling.body.recommended_amount_kopecks, note: 'первый взнос после одобрения' };
+          const payBody = {
+            grant: payGrant.token,
+            command: {
+              v: 'avari-session-command-v1', cluster: CLUSTER, operation_id: `op-new-user-pay-${Date.now()}`,
+              actor_id: registration.id, grant_id: payGrant.grant_id, action: 'self:billing:pay',
+              owner_id: NODE_ID, profile_id: '-', expected_version: 0,
+              payload_sha256: sha256Hex(JSON.stringify(payPayload)),
+            },
+            payload: payPayload,
+          };
+          const pay = await regUserPage.evaluate(async ({ nodeOrigin, body, csrf }) => {
+            const response = await fetch(`${nodeOrigin}/api/v1/session/commands`, {
+              method: 'POST', credentials: 'include',
+              headers: { 'Content-Type': 'application/json', 'X-Avari-CSRF': csrf },
+              body: JSON.stringify(body),
+            });
+            return { status: response.status, body: await response.json().catch(() => null) };
+          }, { nodeOrigin: NODE_ORIGIN, body: payBody, csrf: userCsrf });
+          assert.equal(pay.status, 200, `new user pay ${pay.status} ${JSON.stringify(pay.body)}`);
+          assert.equal(pay.body?.status, 'Applied');
+          const afterPay = await regUserPage.evaluate(async (nodeOrigin) => {
+            const response = await fetch(`${nodeOrigin}/api/v1/self/billing`, { credentials: 'include' });
+            return await response.json();
+          }, NODE_ORIGIN);
+          assert.equal(afterPay.status, 'pending');
+          assert.equal(afterPay.history[0].status, 'pending');
+          assert.equal(afterPay.history[0].amount_kopecks, beforeBilling.body.recommended_amount_kopecks);
+
+          const adminOverview = await regAdminPage.evaluate(async (nodeOrigin) => {
+            const response = await fetch(`${nodeOrigin}/api/v1/billing`, { credentials: 'include' });
+            return await response.json();
+          }, NODE_ORIGIN);
+          const newPending = adminOverview.payments.find((payment) => payment.actor_id === registration.id && payment.status === 'pending');
+          assert.ok(newPending, 'new registered user payment visible in admin billing');
+          entry.evidence.push({
+            registrationRequestId: registration.id,
+            pendingLoginStatus: pendingLogin.status,
+            approveStatus: approve.status,
+            baselineBillingGrants: ['self:balance:read', 'self:billing:pay', 'self:billing:snooze'],
+            selfBillingStatusAfterApprove: beforeBilling.body.status,
+            paymentId: newPending.id,
+            paymentStatus: afterPay.status,
+          });
+        } finally {
+          await regAdminCtx.close();
+          await regUserCtx.close();
+        }
+      });
+
       await runner.run('P10-A11Y-REAL-TMA', 'TMA реальный API: доступность/консоль/ширина', async (entry) => {
         assert.equal(tmaErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `TMA console errors: ${tmaErrors.join('; ')}`);
         const overflow = await tmaPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -1470,12 +1635,12 @@ async function main() {
   const report = await runner.writeReport({
     build: {
       commit: (() => { try { return run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
-      contract_tag: 'contracts/e06-v5 (+ billing v7 draft; contracts/e06-v6/v7 pending)',
-      contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v5'], { cwd: repoRoot }); } catch { return 'a2113db'; } })(),
+      contract_tag: 'contracts/e06-v7',
+      contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v7'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
       environment: 'local macOS isolated real avari-node + fake Unix runtime + separate HTTPS static frontend origin; browser calls real node origin cross-origin via Node credentialed CORS (no API/CORS proxy); synthetic Auth.Accounts, TMA test key, Auth.Passkey (Chromium CDP virtual authenticator), grant v3/v5/v7, signed discovery, synthetic profiles/config/billing only',
       backend_dir: process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend'),
     },
-    note: 'Real avari-node E2E on contracts/e06-v5 + billing v7 draft: trusted-origin CORS and untrusted 403 preflight, password login, cookie+CSRF, grant v3/v5 session commands, Grant-checked read slices and full read forms (membership/trust/grants/roles/nodes), Collector proxy for monitoring/overview (available and Collector-down 200 without token leak), block/unblock profile with critical grant/fresh trust, Blocked export 403 and unblock, rotate metadata and self-list/export after admin rotate, billing v7 P10-REAL-12 (admin requisites/settings, user due/snooze/pending, repeat 200 and conflict 409, admin confirm/reject with reason, manual payment, history/audit without secrets, foreign 403, XSS rendered as text, a11y), TMA Ed25519 initData, passkey WebAuthn register/login/step-up. Remaining admin mutations outside first release are hidden/read-only marked in UI (no stub pages); real Telegram clients remain external QA blocker; contracts/e06-v6 registration/roles and v7 tag/merge over v6 are pending stream A.',
+    note: 'Real avari-node E2E on contracts/e06-v7 (base v5+v6): trusted-origin CORS and untrusted 403 preflight, password login, cookie+CSRF, grant v3 session commands, Grant-checked read slices and read forms, Collector proxy for monitoring/overview, block/unblock profile with critical grant/fresh trust, rotate metadata/self export, billing P10-REAL-12 (admin requisites/settings, user due/snooze/pending, repeat 200/conflict 409, admin confirm/reject with reason, manual payment, history/audit without secrets, foreign 403, XSS text, a11y), v6→v7 P10-REAL-13 (register→pending denied→admin approve→login→baseline grants→self billing→pending payment visible in admin), TMA Ed25519 initData, passkey WebAuthn. Remaining admin mutations outside first release are hidden/read-only marked in UI (no stub pages); real Telegram clients remain QA release-time; B client v6 UI (registration form/Requests) is updated in stream B.',
   });
   if (report.summary.fail > 0) process.exitCode = 1;
 }

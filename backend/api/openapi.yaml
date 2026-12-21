@@ -54,6 +54,45 @@ paths:
                   signature: {type: string, format: byte}
         '503':
           description: No current verified registry
+  /api/v1/auth/register:
+    post:
+      operationId: registerPassword
+      summary: Самостоятельная регистрация пользователя Web ЛК
+      description: >-
+        Публичная регистрация (логин, пароль, необязательное отображаемое имя).
+        Создаёт self-registered аккаунт в статусе Pending и заявку для Web Admin;
+        сессия, профили и grants не выдаются. Пароль хранится только как
+        Argon2id-хеш; действует политика пароля (12-256 символов, буквы и
+        не-буквенный символ), rate limit по логину и адресу, аудит без секретов,
+        проверка Origin/CORS как у auth. Для валидного запроса, включая дубликат
+        логина, возвращается единый ответ 202 {"status":"Pending"} без
+        раскрытия существования аккаунта. До одобрения вход отвечает 403
+        registration_pending/registration_rejected без сессии.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationRequest'
+      responses:
+        '202':
+          description: Заявка на регистрацию принята в статусе Pending
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationAccepted'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /api/v1/auth/password/login:
     post:
       operationId: loginPassword
@@ -62,6 +101,8 @@ paths:
         Создаёт Node-локальную opaque-сессию. Успех выставляет cookie
         __Host-avari_session (Secure, HttpOnly, SameSite=Lax, Path=/) и
         возвращает CSRF-токен. Пароль не логируется; действует rate limit.
+        Self-registered аккаунт до одобрения получает 403 registration_pending,
+        отклонённый — 403 registration_rejected; сессия не выдаётся.
       security: []
       requestBody:
         required: true
@@ -85,6 +126,8 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
         '415':
           $ref: '#/components/responses/UnsupportedMedia'
         '429':
@@ -197,6 +240,8 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
         '415':
           $ref: '#/components/responses/UnsupportedMedia'
   /api/v1/auth/passkey/register/challenge:
@@ -266,7 +311,11 @@ paths:
         operation_id, actor_id, grant_id, action, owner_id, profile_id,
         expected_version и payload_sha256. Ответ 202 означает локальный приём;
         повтор с тем же operation_id и тем же payload идемпотентен, другое
-        содержимое даёт 409 Conflict.
+        содержимое даёт 409 Conflict. Для action request:decide (критический,
+        требует свежий trust) command.profile_id — id заявки регистрации,
+        command.owner_id — "cluster" (grant должен разрешать этот owner или
+        wildcard "*"), payload — RegistrationDecision; ответ 202 содержит
+        status Applied после немедленного approve/reject.
       security:
         - SessionCookie: []
           CSRFHeader: []
@@ -304,6 +353,12 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/AuthUnavailable'
+        '503':
+          description: Registration grant issuer unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
   /api/v1/session:
     get:
       operationId: getSession
@@ -534,12 +589,18 @@ paths:
   /api/v1/requests:
     get:
       operationId: listRequests
-      summary: Заявки для Web Admin
+      summary: Заявки на регистрацию для Web Admin
+      description: >-
+        Требует активный grant request:read. Возвращает self-registered заявки
+        (Pending -> status New, Active -> Approved, Rejected -> Rejected) с
+        полями id, subject, username, name, kind="registration", status,
+        created_at, decided_at, decided_by, reason, requested_role="user".
+        Пароли/хеши и внутренние секреты не возвращаются.
       security:
         - SessionCookie: []
       responses:
         '200':
-          description: Заявки
+          description: Заявки на регистрацию
           content:
             application/json:
               schema:
@@ -549,9 +610,12 @@ paths:
                 properties:
                   requests:
                     type: array
-                    items: {type: object, additionalProperties: true}
+                    items:
+                      $ref: '#/components/schemas/RegistrationRequestView'
         '401':
           $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
   /api/v1/roles:
     get:
       operationId: getRoleMatrix
@@ -1444,6 +1508,56 @@ components:
       properties:
         login: {type: string, minLength: 1, maxLength: 128}
         password: {type: string, format: password, minLength: 1, maxLength: 1024}
+    RegistrationRequest:
+      type: object
+      additionalProperties: false
+      required: [login, password]
+      properties:
+        login:
+          type: string
+          minLength: 3
+          maxLength: 128
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._@-]{2,127}$'
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 256
+        name:
+          type: string
+          maxLength: 128
+    RegistrationAccepted:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [Pending]
+    RegistrationRequestView:
+      type: object
+      additionalProperties: false
+      required: [id, subject, kind, status, created_at, requested_role]
+      properties:
+        id: {$ref: '#/components/schemas/Identifier'}
+        subject: {type: string, minLength: 1, maxLength: 128}
+        username: {type: string, maxLength: 128}
+        name: {type: string, maxLength: 128}
+        kind: {type: string, enum: [registration]}
+        status: {type: string, enum: [New, Approved, Rejected]}
+        created_at: {type: string, format: date-time}
+        decided_at: {type: string, format: date-time}
+        decided_by: {type: string, maxLength: 128}
+        reason: {type: string, maxLength: 512}
+        requested_role: {type: string, enum: [user]}
+    RegistrationDecision:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: {type: string, enum: [approve, reject]}
+        reason: {type: string, maxLength: 512, description: Обязательна для reject}
+        role: {type: string, enum: [user], description: Самостоятельная регистрация всегда даёт роль user}
     TmaLogin:
       type: object
       additionalProperties: false
@@ -1796,6 +1910,10 @@ components:
       properties:
         operation_id:
           $ref: '#/components/schemas/Identifier'
+        status:
+          type: string
+          enum: [AcceptedLocally, Applied]
+          description: Applied для синхронных решений registration approval/reject.
     Operation:
       type: object
       not:

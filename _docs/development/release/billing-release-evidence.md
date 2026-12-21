@@ -1,14 +1,29 @@
 # Свидетельства биллинга первого релиза (v7)
 
 Дата: 22.12.2026. Ветка: `feat/billing` (worktree `Billing`).
-База: `origin/main` `460b205` (включает `contracts/e06-v5` и E05 PR #147;
-`contracts/e06-v6` на момент проверки ещё не опубликован — `git ls-remote
---tags origin` показывает только `contracts/e06-v1..v5`).
-Контракт: billing-срез подготовлен как кандидат в `contracts/e06-v7` поверх
-будущего v6; тег `contracts/e06-v7` **не публиковался** до выхода v6 (см.
-[уведомление v7](e06-contract-v7-notice.md), [ADR ownership](billing-ownership-adr.md)).
+База: `origin/main` `460b205` (E05) + `contracts/e06-v5` (`a2113db`) +
+`contracts/e06-v6` (`f74a601`, регистрация/одобрение) + billing-слой;
+опубликованный тег **`contracts/e06-v7`** указывает на финальный коммит
+ветки (см. `git show contracts/e06-v7`). Контракт и notice:
+[e06-contract-v7-notice.md](e06-contract-v7-notice.md), ownership:
+[billing-ownership-adr.md](billing-ownership-adr.md).
 Окружение: macOS arm64 (Darwin), Go 1.27.5, Node 26.8.2, Chrome headless;
 синтетические PKI/аккаунты/данные, без production credentials.
+
+## Синхронизация с v6
+
+`contracts/e06-v6` (`f74a601`) смержен в `feat/billing` после публикации
+тега v6; конфликты разрешены с сохранением обеих ревизий (v6: регистрация
+`POST /api/v1/auth/register`, `GET /api/v1/requests`, `request:decide` +
+baseline grants; v7: billing-маршруты/действия). В `trust.RegistrationBaselineActions`
+аддитивно добавлены `self:balance:read`, `self:billing:pay`,
+`self:billing:snooze`, чтобы одобренный через v6 пользователь мог
+register→approve→login→billing; реальный E2E `P10-REAL-13` подтверждает
+связку на `avari-node` (baseline grants, `GET /api/v1/self/billing` → `due`,
+session-команда `self:billing:pay` → `200 Applied`, заявка видна в
+`GET /api/v1/billing`). Клиентские UI-формы v6 (регистрация в Web ЛК, раздел
+«Заявки» Web Admin) остаются обязанностью потока B; в этой ветке проверен
+серверный контракт и billing-клиенты.
 
 ## Реализованный vertical slice
 
@@ -58,7 +73,7 @@
 | UI unit tests | `npm run test:ui` | **PASS 5/5** | billing-web-checks.log |
 | Production builds | `npm run build:apps` | **PASS** (web-admin, web-lk, tma) | billing-web-checks.log |
 | Fixtures E2E | `npm run e2e:fixtures` | **PASS 19/19** (включая `P10-S02-05`, `P10-S02-07` Web Admin billing, `P10-S02-LK-03` Web ЛК billing, XSS-as-text, a11y) | [billing-fixtures-summary.log](evidence/billing-fixtures-summary.log), [billing-fixtures-report.json](evidence/billing-fixtures-report.json), [billing-fixtures-run.log](evidence/billing-fixtures-run.log) |
-| Реальный E2E, 1 узел | `npm run e2e:real:single` | **PASS 15/15** на реальном `avari-node`; новый `P10-REAL-12` billing + все прежние сценарии | [billing-real-api-summary.log](evidence/billing-real-api-summary.log), [billing-real-api-report.json](evidence/billing-real-api-report.json), [billing-real-api-run.log](evidence/billing-real-api-run.log), [billing-real-node.log](evidence/billing-real-node.log) |
+| Реальный E2E, 1 узел | `npm run e2e:real:single` | **PASS 16/16** на реальном `avari-node`: `P10-REAL-12` billing, `P10-REAL-13` register→approve→login→billing, плюс все прежние сценарии | [billing-real-api-summary.log](evidence/billing-real-api-summary.log), [billing-real-api-report.json](evidence/billing-real-api-report.json), [billing-real-api-run.log](evidence/billing-real-api-run.log), [billing-real-node.log](evidence/billing-real-node.log) |
 | Реальный E2E, 2 узла | `npm run e2e:real:multinode` | **PASS 5/5** (регрессия failover/Peers/OperationID/export) | [billing-real-multinode-summary.log](evidence/billing-real-multinode-summary.log), [billing-real-multinode-report.json](evidence/billing-real-multinode-report.json), [billing-real-multinode-run.log](evidence/billing-real-multinode-run.log) |
 | Release scripts | `python3 -B backend/scripts/release/test_release.py` | **PASS 5/5** (compat schema 10; `bash -n upgrade.sh` ok) | [billing-release-script-tests.log](evidence/billing-release-script-tests.log) |
 | Секреты | `gitleaks dir --no-banner --redact .` (после удаления ignored dist/.tmp) | **PASS**, `no leaks found` | [billing-gitleaks.log](evidence/billing-gitleaks.log) |
@@ -112,20 +127,39 @@
 fixtures: [billing-fixtures-web-lk-billing.png](evidence/billing-fixtures-web-lk-billing.png),
 [billing-fixtures-web-admin-billing.png](evidence/billing-fixtures-web-admin-billing.png).
 
+### Связка v6 → v7 (`P10-REAL-13`, 1 узел)
+
+На том же изолированном `avari-node` с `Auth.Registration` (синтетический
+authority key = synthetic root, `GrantTTL: 1h`):
+
+1. `POST /api/v1/auth/register` новым логином/паролем/именем → `202
+   {"status":"Pending"}`, без Set-Cookie/сессии.
+2. Вход до одобрения → `403 registration_pending`.
+3. Web Admin (grant `request:read`/`request:decide` с owner wildcard) видит
+   заявку в `GET /api/v1/requests` (`kind:"registration"`, `status:"New"`,
+   `requested_role:"user"`, без пароля/хеша) и одобряет через критическую
+   session-команду `request:decide` (fresh trust) → `202 Applied`.
+4. Вход нового пользователя → `200`, роль `user`; `GET /api/v1/session`
+   возвращает baseline grants v6 (`self:profile:*`, `self:limit:read`) и
+   добавленные v7 `self:balance:read`, `self:billing:pay`,
+   `self:billing:snooze`.
+5. `GET /api/v1/self/billing` нового пользователя → `200`, `status:"due"`;
+   session-команда `self:billing:pay` с baseline grant → `200 Applied`,
+   `GET /api/v1/self/billing` → `pending` + история; платёж виден в
+   `GET /api/v1/billing` Web Admin.
+
 ## Ограничения и оставшиеся шаги
 
-- **v6 ещё не выпущен**: тег `contracts/e06-v7` и финальная публикация
-  контракта ожидают `contracts/e06-v6`; после его выхода — rebase/merge
-  поверх v6, повторный прогон проверок и публикация v7-тега.
-- **Связка register→approve→login→billing** не проверена в этом worktree:
-  регистрация/одобрение аккаунтов относятся к v6/потоку A. После v6 нужен
-  E2E-прогон этой связки на изолированном `avari-node`.
+- **Клиентские UI v6** (форма самостоятельной регистрации Web ЛК, раздел
+  «Заявки» Web Admin) остаются в потоке B (`feat/client-release`): эта ветка
+  владеет billing-срезом и синхронизированным v6 backend/OpenAPI; серверная
+  связка register→approve→login→billing проверена `P10-REAL-13`.
 - **VM upgrade 9→10**: локальные миграция/rollback-тесты и
   `test_release.py` проходят; Linux VM-прогон E08 upgrade для schema 10
   (billing-таблицы, mixed-version отказ старой сборки) остаётся пунктом
   релизного стенда.
 - **`check-proto.sh`**: не запускался из-за отсутствия `protoc` в окружении;
-  proto в v7 не менялся.
+  proto в v6/v7 не менялся.
 - Биллинг Node-локальный (v7): другие доверенные Node не видят журнал до
   отдельного дизайна репликации; смена API Node требует повторного входа и
   показывает журнал выбранного Node (см. ADR).
