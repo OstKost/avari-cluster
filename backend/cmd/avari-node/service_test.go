@@ -86,8 +86,10 @@ func TestServiceFixture(t *testing.T) {
 	member := invoke("enroll", "-node", "b", "-version", "1", "-cert", "node.crt", "-result", "result.pub")
 	var grant struct{ Grant, Event string }
 	check(json.Unmarshal([]byte(invoke("issue-grant", "-grant", "g", "-node", "b", "-profile", "p", "-role", "web-admin", "-scope", "create", "-subject", "actor.pub", "-ttl", "10m")), &grant))
+	var removal struct{ Grant, Event string }
+	check(json.Unmarshal([]byte(invoke("issue-grant", "-grant", "remove", "-node", "b", "-profile", "p", "-role", "web-admin", "-scope", "revoke", "-subject", "actor.pub", "-ttl", "10m")), &removal))
 	path := func(name string) string { return filepath.Join("/etc/avari-node", name) }
-	write("node.json", encode(config{TrustMaxAge: "1m", Cluster: "lab", Node: "b", Root: root.Public().(ed25519.PublicKey), DataDir: "/var/lib/avari-node", HTTPS: "127.0.0.1:28443", GRPC: "127.0.0.1:28444", Socket: "/run/avari-runtime/runtime.sock", PeerCA: path("ca.crt"), OperatorCA: path("ca.crt"), OperatorCert: path("operator.crt"), Certificate: path("node.crt"), TLSKey: path("node.key"), SigningKey: path("result.key"), Membership: []string{member}, Grants: []string{grant.Event}}))
+	write("node.json", encode(config{TrustMaxAge: "1m", Cluster: "lab", Node: "b", Root: root.Public().(ed25519.PublicKey), DataDir: "/var/lib/avari-node", HTTPS: "127.0.0.1:28443", GRPC: "127.0.0.1:28444", Socket: "/run/avari-runtime/runtime.sock", PeerCA: path("ca.crt"), OperatorCA: path("ca.crt"), OperatorCert: path("operator.crt"), Certificate: path("node.crt"), TLSKey: path("node.key"), SigningKey: path("result.key"), Membership: []string{member}, Grants: []string{grant.Event, removal.Event}}))
 	const typ = "avari-command-v1"
 	signer, e := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: user}, (&jose.SignerOptions{}).WithType(typ))
 	check(e)
@@ -96,4 +98,10 @@ func TestServiceFixture(t *testing.T) {
 	sig, e := signed.CompactSerialize()
 	check(e)
 	write("create.json", encode(map[string]any{"operation_id": "op", "profile_id": "p", "owner_id": "b", "protocol": "mieru", "envelope": encode([]string{grant.Grant, sig})}))
+
+	signed, e = signer.Sign(encode([]any{typ, "lab", "remove", "del", "p", "b", "", 1, "revoke"}))
+	check(e)
+	sig, e = signed.CompactSerialize()
+	check(e)
+	write("revoke.json", encode(map[string]any{"operation_id": "del", "owner_id": "b", "expected_version": 1, "envelope": encode([]string{removal.Grant, sig})}))
 }

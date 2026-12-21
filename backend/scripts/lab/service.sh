@@ -17,11 +17,16 @@ def request(method,path,body=None):
   return r.status,r.read()
  finally:
   c.close()
+revoke=sys.argv[1]=="revoke"
 for i in range(100):
  try:
-  status,data=request("GET","/api/v1/operations/op")
+  status,data=request("GET","/api/v1/operations/"+("del" if revoke else "op"))
   if status==200 and json.loads(data)["status"]=="Applied":
    break
+  if status==404 and revoke:
+   status,_=request("DELETE","/api/v1/profiles/p",open("revoke.json","rb").read())
+   if status!=202:
+    sys.exit(200)
   if status==404 and sys.argv[1]=="create":
    status,_=request("POST","/api/v1/profiles",open("create.json","rb").read())
    if status!=202:
@@ -33,12 +38,21 @@ else:
  sys.exit(90 if "status" not in globals() else status%100+10)
 PY
 }
+probe(){
+ (
+  cd /var/lib/avari-test-client
+  AVARI_SERVICE_CONNECTION="$1" setpriv --reuid=avari-node --regid=avari-node --clear-groups --no-new-privs "$lib/probe" -test.run '^TestServiceConnection$' -test.v -test.timeout 20s >probe.log 2>&1
+  grep -q '^--- PASS: TestServiceConnection ' probe.log
+ )
+}
 legacy=avari-server-gate.service
 unit=avari-runtime.service
 lib=/usr/local/libexec/avari
 if [[ ! -d /root/avari-reboot ]]; then
  install -D -m 755 /run/lab-seed/runtime "$lib/avari-runtime"
  useradd --system --user-group --no-create-home --shell /usr/sbin/nologin avari-node
+ install -d -m 700 -o avari-node /var/lib/avari-test-client
+ install -m 755 /run/lab-seed/service-replay "$lib/probe"
  install -m 644 /run/lab-seed/node.service /etc/systemd/system/avari-node.service
  install -m 700 /run/lab-seed/service-avari-backup "$lib/avari-backup"
  install -m 755 /run/lab-seed/service-avari-node "$lib/avari-node"
@@ -111,7 +125,7 @@ if r.status!=int(sys.argv[1]) or r.read().strip()!=(b"1" if r.status==200 else b
  raise RuntimeError("unexpected inventory response")
 PY
 }
-if [[ ! -d /root/avari-reboot ]]; then node_check create; fi
+if [[ ! -d /root/avari-reboot ]]; then node_check create; probe save; fi
 count_status 200
 # An inactive adapter's database must prevent a false clean inventory.
 orphan=/var/lib/avari-runtime/hy2.db
@@ -161,6 +175,11 @@ chmod 600 /run/avari-runtime/runtime.sock
 "$lib/maintenance" resume-node
 systemctl is-active --quiet avari-node.service
 node_check restored
+probe restored
+if [[ -d /root/avari-reboot ]]; then
+ node_check revoke
+ probe revoked
+fi
 systemctl stop "$unit"
 # A manual writer can outlive the service. Hold the same directory lock
 # via a separate open file description while the helper runs.
