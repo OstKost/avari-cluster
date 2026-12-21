@@ -1,4 +1,4 @@
-# Scope первого релиза: регистрация/роли (v6), биллинг (v7) и admin-мутации (v8)
+# Scope первого релиза: v6 (регистрация/одобрение/роли), v7 (Billing), v8 (Admin)
 
 [Контракт v6](e06-contract-v6-notice.md) · [Контракт v7](e06-contract-v7-notice.md) · [Контракт v8](e06-contract-v8-notice.md) · [Evidence](evidence.md) · [Go/no-go](go-no-go-e08-s07.md)
 
@@ -68,7 +68,7 @@ v0.8 M19–M23; импорт/экспорт Avari Keys отменён (реги�
 ## Публикация контракта v8
 
 `contracts/e06-v6` и `contracts/e06-v7` опубликованы и смержены в ветку;
-`contracts/e06-v8` выпускается поверх полного v7 после проверки отсутствия
+`contracts/e06-v8` опубликован поверх полного v7 после проверки отсутствия
 регрессий (см. [notice v8](e06-contract-v8-notice.md) и
 [свидетельства](evidence/admin-mutations-v8.md)).
 
