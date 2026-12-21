@@ -11,6 +11,8 @@
 - [Предлагаемый стартовый backlog](development/bootstrap-backlog.md) — последовательность подготовки и первый сценарий.
 - [Дизайн Client](development/client-design.md) — строгий fantasy tech на основе Avari Keys.
 - [Client Connection ADR (ADR-037, утверждён)](development/client-connection-adr.md) — bootstrap Web/TMA, доверенный registry, выбор API Node, вход первого релиза и POC-010; Desktop Admin и Mobile Client вынесены за первый публичный релиз.
+- [Module cards](modules/) — инварианты, границы и проверки ключевых модулей (M01/M03/M04/M07/M08/M10/M12–M13).
+- [Пакет свидетельств RC](development/release/evidence.md) и [отчёты PoC](development/release/poc-reports.md).
 - [Дизайн-система v0.1](avari-v2-design-system-v0.1.md) — подробные сценарии, сетка, компоненты и приёмка. В §4 описана отдельная светлая палитра для обсуждения.
 
 ## Базовая спецификация v0.7
