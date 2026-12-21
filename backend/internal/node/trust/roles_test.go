@@ -15,6 +15,11 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
 )
 
+type roleRegistry struct{ *SignedRegistry }
+
+// CheckCritical is a test double: real admission requires a Freshness guard.
+func (roleRegistry) CheckCritical(context.Context, string, string, string) error { return nil }
+
 func TestSignedRolesOnAdmissionAndOwner(t *testing.T) {
 	ctx := context.Background()
 	check := func(e error) {
@@ -31,7 +36,7 @@ func TestSignedRolesOnAdmissionAndOwner(t *testing.T) {
 		role, action string
 		allowed      bool
 	}{
-		{"desktop-admin", "create", true}, {"web-admin", "create", true}, {"web-admin", "critical:create", false}, {"tma-user", "create", false}, {"mobile-user", "create", false}, {"administrator", "create", false}, {"legacy", "create", false},
+		{"desktop-admin", "create", true}, {"web-admin", "create", true}, {"web-admin", "critical:create", true}, {"tma-user", "create", false}, {"mobile-user", "create", false}, {"administrator", "create", false}, {"legacy", "create", false},
 		{"web-admin", "revoke", true}, {"desktop-admin", "revoke", true},
 	} {
 		t.Run(tc.role+"-"+tc.action, func(t *testing.T) {
@@ -49,7 +54,7 @@ func TestSignedRolesOnAdmissionAndOwner(t *testing.T) {
 			check(e)
 			defer db.Close()
 			now := time.Unix(100, 0)
-			v, e := New("lab", pub, reg, func() time.Time { return now })
+			v, e := New("lab", pub, roleRegistry{reg}, func() time.Time { return now })
 			check(e)
 			svc, e := commands.New("b", db, v)
 			check(e)
@@ -131,7 +136,7 @@ func TestRoleMatrix(t *testing.T) {
 		{"desktop-admin", "critical:create", true},
 		{"desktop-admin", "revoke", true},
 		{"web-admin", "create", true},
-		{"web-admin", "critical:create", false},
+		{"web-admin", "critical:create", true},
 		{"web-admin", "revoke", true},
 		{"tma-user", "create", false},
 		{"tma-user", "critical:create", false},
@@ -175,12 +180,12 @@ func TestRoleMatrix(t *testing.T) {
 		{"mobile-user", "critical:delete", false},
 		{"desktop-admin", "critical:export", true},
 		{"desktop-admin", "export", false},
-		{"web-admin", "critical:export", false},
+		{"web-admin", "critical:export", true},
 		{"tma-user", "critical:export", false},
 		{"mobile-user", "critical:export", false},
 		{"desktop-admin", "critical:rotate", true},
 		{"desktop-admin", "rotate", false},
-		{"web-admin", "critical:rotate", false},
+		{"web-admin", "critical:rotate", true},
 		{"mobile-user", "critical:rotate", false},
 		{"tma-user", "critical:rotate", false},
 		{"desktop-admin", "critical:revoke", false},

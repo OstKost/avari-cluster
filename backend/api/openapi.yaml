@@ -6,6 +6,10 @@ info:
     Предварительный контракт первого вертикального среза. Команды содержат
     подписанный конверт и проверяются при приёме и на Owner. Формат конверта,
     полномочия для чтения и конфигурация TLS определяются Security ADR.
+    Для Web Admin/Web ЛК/TMA первого релиза сессия Node-локальна и передаётся
+    cookie __Host-avari_session; команда дополняется CSRF-заголовком и
+    avari-session-command-v1 с authority grant avari-grant-v3. Сервисные
+    команды сохраняют подписанный avari-command-v1/avari-grant-v2.
 paths:
   /api/v1/node:
     get:
@@ -45,6 +49,103 @@ paths:
                   signature: {type: string, format: byte}
         '503':
           description: No current verified registry
+  /api/v1/auth/password/login:
+    post:
+      operationId: loginPassword
+      summary: Вход по логину и паролю
+      description: >-
+        Создаёт Node-локальную opaque-сессию. Успех выставляет cookie
+        __Host-avari_session (Secure, HttpOnly, SameSite=Lax) и возвращает
+        CSRF-токен. Пароль не логируется; действует rate limit.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordLogin'
+      responses:
+        '200':
+          description: Сессия создана
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionIssued'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/v1/auth/tma:
+    post:
+      operationId: loginTma
+      summary: Вход TMA по Telegram initData
+      description: >-
+        Сервер проверяет Ed25519-подпись initData, auth_date и привязку user.id;
+        при недоступности подписи в целевом клиенте допускается fallback через
+        выделенный auth-сервис. Bot Token не передаётся Node. Успех создаёт
+        такую же Node-локальную сессию, как парольный вход.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TmaLogin'
+      responses:
+        '200':
+          description: Сессия создана
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionIssued'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/v1/auth/logout:
+    post:
+      operationId: logoutSession
+      summary: Завершить текущую сессию
+      security:
+        - SessionCookie: []
+          CSRFHeader: []
+      responses:
+        '204':
+          description: Сессия отозвана
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/v1/profiles:
     post:
       operationId: createProfile
@@ -264,6 +365,18 @@ components:
       in: header
       name: Authorization
       description: Avari и подписанный конверт в base64url без заполнения
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-avari_session
+      description: >-
+        Node-локальная opaque-сессия Web Admin/Web ЛК/TMA. Не является
+        глобальным bearer-токеном; после смены API Node требуется повторный вход.
+    CSRFHeader:
+      type: apiKey
+      in: header
+      name: X-Avari-CSRF
+      description: CSRF-токен, привязанный к текущей сессии
   parameters:
     ProfileId:
       name: id
@@ -283,6 +396,164 @@ components:
       minLength: 1
       maxLength: 128
       pattern: '^[A-Za-z0-9_-]+$'
+    PasswordLogin:
+      type: object
+      additionalProperties: false
+      required: [login, password]
+      properties:
+        login:
+          type: string
+          minLength: 1
+          maxLength: 128
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 1024
+    TmaLogin:
+      type: object
+      additionalProperties: false
+      required: [init_data]
+      properties:
+        init_data:
+          type: string
+          minLength: 1
+          maxLength: 16384
+    SessionIssued:
+      type: object
+      additionalProperties: false
+      required: [actor_id, role, csrf_token]
+      properties:
+        actor_id:
+          $ref: '#/components/schemas/Identifier'
+        role:
+          $ref: '#/components/schemas/GrantRole'
+        csrf_token:
+          type: string
+          minLength: 32
+          maxLength: 128
+    GrantRole:
+      type: string
+      enum: [web-admin, desktop-admin, user]
+    GrantAction:
+      type: string
+      description: >-
+        Канонические actions grant первого релиза и v0.8. Критические варианты
+        требуют свежего trust checkpoint, подтверждения в UI и аудита.
+      enum:
+        - create
+        - revoke
+        - block
+        - unblock
+        - rotate
+        - export
+        - critical:create
+        - critical:rotate
+        - critical:export
+        - profile:read
+        - profile:update
+        - node:read
+        - node:write
+        - cascade:read
+        - cascade:write
+        - user:read
+        - user:write
+        - request:read
+        - request:decide
+        - membership:read
+        - membership:write
+        - trust:read
+        - trust:checkpoint
+        - grant:read
+        - grant:issue
+        - grant:revoke
+        - role:assign
+        - audit:read
+        - operation:read
+        - billing:read
+        - billing:adjust
+        - limit:read
+        - limit:write
+        - self:profile:read
+        - self:profile:create
+        - self:profile:export
+        - self:balance:read
+        - self:limit:read
+        - self:request:create
+        - self:request:read
+    GrantV3:
+      type: object
+      additionalProperties: false
+      description: >-
+        Декодированное содержимое authority-signed JWS avari-grant-v3 для
+        Web/TMA session actor. Wire-формат — компактный JWS EdDSA.
+      required: [typ, cluster, grant_id, actor_id, owner_id, action, role, not_before, not_after]
+      properties:
+        typ:
+          type: string
+          enum: [avari-grant-v3]
+        cluster:
+          type: string
+          minLength: 1
+        grant_id:
+          $ref: '#/components/schemas/Identifier'
+        actor_id:
+          $ref: '#/components/schemas/Identifier'
+        owner_id:
+          $ref: '#/components/schemas/Identifier'
+        profile_id:
+          $ref: '#/components/schemas/Identifier'
+          description: >-
+            ID целевого ресурса: профиля для операций профиля или ID
+            узла/каскада/пользователя для соответствующей области grant.
+        action:
+          $ref: '#/components/schemas/GrantAction'
+        role:
+          $ref: '#/components/schemas/GrantRole'
+        not_before:
+          type: integer
+          minimum: 1
+        not_after:
+          type: integer
+          minimum: 1
+    SessionCommand:
+      type: object
+      additionalProperties: false
+      description: >-
+        Канонический avari-session-command-v1 для Web/TMA первого релиза.
+        Передаётся с SessionCookie и CSRFHeader; не подписывается клиентским
+        ключом. Сервер сверяет grant, роль, scope, срок, отзыв и свежесть
+        доверия независимо на Node и Owner.
+      required: [v, cluster, operation_id, actor_id, grant_id, action, owner_id, profile_id, expected_version, payload_sha256]
+      properties:
+        v:
+          type: string
+          enum: [avari-session-command-v1]
+        cluster:
+          type: string
+          minLength: 1
+        operation_id:
+          $ref: '#/components/schemas/Identifier'
+        actor_id:
+          $ref: '#/components/schemas/Identifier'
+        grant_id:
+          $ref: '#/components/schemas/Identifier'
+        action:
+          $ref: '#/components/schemas/GrantAction'
+        owner_id:
+          $ref: '#/components/schemas/Identifier'
+        profile_id:
+          $ref: '#/components/schemas/Identifier'
+          description: >-
+            ID целевого ресурса: профиля для операций профиля или ID
+            узла/каскада/пользователя для соответствующей области grant.
+        expected_version:
+          type: integer
+          minimum: 0
+          maximum: 18446744073709551615
+        payload_sha256:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
     Envelope:
       type: string
       format: byte
@@ -379,6 +650,18 @@ components:
             $ref: '#/components/schemas/Error'
     Forbidden:
       description: Отказано в доступе
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Требуется вход или сессия недействительна/истекла
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Превышен лимит попыток входа или запросов
       content:
         application/json:
           schema:

@@ -242,7 +242,7 @@ func runCluster(t *testing.T, scenario scenario) {
 		return output
 	}
 	regular := issueGrant("g", "p", "web-admin", "create")
-	limited := issueGrant("limited", "protected", "desktop-admin", "critical:create")
+	limited := issueGrant("limited", "protected", "web-admin", "critical:create")
 	grant, critical := regular.Grant, limited.Grant
 	nodes[0].Grants = []string{regular.Event, limited.Event}
 	for _, event := range nodes[0].Grants {

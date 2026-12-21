@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package avari.cluster.v1;
+option go_package = "github.com/OstKost/avari-cluster/backend/gen/cluster/v1;clusterv1";
+
+// UsageAccountingService delivers aggregated usage accounting for M19 (ADR-031).
+// Samples are immutable and idempotent by sample_id.
+service UsageAccountingService {
+  rpc IngestSamples(IngestSamplesRequest) returns (IngestSamplesResponse);
+  rpc GetPeriodSummary(GetPeriodSummaryRequest) returns (GetPeriodSummaryResponse);
+}
+
+message UsageSample {
+  string sample_id = 1;
+  string node_id = 2;
+  string server_id = 3;
+  string account_id = 4;
+  string profile_id = 5;
+  string credential_id = 6;
+  int64 credential_generation = 7;
+  string protocol = 8;
+  int64 counter_epoch = 9;
+  int64 seq = 10;
+  string interval_start = 11;
+  string interval_end = 12;
+  int64 rx_bytes = 13;
+  int64 tx_bytes = 14;
+  string received_at = 15;
+}
+
+message IngestSamplesRequest {
+  string node_id = 1;
+  string batch_id = 2;
+  repeated UsageSample samples = 3;
+}
+
+message RejectedSample {
+  string sample_id = 1;
+  string code = 2;
+}
+
+message IngestSamplesResponse {
+  repeated string accepted_ids = 1;
+  repeated RejectedSample rejected = 2;
+}
+
+message GetPeriodSummaryRequest {
+  string period_id = 1;
+  string account_id = 2;
+}
+
+message UsageAggregateRow {
+  string period_id = 1;
+  string account_id = 2;
+  string profile_id = 3;
+  string server_id = 4;
+  string protocol = 5;
+  int64 traffic_bytes_rx = 6;
+  int64 traffic_bytes_tx = 7;
+  int64 active_seconds = 8;
+  int64 update_version = 9;
+}
+
+message GetPeriodSummaryResponse {
+  string period_id = 1;
+  string state = 2;
+  string generated_at = 3;
+  string source_version = 4;
+  repeated UsageAggregateRow rows = 5;
+}

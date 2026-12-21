@@ -9,7 +9,7 @@ func permits(role, action string) bool {
 	case "create", "revoke", "block", "unblock":
 		return role == "desktop-admin" || role == "web-admin"
 	case "critical:create", "critical:rotate", "critical:export":
-		return role == "desktop-admin"
+		return role == "desktop-admin" || role == "web-admin"
 	default:
 		return false
 	}

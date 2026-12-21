@@ -1,0 +1,10 @@
+{
+  "fixture": "errors",
+  "cases": [
+    {"id": "http-401", "status": 401, "body": {"error": "reauthentication required"}},
+    {"id": "http-403", "status": 403, "body": {"error": "forbidden"}},
+    {"id": "stale-trust", "status": 403, "body": {"error": "fresh trust required"}},
+    {"id": "owner-unavailable", "status": 503, "body": {"error": "owner temporarily unavailable"}},
+    {"id": "no-trusted-nodes", "status": 503, "body": {"error": "no trusted api node available"}}
+  ]
+}

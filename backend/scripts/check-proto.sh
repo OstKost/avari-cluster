@@ -11,6 +11,9 @@ trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
 protoc -I api/proto \
   --go_out="$tmp_dir" --go_opt=module=github.com/OstKost/avari-cluster/backend \
   --go-grpc_out="$tmp_dir" --go-grpc_opt=module=github.com/OstKost/avari-cluster/backend \
-  api/proto/avari/cluster/v1/trust.proto
+  api/proto/avari/cluster/v1/trust.proto \
+  api/proto/avari/cluster/v1/usage.proto
 cmp gen/cluster/v1/trust.pb.go "$tmp_dir/gen/cluster/v1/trust.pb.go"
 cmp gen/cluster/v1/trust_grpc.pb.go "$tmp_dir/gen/cluster/v1/trust_grpc.pb.go"
+cmp gen/cluster/v1/usage.pb.go "$tmp_dir/gen/cluster/v1/usage.pb.go"
+cmp gen/cluster/v1/usage_grpc.pb.go "$tmp_dir/gen/cluster/v1/usage_grpc.pb.go"

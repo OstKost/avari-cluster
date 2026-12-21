@@ -1,6 +1,6 @@
 # AI PDLC для Avari Cluster
 
-**Статус** · Предложение к ADR-028. Опирается на [модель агентов v0.7](../v0.7/agent-model.md), [открытые решения](../v0.7/decisions.md) и [roadmap](../v0.7/roadmap.md).
+**Статус** · ADR-028 утверждён как contract-first с действующими CI-проверками; module cards, CODEOWNERS и scoped PR-процесс внедряются отдельными задачами. Опирается на [модель агентов v0.7](../v0.7/agent-model.md), [открытые решения](../v0.7/decisions.md) и [roadmap](../v0.7/roadmap.md).
 
 ## SDD · спецификации рядом с кодом
 

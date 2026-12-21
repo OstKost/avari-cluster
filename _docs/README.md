@@ -11,6 +11,7 @@
 - [Предлагаемый стартовый backlog](development/bootstrap-backlog.md) — последовательность подготовки и первый сценарий.
 - [Дизайн Client](development/client-design.md) — строгий fantasy tech на основе Avari Keys.
 - [Client Connection ADR (ADR-037, утверждён)](development/client-connection-adr.md) — bootstrap Web/TMA, доверенный registry, выбор API Node, вход первого релиза и POC-010; Desktop Admin и Mobile Client вынесены за первый публичный релиз.
+- [POC-010: Web/TMA](development/poc-010.md) — матрица сценариев, синтетические fixtures и шаблон свидетельств; [Security ADR](development/security-adr.md) — сессия, passkey, формат команд и TMA initData/fallback.
 - [Дизайн-система v0.1](avari-v2-design-system-v0.1.md) — подробные сценарии, сетка, компоненты и приёмка. В §4 описана отдельная светлая палитра для обсуждения.
 
 ## Расширение PRD v0.8
@@ -23,14 +24,16 @@
 | [Usage Accounting и Billing](v0.8/usage-billing.md) | Расходы серверов, бюджет с резервом 50%, распределение, прогноз, финансовый журнал, отрицательный баланс |
 | [Self Service](v0.8/self-service.md) | Персональные лимиты, автоматическое создание в пределах лимита, заявки сверх лимита, распределённое резервирование |
 | [Support и AI Assistant](v0.8/assistant.md) | Telegram/Web Chat, база знаний, обращения, внутренний MCP, LLMProvider, границы данных и безопасности |
+| [Контракты M19–M21](v0.8/m19-m21-contracts.md) | Точные REST/gRPC endpoints, схемы хранения и правила идемпотентности |
+| [Task Contracts v0.8](development/release/v08-tasks.md) | Задачи реализации M19 Usage Accounting, M20 Billing, M21 Self Service |
 
-Статусы v0.8: продуктовые правила утверждены; ADR-031–035 и OQ-15–19 открыты или предложены к согласованию в [реестре решений](v0.7/decisions.md#21-решения-и-вопросы-prd-v08).
+Статусы v0.8: продуктовые правила утверждены; OQ-15–19 закрыты и ADR-031–035 утверждены 2026-12-21 в [реестре решений](v0.7/decisions.md#21-решения-и-вопросы-prd-v08).
 
 ## Базовая спецификация v0.7
 
 Разделы извлечены из [снимка PRD v0.7](avari-v2-prd-architecture-v0.7.md), который сохранён как историческая ссылка. Номера § относятся к снимку и совпадают с заголовками в тематических файлах. Текущие уточнения вносите в тематический документ и реестр решений, когда меняется статус решения.
 
-OQ-01–07 утверждены. OQ-10A и OQ-11B [утверждены](development/runtime-options.md). OQ-09 утверждён по всем пяти пунктам. OQ-08 закрыт вариантом B и [ADR-037](development/client-connection-adr.md). OQ-12 закрыт вариантом A1 и [ADR-036](development/data-plane-adr.md). OQ-13 и OQ-14 утверждены; состав клиентов первого публичного релиза уточнён 21.12.2026: Web Admin (основной полный админ-контур), Web ЛК и TMA User; Desktop Admin и Mobile Client вынесены за первый релиз (пост-релиз/бэклог). Статусы ADR и PoC указаны в их реестрах. Документы в `development/` содержат предложения по организации работ.
+OQ-01–07 утверждены. OQ-10A и OQ-11B [утверждены](development/runtime-options.md). OQ-09 утверждён по всем пяти пунктам. OQ-08 закрыт вариантом B и [ADR-037](development/client-connection-adr.md). OQ-12 закрыт вариантом A1 и [ADR-036](development/data-plane-adr.md). OQ-13 и OQ-14 утверждены; OQ-15–19 закрыты [ADR-031–035](v0.7/decisions.md#21-решения-и-вопросы-prd-v08) 21.12.2026. Состав клиентов первого публичного релиза уточнён 21.12.2026: Web Admin (основной полный админ-контур), Web ЛК и TMA User; Desktop Admin и Mobile Client вынесены за первый релиз (пост-релиз/бэклог). Статусы ADR и PoC указаны в их реестрах. Документы в `development/` содержат предложения по организации работ.
 
 | Документ | Разделы v0.7 |
 |---|---|
