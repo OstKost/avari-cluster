@@ -6,10 +6,14 @@
 `contracts/e06-v6`, коммит фиксируется тегом). Она дополняет
 `contracts/e06-v5` и возвращает в scope первого релиза самостоятельную
 регистрацию пользователя Web ЛК, одобрение заявки в Web Admin и **назначение
-ролей существующим аккаунтам (`role:assign`)**. Остальные ранее вынесенные
-admin-мутации остаются post-RC. Billing/оплата в ЛК — отдельный поток Billing
-(`contracts/e06-v7`), в v6 billing-домен/маршруты не добавлялись; заглушка
-`/api/v1/billing` сохранена совместимой.
+ролей существующим аккаунтам (`role:assign`)**. **Координация 22.12.2026:**
+остальные admin-мутации не post-RC, а в scope первого релиза отдельными
+потоками: billing/оплата в ЛК + минимальный billing review — поток Billing
+(`contracts/e06-v7`); `membership:write`, `trust:checkpoint`,
+`grant:issue/revoke`, `node:write`, `cascade:write`, `limit:write` — поток
+Admin (`feat/admin-mutations`, `contracts/e06-v8`). В v6 backend эти действия
+пока возвращают `400 unsupported_action` до v8; теги v7/v8 нами не заняты;
+заглушка `/api/v1/billing` совместима.
 
 ## Реализовано в v6
 
@@ -88,10 +92,14 @@ admin-мутации остаются post-RC. Billing/оплата в ЛК — 
    потребуется новый свежий trust checkpoint. Остальные admin-мутации
    (`membership:write`, `trust:checkpoint`, `grant:issue`, `grant:revoke`,
    `node:write`, `cascade:write`, `billing:adjust`, `limit:write`)
-   по-прежнему `400 unsupported_action`; внутренняя выдача baseline grants
-   при approve не является пользовательской `grant:issue`. Billing-домен/
-   маршруты не добавлены; `/api/v1/billing` совместим, следующий контракт
-   `contracts/e06-v7` — за потоком Billing.
+   по-прежнему `400 unsupported_action` **в v6**; это не post-RC — они в
+   scope первого релиза отдельными потоками: v7 Billing (billing/оплата в
+   ЛК + минимальный billing review) и v8 Admin (`feat/admin-mutations`:
+   `membership:write`, `trust:checkpoint`, `grant:issue/revoke`, `node:write`,
+   `cascade:write`, `limit:write`). Внутренняя выдача baseline grants при
+   approve не является пользовательской `grant:issue`. Billing-домен/маршруты
+   не добавлены; `/api/v1/billing` совместим, тег `contracts/e06-v7` — за
+   потоком Billing, `contracts/e06-v8` — за потоком Admin.
 
 ## Что нужно потоку B
 
@@ -111,11 +119,13 @@ admin-мутации остаются post-RC. Billing/оплата в ЛК — 
   `user`↔`web-admin`, `desktop-admin` не предлагать), критический grant +
   свежий trust, обработка `self_role_change_forbidden`, `last_web_admin`,
   `conflict` и принудительный повторный вход после смены роли. Убрать
-  `request:decide` и `role:assign` из скрытых admin-мутаций/`backend-limits`,
-  остальные (`membership:write`, `trust:checkpoint`, `grant:issue/revoke`,
-  `node:write`, `cascade:write`, `billing:adjust`, `limit:write`) оставить
-  скрытыми. Billing UI/маршруты не добавлять в v6 — отдельный поток Billing
-  выпустит `contracts/e06-v7`.
+  `request:decide` и `role:assign` из скрытых admin-мутаций/`backend-limits`.
+  Остальные разделы пока остаются скрытыми/помеченными в v6; они в scope
+  первого релиза и будут включены после v7 Billing (billing/оплата в ЛК +
+  минимальный billing review) и v8 Admin (`membership:write`,
+  `trust:checkpoint`, `grant:issue/revoke`, `node:write`, `cascade:write`,
+  `limit:write`). Billing UI/маршруты не добавлять в v6 — отдельный поток
+  Billing выпустит `contracts/e06-v7`; Admin — `contracts/e06-v8`.
 - В реальном стенде `avari-node` добавить `Auth.Registration` с тестовым
   authority key; обновить `e2e:real` сценариями
   register→pending login denied→admin list/approve→login→self profile

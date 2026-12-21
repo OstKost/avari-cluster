@@ -2,6 +2,13 @@
 
 [POC-010 отчёт](../poc-010-report.md) · [Заморозка контрактов](../client-contract-freeze.md) · [Контракт потока A v5 + уведомление](e06-contract-v5-notice.md) · [Запрос контракта v3 потоку A](e06-contract-v3-request.md) · [Manual QA TMA (реальный Telegram)](tma-real-telegram-qa.md) · [ADR-037](../client-connection-adr.md) · [Артефакты](evidence/)
 
+**Историческое свидетельство v5 (21.12.2026).** Координация 22.12.2026:
+v6 (регистрация/одобрение/роли), v7 Billing (billing/оплата в ЛК + минимальный
+billing review) и v8 Admin (остальные admin-мутации) — все три слоя в scope
+первого релиза, не post-RC; разделы «Заявки»/«Роли» возвращаются в UI по v6,
+billing — по v7, остальные admin-мутации — по v8. `expires_at`/длительная
+изоляция — post-RC; TMA — release-time QA; E08-S09/импорт отменён.
+
 **Статус на 21.12.2026:** клиентский SDK, Web Admin, Web ЛК и TMA User
 реализованы; контракт потока A **`contracts/e06-v5`** (`work/platform-release`
 `a2113db`) смержен в `feat/client-release` (merge `6d70f36`) без правок

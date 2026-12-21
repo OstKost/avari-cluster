@@ -1,21 +1,28 @@
-# Scope первого релиза: регистрация/одобрение, роли, биллинг и admin-мутации вне релиза
+# Scope первого релиза: v6 (регистрация/одобрение/роли), v7 (Billing), v8 (Admin)
 
 [Контракт v6](e06-contract-v6-notice.md) ·
 [Контракт v7 (биллинг)](e06-contract-v7-notice.md) ·
 [Billing ownership ADR](billing-ownership-adr.md) ·
 [Evidence](evidence.md) · [Go/no-go](go-no-go-e08-s07.md)
 
-Статус: **обновлено решениями владельца 21–22.12.2026** — в первый релиз
-возвращены самостоятельная регистрация Web ЛК, одобрение заявки и назначение
-ролей Web Admin (`contracts/e06-v6`, `6d1d0f2`), а также биллинг/оплата
-(`contracts/e06-v7`, опубликован поверх v6). Остальные ранее вынесенные
-session-мутации админ-доменов остаются вне первого релиза (post-RC) и в
-backend возвращают `400 unsupported_action`; UI обязан скрывать или помечать
-соответствующие элементы, не показывая пустой экран как рабочую функцию.
+Статус: **обновлено решениями владельца 21–22.12.2026** — все три слоя входят
+в scope первого релиза и реализуются отдельными потоками поверх базового v6:
 
-## В scope первого релиза
+| Слой | Контракт / поток | Что входит | Статус |
+|---|---|---|---|
+| **v6 (наш поток)** | `contracts/e06-v6` (`6d1d0f2`), `work/platform-release` | Самостоятельная регистрация Web ЛК, одобрение/отклонение заявки Web Admin (`request:read`/`request:decide`), автоматические baseline grants при approve, назначение ролей `role:assign` (`user ↔ web-admin`) | Backend реализован и проверен; B обновляет Web ЛК/Web Admin UI и E2E по [notice](e06-contract-v6-notice.md) |
+| **v7 (Billing)** | `contracts/e06-v7` (`0cd8d05`), поток `Billing` (`feat/billing`) | Billing/оплата в Web ЛК, минимальный billing review в Web Admin, реквизиты/стоимость, ручная запись платежа, аудит; Node-локальный SQLite ledger schema 10 | Реализован в ветке `feat/billing` поверх v6; тег `contracts/e06-v7` выпущен; детали — [v7 notice](e06-contract-v7-notice.md), [ADR](billing-ownership-adr.md) |
+| **v8 (Admin)** | `contracts/e06-v8`, поток `Admin` (`feat/admin-mutations`) | Остальные admin-мутации: `membership:write`, `trust:checkpoint`, `grant:issue`, `grant:revoke`, `node:write`, `cascade:write`, `limit:write` | Отдельный поток Admin; тег v8 не занят нами; в v6/v7 backend эти действия возвращают `400 unsupported_action` до v8 |
 
-### `contracts/e06-v6` (регистрация, одобрение, роли)
+**Важно:** перечисленные в v7/v8 действия **не являются post-RC** — они
+возвращены в scope первого релиза и реализуются отдельными потоками поверх
+v6. Поток v6 их не реализует и не смешивает с v6; изменения v6 сохраняются
+merge-friendly для последующих слоёв. В `feat/billing` v6 смержен дважды
+(базовый v6 `f74a601` и обновление `role:assign` `6d1d0f2`) без изменения
+v6-контракта; v7 расширяет только billing-маршруты/действия и аддитивно
+добавляет billing-действия в baseline grants одобренного пользователя.
+
+## В v6 (реализовано)
 
 - **Web ЛК — самостоятельная регистрация:** `POST /api/v1/auth/register`
   (`login`, `password`, `name?`) создаёт self-registered аккаунт/заявку в
@@ -29,29 +36,28 @@ backend возвращают `400 unsupported_action`; UI обязан скры�
   `request:read`) возвращает список заявок на регистрацию (`New/Approved/
   Rejected`, логин/имя/время/решение/причина). `request:decide` — критический
   grant + свежий trust; approve переводит аккаунт в Active с ролью `user`
-  (админские роли по-прежнему заводит только оператор) и автоматически
-  выдаёт baseline grants `self:profile:read`, `self:profile:create`,
+  (админские роли оператором/назначением роли) и автоматически выдаёт
+  baseline grants `self:profile:read`, `self:profile:create`,
   `self:profile:export`, `self:limit:read` (+ в v7 — `self:balance:read`,
   `self:billing:pay`, `self:billing:snooze`); reject запрещает вход и пишет
   аудит. Внутренняя выдача baseline grants не открывает общий `grant:issue`.
-- **Web Admin — назначение ролей (`role:assign`):** смена роли
-  существующего активного аккаунта `user ↔ web-admin` (как в avari-keys;
-  `desktop-admin` вне релиза и отклоняется сервером по матрице). Требуется
-  критический grant + свежий trust, optimistic concurrency
-  (`command.expected_version` / `payload.expected_version` из
-  `GET /api/v1/roles` `accounts[].version`), аудит `role_assign` без
-  секретов, запрет смены собственной роли (`403 self_role_change_forbidden`)
-  и снятия последнего активного `web-admin` (`409 last_web_admin`).
-  Действующие сессии целевого аккаунта отзываются; старые grants другого
-  role не возвращаются и не проходят role-aware проверки, новые admin grants
-  автоматически не выдаются — эскалации нет. `GET /api/v1/roles` отдаёт
-  `accounts[]` и `roles[].assignable`.
-- **UI потока B:** раздел «Заявки» возвращается в первый релиз, в разделе
-  «Роли» возвращается назначение ролей существующим аккаунтам; форма
-  регистрации Web ЛК и обработка pending/rejected сообщений — по
-  [e06-contract-v6-notice.md](e06-contract-v6-notice.md).
+- **Web Admin — назначение ролей (`role:assign`):** смена роли существующего
+  активного аккаунта `user ↔ web-admin` (как в avari-keys; `desktop-admin`
+  вне релиза и отклоняется сервером по матрице). Требуется критический grant
+  + свежий trust, optimistic concurrency (`command.expected_version` /
+  `payload.expected_version` из `GET /api/v1/roles` `accounts[].version`),
+  аудит `role_assign` без секретов, запрет смены собственной роли
+  (`403 self_role_change_forbidden`) и снятия последнего активного
+  `web-admin` (`409 last_web_admin`). Действующие сессии целевого аккаунта
+  отзываются; старые grants другого role не возвращаются и не проходят
+  role-aware проверки, новые admin grants автоматически не выдаются —
+  эскалации нет. `GET /api/v1/roles` отдаёт `accounts[]` и
+  `roles[].assignable`.
+- **UI потока B:** раздел «Заявки» и назначение ролей в «Ролях» возвращаются
+  в первый релиз; форма регистрации Web ЛК и обработка pending/rejected
+  сообщений — по [e06-contract-v6-notice.md](e06-contract-v6-notice.md).
 
-### `contracts/e06-v7` (биллинг/оплата, поверх v6)
+## В v7 — Billing (реализовано в `feat/billing`, тег `contracts/e06-v7`)
 
 - **Node-локальный журнал** в `operations.db`, миграция schema 9→10; деньги
   только целые копейки; идемпотентность по `operation_id`, одна pending-заявка
@@ -70,31 +76,42 @@ backend возвращают `400 unsupported_action`; UI обязан скры�
   запись платежа), `billing:configure` (реквизиты/сумма/период) — grant +
   fresh trust. Раздел «Биллинг» в Web Admin доступен, снят из
   `Вне 1-го релиза`.
+- **Связка v6→v7:** `trust.RegistrationBaselineActions` дополнены
+  `self:balance:read`, `self:billing:pay`, `self:billing:snooze`; реальный
+  E2E `P10-REAL-13` подтверждает register→approve→login→billing на
+  `avari-node`.
 
-## Вне scope первого релиза (post-RC, не RC-блокеры)
+## Зона потока Admin (v8, в scope первого релиза)
 
-| UI-раздел/действие | Backend сейчас | Что скрыть/пометить в UI | Что нужно для включения |
-|---|---|---|---|
-| Доступ и доверие → изменение membership (`membership:write`) | `400 unsupported_action`; read `/membership` отдаёт узлы реестра | Кнопки «Активировать»/«Отозвать» и форму изменения membership | Доменный store/история membership (actor/node, role, status, expiry), подписанные события/аудит, перепроверка ожидающих операций при отзыве |
-| Доступ и доверие → «Обновить trust checkpoint» (`trust:checkpoint`) | `400 unsupported_action`; operator mTLS `/admin/v1/trust/challenge` + `/admin/v1/trust/checkpoint` работает отдельно | Кнопку checkpoint в Trust и Мониторинге (или показывать только оператору) | Безопасная доставка подписанного authority checkpoint в Node (offline authority или выделенный сервис), challenge/accept/audit для session-контура |
-| Доступ и доверие → выдача/отзыв grants (`grant:issue`, `grant:revoke`) | `400 unsupported_action`; `GET /grants` и grant v3 проверка работают; baseline grants выдаются только внутренне при approve | Кнопки «Выдать grant» и «Отозвать» | Authority-подпись grant events (offline `avari-membership`/сервис), запись событий/аудита, перепроверка ожидающих операций при отзыве |
-| Узлы → добавление узла (`node:write`) | `400 unsupported_action`; `GET /nodes` отдаёт узлы trust-реестра и профили текущего узла | Кнопку «Добавить узел» и форму | Enrollment/identity/probe/discovery lifecycle узла, привязка ролей Entry/Exit/Owner и адресов, аудит |
-| Каскады → создание/переключение Exit (`cascade:write`) | `400 unsupported_action`; `GET /cascades` — пустая форма с grant-проверкой | Раздел «Каскады»/кнопки переключения | Доменный store каскадов/политик/Exit-пула в Node, API CRUD/switch и связка с RuntimePort `ApplyCascade`/`ObserveCascade` |
-| Лимиты (`limit:read`, `limit:write`) | `limit:write` — `400 unsupported_action`; `/limits` маршрутов нет | Разделы/действия лимитов | Отдельный доменный модуль лимитов по ролям/пользователям, read/write API и аудит |
+В v6/v7 backend эти действия пока возвращают `400 unsupported_action`; UI до
+выхода v8 скрывает/помечает их (не пустой экран). После v8 они включаются в
+первый релиз:
 
-Дополнительно вне scope первого релиза (решения владельца 21–22.12.2026):
-`expires_at` профиля и предельный срок длительной изоляции (post-RC);
-реальные 30-дневные измерения POC-006 (post-RC); реальный Telegram QA TMA
-(release-time QA после выкладки/хотфиксы, не RC-блокер); E08-S09 и
-импорт/экспорт пользователей Avari Keys отменены (пользователи
-регистрируются в v2 заново, старые профили/ключи/пароли не переносятся).
+| Действие | Backend v6/v7 сейчас | Что нужно для v8 |
+|---|---|---|
+| `membership:write` | `400 unsupported_action`; read `/membership` работает | Доменный store/история membership, подписанные события/аудит, перепроверка ожидающих операций при отзыве |
+| `trust:checkpoint` | `400 unsupported_action`; operator mTLS `/admin/v1/trust/challenge` + `/checkpoint` отдельно | Безопасная доставка подписанного authority checkpoint в Node, challenge/accept/audit для session-контура |
+| `grant:issue`, `grant:revoke` | `400 unsupported_action`; `GET /grants` работает; baseline grants выдаются только внутренне при approve | Authority-подпись grant events, запись событий/аудита, перепроверка ожидающих операций при отзыве |
+| `node:write` | `400 unsupported_action`; `GET /nodes` работает | Enrollment/identity/probe/discovery lifecycle узла, роли/адреса, аудит |
+| `cascade:write` | `400 unsupported_action`; `GET /cascades` — пустая форма с grant-проверкой | Доменный store каскадов/политик/Exit-пула, API CRUD/switch, связка с RuntimePort |
+| `limit:write` | `400 unsupported_action`; `/limits` маршрутов нет | Доменный модуль limits/аудит |
 
-Реализовано и может показываться: `block`/`unblock` профиля, read-срезы
-`/membership`, `/trust`, `/grants`, `/roles` (матрица + `accounts[]` +
-назначение ролей `role:assign`), `/nodes`, `/requests` (заявки на
-регистрацию + approve/reject через `request:decide`), `/monitoring/overview`
-через Collector proxy, Owner export на origin владельца, CORS для
-доверенных origin, регистрация Web ЛК и одобрение; биллинг v7
-(`self/billing`, `/billing`, `/billing/payments/{id}`, `/billing/audit`,
-session-команды `self:billing:pay/snooze` и
-`billing:review/adjust/configure`).
+`billing:adjust`, `billing:review`, `billing:configure`, `self:billing:pay`,
+`self:billing:snooze` относятся к потоку Billing (`contracts/e06-v7`), а не к
+Admin v8.
+
+## Вне scope первого релиза (не RC-блокеры)
+
+- `expires_at` профиля и предельный срок длительной изоляции (E02/POC-009) —
+  post-RC (решение владельца 21.12.2026).
+- Реальные 30-дневные измерения POC-006/E08-S02 — post-RC, не RC-блокер;
+  SLO 99.5%/30 дней и методика сохранены.
+- Реальный Telegram QA TMA — этап выпуска/эксплуатации (release-time QA после
+  выкладки и хотфиксы по необходимости), не RC-блокер; чек-лист/фикстуры
+  сохранены.
+- E08-S09 и импорт/экспорт пользователей Avari Keys отменены полностью:
+  старые пользователи регистрируются в v2 заново, старые профили/ключи/пароли
+  не переносятся; production CLI/экспортёр/runbook не нужны,
+  `internal/importusers` не подключён к production.
+- Desktop Admin и Mobile Client — после первого релиза/бэклог; `desktop-admin`
+  не назначается через `role:assign` в v6.
