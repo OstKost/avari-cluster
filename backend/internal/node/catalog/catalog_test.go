@@ -25,7 +25,7 @@ func TestCatalog(t *testing.T) {
 		}
 		db.SetMaxOpenConns(1)
 		t.Cleanup(func() { db.Close() })
-		c, err := Open(ctx, db, "test", "a", pub)
+		c, err := openFixture(t, ctx, db, "test", "a", pub)
 		if err != nil {
 			t.Fatal(err)
 		}

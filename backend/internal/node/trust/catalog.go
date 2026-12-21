@@ -3,6 +3,7 @@ package trust
 import (
 	"context"
 	"crypto/ed25519"
+	"database/sql"
 	"encoding/json"
 )
 
@@ -45,11 +46,10 @@ func (r *SignedRegistry) RecordCatalogEpoch(ctx context.Context, token, fenced s
 	if err := tx.QueryRowContext(ctx, "SELECT catalog_head FROM membership_issuer WHERE initialized=1").Scan(&head); err != nil {
 		return err
 	}
-	var active bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM nodes WHERE node_id=? AND revoked=0 AND length(signing_key)=32)", node).Scan(&active); err != nil {
+	if err := CheckCatalogMember(ctx, tx, node); err != nil {
 		return err
 	}
-	if !active || head < 0 || n < head || n-head > 1 {
+	if head < 0 || n < head || n-head > 1 {
 		return ErrUnauthorized
 	}
 	previous := ""
@@ -80,4 +80,25 @@ func (r *SignedRegistry) RecordCatalogEpoch(ctx context.Context, token, fenced s
 		return err
 	}
 	return tx.Commit()
+}
+
+// NodeCatalogState binds catalog transactions to this node's Membership
+// snapshot. The registry owns the connection and must outlive the catalog.
+func (r *SignedRegistry) NodeCatalogState() (*sql.DB, string, ed25519.PublicKey, error) {
+	if r.issuer {
+		return nil, "", nil, ErrUnauthorized
+	}
+	return r.db, r.cluster, append(ed25519.PublicKey(nil), r.root...), nil
+}
+
+// CheckCatalogMember must run in the same SQLite snapshot as the epoch check.
+func CheckCatalogMember(ctx context.Context, tx *sql.Tx, node string) error {
+	var active bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM nodes WHERE node_id=? AND revoked=0 AND length(signing_key)=32)", node).Scan(&active); err != nil {
+		return err
+	}
+	if !active {
+		return ErrUnauthorized
+	}
+	return nil
 }

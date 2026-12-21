@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 	"github.com/google/uuid"
 )
 
@@ -29,7 +30,14 @@ var (
 	ErrInvalid  = errors.New("invalid catalog input")
 )
 
-func Open(ctx context.Context, db *sql.DB, cluster, node string, operator ed25519.PublicKey) (*Catalog, error) {
+func Open(ctx context.Context, registry *trust.SignedRegistry, node string) (*Catalog, error) {
+	db, cluster, operator, err := registry.NodeCatalogState()
+	if err != nil {
+		return nil, err
+	}
+	return openState(ctx, db, cluster, node, operator)
+}
+func openState(ctx context.Context, db *sql.DB, cluster, node string, operator ed25519.PublicKey) (*Catalog, error) {
 	if !valid(cluster) || !valid(node) || len(operator) != ed25519.PublicKeySize {
 		return nil, ErrInvalid
 	}

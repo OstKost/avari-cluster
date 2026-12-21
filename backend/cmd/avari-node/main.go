@@ -25,6 +25,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/catalog"
 	"github.com/OstKost/avari-cluster/backend/internal/node/commands"
 	"github.com/OstKost/avari-cluster/backend/internal/node/coordination"
 	"github.com/OstKost/avari-cluster/backend/internal/node/ownerresult"
@@ -245,6 +246,10 @@ func run(ctx context.Context, c config) error {
 			return err
 		}
 	}
+	users, err := catalog.Open(ctx, reg, id)
+	if err != nil {
+		return err
+	}
 	store, err := storage.Open(filepath.Join(c.DataDir, "operations.db"))
 	if err != nil {
 		return err
@@ -399,7 +404,7 @@ func run(ctx context.Context, c config) error {
 				switch {
 				case errors.Is(err, trust.ErrUnauthorized):
 					w.WriteHeader(403)
-				case errors.Is(err, trust.ErrMissingGrantEvent), errors.Is(err, trust.ErrGrantEventConflict), errors.Is(err, trust.ErrMissingNodeEvent), errors.Is(err, trust.ErrNodeEventConflict):
+				case errors.Is(err, catalog.ErrEpoch), errors.Is(err, trust.ErrMissingGrantEvent), errors.Is(err, trust.ErrGrantEventConflict), errors.Is(err, trust.ErrMissingNodeEvent), errors.Is(err, trust.ErrNodeEventConflict):
 					w.WriteHeader(409)
 				default:
 					w.WriteHeader(500)
@@ -410,6 +415,17 @@ func run(ctx context.Context, c config) error {
 			w.WriteHeader(204)
 		}
 	}
+	mux.HandleFunc("POST /admin/v1/catalog/epoch", applyEvent(users.ApplyEpoch))
+	mux.HandleFunc("GET /admin/v1/catalog/epoch", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		owner, epoch, err := users.Current(r.Context())
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"owner_id": owner, "epoch": epoch})
+	})
 	mux.HandleFunc("POST /admin/v1/membership", applyEvent(reg.ApplyMembership))
 	mux.HandleFunc("POST /admin/v1/grants", applyEvent(reg.ApplyGrantEvent))
 	mux.HandleFunc("GET /live", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
