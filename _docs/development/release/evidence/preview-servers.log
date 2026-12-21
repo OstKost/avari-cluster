@@ -1,15 +1,15 @@
-[tma] 
-> @avari/tma-user@0.1.0 preview
+[admin] 
+> @avari/web-admin@0.1.0 preview
 > vite preview --host 127.0.0.1
 
 [lk] 
 > @avari/web-lk@0.1.0 preview
 > vite preview --host 127.0.0.1
 
-[admin] 
-> @avari/web-admin@0.1.0 preview
+[tma] 
+> @avari/tma-user@0.1.0 preview
 > vite preview --host 127.0.0.1
 
-[admin]   ➜  Local:   http://127.0.0.1:4173/
-[lk]   ➜  Local:   http://127.0.0.1:4174/
 [tma]   ➜  Local:   http://127.0.0.1:4175/
+[lk]   ➜  Local:   http://127.0.0.1:4174/
+[admin]   ➜  Local:   http://127.0.0.1:4173/

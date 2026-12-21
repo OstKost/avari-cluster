@@ -124,6 +124,7 @@ export interface OperationResponse {
   user_result?: { user_id: string; version: number };
   role?: string;
   version?: number;
+  result?: Record<string, unknown>;
   audit_id?: string;
   error?: string;
 }
@@ -150,6 +151,7 @@ export interface OperationRecord {
   httpStatus?: number;
   auditId?: string;
   result?: { profileId?: string; version?: number; userId?: string; role?: string };
+  serverResult?: Record<string, unknown>;
   error?: string;
   request?: StoredRequest;
 }
@@ -226,6 +228,8 @@ export interface MembershipRecord {
   role?: string;
   status: 'Active' | 'Pending' | 'Revoked' | 'Expired';
   key_fingerprint?: string;
+  note?: string;
+  version?: number;
   updated_at?: string;
   expires_at?: string;
   last_seen?: string;
@@ -295,7 +299,28 @@ export interface NodeInfo {
   profiles: number;
   online: boolean;
   api_rtt_ms?: number | null;
+  status?: string;
+  version?: number;
   error?: string;
+}
+
+export interface CascadePolicyRule {
+  kind: 'domain' | 'domain-suffix' | 'ip-cidr' | 'cidr' | 'port' | 'transport';
+  value: string;
+  action: 'Direct' | 'Cascade';
+}
+
+export interface CascadePolicy {
+  version: number;
+  rules: CascadePolicyRule[];
+}
+
+export interface CascadeExit {
+  id: string;
+  name: string;
+  priority?: number;
+  enabled?: boolean;
+  status: string;
 }
 
 export interface CascadeInfo {
@@ -305,30 +330,118 @@ export interface CascadeInfo {
   exit_id: string;
   protocol: string;
   mode: 'Direct' | 'Double Hop';
-  status: 'Active' | 'Reserve' | 'Unavailable';
+  status: 'Active' | 'Reserve' | 'Unavailable' | 'Pending';
   profiles_count: number;
   last_switch_at?: string;
-  exits?: { id: string; name: string; status: string }[];
+  version?: number;
+  policy_version?: number;
+  policy?: CascadePolicy;
+  exits?: CascadeExit[];
 }
 
-export interface BillingSummary {
+export interface LimitRecord {
+  subject_type: 'role' | 'user';
+  subject: string;
+  role?: string;
+  user_id?: string;
+  limit_key: string;
+  value: number;
+  version: number;
+  updated_at?: string;
+  used?: number;
+}
+
+export type BillingPaymentStatus = 'pending' | 'confirmed' | 'rejected';
+
+export interface BillingRequisites {
+  sbp_phone: string;
+  sbp_bank: string;
+  payment_note: string;
+}
+
+export interface BillingSettings {
+  currency: string;
+  recommended_amount_kopecks: number;
+  period_days: number;
+  requisites: BillingRequisites;
+  updated_at: string;
+  updated_by: string;
+}
+
+export interface BillingPayment {
+  id: number;
+  operation_id: string;
+  owner_id: string;
+  actor_id: string;
+  submitted_by: string;
+  source: 'user' | 'admin';
+  amount_kopecks: number;
+  currency: string;
+  period_days: number;
+  status: BillingPaymentStatus;
+  note: string;
+  created_at: string;
+  reviewed_at: string | null;
+  reviewed_by: string;
+  rejection_reason: string;
+  period_start: string | null;
+  period_end: string | null;
+}
+
+export type BillingSelfStatus = 'due' | 'paid' | 'pending' | 'snoozed';
+
+export interface BillingStatus {
+  owner_id: string;
+  actor_id: string;
+  status: BillingSelfStatus;
+  is_due: boolean;
+  currency: string;
+  recommended_amount_kopecks: number;
+  period_days: number;
+  next_due_at: string;
+  days_remaining: number;
+  last_paid_at: string | null;
+  snoozed_until: string | null;
+  requisites: BillingRequisites;
+  history: BillingPayment[];
+  checked_at: string;
+}
+
+export interface BillingAdminSummary {
   balance: number;
   currency: string;
-  next_charge_at?: string;
-  next_charge_amount?: number;
-  breakdown?: { label: string; percent: number; amount: number }[];
+  breakdown: Record<string, unknown>[];
+  collected_kopecks: number;
+  pending_count: number;
+  confirmed_count: number;
+  rejected_count: number;
+  total_payments: number;
+  users_with_pending: number;
+  recommended_amount_kopecks: number;
+  period_days: number;
 }
 
-export interface TopupRequest {
-  id: string;
+export interface BillingAdminOverview {
+  owner_id: string;
+  summary: BillingAdminSummary;
+  topups: Record<string, unknown>[];
+  payments: BillingPayment[];
+  settings: BillingSettings;
+}
+
+export interface BillingAuditEntry {
+  id: number;
+  at: string;
   actor_id: string;
-  amount: number;
-  status: 'Pending' | 'Approved' | 'Rejected';
-  created_at: string;
-  decided_at?: string;
-  decided_by?: string;
-  reason?: string;
-  operation_id?: string;
+  action: string;
+  payment_id: number | null;
+  outcome: string;
+  detail: string;
+}
+
+export interface BillingAuditList {
+  owner_id: string;
+  entries: BillingAuditEntry[];
 }
 
 export interface MonitoringCheck {

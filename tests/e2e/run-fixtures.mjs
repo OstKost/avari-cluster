@@ -195,7 +195,7 @@ async function main() {
       const dialog = adminPage.locator('[data-testid="confirm-dialog"]');
       await dialog.waitFor();
       assert.equal(await dialog.locator('#approve-role').count(), 0, 'v6 approve must not offer admin role selection');
-      assert.match(await dialog.innerText(), /роль user|Роль после одобрения/i);
+      assert.match(await dialog.innerText(), /роль user|Роль после одобрения|Роль при одобрении/i);
       await dialog.locator('[data-testid="confirm-action"]').click();
       await adminPage.waitForSelector('[data-testid="result-notice"]');
       await adminPage.waitForSelector('[data-testid="request-processed-reg-marina"]');
@@ -277,16 +277,101 @@ async function main() {
       await adminPage.waitForTimeout(250);
       assert.match(await adminPage.locator('.ad-content').innerText(), /node-d/);
 
-      // Billing (fixture demo; real API hidden until v7)
+      // Billing (v7): confirm a pending claim
       await adminPage.locator('.ad-nav a[href="#billing"]').click();
       await adminPage.waitForSelector('#billing-title');
       await auditPage(adminPage, entry, 'web-admin-billing');
-      await adminPage.locator('.ad-payment', { hasText: 'topup-201' }).getByRole('button', { name: 'Подтвердить' }).click();
+      const pendingPayment = adminPage.locator('[data-testid="billing-payment-2"]');
+      await pendingPayment.waitFor();
+      assert.match(await pendingPayment.innerText(), /user-maria/);
+      assert.match(await pendingPayment.innerText(), /200,00/);
+      await pendingPayment.getByRole('button', { name: 'Подтвердить' }).click();
+      await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
+      await adminPage.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForSelector('[data-testid="billing-history-2"]');
+      assert.match(await adminPage.locator('[data-testid="billing-history-2"]').innerText(), /Подтверждён/);
+      assert.equal(await adminPage.locator('[data-testid="billing-payment-2"]').count(), 0, 'confirmed payment removed from pending list');
+    });
+
+    await runner.run('P10-S02-07', 'Web Admin: биллинг — отклонение с причиной, ручная запись и настройка реквизитов', async (entry) => {
+      await adminPage.locator('.ad-nav a[href="#billing"]').click();
+      await adminPage.waitForSelector('#billing-title');
+      const pending = adminPage.locator('[data-testid="billing-payment-4"]');
+      await pending.waitFor();
+      await pending.getByRole('button', { name: 'Отклонить' }).click();
+      const rejectDialog = adminPage.locator('[data-testid="confirm-dialog"]');
+      await rejectDialog.waitFor();
+      await rejectDialog.locator('#billing-reject-reason-4').fill('Перевод не найден');
+      await rejectDialog.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForSelector('[data-testid="billing-history-4"]');
+      assert.match(await adminPage.locator('[data-testid="billing-history-4"]').innerText(), /Перевод не найден/);
+
+      await adminPage.locator('#billing-config-phone').fill('+7 (901) 111-22-33');
+      await adminPage.locator('#billing-config-bank').fill('Сбербанк');
+      await adminPage.locator('#billing-config-amount').fill('250');
+      await adminPage.locator('#billing-config-period').fill('30');
+      await adminPage.locator('#billing-config-note').fill('Переведите сумму и отправьте комментарий');
+      await adminPage.getByRole('button', { name: 'Сохранить настройки' }).click();
+      await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
+      await adminPage.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForTimeout(300);
+
+      await adminPage.locator('#billing-manual-actor').fill('user-alexey');
+      await adminPage.locator('#billing-manual-amount').fill('250');
+      await adminPage.locator('#billing-manual-note').fill('наличные');
+      await adminPage.getByRole('button', { name: 'Записать платёж' }).click();
+      await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
+      await adminPage.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForTimeout(300);
+      const billingText = await adminPage.locator('.ad-content').innerText();
+      assert.match(billingText, /user-alexey/);
+      assert.match(billingText, /наличные/);
+      assert.match(billingText, /250,00/);
+      assert.equal(await adminPage.locator('#billing-config-phone').inputValue(), '+7 (901) 111-22-33');
+      assert.equal(await adminPage.locator('#billing-config-bank').inputValue(), 'Сбербанк');
+      assert.equal(await adminPage.locator('#billing-config-amount').inputValue(), '250');
+      await auditPage(adminPage, entry, 'web-admin-billing-actions');
+      await screenshot(adminPage, entry, 'web-admin-billing');
+      entry.evidence.push({ rejectedPayment: 4, manualPayment: true, settingsUpdated: true });
+    });
+
+    await runner.run('P10-S02-08', 'Web Admin: лимиты и создание каскада — подтверждение, версия и результат', async (entry) => {
+      await adminPage.locator('.ad-nav a[href="#limits"]').click();
+      await adminPage.waitForSelector('#limits-title');
+      await auditPage(adminPage, entry, 'web-admin-limits');
+      await adminPage.getByRole('button', { name: 'Добавить лимит' }).click();
+      const limitDialog = adminPage.getByRole('dialog');
+      await limitDialog.locator('#limit-subject').fill('operator');
+      await limitDialog.locator('#limit-value').fill('3');
+      await limitDialog.getByRole('button', { name: 'Продолжить' }).click();
+      await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
+      assert.match(await adminPage.locator('[data-testid="confirm-dialog"]').innerText(), /operator · profiles = 3/);
+      await adminPage.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForTimeout(250);
+      assert.match(await adminPage.locator('table.ad-table').innerText(), /operator[\s\S]*profiles[\s\S]*3/);
+
+      await adminPage.locator('.ad-nav a[href="#cascades"]').click();
+      await adminPage.waitForSelector('#cascades-title');
+      await adminPage.getByRole('button', { name: 'Создать каскад' }).click();
+      const cascadeDialog = adminPage.getByRole('dialog');
+      await cascadeDialog.locator('#cascade-id').fill('cascade-e2e');
+      await cascadeDialog.locator('#cascade-name').fill('E2E каскад');
+      await cascadeDialog.locator('#cascade-entry').fill('node-a');
+      await cascadeDialog.locator('#cascade-exit').fill('node-b');
+      await cascadeDialog.locator('#cascade-exits').fill('node-b:1, node-d:2');
+      await cascadeDialog.locator('#cascade-policy').fill('{"version":1,"rules":[{"kind":"domain-suffix","value":"example.invalid","action":"Direct"}]}');
+      await cascadeDialog.getByRole('button', { name: 'Продолжить' }).click();
       await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
       await adminPage.locator('[data-testid="confirm-action"]').click();
       await adminPage.waitForSelector('[data-testid="result-notice"]');
       await adminPage.waitForTimeout(250);
-      assert.match(await adminPage.locator('.ad-content').innerText(), /400 ₮/);
+      assert.match(await adminPage.locator('.ad-content').innerText(), /E2E каскад/);
+      entry.evidence.push({ limits: 'role operator profiles=3', cascade: 'cascade-e2e created with policy and exit pool' });
     });
 
     await runner.run('P10-S02-06', 'Web Admin: мониторинг E07-S05, Collector недоступен, детальная проверка', async (entry) => {
@@ -370,7 +455,7 @@ async function main() {
     const lkPage = await lkContext.newPage();
     let lkErrors = [];
 
-    await runner.run('P10-S02-LK-03', 'Web ЛК: публичная регистрация, pending, weak/duplicate/rate-limit и запрет входа до approval', async (entry) => {
+    await runner.run('P10-S02-LK-04', 'Web ЛК: публичная регистрация, pending, weak/duplicate/rate-limit и запрет входа до approval', async (entry) => {
       lkErrors = attachPageDiagnostics(lkPage, entry, 'web-lk');
       await lkPage.goto(`${servers.lk}/?fixtures=1`);
       await lkPage.waitForSelector('[data-testid="login-screen"]');
@@ -468,7 +553,37 @@ async function main() {
       await lkPage.evaluate(() => { window.__avariFixture.setScenario('normal'); });
     });
 
+    await runner.run('P10-S02-LK-03', 'Web ЛК: биллинг — статус, реквизиты, snooze, отправка pending и история', async (entry) => {
+      await lkPage.locator('.lk-sidebar a[href="#billing"]').click();
+      await lkPage.waitForSelector('#lk-billing-title');
+      await lkPage.waitForSelector('[data-testid="lk-billing-due"]');
+      const billingText = await lkPage.locator('.lk-feed').innerText();
+      assert.match(billingText, /200,00 ₽/);
+      assert.match(billingText, /\+7 \(900\) 000-00-00/);
+      assert.match(billingText, /Т-Банк/);
+      assert.match(billingText, /Взнос за прошлый период/);
+
+      await lkPage.getByRole('button', { name: 'Отложить напоминание на 3 дня' }).click();
+      await lkPage.waitForSelector('[data-testid="lk-billing-snoozed"]');
+      assert.match(await lkPage.locator('[data-testid="lk-billing-snoozed"]').innerText(), /отложено/i);
+
+      await lkPage.locator('#lk-billing-amount').fill('200,50');
+      await lkPage.locator('#lk-billing-note').fill('Оплата по СБП <script>alert(1)</script>');
+      await lkPage.getByRole('button', { name: 'Отправить подтверждение оплаты' }).click();
+      await lkPage.waitForSelector('[data-testid="lk-billing-pending"]');
+      await lkPage.waitForFunction(() => document.body.innerText.includes('Оплата по СБП <script>alert(1)</script>'), null, { timeout: 8000 });
+      const historyText = await lkPage.locator('.lk-feed').innerText();
+      assert.match(historyText, /На проверке/);
+      assert.match(historyText, /200,50 ₽/);
+      assert.equal(await lkPage.evaluate(() => document.querySelectorAll('.lk-feed script').length), 0, 'note is rendered as text, not HTML');
+      await auditPage(lkPage, entry, 'web-lk-billing');
+      await screenshot(lkPage, entry, 'web-lk-billing');
+      entry.evidence.push({ snooze: true, submittedPending: true, xssRenderedAsText: true });
+    });
+
     await runner.run('P10-09/P10-10', 'Web ЛК: черновик и OperationID переживают reload, смену Node и повторный вход', async (entry) => {
+      await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+      await lkPage.waitForSelector('#lk-keys-title');
       await lkPage.getByRole('button', { name: 'Создать ключ' }).first().click();
       const dialog = lkPage.getByRole('dialog');
       await dialog.locator('#lk-create-name').fill('E2E ключ ЛК');

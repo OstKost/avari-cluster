@@ -15,9 +15,9 @@
 | `buildSessionCommand` | канонический `avari-session-command-v1` + SHA-256 точных JSON-байт payload; тело `POST /api/v1/session/commands`: `{grant, command, payload}` |
 | `OperationTracker`, `DraftStore` | стабильный `OperationID`, локальная запись операций и черновиков без секретов (`stripSecrets`), Pending/Conflict/Forbidden/StaleTrust/AuthRequired/Rejected, повтор с тем же ID, опрос `GET /api/v1/operations/{id}` (`?kind=catalog`), `resumeAfterSwitch`, аудит |
 | `OwnerExportClient` | прямой запрос конфигурации к доверенному origin Owner (`challenge` → `config`), проверка `Cache-Control: no-store`, явные `421`/`403`/`503`; никогда не проксирует через не-Owner и не кэширует байты |
-| `AvariApi` | типизированные вызовы профилей, каталога, membership/trust/grants, заявок/ролей/узлов/каскадов/биллинга, мониторинга, self-профилей и self-availability |
+| `AvariApi` | типизированные вызовы профилей, каталога, membership/trust/grants, заявок/ролей/узлов/каскадов, мониторинга, биллинга (`getOwnBilling`, `submitOwnPayment`, `snoozeOwnReminder`, `getBilling`, `getBillingAudit`, `getBillingPayment`, `reviewBillingPayment`, `recordBillingPayment`, `updateBillingSettings`), self-профилей и self-availability |
 | `AvariClient` | фасад: конфиг, `connect`, сессия, passkey (`registerPasskey`, `stepUpWithPasskey`), смена/закрепление Node, `mutate`, `resumePendingOperations`, экспорт, подписки |
-| `@avari/client-sdk/fixtures` | синтетический fixture-fetch для demo/UI/E2E на fixtures: два Node, реестр, сессии, операции, ошибки, сценарии `stale-trust`, `conflict`, `forbidden`, `owner-unavailable`, `collector-unavailable`, `all-down`. **Не свидетельство готовности.** |
+| `@avari/client-sdk/fixtures` | синтетический fixture-fetch для demo/UI/E2E на fixtures: два Node, реестр, сессии, операции, биллинг v7 (requisites/settings/payments/статусы), ошибки, сценарии `stale-trust`, `conflict`, `forbidden`, `owner-unavailable`, `collector-unavailable`, `all-down`. **Не свидетельство готовности.** |
 
 ## Использование
 
@@ -88,13 +88,22 @@ npm run preview:demo -w @avari/client-sdk   # http://127.0.0.1:4180/
 ## Проверки
 
 ```sh
-npm run test:sdk      # 27 unit-тестов: registry/fixtures/ошибки, NodeSelector/RTT/switch, auth/CSRF/register, OperationTracker, Owner export, v6 approval/role:assign
+npm run test:sdk      # 29 unit-тестов: registry/fixtures/ошибки, NodeSelector/RTT/switch, auth/CSRF/register, OperationTracker, Owner export, v6 approval/role:assign, billing v7 fixtures, v8 limits/admin fixtures
 npm run typecheck
 npm run build:sdk
 ```
+
+Биллинг v7 (`contracts/e06-v7`, поверх полного v6):
+`getOwnBilling` → `GET /api/v1/self/billing`; `submitOwnPayment` /
+`snoozeOwnReminder` → session-команды `self:billing:pay` / `self:billing:snooze`
+(`200 Applied`); `getBilling` / `getBillingAudit` / `getBillingPayment` /
+`reviewBillingPayment` / `recordBillingPayment` / `updateBillingSettings` —
+admin-срез (`billing:review`/`billing:adjust`/`billing:configure` критические
+с `fresh trust`). Суммы — целые копейки (`amount_kopecks`). Детали:
+[e06-contract-v7-notice.md](../../_docs/development/release/e06-contract-v7-notice.md).
 
 Покрытые сценарии POC-010: P10-01–04 (registry/identity/revoke/key rotation), P10-05–07 (обрыв/подтверждение/offline), P10-09–11 (OperationID/401/403), P10-12–13 (Owner export/no secrets), P10-14–16 (TMA/сессия Node-local). Результаты: [_docs/development/poc-010-report.md](../../_docs/development/poc-010-report.md).
 
 ## Реальные API-зависимости (поток A)
 
-SDK выровнен по контракту **`contracts/e06-v6`** (`6d1d0f2`, merge `a465066`; см. [_docs/development/release/e06-contract-v6-notice.md](../../_docs/development/release/e06-contract-v6-notice.md), [_docs/development/release/e06-contract-freeze.md](../../_docs/development/release/e06-contract-freeze.md) и [_docs/development/client-contract-freeze.md](../../_docs/development/client-contract-freeze.md)). Добавлены typed `client.register(...)`/`POST /api/v1/auth/register`, обработка `403 registration_pending`/`registration_rejected`, `decideRequest` (`request:decide`, owner cluster, reason обязательна для reject), `getRoleMatrix` (accounts/assignable) и `assignRole` (`role:assign`, expected_version), включая `self_role_change_forbidden`/`last_web_admin`/`conflict`/`invalid_role`; fixtures обновлены на v6. Реальный E2E `npm run e2e:real` проходит **16/16** одноузловой (CORS без proxy, discovery/RTT, password login/cookie/CSRF, grant v3/v5/v6 `POST /api/v1/session/commands`, Pending→Applied, Conflict, 403, каталог, Owner export, rotate metadata/self-export, grant-проверки read и read-формы, Collector proxy available/down, block/unblock, v6 регистрация/approval/reject/roles, TMA Ed25519, passkey register/login/step-up, UI limits) и **6/6** двухузловой (`run-real-multinode.mjs`: реальные origin + Node CORS, RTT, автодоставка `create` через Peers, переключение, 401 reauth, Owner export/VPN, v6 регистрация/одобрение/роль на node-b). Слои v7 (Billing) и v8 (Admin) ожидают публикации — не post-RC; реальный Telegram QA — release-time, не RC-блокер; `expires_at`/предел длительной изоляции и POC-006/30-дневные измерения — post-RC — [_docs/development/release/e06-contract-v3-request.md](../../_docs/development/release/e06-contract-v3-request.md).
+SDK выровнен по полному контракту **`contracts/e06-v8`** поверх **v7** (billing поверх полного v6: регистрация/одобрение/`role:assign`) и **v6**: v8 admin-мутации (limits/self-limits, membership, trust checkpoint, grants, узлы, каскады, `expected_version`, `result.pending_authority` handoff), v7 billing (`self/billing`, `billing:review/adjust/configure`, `self:billing:pay/snooze`), v6 registration (`client.register`/`POST /api/v1/auth/register`, `registration_pending`/`registration_rejected`), `decideRequest` (`request:decide`, reason обязательна для reject), `getRoleMatrix` (accounts/assignable) и `assignRole` (`role:assign`, expected_version, `self_role_change_forbidden`/`last_web_admin`/`conflict`/`invalid_role`); см. [v8 notice](../../_docs/development/release/e06-contract-v8-notice.md), [v7 notice](../../_docs/development/release/e06-contract-v7-notice.md), [v6 notice](../../_docs/development/release/e06-contract-v6-notice.md), [_docs/development/client-contract-freeze.md](../../_docs/development/client-contract-freeze.md). Fixtures/unit обновлены; реальный E2E на полном v8 включает v6 регистрацию/одобрение/роли, биллинг v7, v8 admin-мутации, passkey, TMA Ed25519/403; реальный Telegram остаётся release-time QA (не RC-блокер).

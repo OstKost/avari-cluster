@@ -14,7 +14,7 @@
 | E08-S04 · P | Оператор обновляет Cluster и Gate с контролируемым восстановлением | На принятых парах версий проверены upgrade, миграция данных и rollback или recovery. Матрица совместимости связана с артефактами. Вход E08-S01/03 |
 | E08-S05 · S · вне первого релиза | Владелец миграции знает, какие legacy профили можно сохранить | Историческая Story проверки совместимости профилей, связанная с ADR-030 и POC-012. Решение OQ-13 исключает её из приёмки выпуска |
 | E08-S06 · P · вне первого релиза | Оператор переносит профиль с Avari Keys | Историческая Story переноса профилей. Решение OQ-13 исключает её из приёмки выпуска |
-| E08-S07 · R | Владелец выпуска принимает конкретный RC | Собраны отчёты для зафиксированных версий. Закрыты инженерные блокирующие замечания (E05/POC-001–005 + domain-suffix split, E08-S04, B v5, backend регистрации/одобрения v6), подтверждён состав OQ-14, принято решение go/no-go. Вход E01–E07 и E08-S01–S04 |
+| E08-S07 · R | Владелец выпуска принимает конкретный RC | Собраны отчёты для зафиксированных версий. Закрыты инженерные блокирующие замечания (E05/POC-001–005 + domain-suffix split, E08-S04, B v5, backend v6 регистрации/одобрения/ролей); в scope первого релиза также v7 Billing и v8 Admin (отдельные потоки); подтверждён состав OQ-14, принято решение go/no-go. Вход E01–E07 и E08-S01–S04 |
 | E08-S08 · P | Оператор и пользователи получают поддерживаемый релиз | Опубликованы артефакты и release notes (включая требование пользователям Avari Keys зарегистрироваться в v2 заново; профили/ключи/пароли не переносятся). Контрольная выкладка той же сборки проходит smoke и наблюдение; TMA проверяется release-time QA после выкладки. Вход E08-S07 |
 | E08-S09 · P · **отменено, вне scope первого релиза** | ~~Пользователи Avari Keys получают доступ к Avari Cluster через импорт~~ | **Решение владельца 22.12.2026: E08-S09 отменён полностью.** Экспорт/миграция пользователей Avari Keys не выполняются; production CLI/экспортёр/runbook не нужны; `internal/importusers` не подключается к production. Старые пользователи регистрируются в v2 заново, старые профили/ключи/пароли не переносятся |
 
@@ -38,6 +38,14 @@
 профиля и предел длительной изоляции отложены post-RC; SLO доступности
 99.5%/30 дней утверждён.
 
+**Обновление координации 22.12.2026:** вынесение admin-мутаций post-RC
+пересмотрено — все три слоя в scope первого релиза: v6 (регистрация/
+одобрение/роли), v7 Billing (billing/оплата в ЛК + минимальный billing
+review), v8 Admin (`feat/admin-mutations`: `membership:write`,
+`trust:checkpoint`, `grant:issue/revoke`, `node:write`, `cascade:write`,
+`limit:write`). В v6 backend эти действия пока `400 unsupported_action` до v8;
+`expires_at`/длительная изоляция остаются post-RC.
+
 **22.12.2026:**
 1. **Самостоятельная регистрация Web ЛК, одобрение заявки в Web Admin и
    назначение ролей (`role:assign`) возвращены в scope первого релиза
@@ -49,8 +57,13 @@
    меняет роль существующего аккаунта `user ↔ web-admin` с optimistic
    concurrency, критическим grant/свежим trust, аудитом, запретом
    self-change/last-admin, отзывом сессий и без эскалации (`desktop-admin`
-   вне релиза); остальные admin-мутации остаются post-RC. Billing в v6 не
-   добавлялся — отдельный поток Billing (`contracts/e06-v7`)
+   вне релиза). **Координация 22.12.2026:** остальные admin-мутации также
+   в scope первого релиза отдельными потоками: billing/оплата в ЛК +
+   минимальный billing review — Billing (`contracts/e06-v7`), а
+   `membership:write`, `trust:checkpoint`, `grant:issue/revoke`, `node:write`,
+   `cascade:write`, `limit:write` — Admin (`contracts/e06-v8`,
+   `feat/admin-mutations`). В v6 backend эти действия пока возвращают
+   `400 unsupported_action` до v8; теги v7/v8 нами не заняты
    ([notice](e06-contract-v6-notice.md), [admin-scope](admin-scope-first-release.md)).
 2. **E08-S02/POC-006** — 30-дневные измерения доступности вынесены за первый
    релиз (post-RC), не RC-блокер; SLO и методика сохранены
@@ -71,3 +84,46 @@ domain-suffix split на реальной Linux VM) — закрыт VM-прог
 ([vm-cascade-2026-12-21.md](evidence/vm-cascade-2026-12-21.md)).
 
 Пакет свидетельств и текущий статус блокеров: [evidence.md](evidence.md). Итоговый пакет go/no-go: [go-no-go-e08-s07.md](go-no-go-e08-s07.md). Уведомление B о ревизии v5: [e06-contract-v5-notice.md](e06-contract-v5-notice.md). Admin-scope первого релиза: [admin-scope-first-release.md](admin-scope-first-release.md). Отчёты PoC: [poc-reports.md](poc-reports.md). Runbook развёртывания/обновления: [e08-deployment-runbook.md](e08-deployment-runbook.md). Измерения POC-006: [poc-006-measurements.md](poc-006-measurements.md).
+
+
+## Admin-мутации, authority-подпись и эксплуатация (v8)
+
+- **Ключи authority.** Offline authority private key (`root.key`/PKCS#8)
+  хранится только у оператора в защищённом файле `0600`; Node получает только
+  публичный root key. Приватный ключ не передаётся в Node, не хранится в БД
+  `admin.db`/`trust.db`, не пишется в логи/аудит/API и не попадает в handoff.
+- **Handoff.** Для `membership:write`, `grant:issue/revoke`, `node:write` и
+  `trust:checkpoint` session-команда без подписанного события оставляет
+  операцию `AcceptedLocally` и возвращает в `GET /api/v1/operations/{id}`
+  `result.pending_authority` (подписываемый payload/challenge). Оператор
+  подписывает его offline (`avari-membership issue-session-grant`,
+  `revoke-grant`, `checkpoint` или `sign-json -record-type ...`) и доставляет
+  JWS через `POST /admin/v1/admin/events` (`application/jose`), для
+  checkpoint/grant допустимы существующие operator-маршруты
+  `/admin/v1/trust/checkpoint` и `/admin/v1/grants`.
+- **Проверки на Node.** Подпись authority root, кластер, `operation_id` и
+  привязка к сохранённому намерению, версия/`expected_version`, срок действия
+  события (≤24 ч), challenge/TTL/монотонность истории для checkpoint. При
+  отзыве membership/grant ожидающие admin-операции переводятся в `Conflict`,
+  отозванный участник получает `403 forbidden` на новые session-команды.
+- **Каскады.** `cascade:write` сохраняет durable intent и применяет через
+  `RuntimePort.ApplyCascade`; `Applied` фиксируется только после совпадения
+  `ObserveCascade` (версия/policy version/статус/активный Exit). При
+  недоступности runtime операция остаётся `Applying`, фоновая reconciliation
+  повторяет наблюдение; ручной switch на нездоровый Exit отклоняется (`409`),
+  `force` — только явный break-glass.
+- **Лимиты.** `profiles`/`keys` реально проверяются при создании профиля;
+  эффективный лимит — минимум из персонального и ролевого, превышение даёт
+  `409 limit_exceeded` и запись аудита. Web ЛК читает свои лимиты через
+  `GET /api/v1/self/limits`.
+- **Диагностика.** `GET /api/v1/operations/{id}` (статус + handoff/result),
+  `GET /api/v1/audit?operation_id=...` (без секретов), `/admin/v1/trust/challenge`
+  + `/admin/v1/trust/checkpoint` (operator mTLS), `/admin/v1/admin/events`
+  (доставка подписанных записей membership/node/grant/checkpoint).
+- **Публикация контракта.** Срез `feat/admin-mutations` подготовлен поверх
+  `main`, полный `contracts/e06-v6` (регистрация, `request:decide`,
+  `role:assign`) и полный `contracts/e06-v7` (Billing) смержены и проверены
+  (`c1353e8`, обновлённый v7 `50b684f`); тег `contracts/e06-v8` опубликован поверх v7. Вне scope v8: биллинг
+  реализуется в v7 (сохранён),
+  `expires_at`/длительная изоляция (post-RC), Desktop/Mobile, импорт Avari
+  Keys и реальный TMA QA/POC-006.

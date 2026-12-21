@@ -236,6 +236,7 @@ export class OperationTracker {
         result: response?.user_result
           ? { userId: response.user_result.user_id, version: response.user_result.version }
           : record.result,
+        serverResult: response?.result ?? record.serverResult,
         error: response?.error,
       };
       return this.upsert(updated);

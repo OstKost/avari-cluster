@@ -191,7 +191,7 @@ func (g *Gate) Recover(ctx context.Context) error {
 		if e != nil {
 			return e
 		}
-		if !r.Profile.Revoked {
+		if !r.Profile.Revoked && !r.Profile.Blocked {
 			next[r.Profile.ID] = r.Token
 		}
 	}

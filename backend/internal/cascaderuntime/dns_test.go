@@ -3,11 +3,33 @@ package cascaderuntime
 import (
 	"encoding/binary"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/OstKost/avari-cluster/backend/internal/cascade"
 )
+
+func TestDriverPolicyScriptReplacesTableAtomically(t *testing.T) {
+	d := NewLinuxDriver(testFileConfig())
+	script := d.policyScript(testFileConfig().Policy, d.mark)
+	if !strings.HasPrefix(script, "table inet avari_cascade {}\ndelete table inet avari_cascade\ntable inet avari_cascade {\n") {
+		t.Fatalf("policy script is not a single atomic table replacement: %q", script)
+	}
+	if strings.Count(script, "delete table") != 1 {
+		t.Fatalf("unexpected delete count: %q", script)
+	}
+}
+
+func TestRulePresentParsesIPRuleOutput(t *testing.T) {
+	out := "0:\tfrom all lookup local\n1000:\tfrom all fwmark 0x1cac lookup 1000\n32766:\tfrom all lookup main\n"
+	if !rulePresent(out, 0x1cac, 1000) {
+		t.Fatal("matching rule not found")
+	}
+	if rulePresent(out, 0x1cac, 1001) || rulePresent(out, 0x1cad, 1000) {
+		t.Fatal("unexpected rule match")
+	}
+}
 
 func TestDNSQuestionAndAnswers(t *testing.T) {
 	labels := []string{"api", "direct", "example", "test"}

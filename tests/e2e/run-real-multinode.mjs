@@ -39,9 +39,9 @@ const ADMIN_ACTIONS = [
   'membership:read', 'trust:read', 'grant:read',
   'node:read', 'cascade:read', 'request:read', 'request:decide', 'role:assign',
   'audit:read', 'operation:read',
-  'billing:read', 'billing:adjust', 'limit:read', 'limit:write',
+  'billing:read', 'billing:adjust', 'billing:review', 'billing:configure', 'limit:read', 'limit:write',
 ];
-const USER_ACTIONS = ['self:profile:read', 'self:profile:create', 'self:profile:export', 'self:limit:read'];
+const USER_ACTIONS = ['self:profile:read', 'self:profile:create', 'self:profile:export', 'self:limit:read', 'self:balance:read', 'self:billing:pay', 'self:billing:snooze'];
 
 function run(cmd, args, options = {}) {
   return execFileSync(cmd, args, { encoding: 'utf8', ...options }).trim();
@@ -982,12 +982,12 @@ async function main() {
   const report = await runner.writeReport({
     build: {
       commit: (() => { try { return run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
-      contract_tag: 'contracts/e06-v6',
-      contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v6'], { cwd: repoRoot }); } catch { return '6d1d0f2'; } })(),
-      environment: 'local macOS isolated two real avari-node processes (shared synthetic PKI, mTLS Peers, signed discovery for two real node HTTPS origins, per-node fake Unix runtime, separate HTTPS static frontend origin; browser calls real node origins cross-origin via Node credentialed CORS, no CORS/API proxy; RTT determinism via Playwright route delay on node-b /api/v1/node only; synthetic accounts, grant v3/v4, profiles/config only)',
+      contract_tag: 'contracts/e06-v8',
+      contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v8'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
+      environment: 'local macOS isolated two real avari-node processes (shared synthetic PKI, mTLS Peers, signed discovery for two real node HTTPS origins, per-node fake Unix runtime, separate HTTPS static frontend origin; browser calls real node origins cross-origin via Node credentialed CORS, no CORS/API proxy; RTT determinism via Playwright route delay on node-b /api/v1/node only; synthetic accounts, Auth.Registration, grant v3/v5/v6/v7/v8, profiles/config/billing only)',
       backend_dir: process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend'),
     },
-    note: 'Real two-node failover E2E on contracts/e06-v6: signed discovery for two real node origins with Node CORS (trusted origin 204 preflight, untrusted 403), RTT selection, automatic cross-node create delivery via Peers metadata (no manual Owner resend), confirmable switch after node-a SIGKILL, 401 session probe on node-b, password reauthentication, preserved OperationID/status/draft, Owner export and VPN profile state, plus v6 self-registration -> pending login denied -> admin approve on node-b -> login -> create -> Applied -> Owner export -> role:assign promote. No test-only CORS proxy; browser talks directly to real node origins.',
+    note: 'Real two-node failover E2E on contracts/e06-v8 (full v6+v7+v8): signed discovery for two real node origins with Node CORS, RTT selection, automatic cross-node create delivery via Peers metadata, confirmable switch after node-a SIGKILL, 401 session probe on node-b, password reauthentication, preserved OperationID/status/draft, Owner export and VPN profile state, plus v6 self-registration -> pending login denied -> admin approve on node-b -> login -> create -> Applied -> Owner export -> role:assign promote. No test-only CORS proxy; browser talks directly to real node origins.',
   });
   if (report.summary.fail > 0) process.exitCode = 1;
 }

@@ -10,15 +10,17 @@
 [PASS] P10-REAL-02 — Web Admin через реальный API: вход, профиль Pending → Applied, Owner export, аудит
 [PASS] P10-REAL-03 — Web Admin через реальный API: Conflict и отказ 403 без автоповтора
 [PASS] P10-REAL-04 — Web Admin через реальный API: каталог пользователей session-командой
-[PASS] P10-REAL-09 — Web Admin реальный API v6: Заявки и Роли включены, read-only Trust/Nodes, Cascades/Billing ждут v7/v8
+[PASS] P10-REAL-09 — Web Admin реальный API v8: все разделы v6/v7/v8 включены, Trust/Nodes формы, Роли accounts, Заявки, Биллинг/Каскады/Лимиты
 [PASS] P10-REAL-10 — Web Admin реальный API: block/unblock профиля (критический grant + fresh trust), Blocked без экспорта, затем разблокировка
 [PASS] P10-REAL-11 — Web Admin реальный API: grant-проверки read-срезов, полные формы v5 и Collector proxy для monitoring/overview
-[PASS] P10-REAL-12 — Регистрация Web ЛК v6: register → pending login denied → admin approve → login → self create → Applied → Owner export; reject и ошибки
-[PASS] P10-REAL-13 — Роли v6: promote user→web-admin, stale version 409, revoke session, no old-role grants, demote web-admin→user, self-change 403
+[PASS] P10-REAL-14 — Регистрация Web ЛК v6: register → pending login denied → admin approve → login → self create → Applied → Owner export; reject и ошибки
+[PASS] P10-REAL-15 — Роли v6: promote user→web-admin, stale version 409, revoke session, no old-role grants, demote web-admin→user, self-change 403
 [PASS] P10-A11Y-REAL-ADMIN — Web Admin реальный API: доступность/консоль
 [PASS] P10-REAL-05 — Web ЛК через реальный API: вход, только свои профили, создание → Applied, Owner export, чужой профиль 403
 [PASS] P10-A11Y-REAL-LK — Web ЛК реальный API: доступность/консоль
+[PASS] P10-REAL-12 — Биллинг реальный API: реквизиты admin → статус/реквизиты user → pending → confirm/reject → история/аудит/повтор/чужой 403/XSS
 [PASS] P10-REAL-06 — TMA через реальный API: Telegram initData (Ed25519), свои профили, создание → Applied, Owner export
 [PASS] P10-REAL-07 — TMA через реальный API: неверная подпись initData → 403 без downgrade, recovery-экран
 [PASS] P10-REAL-08 — Passkey WebAdmin/WebЛК: регистрация, вход и step-up критического действия (Chromium CDP virtual authenticator)
+[PASS] P10-REAL-13 — Регистрация v6 → одобрение admin → вход → биллинг v7: baseline grants и pending-заявка
 [PASS] P10-A11Y-REAL-TMA — TMA реальный API: доступность/консоль/ширина

@@ -115,7 +115,7 @@ func (h *hybridUDP) WriteTo(data []byte, addr string) (int, error) {
 	action := h.auth.router.Route(host, uint16(portNum), "udp")
 	if action == cascade.Direct {
 		targetHost := host
-		if net.ParseIP(host) == nil {
+		if ip := net.ParseIP(host); ip == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			resolved, err := h.auth.router.ResolveHost(ctx, host)
 			cancel()
@@ -123,6 +123,9 @@ func (h *hybridUDP) WriteTo(data []byte, addr string) (int, error) {
 				return 0, err
 			}
 			targetHost = resolved
+		}
+		if !h.auth.allowedDirect(targetHost) {
+			return 0, denied
 		}
 		target, err := net.ResolveUDPAddr("udp", net.JoinHostPort(targetHost, portText))
 		if err != nil {

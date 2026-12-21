@@ -1,15 +1,15 @@
 {
   "suite": "real-multinode",
-  "started_at": "2026-12-21T22:00:48.687Z",
-  "finished_at": "2026-12-21T22:01:23.240Z",
+  "started_at": "2026-12-21T22:14:21.168Z",
+  "finished_at": "2026-12-21T22:14:54.177Z",
   "results": [
     {
       "scenario_id": "P10-MULTI-REAL-01",
       "poc": "POC-010",
       "description": "Два реальных avari-node: подписанный discovery/registry на два узла, Peers, выбор API Node по RTT",
       "result": "pass",
-      "started_at": "2026-12-21T22:00:49.107Z",
-      "duration_ms": 8787,
+      "started_at": "2026-12-21T22:14:21.599Z",
+      "duration_ms": 7258,
       "evidence": [
         {
           "screenshot": "tests/e2e/artifacts/real-multinode-probes.png"
@@ -34,19 +34,19 @@
               "cells": [
                 "node-a",
                 "https://localhost:28643",
-                "2 мс",
+                "1 мс",
                 "Доступен"
               ],
-              "rttMs": 2
+              "rttMs": 1
             },
             "node-b": {
               "cells": [
                 "node-b",
                 "https://localhost:28743",
-                "226 мс",
+                "227 мс",
                 "Доступен"
               ],
-              "rttMs": 226
+              "rttMs": 227
             }
           },
           "selectedNode": "node-a",
@@ -70,18 +70,18 @@
       "poc": "POC-010",
       "description": "Web Admin на node-a: межузловая команда owner node-b автоматически доставлена через Peers → Applied; профиль node-a и Owner export",
       "result": "pass",
-      "started_at": "2026-12-21T22:00:57.894Z",
+      "started_at": "2026-12-21T22:14:28.857Z",
       "duration_ms": 5094,
       "evidence": [
         {
-          "peerOperationId": "5cdb5079-0372-44f4-b92b-b8fb1e2d6df6",
-          "peerProfileId": "profile-c391d2eb-a77c-4e5c-9e5b-df8ba624b228",
+          "peerOperationId": "55eb9df9-c6d6-43ca-976a-af42f04618d1",
+          "peerProfileId": "profile-4acb2115-bd2c-44f4-8b5f-61db09d75dd5",
           "peerStatus": "Applied",
           "peerAutoDeliveredViaPeers": true,
           "peerAdmissionDeniedOnOwnerB": 0,
           "peerConfirmedOnOwner": "node-b",
-          "adminOperationId": "da18814c-efd2-47ce-a97f-4121ca8563a2",
-          "adminProfileId": "profile-fb290438-36a8-4d1f-9ace-53310efbfe73",
+          "adminOperationId": "6cc8a5ae-0fed-44c0-a11b-f8f68824e97e",
+          "adminProfileId": "profile-50cc3c4f-e6ed-44c9-95cd-ef476d51361c",
           "adminStatus": "Applied",
           "exportOwnerA": "node-a"
         }
@@ -93,12 +93,12 @@
       "poc": "POC-010",
       "description": "Web ЛК на node-a: профиль → Applied, Owner export и сохранённый черновик формы",
       "result": "pass",
-      "started_at": "2026-12-21T22:01:02.988Z",
-      "duration_ms": 4734,
+      "started_at": "2026-12-21T22:14:33.951Z",
+      "duration_ms": 5089,
       "evidence": [
         {
-          "lkOperationId": "b35f70b7-c6bd-4d6d-8c66-ca6a22c129ec",
-          "lkProfileId": "profile-b2d5f6b2-c808-459e-9f4b-aeba7ae08a2c",
+          "lkOperationId": "22333b03-8a80-47ea-b5fa-6125ff0e3327",
+          "lkProfileId": "profile-4e87f21d-34dd-4f33-9005-d0d9b2f8f570",
           "lkStatus": "Applied",
           "draftSaved": true,
           "exportOwnerA": "node-a"
@@ -111,8 +111,8 @@
       "poc": "POC-010",
       "description": "Failover Web Admin: остановка node-a → подтверждаемое переключение на node-b → 401/повторный вход → OperationID/статус, Owner export и VPN-профиль",
       "result": "pass",
-      "started_at": "2026-12-21T22:01:07.722Z",
-      "duration_ms": 3232,
+      "started_at": "2026-12-21T22:14:39.041Z",
+      "duration_ms": 2791,
       "evidence": [
         {
           "screenshot": "tests/e2e/artifacts/real-multinode-admin-node-b.png"
@@ -127,22 +127,22 @@
           },
           "selectedNode": "node-b",
           "retainedOperationIds": [
-            "5cdb5079-0372-44f4-b92b-b8fb1e2d6df6",
-            "da18814c-efd2-47ce-a97f-4121ca8563a2"
+            "55eb9df9-c6d6-43ca-976a-af42f04618d1",
+            "6cc8a5ae-0fed-44c0-a11b-f8f68824e97e"
           ],
           "peerOperationAutoAppliedBeforeFailover": "Applied",
           "peerOperationStatusAfterFailover": "Applied",
           "exportPeerProfileOwner": "node-b",
-          "newProfileOperationId": "9c1fc74f-300d-4358-a455-02d6b480eee3",
-          "newProfileId": "profile-b236b8dd-2b85-4118-9e8e-63c25e4d6b4c",
+          "newProfileOperationId": "9340f550-bb08-4f4d-b798-2cfccd340d13",
+          "newProfileId": "profile-8a170dde-d2a0-4720-a54b-49e253cbc006",
           "vpnRuntimeProfilesRetained": {
             "nodeA": [
-              "profile-fb290438-36a8-4d1f-9ace-53310efbfe73",
-              "profile-b2d5f6b2-c808-459e-9f4b-aeba7ae08a2c"
+              "profile-50cc3c4f-e6ed-44c9-95cd-ef476d51361c",
+              "profile-4e87f21d-34dd-4f33-9005-d0d9b2f8f570"
             ],
             "nodeB": [
-              "profile-c391d2eb-a77c-4e5c-9e5b-df8ba624b228",
-              "profile-b236b8dd-2b85-4118-9e8e-63c25e4d6b4c"
+              "profile-4acb2115-bd2c-44f4-8b5f-61db09d75dd5",
+              "profile-8a170dde-d2a0-4720-a54b-49e253cbc006"
             ]
           }
         }
@@ -154,8 +154,8 @@
       "poc": "POC-010",
       "description": "Failover Web ЛК: 401/повторный вход с сохранением OperationID, черновика и статуса; новый профиль node-b и Owner export",
       "result": "pass",
-      "started_at": "2026-12-21T22:01:10.954Z",
-      "duration_ms": 5092,
+      "started_at": "2026-12-21T22:14:41.832Z",
+      "duration_ms": 5132,
       "evidence": [
         {
           "screenshot": "tests/e2e/artifacts/real-multinode-lk-node-b.png"
@@ -168,9 +168,9 @@
             "status": 401
           },
           "draftRestored": true,
-          "retainedOperationId": "b35f70b7-c6bd-4d6d-8c66-ca6a22c129ec",
-          "newOperationId": "47c1a45d-e235-4fff-a42b-da6bce4ab4ad",
-          "newProfileId": "profile-91f0e85c-3d4b-4b60-9d8e-032fd091e425",
+          "retainedOperationId": "22333b03-8a80-47ea-b5fa-6125ff0e3327",
+          "newOperationId": "3a889ff7-b2d9-4b6a-b110-d5962dcf1864",
+          "newProfileId": "profile-98b66cc3-4dc5-4a73-aa7c-c9715939c7d1",
           "exportOwner": "node-b"
         }
       ],
@@ -181,8 +181,8 @@
       "poc": "POC-010",
       "description": "Двухузловой v6: регистрация → pending login denied → approve на node-b → login → create → Applied → Owner export → role:assign",
       "result": "pass",
-      "started_at": "2026-12-21T22:01:16.047Z",
-      "duration_ms": 6655,
+      "started_at": "2026-12-21T22:14:46.964Z",
+      "duration_ms": 6678,
       "evidence": [
         {
           "screenshot": "tests/e2e/artifacts/real-multinode-lk-registered.png"
@@ -192,10 +192,10 @@
         },
         {
           "registered": "multi.user@lab.invalid",
-          "approvedAccount": "reg-NUXFBGMTAB6TSJOXTNOPSGSCMY",
-          "createOperationId": "58a86299-e954-4382-8b1c-4f3fde9e0f0b",
+          "approvedAccount": "reg-6CEP744MB4S2NZBB7MFIP6KALG",
+          "createOperationId": "fb1b8bc0-9151-48d9-8ba3-7a06011167f5",
           "createStatus": "Applied",
-          "profileId": "profile-c63f626f-e4f5-4c65-ad1d-606d1bda572c",
+          "profileId": "profile-a2634904-b06d-435c-81e9-78a26817f503",
           "exportOwner": "node-b",
           "promoted": {
             "role": "web-admin",
@@ -212,11 +212,11 @@
     "blocked": 0
   },
   "build": {
-    "commit": "a465066ecda97b2a0a810b73ee9781fd183d1203",
-    "contract_tag": "contracts/e06-v6",
-    "contract_merge_sha": "6d1d0f218d6fa300d1b1480e669f659d17101ffa",
-    "environment": "local macOS isolated two real avari-node processes (shared synthetic PKI, mTLS Peers, signed discovery for two real node HTTPS origins, per-node fake Unix runtime, separate HTTPS static frontend origin; browser calls real node origins cross-origin via Node credentialed CORS, no CORS/API proxy; RTT determinism via Playwright route delay on node-b /api/v1/node only; synthetic accounts, grant v3/v4, profiles/config only)",
+    "commit": "66de63825efa1a5476803672421f350b87c92043",
+    "contract_tag": "contracts/e06-v8",
+    "contract_merge_sha": "5b0de1a467cf71948d69a2a02db0cc9ef855468a",
+    "environment": "local macOS isolated two real avari-node processes (shared synthetic PKI, mTLS Peers, signed discovery for two real node HTTPS origins, per-node fake Unix runtime, separate HTTPS static frontend origin; browser calls real node origins cross-origin via Node credentialed CORS, no CORS/API proxy; RTT determinism via Playwright route delay on node-b /api/v1/node only; synthetic accounts, Auth.Registration, grant v3/v5/v6/v7/v8, profiles/config/billing only)",
     "backend_dir": "/Volumes/KingstonM2/Projects/avari-cluster/backend"
   },
-  "note": "Real two-node failover E2E on contracts/e06-v6: signed discovery for two real node origins with Node CORS (trusted origin 204 preflight, untrusted 403), RTT selection, automatic cross-node create delivery via Peers metadata (no manual Owner resend), confirmable switch after node-a SIGKILL, 401 session probe on node-b, password reauthentication, preserved OperationID/status/draft, Owner export and VPN profile state, plus v6 self-registration -> pending login denied -> admin approve on node-b -> login -> create -> Applied -> Owner export -> role:assign promote. No test-only CORS proxy; browser talks directly to real node origins."
+  "note": "Real two-node failover E2E on contracts/e06-v8 (full v6+v7+v8): signed discovery for two real node origins with Node CORS, RTT selection, automatic cross-node create delivery via Peers metadata, confirmable switch after node-a SIGKILL, 401 session probe on node-b, password reauthentication, preserved OperationID/status/draft, Owner export and VPN profile state, plus v6 self-registration -> pending login denied -> admin approve on node-b -> login -> create -> Applied -> Owner export -> role:assign promote. No test-only CORS proxy; browser talks directly to real node origins."
 }

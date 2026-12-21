@@ -13,18 +13,21 @@ import {
 } from '@avari/ui-react';
 import type {
   AccessRequest,
+  BillingPayment,
   CascadeInfo,
+  CascadePolicy,
   CatalogUser,
+  LimitRecord,
   MembershipRecord,
   MonitoringCheck,
+  NodeInfo,
   NodeSelectorSnapshot,
   OperationRecord,
   Profile,
   RoleAccount,
-  TopupRequest,
 } from '@avari/client-sdk';
 import { describeError, formatDate, formatTime, useAsyncData } from './hooks';
-import { OUT_OF_RELEASE_MUTATIONS, OUT_OF_RELEASE_SECTIONS, OWNER_SCOPE_DECISION, READ_ONLY_REASON, READ_ONLY_SECTIONS } from './backend-limits';
+import { BILLING_ACTIONS_V7, OUT_OF_RELEASE_MUTATIONS, OUT_OF_RELEASE_SECTIONS, OWNER_SCOPE_DECISION, READ_ONLY_REASON, READ_ONLY_SECTIONS } from './backend-limits';
 import type { PageProps } from './App';
 
 function AsyncContent<T>({
@@ -503,7 +506,7 @@ export function UsersPage({ client, opsTick, askConfirm, reportOperation }: Page
 // ============================== Membership / Trust / Grants ==============================
 
 export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
-  const readOnly = !fixtureMode;
+  const readOnly = false;
   const { loading, data, error, reload } = useAsyncData(
     async () => {
       const [membership, trust, grants] = await Promise.all([client.api.getMembership(), client.api.getTrust(), client.api.listGrants()]);
@@ -532,7 +535,7 @@ export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOper
       danger: status === 'Revoked',
       requirePasskey: true,
       action: async () => {
-        const operation = await client.api.changeMembership({ subject, role: member.role, status });
+        const operation = await client.api.changeMembership({ subject, role: member.role, status, expectedVersion: member.version ?? 0 });
         reportOperation(operation);
         return operation;
       },
@@ -554,7 +557,7 @@ export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOper
       title: 'Выдать grant?',
       targetLabel: 'Grant',
       target: `${input.action} · ${input.actor_id} · роль ${input.role}`,
-      consequence: 'Выдача полномочия критическая. Grant будет проверяться Node и Owner независимо; отзыв действует на новые команды и ожидающие операции.',
+      consequence: 'Выдача полномочия критическая. Authority-подписанный grant/event проверяется Node; без подписи операция останется AcceptedLocally с signing request/handoff. Отзыв действует на новые команды и ожидающие операции.',
       confirmLabel: 'Выдать grant',
       requirePasskey: true,
       action: async () => {
@@ -579,9 +582,9 @@ export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOper
           </>
         }
       />
-      {readOnly ? (
-        <Notice variant="info" role="status" title="Только чтение" testId="readonly-trust">
-          Чтение membership, trust и grants доступно по grant v5. Изменения membership/trust/grants вынесены за первый релиз (post-RC, решение владельца): admin-мутации возвращают 400 unsupported_action.
+      {!fixtureMode ? (
+        <Notice variant="info" role="status" title="Authority-подпись handoff" testId="authority-handoff-notice">
+          Изменения membership, grants и trust checkpoint требуют authority-подписанного события. После подтверждения операция получает handoff (подписываемый payload/challenge) и остаётся AcceptedLocally, пока оператор не доставит подпись; статус и handoff показаны в карточке операции. Приватный authority-ключ на Node не хранится.
         </Notice>
       ) : null}
       <AsyncContent loading={loading} error={error} data={data} reload={reload}>
@@ -609,7 +612,7 @@ export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOper
                     title: 'Обновить trust checkpoint?',
                     targetLabel: 'Кластер',
                     target: trust.cluster,
-                    consequence: 'Сервер запросит свежий подписанный снимок истории. При устаревшем доверии критическое действие будет отклонено.',
+                    consequence: 'Сервер запросит challenge и свежий подписанный authority снимок истории. При устаревшем доверии критическое действие будет отклонено; при отсутствии подписи операция останется AcceptedLocally с handoff.',
                     confirmLabel: 'Обновить checkpoint',
                     requirePasskey: true,
                     action: async () => {
@@ -1182,11 +1185,14 @@ export function ProfilesPage({ client, opsTick, askConfirm, reportOperation }: P
 // ============================== Nodes ==============================
 
 export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
-  const readOnly = !fixtureMode;
   const { loading, data, error, reload } = useAsyncData(() => client.api.listNodes(), [client, opsTick]);
   const [addOpen, setAddOpen] = useState(false);
+  const [editNode, setEditNode] = useState<NodeInfo | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const canWrite = client.hasGrant('node:write');
+
+  const openCreate = () => { setEditNode(null); setFormError(null); setAddOpen(true); };
+  const openEdit = (node: NodeInfo) => { setEditNode(node); setFormError(null); setAddOpen(true); };
 
   const submitAdd = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1197,20 +1203,23 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
       address: String(form.get('address') ?? '').trim(),
       access: String(form.get('access') ?? 'public') as 'public' | 'exclusive' | 'admin',
       protocols: String(form.get('protocols') ?? '').split(',').map((item) => item.trim()).filter(Boolean),
+      expectedVersion: editNode?.version ?? 0,
     };
     if (!input.id || !input.address) { setFormError('Укажите ID и адрес узла'); return; }
+    if (input.protocols.length === 0) { setFormError('Укажите хотя бы один протокол'); return; }
     setFormError(null);
     setAddOpen(false);
     askConfirm({
-      title: 'Добавить узел?',
+      title: editNode ? 'Изменить узел?' : 'Добавить узел?',
       targetLabel: 'Узел',
       target: `${input.id} · ${input.role} · ${input.address} · ${input.access}`,
-      consequence: 'Узел начнёт проверку доступности и регистрацию identity. Критическое действие требует свежего доверия и аудита.',
-      confirmLabel: 'Добавить узел',
+      consequence: 'Изменение реестра узлов требует authority-подписи: без подписанного avari-node-record-v1 событие останется AcceptedLocally с handoff, после подписи metadata применится к реестру. Критическое действие требует свежего доверия и аудита.',
+      confirmLabel: editNode ? 'Сохранить узел' : 'Добавить узел',
       requirePasskey: true,
       action: async () => {
         const operation = await client.api.addNode(input);
         reportOperation(operation);
+        setEditNode(null);
         return operation;
       },
     });
@@ -1226,13 +1235,13 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
         actions={
           <>
             <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>
-            <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!canWrite || readOnly} title={readOnly ? READ_ONLY_REASON : !canWrite ? noGrant('node:write') : undefined} onClick={() => { setFormError(null); setAddOpen(true); }}>Добавить узел</button>
+            <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!canWrite} title={!canWrite ? noGrant('node:write') : undefined} onClick={openCreate}>Добавить узел</button>
           </>
         }
       />
-      {readOnly ? (
-        <Notice variant="info" role="status" title="Только чтение" testId="readonly-nodes">
-          Список узлов реестра и число профилей текущего узла доступны для чтения. Добавление узла (node:write) вынесено за первый релиз (post-RC, решение владельца): admin-мутация возвращает 400 unsupported_action.
+      {!fixtureMode ? (
+        <Notice variant="info" role="status" title="Authority-подпись метаданных узла" testId="nodes-authority-notice">
+          Добавление и изменение узла сохраняют authority-подписанные metadata (роль Entry/Exit/Owner, адрес без userinfo/zone/URI-мусора, протоколы). Без подписи операция остаётся AcceptedLocally с handoff; identity enrollment (TLS/result keys) и discovery-публикация остаются отдельным authority-контуром.
         </Notice>
       ) : null}
       {!canWrite ? <Notice variant="warning" title="Только просмотр">{noGrant('node:write')}</Notice> : null}
@@ -1240,7 +1249,7 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
         {(nodes) => nodes.length === 0 ? <EmptyState icon="nodes" title="Узлов пока нет" /> : (
           <div className="ad-table-wrap">
             <table className="ad-table ad-table--stack">
-              <thead><tr><th scope="col">Узел</th><th scope="col">Роль</th><th scope="col">Доступ</th><th scope="col">Протоколы</th><th scope="col">Профили</th><th scope="col">Статус</th><th scope="col" className="ad-num">API RTT</th></tr></thead>
+              <thead><tr><th scope="col">Узел</th><th scope="col">Роль</th><th scope="col">Доступ</th><th scope="col">Протоколы</th><th scope="col">Профили</th><th scope="col">Статус</th><th scope="col" className="ad-num">API RTT</th><th scope="col">Действие</th></tr></thead>
               <tbody>
                 {nodes.map((node) => (
                   <tr key={node.id}>
@@ -1249,8 +1258,11 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
                     <td data-label="Доступ">{node.access}</td>
                     <td data-label="Протоколы">{node.protocols.join(', ') || '—'}</td>
                     <td data-label="Профили">{node.profiles}</td>
-                    <td data-label="Статус"><StatusBadge status={node.online ? 'Active' : 'Unavailable'} label={node.online ? 'Доступен' : 'Недоступен'} />{node.error ? <div className="ad-table__hint">{node.error}</div> : null}</td>
+                    <td data-label="Статус"><StatusBadge status={node.online ? 'Active' : 'Unavailable'} label={node.status ?? (node.online ? 'Доступен' : 'Недоступен')} />{node.version ? <div className="ad-table__hint">v{node.version}</div> : null}{node.error ? <div className="ad-table__hint">{node.error}</div> : null}</td>
                     <td data-label="API RTT" className="ad-num">{node.api_rtt_ms != null ? `${node.api_rtt_ms} мс` : '—'}</td>
+                    <td data-label="Действие" className="ad-cell-actions">
+                      <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!canWrite} title={!canWrite ? noGrant('node:write') : undefined} onClick={() => openEdit(node)}>Изменить</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1258,14 +1270,14 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
           </div>
         )}
       </AsyncContent>
-      <Sheet open={addOpen} onClose={() => setAddOpen(false)} title="Добавить узел" subtitle="Начнётся с проверки доступности и регистрации identity">
-        <form className="av-stack" onSubmit={submitAdd}>
+      <Sheet open={addOpen} onClose={() => setAddOpen(false)} title={editNode ? 'Изменить узел' : 'Добавить узел'} subtitle={editNode ? `Версия ${editNode.version ?? 1}; изменение требует authority-подписи` : 'Metadata узла применяется после authority-подписи'}>
+        <form className="av-stack" key={editNode?.id ?? 'new-node'} onSubmit={submitAdd}>
           <div className="av-form-grid">
-            <div className="av-field"><label htmlFor="node-id">ID</label><input id="node-id" name="id" className="av-input" required placeholder="node-e" /></div>
-            <div className="av-field"><label htmlFor="node-role">Роль</label><select id="node-role" name="role" className="av-select" defaultValue="Exit"><option>Entry</option><option>Exit</option><option>Owner</option></select></div>
-            <div className="av-field"><label htmlFor="node-address">Адрес</label><input id="node-address" name="address" className="av-input" required placeholder="exit-e.synthetic.invalid" /></div>
-            <div className="av-field"><label htmlFor="node-access">Класс доступа</label><select id="node-access" name="access" className="av-select" defaultValue="public"><option value="public">public</option><option value="exclusive">exclusive</option><option value="admin">admin</option></select></div>
-            <div className="av-field"><label htmlFor="node-protocols">Протоколы (через запятую)</label><input id="node-protocols" name="protocols" className="av-input" placeholder="AmneziaWG, Hysteria 2" /></div>
+            <div className="av-field"><label htmlFor="node-id">ID</label><input id="node-id" name="id" className="av-input" required placeholder="node-e" defaultValue={editNode?.id ?? ''} readOnly={!!editNode} /></div>
+            <div className="av-field"><label htmlFor="node-role">Роль</label><select id="node-role" name="role" className="av-select" defaultValue={editNode?.role ?? 'Exit'}><option>Entry</option><option>Exit</option><option>Owner</option></select></div>
+            <div className="av-field"><label htmlFor="node-address">Адрес</label><input id="node-address" name="address" className="av-input" required placeholder="exit-e.synthetic.invalid" defaultValue={editNode?.address ?? ''} /></div>
+            <div className="av-field"><label htmlFor="node-access">Класс доступа</label><select id="node-access" name="access" className="av-select" defaultValue={editNode?.access ?? 'public'}><option value="public">public</option><option value="exclusive">exclusive</option><option value="admin">admin</option></select></div>
+            <div className="av-field"><label htmlFor="node-protocols">Протоколы (через запятую)</label><input id="node-protocols" name="protocols" className="av-input" required defaultValue={editNode?.protocols?.join(', ') ?? 'AmneziaWG'} placeholder="AmneziaWG, Hysteria 2" /></div>
           </div>
           {formError ? <Notice variant="danger" role="alert" title="Ошибка">{formError}</Notice> : null}
           <div className="av-sheet__actions">
@@ -1280,9 +1292,72 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
 
 // ============================== Cascades ==============================
 
-export function CascadesPage({ client, opsTick, askConfirm, reportOperation }: PageProps) {
+export function CascadesPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
   const { loading, data, error, reload } = useAsyncData(() => client.api.listCascades(), [client, opsTick]);
   const canWrite = client.hasGrant('cascade:write');
+  const [formOpen, setFormOpen] = useState(false);
+  const [editCascade, setEditCascade] = useState<CascadeInfo | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const openCreate = () => { setEditCascade(null); setFormError(null); setFormOpen(true); };
+  const openEdit = (cascade: CascadeInfo) => { setEditCascade(cascade); setFormError(null); setFormOpen(true); };
+
+  const submitForm = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const id = String(form.get('id') ?? '').trim();
+    const name = String(form.get('name') ?? '').trim();
+    const entry_id = String(form.get('entry_id') ?? '').trim();
+    const exit_id = String(form.get('exit_id') ?? '').trim();
+    const protocol = String(form.get('protocol') ?? 'AmneziaWG');
+    const mode = 'Double Hop';
+    if (!id || !name || !entry_id || !exit_id) { setFormError('Заполните ID, имя, Entry и Exit'); return; }
+    let policy: CascadePolicy | undefined;
+    const policyText = String(form.get('policy') ?? '').trim();
+    if (policyText) {
+      try {
+        const parsed = JSON.parse(policyText) as CascadePolicy;
+        if (!parsed || typeof parsed !== 'object' || typeof parsed.version !== 'number' || !Array.isArray(parsed.rules)) {
+          throw new Error('policy');
+        }
+        policy = parsed;
+      } catch {
+        setFormError('Политика должна быть JSON {version, rules:[{kind,value,action}]}; допустимые kind: domain, domain-suffix, ip-cidr, port, transport');
+        return;
+      }
+    }
+    let exits: { id: string; priority: number; enabled?: boolean }[] | undefined;
+    const exitsText = String(form.get('exits') ?? '').trim();
+    if (exitsText) {
+      exits = [];
+      let index = 1;
+      for (const part of exitsText.split(',')) {
+        const [exitIdRaw, priorityRaw] = part.split(':').map((item) => item.trim());
+        if (!exitIdRaw) { setFormError('Некорректный список Exit'); return; }
+        const priority = priorityRaw ? Number(priorityRaw) : index;
+        if (!Number.isInteger(priority) || priority < 1) { setFormError('Приоритет Exit должен быть положительным целым'); return; }
+        exits.push({ id: exitIdRaw, priority, enabled: true });
+        index += 1;
+      }
+    }
+    setFormError(null);
+    setFormOpen(false);
+    askConfirm({
+      title: editCascade ? 'Сохранить каскад?' : 'Создать каскад?',
+      targetLabel: 'Каскад',
+      target: `${name} · ${entry_id} → ${exit_id} · ${protocol}`,
+      consequence: 'Политика и пул Exit валидируются fail-closed (default Cascade; неизвестные правила/профили отклоняются). Изменение версионируется, runtime применяет через ApplyCascade и подтверждает только по ObserveCascade; при недоступности runtime операция остаётся Applying и сверяется reconciliation.',
+      confirmLabel: editCascade ? 'Сохранить каскад' : 'Создать каскад',
+      danger: true,
+      requirePasskey: true,
+      action: async () => {
+        const operation = await client.api.saveCascade({ id, name, entry_id, exit_id, protocol, mode, policy, exits, expectedVersion: editCascade?.version ?? 0 });
+        reportOperation(operation);
+        setEditCascade(null);
+        return operation;
+      },
+    });
+  };
 
   const switchExit = (cascade: CascadeInfo) => {
     if (!canWrite) return;
@@ -1292,7 +1367,7 @@ export function CascadesPage({ client, opsTick, askConfirm, reportOperation }: P
       subtitle: 'Действие влияет на доступ пользователей',
       targetLabel: 'Каскад',
       target: `${cascade.name} · ${cascade.protocol}`,
-      consequence: 'Каскад будет переведён на новый Exit после подтверждения Owner и runtime. Текущие подключения могут прерваться; автоматического возврата на прежний Exit нет.',
+      consequence: 'Каскад будет переведён на новый Exit после подтверждения Owner и runtime (только включённый и здоровый Exit; force — break-glass с подтверждением). Текущие подключения могут прерваться; автоматического возврата на прежний Exit нет.',
       confirmLabel: 'Переключить Exit',
       danger: true,
       requirePasskey: true,
@@ -1320,10 +1395,20 @@ export function CascadesPage({ client, opsTick, askConfirm, reportOperation }: P
         id="cascades-title"
         eyebrow="Админка / Каскады"
         title="Каскады"
-        description="Маршруты Entry → Exit, затронутые профили и переключение Exit. Переключение требует подтверждения и свежего доверия."
-        actions={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>}
+        description="Маршруты Entry → Exit, пул Exit, политика split routing и переключение Exit. Применение подтверждается только наблюдением runtime."
+        actions={
+          <>
+            <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>
+            <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!canWrite} title={!canWrite ? noGrant('cascade:write') : undefined} onClick={openCreate}>Создать каскад</button>
+          </>
+        }
       />
       {!canWrite ? <Notice variant="warning" title="Только просмотр">{noGrant('cascade:write')}</Notice> : null}
+      {!fixtureMode ? (
+        <Notice variant="info" role="status" title="Fail-closed и подтверждение runtime" testId="cascade-runtime-notice">
+          Default-политика — Cascade; неизвестный профиль или невалидная политика отклоняются. Изменение фиксирует durable intent, применяется через RuntimePort.ApplyCascade и становится Applied только после подтверждения ObserveCascade; при недоступности runtime статус остаётся Applying и сверяется восстановлением.
+        </Notice>
+      ) : null}
       <AsyncContent loading={loading} error={error} data={data} reload={reload} empty={<EmptyState icon="route" title="Каскадов пока нет" />}>
         {(cascades) => cascades.length === 0 ? <EmptyState icon="route" title="Каскадов пока нет" /> : (
           <div className="ad-card-grid">
@@ -1334,7 +1419,7 @@ export function CascadesPage({ client, opsTick, askConfirm, reportOperation }: P
                   <div className="av-card__head" style={{ marginBottom: 0 }}>
                     <div>
                       <h2 className="av-card__title">{cascade.name}</h2>
-                      <p className="av-card__sub">{cascade.protocol} · {cascade.mode} · {cascade.profiles_count} профилей</p>
+                      <p className="av-card__sub">{cascade.protocol} · {cascade.mode} · v{cascade.version ?? 1} · {cascade.profiles_count} профилей</p>
                     </div>
                     <StatusBadge status={cascade.status} />
                   </div>
@@ -1344,6 +1429,11 @@ export function CascadesPage({ client, opsTick, askConfirm, reportOperation }: P
                     <div><span>Профили</span><strong>{cascade.profiles_count}</strong></div>
                     <div><span>Последнее переключение</span><strong>{formatDate(cascade.last_switch_at)}</strong></div>
                   </div>
+                  {cascade.exits?.length ? (
+                    <div className="ad-inline-actions">
+                      {cascade.exits.map((exit) => <span key={exit.id} className="av-badge av-badge--info">{exit.id} · {exit.status}</span>)}
+                    </div>
+                  ) : null}
                   <div className="ad-inline-actions">
                     <button
                       type="button"
@@ -1354,6 +1444,7 @@ export function CascadesPage({ client, opsTick, askConfirm, reportOperation }: P
                     >
                       Переключить Exit
                     </button>
+                    <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={!canWrite} title={!canWrite ? noGrant('cascade:write') : undefined} onClick={() => openEdit(cascade)}>Изменить</button>
                     {alternatives.length === 0 ? <span className="ad-muted av-small">Резервный Exit не назначен — переключение недоступно.</span> : null}
                   </div>
                 </article>
@@ -1362,116 +1453,516 @@ export function CascadesPage({ client, opsTick, askConfirm, reportOperation }: P
           </div>
         )}
       </AsyncContent>
+      <Sheet open={formOpen} onClose={() => setFormOpen(false)} title={editCascade ? 'Изменить каскад' : 'Создать каскад'} subtitle="Версия каскада и policy версионируются; политика валидируется fail-closed">
+        <form className="av-stack" key={editCascade?.id ?? 'new-cascade'} onSubmit={submitForm}>
+          <div className="av-form-grid">
+            <div className="av-field"><label htmlFor="cascade-id">ID</label><input id="cascade-id" name="id" className="av-input" required defaultValue={editCascade?.id ?? 'cascade-1'} readOnly={!!editCascade} /></div>
+            <div className="av-field"><label htmlFor="cascade-name">Название</label><input id="cascade-name" name="name" className="av-input" required defaultValue={editCascade?.name ?? ''} placeholder="Entry A → Exit B" /></div>
+            <div className="av-field"><label htmlFor="cascade-entry">Entry</label><input id="cascade-entry" name="entry_id" className="av-input" required defaultValue={editCascade?.entry_id ?? 'node-a'} /></div>
+            <div className="av-field"><label htmlFor="cascade-exit">Активный Exit</label><input id="cascade-exit" name="exit_id" className="av-input" required defaultValue={editCascade?.exit_id ?? 'node-b'} /></div>
+            <div className="av-field"><label htmlFor="cascade-protocol">Протокол</label><select id="cascade-protocol" name="protocol" className="av-select" defaultValue={editCascade?.protocol ?? 'AmneziaWG'}><option>AmneziaWG</option><option>Hysteria 2</option><option>Mieru</option></select></div>
+            <div className="av-field"><label htmlFor="cascade-exits">Exit-пул (id:priority через запятую)</label><input id="cascade-exits" name="exits" className="av-input" defaultValue={(editCascade?.exits ?? []).map((exit, index) => `${exit.id}:${exit.priority ?? index + 1}`).join(', ')} placeholder="node-b:1, node-d:2" /></div>
+          </div>
+          <div className="av-field">
+            <label htmlFor="cascade-policy">Политика split routing (JSON, необязательно)</label>
+            <textarea id="cascade-policy" name="policy" className="av-input" rows={6} defaultValue={editCascade?.policy ? JSON.stringify(editCascade.policy, null, 2) : ''} placeholder={'{"version":1,"rules":[{"kind":"domain-suffix","value":"example.com","action":"Direct"},{"kind":"ip-cidr","value":"192.0.2.0/24","action":"Direct"},{"kind":"port","value":"443","action":"Cascade"},{"kind":"transport","value":"udp","action":"Cascade"}]}'} />
+            <span className="av-help">Допустимые kind: domain, domain-suffix, ip-cidr, port, transport; action Direct|Cascade. Невалидная политика отклоняется, default — Cascade.</span>
+          </div>
+          {formError ? <Notice variant="danger" role="alert" title="Ошибка">{formError}</Notice> : null}
+          <div className="av-sheet__actions">
+            <button type="submit" className="av-btn av-btn--primary">Продолжить</button>
+            <button type="button" className="av-btn av-btn--ghost" onClick={() => setFormOpen(false)}>Отмена</button>
+          </div>
+        </form>
+      </Sheet>
+    </section>
+  );
+}
+
+// ============================== Limits ==============================
+
+export function LimitsPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
+  const { loading, data, error, reload } = useAsyncData(() => client.api.listLimits(), [client, opsTick]);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editLimit, setEditLimit] = useState<LimitRecord | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const canWrite = client.hasGrant('limit:write');
+
+  const openCreate = () => { setEditLimit(null); setFormError(null); setFormOpen(true); };
+  const openEdit = (limit: LimitRecord) => { setEditLimit(limit); setFormError(null); setFormOpen(true); };
+
+  const submitForm = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const subjectType = String(form.get('subject_type') ?? 'role') as 'role' | 'user';
+    const subject = String(form.get('subject') ?? '').trim();
+    const limit_key = String(form.get('limit_key') ?? 'profiles');
+    const value = Number(form.get('value'));
+    if (!subject) { setFormError('Укажите роль или user_id'); return; }
+    if (!Number.isInteger(value) || value < 0) { setFormError('Значение лимита должно быть неотрицательным целым'); return; }
+    const input = {
+      ...(editLimit ? (editLimit.subject_type === 'user' ? { user_id: editLimit.subject } : { role: editLimit.subject }) : (subjectType === 'user' ? { user_id: subject } : { role: subject })),
+      limit_key: editLimit?.limit_key ?? limit_key,
+      value,
+      expectedVersion: editLimit?.version ?? 0,
+    };
+    setFormError(null);
+    setFormOpen(false);
+    askConfirm({
+      title: editLimit ? 'Изменить лимит?' : 'Добавить лимит?',
+      targetLabel: 'Лимит',
+      target: `${subjectType === 'role' ? editLimit?.role ?? subject : editLimit?.user_id ?? subject} · ${input.limit_key} = ${value}`,
+      consequence: 'Лимит применяется при создании профилей (ключи profiles/keys; персональный лимит может только сузить ролевой). Изменение критическое: версия проверяется оптимистично, требуется свежее доверие и аудит.',
+      confirmLabel: editLimit ? 'Сохранить лимит' : 'Добавить лимит',
+      requirePasskey: true,
+      action: async () => {
+        const operation = await client.api.writeLimit(input);
+        reportOperation(operation);
+        setEditLimit(null);
+        return operation;
+      },
+    });
+  };
+
+  return (
+    <section className="ad-panel" aria-labelledby="limits-title">
+      <PageHead
+        id="limits-title"
+        eyebrow="Админка / Лимиты"
+        title="Лимиты ролей и пользователей"
+        description="Версионированные лимиты (profiles/keys/requests) по ролям и пользователям. Применяются при создании профиля; фактические значения доступны пользователю через GET /api/v1/self/limits."
+        actions={
+          <>
+            <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>
+            <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!canWrite} title={!canWrite ? noGrant('limit:write') : undefined} onClick={openCreate}>Добавить лимит</button>
+          </>
+        }
+      />
+      {!canWrite ? <Notice variant="warning" title="Только просмотр">{noGrant('limit:write')}</Notice> : null}
+      {!fixtureMode ? (
+        <Notice variant="info" role="status" title="Где применяется лимит" testId="limits-enforcement-notice">
+          Ключи profiles и keys реально ограничивают число профилей пользователя (персональный лимит сужает ролевой, не расширяя его) при create/critical:create/self:profile:create; при превышении сервер отвечает 409 limit_exceeded и пишет аудит. requests зарезервирован под контракт заявок v6.
+        </Notice>
+      ) : null}
+      <AsyncContent loading={loading} error={error} data={data} reload={reload} empty={<EmptyState icon="sliders" title="Лимитов пока нет" />}>
+        {(limits) => limits.length === 0 ? <EmptyState icon="sliders" title="Лимитов пока нет" /> : (
+          <div className="ad-table-wrap">
+            <table className="ad-table ad-table--stack">
+              <thead><tr><th scope="col">Субъект</th><th scope="col">Лимит</th><th scope="col">Значение</th><th scope="col">Использовано</th><th scope="col">Версия</th><th scope="col">Обновлено</th><th scope="col">Действие</th></tr></thead>
+              <tbody>
+                {limits.map((limit) => (
+                  <tr key={`${limit.subject_type}-${limit.subject}-${limit.limit_key}`}>
+                    <td data-label="Субъект"><strong>{limit.subject}</strong><div className="ad-table__hint">{limit.subject_type === 'role' ? 'роль' : 'пользователь'}</div></td>
+                    <td data-label="Лимит" className="av-mono">{limit.limit_key}</td>
+                    <td data-label="Значение">{limit.value}</td>
+                    <td data-label="Использовано">{limit.used ?? '—'}</td>
+                    <td data-label="Версия">{limit.version}</td>
+                    <td data-label="Обновлено">{formatDate(limit.updated_at)}</td>
+                    <td data-label="Действие" className="ad-cell-actions">
+                      <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!canWrite} title={!canWrite ? noGrant('limit:write') : undefined} onClick={() => openEdit(limit)}>Изменить</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </AsyncContent>
+      <Sheet open={formOpen} onClose={() => setFormOpen(false)} title={editLimit ? 'Изменить лимит' : 'Добавить лимит'} subtitle="Изменение версионируется; ожидаемая версия должна совпадать">
+        <form className="av-stack" key={editLimit ? `${editLimit.subject_type}-${editLimit.subject}-${editLimit.limit_key}` : 'new-limit'} onSubmit={submitForm}>
+          <div className="av-form-grid">
+            <div className="av-field">
+              <label htmlFor="limit-subject-type">Тип субъекта</label>
+              <select id="limit-subject-type" name="subject_type" className="av-select" defaultValue={editLimit?.subject_type ?? 'role'} disabled={!!editLimit}>
+                <option value="role">Роль</option>
+                <option value="user">Пользователь (user_id)</option>
+              </select>
+            </div>
+            <div className="av-field">
+              <label htmlFor="limit-subject">Субъект</label>
+              <input id="limit-subject" name="subject" className="av-input" required defaultValue={editLimit?.subject ?? ''} readOnly={!!editLimit} placeholder="user или user-1" />
+            </div>
+            <div className="av-field">
+              <label htmlFor="limit-key">Ключ лимита</label>
+              <select id="limit-key" name="limit_key" className="av-select" defaultValue={editLimit?.limit_key ?? 'profiles'} disabled={!!editLimit}>
+                <option value="profiles">profiles</option>
+                <option value="keys">keys</option>
+                <option value="requests">requests</option>
+              </select>
+            </div>
+            <div className="av-field">
+              <label htmlFor="limit-value">Значение</label>
+              <input id="limit-value" name="value" type="number" min={0} step={1} className="av-input" required defaultValue={editLimit?.value ?? 1} />
+            </div>
+          </div>
+          {formError ? <Notice variant="danger" role="alert" title="Ошибка">{formError}</Notice> : null}
+          <div className="av-sheet__actions">
+            <button type="submit" className="av-btn av-btn--primary">Продолжить</button>
+            <button type="button" className="av-btn av-btn--ghost" onClick={() => setFormOpen(false)}>Отмена</button>
+          </div>
+        </form>
+      </Sheet>
     </section>
   );
 }
 
 // ============================== Billing ==============================
 
+function formatKopecks(kopecks: number, currency = 'RUB'): string {
+  const value = Number.isFinite(kopecks) ? Math.trunc(kopecks) : 0;
+  const sign = value < 0 ? '−' : '';
+  const abs = Math.abs(value);
+  const whole = Math.floor(abs / 100);
+  const fraction = String(abs % 100).padStart(2, '0');
+  const grouped = String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return `${sign}${grouped},${fraction} ${currency === 'RUB' ? '₽' : currency}`;
+}
+
+function plainRubles(kopecks: number): string {
+  const abs = Math.abs(Math.trunc(kopecks));
+  const whole = Math.floor(abs / 100);
+  const fraction = abs % 100;
+  return fraction === 0 ? String(whole) : `${whole},${String(fraction).padStart(2, '0')}`;
+}
+
+function parseRublesToKopecks(raw: string): number | null {
+  const value = raw.trim().replace(/\s+/g, '').replace(',', '.');
+  if (!/^\d{1,9}(\.\d{1,2})?$/.test(value)) return null;
+  const [whole, fraction = ''] = value.split('.');
+  const kopecks = Number.parseInt(whole!, 10) * 100 + Number.parseInt((fraction + '00').slice(0, 2), 10);
+  if (!Number.isSafeInteger(kopecks) || kopecks <= 0 || kopecks > 100_000_000) return null;
+  return kopecks;
+}
+
 export function BillingPage({ client, opsTick, askConfirm, reportOperation }: PageProps) {
-  const { loading, data, error, reload } = useAsyncData(() => client.api.getBilling(), [client, opsTick]);
+  const { loading, data, error, reload } = useAsyncData(
+    () => Promise.all([client.api.getBilling(), client.api.getBillingAudit().catch(() => [])]),
+    [client, opsTick],
+  );
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [manualActor, setManualActor] = useState('');
+  const [manualAmount, setManualAmount] = useState('');
+  const [manualPeriodDays, setManualPeriodDays] = useState('');
+  const [manualNote, setManualNote] = useState('');
+  const canReview = client.hasGrant('billing:review');
   const canAdjust = client.hasGrant('billing:adjust');
-  const decide = (topup: TopupRequest, decision: 'approve' | 'reject') => {
-    if (!canAdjust) return;
+  const canConfigure = client.hasGrant('billing:configure');
+
+  const review = (payment: BillingPayment, decision: 'confirm' | 'reject') => {
+    if (!canReview) return;
+    const reasonId = `billing-reject-reason-${payment.id}`;
     askConfirm({
-      title: decision === 'approve' ? 'Подтвердить пополнение?' : 'Отклонить пополнение?',
-      targetLabel: 'Пополнение',
-      target: `${topup.actor_id} · ${topup.amount} ₮ · ${topup.id}`,
-      consequence: decision === 'approve'
-        ? 'Сумма будет зачислена на виртуальный баланс после серверной проверки. Корректировка биллинга критическая и требует аудита.'
-        : 'Заявка на пополнение будет отклонена; причина сохранится в истории.',
-      confirmLabel: decision === 'approve' ? 'Подтвердить' : 'Отклонить',
+      title: decision === 'confirm' ? 'Подтвердить оплату?' : 'Отклонить оплату?',
+      targetLabel: 'Платёж',
+      target: `${payment.actor_id} · ${formatKopecks(payment.amount_kopecks, payment.currency)} · #${payment.id}`,
+      consequence: decision === 'confirm'
+        ? 'Платёж станет подтверждённым, оплаченный период пользователя продлится на период заявки. Критическое действие требует grant billing:review и свежего доверия.'
+        : 'Заявка будет отклонена, причина сохранится в истории пользователя. Оплаченный период не изменится.',
+      confirmLabel: decision === 'confirm' ? 'Подтвердить' : 'Отклонить',
       danger: decision === 'reject',
       requirePasskey: true,
-      extra: (
+      extra: decision === 'reject' ? (
         <div className="av-field">
-          <label htmlFor={`topup-reason-${topup.id}`}>Комментарий (необязательно)</label>
-          <input id={`topup-reason-${topup.id}`} className="av-input" type="text" placeholder="Комментарий администратора" />
+          <label htmlFor={reasonId}>Причина отклонения</label>
+          <input id={reasonId} className="av-input" type="text" maxLength={500} required placeholder="Например: перевод не найден" />
         </div>
-      ),
+      ) : undefined,
       action: async () => {
-        const reason = (document.getElementById(`topup-reason-${topup.id}`) as HTMLInputElement | null)?.value?.trim() || undefined;
-        const operation = await client.api.decideTopup(topup, decision, reason);
+        let reason = '';
+        if (decision === 'reject') {
+          const element = document.getElementById(reasonId) as HTMLInputElement | null;
+          reason = element?.value.trim() ?? '';
+          if (!reason) throw new Error('Укажите причину отклонения');
+        }
+        const operation = await client.api.reviewBillingPayment(payment, decision, reason);
+        if (operation.status !== 'Applied') {
+          reportOperation(operation);
+          throw new Error(operation.error ?? 'Сервер отклонил решение по платежу');
+        }
         reportOperation(operation);
+        reload();
         return operation;
       },
     });
   };
+
+  const handleManualSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canAdjust) return;
+    const actorId = manualActor.trim();
+    const kopecks = parseRublesToKopecks(manualAmount);
+    const periodDays = manualPeriodDays.trim() === '' ? 0 : Number(manualPeriodDays.trim());
+    if (!actorId) {
+      setPageError('Укажите Actor ID пользователя');
+      return;
+    }
+    if (kopecks === null) {
+      setPageError('Укажите положительную сумму в рублях максимум с двумя знаками после запятой');
+      return;
+    }
+    if (!Number.isInteger(periodDays) || periodDays < 0 || periodDays > 365) {
+      setPageError('Период должен быть целым числом от 0 до 365 дней (0 — период по настройкам)');
+      return;
+    }
+    setPageError(null);
+    askConfirm({
+      title: 'Записать платёж вручную?',
+      targetLabel: 'Пользователь',
+      target: `${actorId} · ${formatKopecks(kopecks)}`,
+      consequence: 'Платёж будет сразу подтверждён и продлит оплаченный период. Критическое действие требует grant billing:adjust и свежего доверия.',
+      confirmLabel: 'Записать платёж',
+      requirePasskey: true,
+      action: async () => {
+        const operation = await client.api.recordBillingPayment({
+          actorId,
+          amountKopecks: kopecks,
+          note: manualNote.trim(),
+          periodDays,
+        });
+        if (operation.status !== 'Applied') {
+          reportOperation(operation);
+          throw new Error(operation.error ?? 'Сервер отклонил запись платежа');
+        }
+        reportOperation(operation);
+        reload();
+        return operation;
+      },
+      onSuccess: () => {
+        setManualActor('');
+        setManualAmount('');
+        setManualPeriodDays('');
+        setManualNote('');
+      },
+    });
+  };
+
+  const handleConfigureSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canConfigure) return;
+    const form = new FormData(event.currentTarget);
+    const currency = String(form.get('currency') ?? 'RUB');
+    const sbpPhone = String(form.get('sbp_phone') ?? '').trim();
+    const sbpBank = String(form.get('sbp_bank') ?? '').trim();
+    const paymentNote = String(form.get('payment_note') ?? '').trim();
+    const recommendedAmount = parseRublesToKopecks(String(form.get('recommended_amount') ?? ''));
+    const periodDays = Number(String(form.get('period_days') ?? ''));
+    if (recommendedAmount === null) {
+      setPageError('Укажите положительную рекомендуемую сумму в рублях максимум с двумя знаками после запятой');
+      return;
+    }
+    if (!Number.isInteger(periodDays) || periodDays < 1 || periodDays > 365) {
+      setPageError('Период взноса должен быть целым числом от 1 до 365 дней');
+      return;
+    }
+    setPageError(null);
+    askConfirm({
+      title: 'Сохранить настройки биллинга?',
+      targetLabel: 'Настройки',
+      target: 'Реквизиты, рекомендуемая сумма и период',
+      consequence: 'Новые реквизиты и стоимость сразу появятся в Web ЛК. Критическое действие требует grant billing:configure и свежего доверия.',
+      confirmLabel: 'Сохранить настройки',
+      requirePasskey: true,
+      action: async () => {
+        const operation = await client.api.updateBillingSettings({
+          currency: currency || 'RUB',
+          recommendedAmountKopecks: recommendedAmount,
+          periodDays,
+          sbpPhone,
+          sbpBank,
+          paymentNote,
+        });
+        if (operation.status !== 'Applied') {
+          reportOperation(operation);
+          throw new Error(operation.error ?? 'Сервер отклонил сохранение настроек');
+        }
+        reportOperation(operation);
+        reload();
+        return operation;
+      },
+    });
+  };
+
   return (
     <section className="ad-panel" aria-labelledby="billing-title">
       <PageHead
         id="billing-title"
         eyebrow="Админка / Биллинг"
-        title="Биллинг и пополнения"
-        description="Виртуальный баланс, структура начисления и ручная проверка пополнений. Валюта — «Траффик» (₮)."
+        title="Биллинг и оплата"
+        description="Ручная проверка заявок на оплату, запись платежей и настройка реквизитов. Суммы хранятся в целых копейках; действует Node-локальный журнал текущего API Node."
         actions={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>}
       />
-      {!canAdjust ? <Notice variant="warning" title="Только просмотр">{noGrant('billing:adjust')}</Notice> : null}
+      {pageError ? <Notice variant="danger" role="alert" title="Проверьте форму">{pageError}</Notice> : null}
+      {(!canReview || !canAdjust || !canConfigure) ? (
+        <Notice variant="warning" title="Часть действий недоступна">
+          {!canReview ? `${noGrant('billing:review')} ` : ''}
+          {!canAdjust ? `${noGrant('billing:adjust')} ` : ''}
+          {!canConfigure ? noGrant('billing:configure') : ''}
+        </Notice>
+      ) : null}
       <AsyncContent loading={loading} error={error} data={data} reload={reload}>
-        {({ summary, topups }) => {
-          const pending = topups.filter((topup) => topup.status === 'Pending');
-          const history = topups.filter((topup) => topup.status !== 'Pending');
+        {([overview, audit]) => {
+          const pending = overview.payments.filter((payment) => payment.status === 'pending');
+          const history = overview.payments.filter((payment) => payment.status !== 'pending');
           return (
             <>
               <div className="ad-grid-3">
                 <div className="av-card ad-stat">
-                  <span className="ad-stat__label">Баланс</span>
-                  <span className="ad-stat__value">{summary.balance < 0 ? `−${Math.abs(summary.balance)}` : summary.balance} ₮</span>
-                  <span className="ad-stat__meta">{summary.balance < 0 ? 'Отрицательный баланс' : 'Положительный баланс'}</span>
+                  <span className="ad-stat__label">Заявки на проверке</span>
+                  <span className="ad-stat__value">{overview.summary.pending_count}</span>
+                  <span className="ad-stat__meta">Пользователей с заявкой: {overview.summary.users_with_pending}</span>
                 </div>
                 <div className="av-card ad-stat">
-                  <span className="ad-stat__label">Следующее списание</span>
-                  <span className="ad-stat__value">{summary.next_charge_amount ?? 0} ₮</span>
-                  <span className="ad-stat__meta">{formatDate(summary.next_charge_at)}</span>
+                  <span className="ad-stat__label">Подтверждено</span>
+                  <span className="ad-stat__value">{formatKopecks(overview.summary.collected_kopecks, overview.summary.currency)}</span>
+                  <span className="ad-stat__meta">Платежей: {overview.summary.confirmed_count} · отклонено: {overview.summary.rejected_count}</span>
                 </div>
                 <div className="av-card ad-stat">
-                  <span className="ad-stat__label">Структура начисления</span>
-                  {summary.breakdown?.length ? (
-                    <ul className="av-stack av-stack--sm">
-                      {summary.breakdown.map((item) => <li key={item.label}>{item.label} · {item.percent}% · {item.amount} ₮</li>)}
-                    </ul>
-                  ) : <span className="ad-stat__meta">Структура не задана</span>}
+                  <span className="ad-stat__label">Рекомендуемый взнос</span>
+                  <span className="ad-stat__value">{formatKopecks(overview.summary.recommended_amount_kopecks, overview.summary.currency)}</span>
+                  <span className="ad-stat__meta">за {overview.summary.period_days} дней · Node {overview.owner_id}</span>
                 </div>
               </div>
-              <div className="ad-grid-2">
-                <section className="av-card av-card-list">
-                  <div className="av-card__head" style={{ marginBottom: 0 }}>
-                    <div><h2 className="av-card__title">Пополнения на проверке</h2><p className="av-card__sub">Ручное подтверждение платежей</p></div>
-                    <span className="av-badge av-badge--warning">{pending.length}</span>
+
+              <section className="av-card av-card-list" aria-labelledby="billing-pending-title">
+                <div className="av-card__head" style={{ marginBottom: 0 }}>
+                  <div>
+                    <h2 className="av-card__title" id="billing-pending-title">Заявки на проверке</h2>
+                    <p className="av-card__sub">Подтверждение или отклонение с причиной · grant billing:review + свежий trust</p>
                   </div>
-                  {pending.length === 0 ? <p className="ad-empty-inline">Все заявки на пополнение обработаны.</p> : pending.map((topup) => (
-                    <div key={topup.id} className="ad-payment">
-                      <div className="ad-payment__main">
-                        <span className="av-avatar av-avatar--sm" aria-hidden="true">{topup.actor_id.slice(0, 1).toUpperCase()}</span>
-                        <div className="ad-payment__text">
-                          <span className="ad-payment__name">{topup.actor_id}</span>
-                          <span className="ad-payment__meta">{topup.amount} ₮ · {formatDate(topup.created_at)} · {topup.id}</span>
-                        </div>
-                      </div>
-                      <div className="ad-payment__side">
-                        <StatusBadge status="PendingReview" />
-                        <div className="ad-request__actions">
-                          <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!canAdjust} title={!canAdjust ? noGrant('billing:adjust') : undefined} onClick={() => decide(topup, 'approve')}>Подтвердить</button>
-                          <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={!canAdjust} title={!canAdjust ? noGrant('billing:adjust') : undefined} onClick={() => decide(topup, 'reject')}>Отклонить</button>
-                        </div>
+                  <span className="av-badge av-badge--warning">{pending.length}</span>
+                </div>
+                {pending.length === 0 ? <p className="ad-empty-inline">Заявок на проверке нет.</p> : pending.map((payment) => (
+                  <div key={payment.id} className="ad-payment" data-testid={`billing-payment-${payment.id}`}>
+                    <div className="ad-payment__main">
+                      <span className="av-avatar av-avatar--sm" aria-hidden="true">{payment.actor_id.slice(0, 1).toUpperCase()}</span>
+                      <div className="ad-payment__text">
+                        <span className="ad-payment__name">{payment.actor_id}</span>
+                        <span className="ad-payment__meta">
+                          {formatKopecks(payment.amount_kopecks, payment.currency)} · {formatDate(payment.created_at)} · заявка #{payment.id}
+                          {payment.note ? ` · «${payment.note}»` : ''}
+                        </span>
                       </div>
                     </div>
-                  ))}
+                    <div className="ad-payment__side">
+                      <StatusBadge status="pending" />
+                      <div className="ad-request__actions">
+                        <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!canReview} title={!canReview ? noGrant('billing:review') : undefined} onClick={() => review(payment, 'confirm')}>Подтвердить</button>
+                        <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={!canReview} title={!canReview ? noGrant('billing:review') : undefined} onClick={() => review(payment, 'reject')}>Отклонить</button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </section>
+
+              <div className="ad-grid-2">
+                <section className="av-card av-card-list" aria-labelledby="billing-manual-title">
+                  <h2 className="av-card__title" id="billing-manual-title">Ручная запись платежа</h2>
+                  <p className="av-card__sub">Сразу подтверждённый платёж для пользователя · grant billing:adjust</p>
+                  {!canAdjust ? <Notice variant="warning" title="Только просмотр">{noGrant('billing:adjust')}</Notice> : null}
+                  <form className="av-stack" onSubmit={handleManualSubmit}>
+                    <div className="av-field">
+                      <label htmlFor="billing-manual-actor">Actor ID пользователя</label>
+                      <input id="billing-manual-actor" className="av-input" type="text" value={manualActor} onChange={(event) => setManualActor(event.target.value)} maxLength={128} placeholder="user-main" disabled={!canAdjust} />
+                    </div>
+                    <div className="av-field">
+                      <label htmlFor="billing-manual-amount">Сумма, ₽</label>
+                      <input id="billing-manual-amount" className="av-input" type="text" inputMode="decimal" value={manualAmount} onChange={(event) => setManualAmount(event.target.value)} placeholder={plainRubles(overview.settings.recommended_amount_kopecks)} disabled={!canAdjust} />
+                    </div>
+                    <div className="av-field">
+                      <label htmlFor="billing-manual-period">Период, дней (0 — по настройкам)</label>
+                      <input id="billing-manual-period" className="av-input" type="number" min={0} max={365} value={manualPeriodDays} onChange={(event) => setManualPeriodDays(event.target.value)} placeholder={String(overview.settings.period_days)} disabled={!canAdjust} />
+                    </div>
+                    <div className="av-field">
+                      <label htmlFor="billing-manual-note">Комментарий</label>
+                      <input id="billing-manual-note" className="av-input" type="text" maxLength={1000} value={manualNote} onChange={(event) => setManualNote(event.target.value)} placeholder="Например: наличные" disabled={!canAdjust} />
+                    </div>
+                    <div className="av-row">
+                      <button type="submit" className="av-btn av-btn--primary av-btn--sm" disabled={!canAdjust}>Записать платёж</button>
+                    </div>
+                  </form>
                 </section>
-                <section className="av-card av-card-list">
-                  <h2 className="av-card__title">История</h2>
-                  {history.length === 0 ? <p className="ad-empty-inline">История пуста.</p> : (
-                    <div className="ad-history-list">
-                      {history.map((topup) => (
-                        <div key={topup.id} className="ad-history-row">
-                          <div className="ad-history-row__main">
-                            <span className={`ad-history-row__dot ${topup.status === 'Approved' ? 'ad-history-row__dot--success' : 'ad-history-row__dot--neutral'}`} aria-hidden="true" />
-                            <span>{topup.actor_id} · {topup.amount} ₮ · {topup.status === 'Approved' ? 'Зачислено' : 'Отклонено'}{topup.reason ? ` · ${topup.reason}` : ''}</span>
-                          </div>
-                          <span className="ad-history-row__meta">{formatDate(topup.decided_at)}</span>
-                        </div>
-                      ))}
+
+                <section className="av-card av-card-list" aria-labelledby="billing-settings-title">
+                  <h2 className="av-card__title" id="billing-settings-title">Реквизиты и стоимость взноса</h2>
+                  <p className="av-card__sub">Конфигурация Node {overview.owner_id} · обновлено {formatDate(overview.settings.updated_at)} ({overview.settings.updated_by})</p>
+                  {!canConfigure ? <Notice variant="warning" title="Только просмотр">{noGrant('billing:configure')}</Notice> : null}
+                  <form key={overview.settings.updated_at} className="av-stack" onSubmit={handleConfigureSubmit}>
+                    <input type="hidden" name="currency" value={overview.settings.currency} />
+                    <div className="av-field">
+                      <label htmlFor="billing-config-phone">СБП — телефон</label>
+                      <input id="billing-config-phone" name="sbp_phone" className="av-input" type="text" maxLength={200} defaultValue={overview.settings.requisites.sbp_phone} disabled={!canConfigure} />
                     </div>
+                    <div className="av-field">
+                      <label htmlFor="billing-config-bank">СБП — банк</label>
+                      <input id="billing-config-bank" name="sbp_bank" className="av-input" type="text" maxLength={200} defaultValue={overview.settings.requisites.sbp_bank} disabled={!canConfigure} />
+                    </div>
+                    <div className="av-field">
+                      <label htmlFor="billing-config-amount">Рекомендуемая сумма, ₽</label>
+                      <input id="billing-config-amount" name="recommended_amount" className="av-input" type="text" inputMode="decimal" defaultValue={plainRubles(overview.settings.recommended_amount_kopecks)} disabled={!canConfigure} />
+                    </div>
+                    <div className="av-field">
+                      <label htmlFor="billing-config-period">Период взноса, дней</label>
+                      <input id="billing-config-period" name="period_days" className="av-input" type="number" min={1} max={365} defaultValue={overview.settings.period_days} disabled={!canConfigure} />
+                    </div>
+                    <div className="av-field">
+                      <label htmlFor="billing-config-note">Комментарий для пользователя</label>
+                      <textarea id="billing-config-note" name="payment_note" className="av-input" rows={2} maxLength={500} defaultValue={overview.settings.requisites.payment_note} disabled={!canConfigure} />
+                    </div>
+                    <div className="av-row">
+                      <button type="submit" className="av-btn av-btn--primary av-btn--sm" disabled={!canConfigure}>Сохранить настройки</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+
+              <div className="ad-grid-2">
+                <section className="av-card av-card-list" aria-labelledby="billing-history-title">
+                  <div className="av-card__head" style={{ marginBottom: 0 }}>
+                    <div>
+                      <h2 className="av-card__title" id="billing-history-title">История платежей</h2>
+                      <p className="av-card__sub">Подтверждённые и отклонённые записи</p>
+                    </div>
+                    <span className="av-badge av-badge--neutral">{history.length}</span>
+                  </div>
+                  {history.length === 0 ? <p className="ad-empty-inline">История пуста.</p> : (
+                    <div className="ad-table-wrap">
+                      <table className="ad-table ad-table--stack">
+                        <thead>
+                          <tr><th scope="col">Пользователь</th><th scope="col">Сумма</th><th scope="col">Статус</th><th scope="col">Создан / рассмотрен</th><th scope="col">Комментарий / причина</th></tr>
+                        </thead>
+                        <tbody>
+                          {history.map((payment) => (
+                            <tr key={payment.id} data-testid={`billing-history-${payment.id}`}>
+                              <td data-label="Пользователь">{payment.actor_id}<div className="ad-table__hint">#{payment.id} · {payment.source === 'admin' ? 'вручную' : 'заявка'}</div></td>
+                              <td data-label="Сумма">{formatKopecks(payment.amount_kopecks, payment.currency)}</td>
+                              <td data-label="Статус"><StatusBadge status={payment.status} /></td>
+                              <td data-label="Создан / рассмотрен">{formatDate(payment.created_at)}<div className="ad-table__hint">{formatDate(payment.reviewed_at)} · {payment.reviewed_by || '—'}</div></td>
+                              <td data-label="Комментарий / причина">{payment.status === 'rejected' && payment.rejection_reason ? `Причина: ${payment.rejection_reason}` : (payment.note || '—')}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+
+                <section className="av-card av-card-list" aria-labelledby="billing-audit-title">
+                  <div className="av-card__head" style={{ marginBottom: 0 }}>
+                    <div>
+                      <h2 className="av-card__title" id="billing-audit-title">Аудит биллинга</h2>
+                      <p className="av-card__sub">Последние события без секретов</p>
+                    </div>
+                    <span className="av-badge av-badge--neutral">{audit.length}</span>
+                  </div>
+                  {audit.length === 0 ? <p className="ad-empty-inline">Событий пока нет.</p> : (
+                    <ul className="av-stack av-stack--sm">
+                      {audit.slice(-10).reverse().map((entry) => (
+                        <li key={entry.id} className="ad-history-row">
+                          <span>{entry.actor_id} · {entry.action}{entry.payment_id ? ` · платёж #${entry.payment_id}` : ''} · {entry.outcome}</span>
+                          <span className="ad-history-row__meta">{formatDate(entry.at)}</span>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </section>
               </div>
@@ -1669,21 +2160,22 @@ export function SettingsPage({
           </div>
         </section>
         <section className="av-card av-stack" data-testid="backend-limitations" style={{ gridColumn: '1 / -1' }}>
-          <h2 className="av-card__title">Ограничения первого релиза (contracts/e06-v6)</h2>
+          <h2 className="av-card__title">Admin-мутации и состав релиза (contracts/e06-v8 поверх v7/v6)</h2>
           <p className="av-help">
-            {OWNER_SCOPE_DECISION} В v6 реализованы: самостоятельная регистрация Web ЛК, одобрение/отклонение заявок (request:read/request:decide) и назначение ролей user ↔ web-admin (role:assign; desktop-admin вне первого релиза), а также block/unblock, grant-чтения и Collector proxy.
-            Не входящие в v6 admin-мутации возвращают 400 unsupported_action и отключены/скрыты, чтобы не показывать пустые формы как рабочие данные.
+            {OWNER_SCOPE_DECISION} В этом срезе реализованы membership, trust checkpoint (authority-signed handoff), grant issue/revoke, метаданные узлов, каскады с ApplyCascade/ObserveCascade и лимиты (с реальным применением при создании профиля); v6 и v7 backend/UI сохранены. Потоком B добавлены UI публичной регистрации Web ЛК и назначения ролей user ↔ web-admin (desktop-admin вне первого релиза).
             {fixtureMode ? ' В режиме fixtures разделы доступны только для демонстрации UI и не являются свидетельством готовности backend.' : ''}
           </p>
           <ul className="av-stack av-stack--sm av-small">
-            <li><strong>Реализовано в v6:</strong> регистрация/одобрение заявок; роли user ↔ web-admin (desktop-admin вне 1-го релиза); read-разделы Доступ и доверие / Роли / Узлы.</li>
+            <li><strong>Реализовано в v6:</strong> регистрация/одобрение/reject заявок; роли user ↔ web-admin (desktop-admin вне 1-го релиза).</li>
+            <li><strong>Биллинг v7 (доступно в первом релизе):</strong> <span className="av-mono">{BILLING_ACTIONS_V7.join(', ')}</span>; admin-действия критические (grant + свежий trust), self-действия только для роли user.</li>
             {READ_ONLY_SECTIONS.map((item) => (
               <li key={item.id}><strong>Только чтение · {item.title}:</strong> {item.detail}</li>
             ))}
             {OUT_OF_RELEASE_SECTIONS.map((item) => (
-              <li key={item.id}><strong>Скрыто до следующего слоя · {item.title}:</strong> {item.detail}</li>
+              <li key={item.id}><strong>Ожидает смежный контракт · {item.title}:</strong> {item.detail}</li>
             ))}
-            <li><strong>Admin-мутации, ожидающие contracts/e06-v8 (поток Admin; в v6 400 unsupported_action):</strong> <span className="av-mono">{OUT_OF_RELEASE_MUTATIONS.join(', ')}</span></li>
+            {OUT_OF_RELEASE_MUTATIONS.length ? <li><strong>Смежные мутации (v6/v7):</strong> <span className="av-mono">{OUT_OF_RELEASE_MUTATIONS.join(', ')}</span></li> : null}
+            <li><strong>Вне scope:</strong> <span className="av-mono">expires_at / длительная изоляция, Desktop Admin, Mobile Client, v0.8 M19–M23</span></li>
           </ul>
         </section>
       </div>

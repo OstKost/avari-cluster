@@ -34,7 +34,7 @@ case "$prefix" in /*) ;; *) die "--prefix must be absolute" ;; esac
 case "$root" in /*) ;; *) die "--root must be absolute" ;; esac
 
 required="avari-node avari-runtime avari-collector avari-probe"
-optional="avari-auth avari-backup avari-membership"
+optional="avari-auth avari-backup avari-membership avari-cluster-updater"
 for name in $required; do
   [ -f "$bundle/$name" ] || die "missing binary in bundle: $name"
 done
@@ -88,10 +88,16 @@ for unit in avari-node.service avari-runtime.service avari-collector.service ava
   [ -f "$units_dir/$unit" ] || die "missing unit: $unit"
   install -m 0644 "$units_dir/$unit" "$target_units/$unit"
 done
+for unit in avari-cluster-updater.service avari-cluster-updater.timer; do
+  if [ -f "$units_dir/$unit" ]; then
+    install -m 0644 "$units_dir/$unit" "$target_units/$unit"
+  fi
+done
 if [ "$activate" = 1 ]; then
   [ "$no_systemd" = 0 ] || die "--activate cannot be combined with --no-systemd"
   command -v systemctl >/dev/null 2>&1 || die "systemctl not available"
   systemctl daemon-reload
-  systemctl enable --now avari-runtime.service avari-node.service avari-collector.service avari-probe.service
+  systemctl enable avari-runtime.service avari-node.service avari-collector.service avari-probe.service
+  systemctl restart avari-runtime.service avari-node.service avari-collector.service avari-probe.service
 fi
 log "deployed version=$version release_dir=$release_dir"
