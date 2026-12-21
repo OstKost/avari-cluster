@@ -9,7 +9,7 @@ finish(){
  if [ "$1" != 0 ]; then printf '\nAVARI_DIRECT FAILED %d\n' "$2" >/dev/ttyAMA0; fi
  systemctl --no-block poweroff
 }
-trap 'finish "$?" "$LINENO"' EXIT
+trap 'finish "$?" "${failed:-$LINENO}"' EXIT
 trap 'failed=$LINENO' ERR
 mkdir /run/lab-seed
 mount -t iso9660 -o ro,nosuid,nodev,noexec /dev/disk/by-label/cidata /run/lab-seed
