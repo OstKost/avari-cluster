@@ -11,6 +11,7 @@
 - [Уведомление о контракте v7 (биллинг)](development/release/e06-contract-v7-notice.md) — биллинг/оплата первого релиза поверх v6: endpoints, grants, идемпотентность, baseline grants.
 - [Billing ownership ADR](development/release/billing-ownership-adr.md) — Node-локальный журнал, schema 10, деньги в копейках, границы репликации/смены API Node.
 - [Billing evidence](development/release/billing-release-evidence.md) — проверки backend/SDK/UI/fixtures/реальный E2E биллинга.
+- [Чеклист релиза и pull-обновления](development/release/release-checklist.md) — автоматические проверки CI, действия владельца перед релизом и на серверах, обязанности агента при подготовке тега.
 - [Запрос контракта v3 потоку A](development/release/e06-contract-v3-request.md) — exact method/path/body/status/permissions по backend-пробелам и найденным дефектам.
 - [Manual QA TMA на реальных Telegram-клиентах](development/release/tma-real-telegram-qa.md) — воспроизводимый чеклист и фикстуры (внешний QA-блокер).
 - [Шаблон Task Contract](development/task-template.md) — контекст на одну задачу и форма передачи результата.

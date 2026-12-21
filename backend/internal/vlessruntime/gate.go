@@ -168,7 +168,7 @@ func (g *Gate) Recover(ctx context.Context) (err error) {
 		if e != nil {
 			return e
 		}
-		if !r.Profile.Revoked {
+		if !r.Profile.Revoked && !r.Profile.Blocked {
 			next[id] = r.Token
 		}
 	}
@@ -298,6 +298,9 @@ func (g *Gate) Ensure(ctx context.Context, id string, p profiles.Profile) error 
 	return g.apply(r)
 }
 func (g *Gate) apply(r record) error {
+	if g.tr == nil {
+		return ErrState
+	}
 	token := r.Token
 	if r.Profile.Revoked || r.Profile.Blocked {
 		token = ""

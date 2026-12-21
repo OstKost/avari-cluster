@@ -1,0 +1,12 @@
+[Unit]
+Description=Check for Avari Cluster updates every 30 minutes
+
+[Timer]
+OnCalendar=*:0/30
+RandomizedDelaySec=5min
+AccuracySec=1min
+Persistent=true
+Unit=avari-cluster-updater.service
+
+[Install]
+WantedBy=timers.target

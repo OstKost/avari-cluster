@@ -72,7 +72,7 @@ func (u *localUDP) LocalAddr() string { return u.UDPConn.LocalAddr().String() }
 func (tr *transport) serveUDP(c net.Conn, id string) {
 	var socket packetSocket
 	if tr.router != nil {
-		hy, err := newHybridUDP(tr.router)
+		hy, err := newHybridUDP(tr.router, tr.routes)
 		if err != nil {
 			return
 		}

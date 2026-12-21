@@ -28,7 +28,7 @@ func TestOfflineRoundTrip(t *testing.T) {
 	}
 	check(os.WriteFile(node+"/node.id", []byte("b"), 0600))
 	check(os.WriteFile(rt+"/key", []byte("excluded-vault-key"), 0600))
-	for _, path := range []string{node + "/operations.db", node + "/trust.db", node + "/auth.db", rt + "/mieru.db"} {
+	for _, path := range []string{node + "/operations.db", node + "/trust.db", node + "/auth.db", rt + "/mieru.db", rt + "/cascade.db"} {
 		db, e := sql.Open("sqlite", path)
 		check(e)
 		_, e = db.Exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('synthetic-private-record')")
