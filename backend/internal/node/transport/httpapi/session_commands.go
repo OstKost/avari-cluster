@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts"
+	"github.com/OstKost/avari-cluster/backend/internal/node/catalog"
 	"github.com/OstKost/avari-cluster/backend/internal/node/commands"
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
@@ -19,6 +21,27 @@ type sessionCommandRequest struct {
 	Grant   string               `json:"grant"`
 	Command trust.SessionCommand `json:"command"`
 	Payload json.RawMessage      `json:"payload"`
+}
+
+type createProfilePayload struct {
+	Protocol  string `json:"protocol"`
+	Name      string `json:"name"`
+	Route     string `json:"route"`
+	OwnerID   string `json:"owner_id"`
+	UserID    string `json:"user_id"`
+	ProfileID string `json:"profile_id"`
+	ServerID  string `json:"server_id"`
+}
+
+type catalogPayload struct {
+	Name         string `json:"name"`
+	CatalogEpoch int64  `json:"catalog_epoch"`
+}
+
+func decodeStrict(raw []byte, dst any) bool {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	return dec.Decode(dst) == nil && dec.Decode(new(any)) == io.EOF
 }
 
 // RegisterSessionCommands mounts the Web Admin/Web ЛК/TMA command endpoint
@@ -32,12 +55,12 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 		if !ok {
 			return
 		}
-		var input sessionCommandRequest
-		mediaType := r.Header.Get("Content-Type")
+		mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if mediaType != "application/json" {
 			writeAuthError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "JSON required")
 			return
 		}
+		var input sessionCommandRequest
 		r.Body = http.MaxBytesReader(w, r.Body, 128<<10)
 		dec := json.NewDecoder(r.Body)
 		dec.DisallowUnknownFields()
@@ -65,24 +88,52 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 			writeAuthError(w, http.StatusForbidden, "forbidden", "payload digest mismatch")
 			return
 		}
+		if auth.VerifyGrant != nil {
+			if err := auth.VerifyGrant(r.Context(), input.Grant, input.Command, s.Role); err != nil {
+				_ = auth.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{ActorID: s.ActorID, Action: "session_command", Outcome: "Denied", Detail: "grant_denied"})
+				if errors.Is(err, trust.ErrStale) {
+					writeAuthError(w, http.StatusForbidden, "stale_trust", "fresh trust required")
+				} else {
+					writeAuthError(w, http.StatusForbidden, "forbidden", "forbidden")
+				}
+				return
+			}
+		}
+		if input.Command.Action == "user:write" {
+			handleCatalogSessionCommand(w, r, auth, s.ActorID, input)
+			return
+		}
 		cmd := profiles.Command{OperationID: input.Command.OperationID, ProfileID: input.Command.ProfileID, OwnerID: input.Command.OwnerID, ExpectedVersion: input.Command.ExpectedVersion}
 		switch input.Command.Action {
-		case "create", "critical:create":
-			var payload struct {
-				Protocol string `json:"protocol"`
-			}
-			pd := json.NewDecoder(bytes.NewReader(input.Payload))
-			pd.DisallowUnknownFields()
-			if pd.Decode(&payload) != nil || pd.Decode(new(any)) == nil || payload.Protocol == "" {
+		case "create", "critical:create", "self:profile:create":
+			var payload createProfilePayload
+			if !decodeStrict(input.Payload, &payload) || payload.Protocol == "" {
 				writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid create payload")
 				return
 			}
+			if cmd.ProfileID == "-" {
+				if payload.ProfileID == "" {
+					writeAuthError(w, http.StatusBadRequest, "invalid_request", "profile_id required")
+					return
+				}
+				cmd.ProfileID = payload.ProfileID
+			}
 			cmd.Kind = profiles.Create
 			cmd.Protocol = payload.Protocol
-		case "revoke":
+			cmd.Name = payload.Name
+			cmd.Route = payload.Route
+			cmd.UserID = payload.UserID
+			cmd.ServerID = payload.ServerID
+			if input.Command.Action == "self:profile:create" {
+				cmd.UserID = s.ActorID
+			}
+		case "revoke", "critical:revoke":
 			cmd.Kind = profiles.Revoke
 		case "rotate", "critical:rotate":
 			cmd.Kind = profiles.Rotate
+		case "block", "unblock":
+			writeAuthError(w, http.StatusBadRequest, "unsupported_action", "block/unblock is not implemented in this release backend")
+			return
 		default:
 			writeAuthError(w, http.StatusBadRequest, "invalid_request", "unsupported session action")
 			return
@@ -100,6 +151,8 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 		_, err = submitter.Submit(r.Context(), cmd, envelope)
 		if err != nil {
 			switch {
+			case errors.Is(err, trust.ErrStale):
+				writeAuthError(w, http.StatusForbidden, "stale_trust", "fresh trust required")
 			case errors.Is(err, profiles.ErrInvalid):
 				writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid request")
 			case errors.Is(err, commands.ErrAuthorization):
@@ -112,7 +165,53 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 			return
 		}
 		w.Header().Set("Location", "/api/v1/operations/"+cmd.OperationID)
-		writeAuthJSON(w, http.StatusAccepted, map[string]string{"operation_id": cmd.OperationID})
+		writeAuthJSON(w, http.StatusAccepted, map[string]string{"operation_id": cmd.OperationID, "status": "AcceptedLocally"})
 	})
 	return nil
+}
+
+func handleCatalogSessionCommand(w http.ResponseWriter, r *http.Request, auth *AuthService, actorID string, input sessionCommandRequest) {
+	if auth.Catalog == nil {
+		writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "catalog unavailable")
+		return
+	}
+	var payload catalogPayload
+	if !decodeStrict(input.Payload, &payload) {
+		writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid catalog payload")
+		return
+	}
+	_, epoch, err := auth.Catalog.Current(r.Context())
+	if err != nil {
+		writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "catalog unavailable")
+		return
+	}
+	if payload.CatalogEpoch != 0 && payload.CatalogEpoch != epoch {
+		writeAuthError(w, http.StatusConflict, "conflict", "catalog epoch conflict")
+		return
+	}
+	action := "delete"
+	id := input.Command.ProfileID
+	if id == "-" || id == "" {
+		action = "create"
+		id = ""
+	} else if payload.Name != "" {
+		action = "rename"
+	}
+	user, err := auth.Catalog.SessionApply(r.Context(), epoch, input.Command.OperationID, action, id, payload.Name, int64(input.Command.ExpectedVersion))
+	if err != nil {
+		switch {
+		case errors.Is(err, catalog.ErrConflict):
+			writeAuthError(w, http.StatusConflict, "conflict", "operation ID or version conflict")
+		case errors.Is(err, catalog.ErrInvalid):
+			writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		case errors.Is(err, catalog.ErrEpoch):
+			writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "catalog unavailable")
+		default:
+			writeAuthError(w, http.StatusInternalServerError, "unavailable", "catalog unavailable")
+		}
+		return
+	}
+	_ = auth.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{ActorID: actorID, Action: "catalog_" + action, Outcome: "AcceptedLocally"})
+	w.Header().Set("Location", "/api/v1/operations/"+input.Command.OperationID+"?kind=catalog")
+	writeAuthJSON(w, http.StatusAccepted, map[string]any{"operation_id": input.Command.OperationID, "status": "AcceptedLocally", "user_result": map[string]any{"user_id": user.ID, "version": user.Version}})
 }

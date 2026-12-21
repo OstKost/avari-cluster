@@ -405,3 +405,78 @@ func TestAuthOpenAPIContract(t *testing.T) {
 	}
 	validate(bad, `{"login":"admin","password":"wrong"}`, wb, true)
 }
+
+func TestClientRoutesSessionProfilesAndSelf(t *testing.T) {
+	f := newAuthFixture(t)
+	if err := httpapi.RegisterClientRoutes(f.mux, &httpapi.ClientAPI{Auth: f.auth, Store: f.storage, NodeID: "node-a", ClusterID: "lab", Now: func() time.Time { return f.now }}); err != nil {
+		t.Fatal(err)
+	}
+	_, adminCookie, adminCSRF := f.login("admin", "correct horse battery staple")
+	if adminCookie == nil {
+		t.Fatal("admin login failed")
+	}
+	// Session info (no csrf token echo, grants list present).
+	w := f.do(http.MethodGet, "/api/v1/session", "", map[string]string{}, adminCookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"actor_id":"admin-1"`) || !strings.Contains(w.Body.String(), `"grants":[]`) {
+		t.Fatalf("session info: %d %s", w.Code, w.Body.String())
+	}
+	// Session probe: no cookie -> 401; cookie -> 404.
+	if w := f.do(http.MethodGet, "/api/v1/operations/session-probe", "", nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("probe without session: %d", w.Code)
+	}
+	if w := f.do(http.MethodGet, "/api/v1/operations/session-probe", "", nil, adminCookie); w.Code != http.StatusNotFound {
+		t.Fatalf("probe with session: %d", w.Code)
+	}
+	// Create profile with extended payload via session command.
+	g := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-create", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-1", Action: "create", Role: "web-admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
+	token, _ := trust.SignGrantV3(f.root, g)
+	f.active["g-create"] = token
+	payload := `{"name":"Laptop","protocol":"awg","route":"Direct","owner_id":"node-b","user_id":"user-1","profile_id":"p-1"}`
+	sum := sha256.Sum256([]byte(payload))
+	cmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: "op-p1", ActorID: "admin-1", GrantID: "g-create", Action: "create", OwnerID: "node-b", ProfileID: "p-1", ExpectedVersion: 0, PayloadSHA256: hex.EncodeToString(sum[:])}
+	raw, _ := json.Marshal(map[string]any{"grant": token, "command": cmd, "payload": json.RawMessage(payload)})
+	w = f.do(http.MethodPost, "/api/v1/session/commands", string(raw), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": adminCSRF}, adminCookie)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("create extended: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := f.storage.Decide(context.Background(), "node-b", "op-p1"); err != nil {
+		t.Fatalf("owner decide: %v", err)
+	}
+	w = f.do(http.MethodGet, "/api/v1/profiles", "", nil, adminCookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":"Laptop"`) || !strings.Contains(w.Body.String(), `"user_id":"user-1"`) || !strings.Contains(w.Body.String(), `"status":"Pending"`) {
+		t.Fatalf("profiles list: %d %s", w.Code, w.Body.String())
+	}
+	// Self create for user role.
+	_, userCookie, userCSRF := f.login("user", "correct horse battery staple")
+	if userCookie == nil {
+		t.Fatal("user login failed")
+	}
+	ug := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-self", ActorID: "user-1", OwnerID: "node-b", ProfileID: "p-2", Action: "self:profile:create", Role: "user", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
+	utoken, _ := trust.SignGrantV3(f.root, ug)
+	f.active["g-self"] = utoken
+	selfPayload := `{"name":"My phone","protocol":"hy2","route":"Direct","owner_id":"node-b","profile_id":"p-2"}`
+	ssum := sha256.Sum256([]byte(selfPayload))
+	scmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: "op-p2", ActorID: "user-1", GrantID: "g-self", Action: "self:profile:create", OwnerID: "node-b", ProfileID: "p-2", ExpectedVersion: 0, PayloadSHA256: hex.EncodeToString(ssum[:])}
+	sraw, _ := json.Marshal(map[string]any{"grant": utoken, "command": scmd, "payload": json.RawMessage(selfPayload)})
+	w = f.do(http.MethodPost, "/api/v1/session/commands", string(sraw), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": userCSRF}, userCookie)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("self create: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := f.storage.Decide(context.Background(), "node-b", "op-p2"); err != nil {
+		t.Fatalf("owner decide self: %v", err)
+	}
+	w = f.do(http.MethodGet, "/api/v1/self/profiles", "", nil, userCookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"p-2"`) || !strings.Contains(w.Body.String(), `"id":"p-1"`) {
+		t.Fatalf("self profiles: %d %s", w.Code, w.Body.String())
+	}
+	// Audit read by session.
+	w = f.do(http.MethodGet, "/api/v1/audit?operation_id=op-p1", "", nil, adminCookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"entries"`) {
+		t.Fatalf("audit: %d %s", w.Code, w.Body.String())
+	}
+	// Missing hash/signature TMA initData returns 400 invalid request.
+	w = f.do(http.MethodPost, "/api/v1/auth/tma", `{"init_data":"synthetic-invalid"}`, map[string]string{"Content-Type": "application/json", "Origin": testOrigin})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("malformed tma: %d %s", w.Code, w.Body.String())
+	}
+}

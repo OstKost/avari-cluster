@@ -51,7 +51,7 @@ var grantIdentifier = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 var validGrantActions = map[string]struct{}{
 	"create": {}, "revoke": {}, "block": {}, "unblock": {}, "rotate": {}, "export": {},
-	"critical:create": {}, "critical:rotate": {}, "critical:export": {},
+	"critical:create": {}, "critical:rotate": {}, "critical:export": {}, "critical:revoke": {},
 	"profile:read": {}, "profile:update": {},
 	"node:read": {}, "node:write": {}, "cascade:read": {}, "cascade:write": {},
 	"user:read": {}, "user:write": {}, "request:read": {}, "request:decide": {},
@@ -66,7 +66,7 @@ var validGrantActions = map[string]struct{}{
 // checkpoint, explicit UI confirmation and audit.
 func IsCriticalGrantAction(action string) bool {
 	switch action {
-	case "critical:create", "critical:rotate", "critical:export",
+	case "critical:create", "critical:rotate", "critical:export", "critical:revoke",
 		"node:write", "cascade:write", "request:decide",
 		"membership:write", "trust:checkpoint", "grant:issue", "grant:revoke",
 		"role:assign":
@@ -77,8 +77,13 @@ func IsCriticalGrantAction(action string) bool {
 
 func validGrantV3(g GrantV3) bool {
 	if g.Typ != GrantV3Type || g.Cluster == "" || len(g.Cluster) > 128 ||
-		!grantIdentifier.MatchString(g.GrantID) || !grantIdentifier.MatchString(g.ActorID) ||
-		!grantIdentifier.MatchString(g.OwnerID) || !grantIdentifier.MatchString(g.ProfileID) {
+		!grantIdentifier.MatchString(g.GrantID) || !grantIdentifier.MatchString(g.ActorID) {
+		return false
+	}
+	if g.OwnerID != "" && g.OwnerID != "*" && !grantIdentifier.MatchString(g.OwnerID) {
+		return false
+	}
+	if g.ProfileID != "" && g.ProfileID != "*" && !grantIdentifier.MatchString(g.ProfileID) {
 		return false
 	}
 	if _, ok := validGrantActions[g.Action]; !ok {
@@ -186,7 +191,13 @@ func VerifySessionCommand(ctx context.Context, registry Registry, root ed25519.P
 	if err != nil {
 		return zero, err
 	}
-	if g.GrantID != c.GrantID || g.ActorID != c.ActorID || g.Action != c.Action || g.OwnerID != c.OwnerID || g.ProfileID != c.ProfileID {
+	if g.GrantID != c.GrantID || g.ActorID != c.ActorID || g.Action != c.Action {
+		return zero, ErrUnauthorized
+	}
+	if g.OwnerID != "" && g.OwnerID != "*" && g.OwnerID != c.OwnerID {
+		return zero, ErrUnauthorized
+	}
+	if g.ProfileID != "" && g.ProfileID != "*" && g.ProfileID != c.ProfileID {
 		return zero, ErrUnauthorized
 	}
 	if now.Unix() < g.NotBefore || now.Unix() >= g.NotAfter {
@@ -215,3 +226,83 @@ func VerifySessionCommand(ctx context.Context, registry Registry, root ed25519.P
 }
 
 var ErrSessionCommandReplay = errors.New("session command replay")
+
+// GrantV3Record is a verified session grant with its compact JWS token for
+// client session/grant listing. It never contains secrets beyond the grant.
+type GrantV3Record struct {
+	GrantID   string `json:"grant_id"`
+	Token     string `json:"token"`
+	Action    string `json:"action"`
+	Role      string `json:"role"`
+	OwnerID   string `json:"owner_id,omitempty"`
+	ProfileID string `json:"profile_id,omitempty"`
+	NotBefore int64  `json:"not_before"`
+	NotAfter  int64  `json:"not_after"`
+	Revoked   bool   `json:"revoked,omitempty"`
+}
+
+// ListGrantV3 returns verified avari-grant-v3 records, optionally filtered by
+// actor and role. Legacy v1/v2/catalog grants are ignored.
+func (r *SignedRegistry) ListGrantV3(ctx context.Context, actorID, role string) ([]GrantV3Record, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT grant_id, grant_jws, revoked FROM grants ORDER BY grant_id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []GrantV3Record
+	for rows.Next() {
+		var id, token string
+		var revoked int
+		if err := rows.Scan(&id, &token, &revoked); err != nil {
+			return nil, err
+		}
+		g, err := ParseGrantV3(token, r.root, r.cluster)
+		if err != nil {
+			continue
+		}
+		if actorID != "" && g.ActorID != actorID {
+			continue
+		}
+		if role != "" && g.Role != role {
+			continue
+		}
+		ownerID, profileID := g.OwnerID, g.ProfileID
+		if ownerID == "*" {
+			ownerID = ""
+		}
+		if profileID == "*" {
+			profileID = ""
+		}
+		out = append(out, GrantV3Record{GrantID: g.GrantID, Token: token, Action: g.Action, Role: g.Role, OwnerID: ownerID, ProfileID: profileID, NotBefore: g.NotBefore, NotAfter: g.NotAfter, Revoked: revoked != 0})
+	}
+	return out, rows.Err()
+}
+
+// NodeRecord is a non-secret membership projection for session read APIs.
+type NodeRecord struct {
+	NodeID  string `json:"node_id"`
+	Subject string `json:"subject"`
+	Status  string `json:"status"`
+}
+
+func (r *SignedRegistry) ListNodes(ctx context.Context) ([]NodeRecord, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT node_id, revoked FROM nodes ORDER BY node_id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []NodeRecord
+	for rows.Next() {
+		var id string
+		var revoked int
+		if err := rows.Scan(&id, &revoked); err != nil {
+			return nil, err
+		}
+		status := "Active"
+		if revoked != 0 {
+			status = "Revoked"
+		}
+		out = append(out, NodeRecord{NodeID: id, Subject: id, Status: status})
+	}
+	return out, rows.Err()
+}

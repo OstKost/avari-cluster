@@ -82,6 +82,7 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 	f.StringVar(&grant.profile, "profile", "", "profile ID")
 	f.StringVar(&grant.scope, "scope", "", "catalog list/get/create/rename/delete or profile create, critical:create, revoke, block, unblock, critical:rotate or critical:export")
 	f.StringVar(&grant.subject, "subject", "", "subject Ed25519 public key PEM")
+	f.StringVar(&grant.actor, "actor", "", "session actor account ID for issue-session-grant")
 	if err := f.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -93,7 +94,7 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 		if *node == "" || *version == 0 {
 			return errors.New("expected node and version")
 		}
-	case "init", "export", "export-trust", "issue-catalog-grant", "issue-grant", "show-grant", "revoke-grant", "record-grant", "checkpoint":
+	case "init", "export", "export-trust", "issue-catalog-grant", "issue-grant", "issue-session-grant", "show-grant", "revoke-grant", "record-grant", "checkpoint":
 	default:
 		return errors.New("unknown action")
 	}
@@ -134,6 +135,8 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 		}
 		_, err = fmt.Fprintln(out, token)
 		return err
+	case "issue-session-grant":
+		return grant.runSession(ctx, reg, key, *cluster, *node, *ttl, now, out)
 	case "issue-catalog-grant", "issue-grant", "show-grant", "revoke-grant":
 		return grant.run(ctx, reg, key, action, *cluster, *node, *ttl, now, out)
 	case "export-trust":

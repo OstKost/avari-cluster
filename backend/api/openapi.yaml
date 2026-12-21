@@ -289,6 +289,296 @@ paths:
           $ref: '#/components/responses/Conflict'
         '415':
           $ref: '#/components/responses/UnsupportedMedia'
+  /api/v1/session:
+    get:
+      operationId: getSession
+      summary: Текущая Node-локальная сессия и выданные grants
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Сессия и grants актора
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [actor_id, role, node_id, cluster, grants]
+                properties:
+                  actor_id: {$ref: '#/components/schemas/Identifier'}
+                  role: {type: string, enum: [web-admin, desktop-admin, user]}
+                  node_id: {$ref: '#/components/schemas/Identifier'}
+                  cluster: {type: string, minLength: 1}
+                  grants:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SessionGrant'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/operations/session-probe:
+    get:
+      operationId: sessionProbe
+      summary: Проверка принятия сессии на Node
+      description: 401 при отсутствии/истечении сессии, 404 при принятой сессии или операторском mTLS.
+      responses:
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/audit:
+    get:
+      operationId: listAuditSession
+      summary: Аудит операций для Web Admin/Web ЛК/TMA
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: operation_id
+          in: query
+          required: true
+          schema: {$ref: '#/components/schemas/Identifier'}
+        - name: after
+          in: query
+          schema: {type: integer, minimum: 0}
+      responses:
+        '200':
+          description: События аудита
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [entries]
+                properties:
+                  entries:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/self/profiles:
+    get:
+      operationId: listOwnProfiles
+      summary: Собственные профили пользователя (Web ЛК/TMA)
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Собственные профили
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileList'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/self/profiles/{id}:
+    get:
+      operationId: getOwnProfile
+      summary: Собственный профиль по ID
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ProfileId'
+      responses:
+        '200':
+          description: Профиль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/self/availability:
+    get:
+      operationId: getOwnAvailability
+      summary: Доступность для собственного профиля
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Доступность
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [checked_at, stale, servers]
+                properties:
+                  checked_at: {type: string, format: date-time}
+                  stale: {type: boolean}
+                  servers:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/membership:
+    get:
+      operationId: listMembership
+      summary: Membership для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Список участников
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [memberships, stale]
+                properties:
+                  memberships:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+                  stale: {type: boolean}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/trust:
+    get:
+      operationId: getTrust
+      summary: Состояние доверия для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Состояние доверия
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/grants:
+    get:
+      operationId: listGrants
+      summary: Выданные session grants актора
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Grants
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [grants]
+                properties:
+                  grants:
+                    type: array
+                    items: {$ref: '#/components/schemas/SessionGrant'}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/nodes:
+    get:
+      operationId: listNodes
+      summary: Узлы кластера для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Узлы
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [nodes]
+                properties:
+                  nodes:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+  /api/v1/cascades:
+    get:
+      operationId: listCascades
+      summary: Каскады для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Каскады
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [cascades]
+                properties:
+                  cascades:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/requests:
+    get:
+      operationId: listRequests
+      summary: Заявки для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Заявки
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [requests]
+                properties:
+                  requests:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/roles:
+    get:
+      operationId: getRoleMatrix
+      summary: Матрица ролей для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Роли
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/billing:
+    get:
+      operationId: getBilling
+      summary: Заглушка биллинга v0.8 вне первого релиза
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Пустая сводка
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/monitoring/overview:
+    get:
+      operationId: getMonitoringOverview
+      summary: Сводка мониторинга для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Сводка
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
   /api/v1/monitoring/observations:
     post:
       operationId: ingestObservations
@@ -633,6 +923,22 @@ paths:
         '503':
           $ref: '#/components/responses/Unavailable'
   /api/v1/profiles:
+    get:
+      operationId: listProfiles
+      summary: Список профилей для Web Admin
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Профили
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileList'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
     post:
       operationId: createProfile
       summary: Принять команду создания профиля
@@ -894,6 +1200,47 @@ components:
       schema:
         $ref: '#/components/schemas/Identifier'
   schemas:
+    SessionGrant:
+      type: object
+      additionalProperties: false
+      required: [grant_id, token, action, role]
+      properties:
+        grant_id: {$ref: '#/components/schemas/Identifier'}
+        token: {type: string, minLength: 1}
+        action: {type: string}
+        role: {type: string}
+        owner_id: {type: string}
+        profile_id: {type: string}
+        not_before: {type: integer}
+        not_after: {type: integer}
+        revoked: {type: boolean}
+    Profile:
+      type: object
+      additionalProperties: false
+      required: [id, name, owner_id, protocol, route, status, version]
+      properties:
+        id: {$ref: '#/components/schemas/Identifier'}
+        name: {type: string}
+        owner_id: {type: string}
+        protocol: {type: string}
+        route: {type: string}
+        user_id: {type: string}
+        server_id: {type: string}
+        status: {type: string, enum: [Pending, Applied, Conflict, Failed, Revoked, Blocked, Draft]}
+        version: {type: integer, minimum: 0}
+        revoked: {type: boolean}
+        operation_id: {$ref: '#/components/schemas/Identifier'}
+    ProfileList:
+      type: object
+      additionalProperties: false
+      required: [owner_id, stale, profiles]
+      properties:
+        owner_id: {$ref: '#/components/schemas/Identifier'}
+        stale: {type: boolean}
+        profiles:
+          type: array
+          items: {$ref: '#/components/schemas/Profile'}
+        synced_at: {type: string, format: date-time}
     Observation:
       type: object
       additionalProperties: false

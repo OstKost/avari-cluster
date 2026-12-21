@@ -182,3 +182,82 @@ cookie Max-Age = absolute TTL (8 ч). `actor_id`/`role` в ответе login �
 с явным уведомлением потока B и новой версией тега контракта
 (`contracts/e06-v2`). Поток B результаты E2E привязывает к тегу/SHA контракта
 и к фактическому SHA backend-сборки.
+
+## Ревизия v2 (после запроса потока B)
+
+Формат `POST /api/v1/session/commands` подтверждён: тело `{grant, command, payload}`,
+`payload_sha256` — SHA-256 точных байтов JSON `payload`; `grant` — JWS
+`avari-grant-v3`. Дополнительно подключено в `avari-node`:
+
+- `GET /api/v1/node` и `GET /api/v1/discovery` смонтированы в `main.go`.
+  `/api/v1/discovery` отдаёт только проверенный подписанный registry; без
+  `Discovery`/опубликованного registry отвечает `503` (неподписанный реестр не
+  выдаётся). Для стенда подписанный реестр передаётся в конфигурации
+  `Discovery: {Payload: <base64 JSON>, Signature: <base64 Ed25519 sig>}` или
+  публикуется оператором через `POST /admin/v1/discovery` (operator mTLS,
+  `{"payload":"<base64>","signature":"<base64>"}`). Payload:
+  `{"cluster":"lab","version":1,"expires":<unix>,"nodes":[{"id":"node-a","url":"https://127.0.0.1:28443"}]}`,
+  подпись Ed25519 по `avari.discovery.v1\0 + payload`.
+- `GET /api/v1/session` — session cookie; возвращает `actor_id, role, node_id,
+  cluster, grants[]` (`grant_id, token, action, role, owner_id?, profile_id?,
+  not_before, not_after, revoked?`). `csrf_token` в GET не возвращается (он уже
+  выдан при входе и хранится только как хеш); SDK его не перезаписывает.
+- `GET /api/v1/operations/session-probe` — `401` без сессии/оператора,
+  `404` при принятой сессии или операторском mTLS (для SDK-проверки после
+  смены Node).
+- `GET /api/v1/profiles` (session, роль `web-admin`/`desktop-admin`) — список
+  профилей с `id,name,owner_id,protocol,route,user_id?,status,version,
+  operation_id?`; `status` = `Pending|Applied|Conflict|Failed|Revoked`.
+- `GET /api/v1/self/profiles`, `GET /api/v1/self/profiles/{id}`,
+  `GET /api/v1/self/availability` — только собственные профили пользователя
+  (`user_id == actor_id`), 403 на чужой профиль.
+- `GET /api/v1/audit?operation_id=...` — session; возвращает `{entries:[...]}`
+  с `id,operation_id,actor_id,action,target,result,at,detail` (без секретов).
+- `GET /api/v1/users`, `GET /api/v1/users/{id}` — session с ролью admin (или
+  прежний operator mTLS + signed catalog read).
+- `GET /api/v1/membership`, `/api/v1/trust`, `/api/v1/grants`, `/api/v1/nodes`,
+  `/api/v1/cascades`, `/api/v1/requests`, `/api/v1/roles`, `/api/v1/billing`,
+  `/api/v1/monitoring/overview` — session read-маршруты; billing/monitoring
+  возвращают пустую/неполную сводку (v0.8/Collector не входят в этот срез).
+- `POST /api/v1/session/commands` дополнительно принимает:
+  - `create`/`critical:create`/`self:profile:create` с payload
+    `{protocol, name?, route?, owner_id?, user_id?, profile_id?, server_id?}`
+    (лишние поля по-прежнему отклоняются; `protocol` обязателен);
+  - `revoke`/`critical:revoke`, `rotate`/`critical:rotate`;
+  - `user:write` с payload `{name?, catalog_epoch}` для создания/переименования/
+    удаления карточки каталога (Owner-узел; операция видна через
+    `GET /api/v1/operations/{id}?kind=catalog`).
+- Ошибки отказа по свежести доверия: `403` с кодом `stale_trust` и сообщением
+  `fresh trust required` (SDK распознаёт как `stale-trust`).
+- Owner export: `POST /api/v1/profiles/{id}/config/challenge` и
+  `GET /api/v1/profiles/{id}/config` теперь работают и по session cookie
+  (`web-admin`/`desktop-admin` — любой профиль; `user` — только свой профиль
+  по `user_id`), с теми же `X-Avari-Owner`/`X-Avari-Challenge`, одноразовым
+  challenge 30 с и `Cache-Control: no-store`. Прежний operator mTLS + proof
+  сохранён.
+- `GET /api/v1/auth/tma` с заведомо некорректным `init_data` без `hash` и
+  `signature` возвращает `400`; неверная `signature` — `403` без downgrade.
+
+**Что нужно добавить в стенд потока B (fixturegen/config), чтобы реальный
+E2E прошёл:**
+
+1. `Auth.TrustedOrigins` — origin Web Admin/ЛК/TMA (например
+   `http://127.0.0.1:4173`); без него POST-сессии/логин с чужим Origin
+   отклоняются.
+2. `Auth.Accounts` — синтетические аккаунты (`admin@lab.invalid` роль
+   `web-admin`, `user@lab.invalid` роль `user`); `PasswordHash` получить
+   командой `go run ./cmd/avari-auth -hash-password` (пароль из stdin).
+   `TelegramUserID` для TMA-аккаунта.
+3. `Grants` — события выдачи `avari-grant-v3`, например через
+   `avari-membership issue-session-grant -grant g -actor admin-main -role web-admin -node node-a -profile '*' -scope create -ttl 1h`
+   (owner/profile `*` — wildcard; в `/api/v1/session` они отдаются пустыми).
+   Для критических действий нужен принятый trust checkpoint (300 с).
+4. `Discovery` — подписанный root-ключом реестр (см. формат выше) или
+   `POST /admin/v1/discovery` после старта.
+
+**Ещё не реализовано в backend (не блокирует auth/session/profiles/self/catalog
+срез, но отмечено для следующих PR):** `block`/`unblock` профиля (возвращает
+`400 unsupported_action`), session-мутации membership/trust/grants/roles/nodes/
+cascades/requests/billing (нужны соответствующие доменные модули/ADR), реальный
+прокси Collector для `monitoring/overview` (Collector API уже отдельный), и
+полный UI-сценарий E2E на реальных Telegram-клиентах.
