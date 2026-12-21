@@ -53,6 +53,9 @@ func openState(ctx context.Context, db *sql.DB, cluster, node string, operator e
  CREATE TRIGGER IF NOT EXISTS catalog_preserve_deleted BEFORE UPDATE ON catalog_users
  WHEN OLD.name='' OR EXISTS(SELECT 1 FROM catalog_tombstones WHERE id=OLD.id)
  BEGIN SELECT RAISE(ABORT,'deleted catalog user'); END;
+ CREATE TABLE IF NOT EXISTS catalog_commands(
+ operation TEXT PRIMARY KEY NOT NULL, owner TEXT NOT NULL, epoch INTEGER NOT NULL,
+ envelope BLOB NOT NULL, status TEXT NOT NULL, user_id TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS catalog_edits(
  operation TEXT PRIMARY KEY NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL);`)
 	if err != nil {
@@ -133,8 +136,26 @@ func (c *Catalog) mutate(ctx context.Context, epoch int64, op string, u User) (U
 		return User{}, err
 	}
 	defer tx.Rollback()
+	var reserved bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM catalog_commands WHERE operation=?)", op).Scan(&reserved); err != nil {
+		return User{}, err
+	}
+	if reserved {
+		return User{}, ErrConflict
+	}
+	result, err := mutateTx(ctx, tx, op, u)
+	if err != nil {
+		return User{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return User{}, err
+	}
+	return result, nil
+}
+
+func mutateTx(ctx context.Context, tx *sql.Tx, op string, u User) (User, error) {
 	var previous User
-	err = tx.QueryRowContext(ctx, "SELECT id,name,version FROM catalog_edits WHERE operation=?", op).Scan(&previous.ID, &previous.Name, &previous.Version)
+	err := tx.QueryRowContext(ctx, "SELECT id,name,version FROM catalog_edits WHERE operation=?", op).Scan(&previous.ID, &previous.Name, &previous.Version)
 	if err == nil {
 		if u.Version == 1 {
 			u.ID = previous.ID
@@ -174,9 +195,6 @@ func (c *Catalog) mutate(ctx context.Context, epoch int64, op string, u User) (U
 		}
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO catalog_edits(operation,id,name,version) VALUES(?,?,?,?)", op, u.ID, u.Name, u.Version); err != nil {
-		return User{}, err
-	}
-	if err := tx.Commit(); err != nil {
 		return User{}, err
 	}
 	return u, nil
