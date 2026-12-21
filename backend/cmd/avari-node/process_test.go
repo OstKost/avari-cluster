@@ -145,7 +145,7 @@ func TestDistributedReplay(t *testing.T) {
 	nodes := make([]config, len(ids))
 	gates := make([]runtime.Gate, len(ids))
 	token := []byte(rand.Text())
-	lost := &heldReply{committed: make(chan struct{}), rotated: make(chan struct{}), release: make(chan struct{})}
+	lost := &heldReply{committed: make(chan struct{}), rotated: make(chan struct{})}
 	for i, id := range ids {
 		tlsKey, result := key(), key()
 		c := config{TrustMaxAge: "1m", Cluster: "lab", Node: id, Root: root.Public().(ed25519.PublicKey), DataDir: filepath.Join(dir, id), HTTPS: address(), GRPC: address(), Socket: filepath.Join(dir, id+".sock"), PeerCA: caPath, OperatorCA: caPath, OperatorCert: opPath, Certificate: issue(int64(i+3), tlsKey), TLSKey: saveKey(id+".key", tlsKey), SigningKey: saveKey(id+".sign", result)}
@@ -420,7 +420,8 @@ func TestDistributedReplay(t *testing.T) {
 	export(ownerclient.ErrDenied)
 	const rotatePath = api + "/p/rotate"
 	post(0, rotatePath, "application/json", rotate, 403)
-	for i, id := range ids {
+	checkpoint := func(i int) {
+		id := ids[i]
 		res, e := client.Get("https://" + nodes[i].HTTPS + "/admin/v1/trust/challenge")
 		check(e)
 		challenge, e := io.ReadAll(res.Body)
@@ -428,6 +429,9 @@ func TestDistributedReplay(t *testing.T) {
 		check(e)
 		proof := invoke("checkpoint", "-node", id, "-challenge", strings.TrimSpace(string(challenge)), "-ttl", "1m")
 		post(i, "/admin/v1/trust/checkpoint", "application/jose", []byte(proof), 204)
+	}
+	for i := range ids {
+		checkpoint(i)
 	}
 	export(nil)
 	for _, i := range []int{0, 2, 0} {
@@ -439,7 +443,12 @@ func TestDistributedReplay(t *testing.T) {
 		t.Fatal("rotation not committed")
 	}
 	request(1, "/api/v1/operations/rot", 200, "Applying")
-	close(lost.release)
+	// Lose the rotation reply after runtime commit, as for creation.
+	crashOwner()
+	stopB = launch(1)
+	request(1, "/api/v1/operations/rot", 200, "Applying")
+	checkpoint(1)
+	request(1, "/admin/v1/audit/rot", 200, `"stage":"recovery"`)
 	for i := range nodes {
 		request(i, "/api/v1/operations/rot", 200, "Applied")
 	}
@@ -554,9 +563,9 @@ func TestDistributedReplay(t *testing.T) {
 // owner process, leaving the independent runtime intact and no response sent.
 type heldReply struct {
 	runtime.Gate
-	committed        chan struct{}
-	rotated, release chan struct{}
-	calls            atomic.Int32
+	committed chan struct{}
+	rotated   chan struct{}
+	calls     atomic.Int32
 }
 
 func (g *heldReply) Ensure(ctx context.Context, id string, p profiles.Profile) error {
@@ -566,11 +575,8 @@ func (g *heldReply) Ensure(ctx context.Context, id string, p profiles.Profile) e
 	}
 	if n == 2 {
 		close(g.rotated)
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-g.release:
-		}
+		<-ctx.Done()
+		return ctx.Err()
 	}
 	if n == 1 {
 		close(g.committed)

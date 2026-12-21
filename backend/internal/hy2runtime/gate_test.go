@@ -22,6 +22,7 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	"github.com/OstKost/avari-cluster/backend/internal/runtimeport"
 	"github.com/apernet/hysteria/core/v2/client"
+	hyerrors "github.com/apernet/hysteria/core/v2/errors"
 )
 
 func TestHy2Lifecycle(t *testing.T) {
@@ -100,6 +101,12 @@ func TestHy2Lifecycle(t *testing.T) {
 	} else {
 		local, e = Open(path, key, cfg)
 		check(e)
+		contender := cfg
+		contender.Listen = netip.MustParseAddrPort("127.0.0.1:0")
+		if other, err := Open(path, key, contender); err == nil {
+			other.Close()
+			t.Fatal("second writer accepted")
+		}
 		defer func() {
 			if local != nil {
 				local.Close()
@@ -168,6 +175,12 @@ func TestHy2Lifecycle(t *testing.T) {
 			}
 		}
 		c, _, e := client.NewClient(&client.Config{Auth: config.Auth, ServerAddr: net.UDPAddrFromAddrPort(addr), TLSConfig: client.TLSConfig{ServerName: config.TLS.SNI, RootCAs: pool}})
+		if !allow && !wrongName {
+			var denied hyerrors.AuthError
+			if !errors.As(e, &denied) {
+				t.Fatalf("expected Hy2 authentication rejection, got %T", e)
+			}
+		}
 		if (e == nil) != allow {
 			t.Fatalf("unexpected authentication result: %v", e)
 		}
