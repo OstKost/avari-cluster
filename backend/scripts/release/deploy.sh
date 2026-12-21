@@ -67,6 +67,7 @@ if [ "$dry_run" = 1 ]; then
 fi
 
 mkdir -p "$release_dir" "$target_units"
+chmod 0755 "$root$prefix" "$root$prefix/releases" "$release_dir"
 for name in $required $optional; do
   if [ -f "$bundle/$name" ] && grep -Eq "^[0-9a-fA-F]{64}[[:space:]]+$name$" "$bundle/SHA256SUMS"; then
     install -m 0755 "$bundle/$name" "$release_dir/$name"
@@ -76,6 +77,13 @@ printf '%s\n' "$version" > "$release_dir/VERSION"
 # Atomic-ish symlink switch; previous release directory is retained for rollback.
 ln -sfn "releases/$version" "$current_link.tmp"
 mv -f "$current_link.tmp" "$current_link"
+# Stable entry points used by the packaged systemd units; switching current
+# atomically changes the version they execute.
+for name in $required $optional; do
+  if [ -f "$release_dir/$name" ]; then
+    ln -sfn "current/$name" "$root$prefix/$name"
+  fi
+done
 for unit in avari-node.service avari-runtime.service avari-collector.service avari-probe.service; do
   [ -f "$units_dir/$unit" ] || die "missing unit: $unit"
   install -m 0644 "$units_dir/$unit" "$target_units/$unit"
