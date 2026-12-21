@@ -227,6 +227,16 @@ POC-010 проверяет на изолированном сетевом сте
   ролью `user` (админские роли заводит только оператор) и автоматически
   выдаёт baseline grants `self:profile:read/create/export` и
   `self:limit:read`; reject требует причину и запрещает вход.
+- **Назначение ролей:** `GET /api/v1/roles` (`user:read`/`role:assign`)
+  отдаёт `accounts[]` с `version` и `roles[].assignable`; `role:assign`
+  через `POST /api/v1/session/commands` (критический grant + свежий trust,
+  `command.profile_id=actor_id`, `command.owner_id="cluster"`,
+  `expected_version=account.version`, payload `{role:"user"|"web-admin"}`)
+  меняет роль существующего аккаунта; `desktop-admin` вне релиза. Сервер
+  отзывает сессии цели, запрещает смену собственной роли и снятие последнего
+  активного `web-admin`, пишет аудит без секретов; старые grants другого role
+  не используются, новые admin grants автоматически не выдаются — эскалации
+  нет.
 - **Совместимость:** `contracts/e06-v6` аддитивен к v5; Proto не менялся.
   Поток B обновляет Web ЛК/Web Admin UI и реальные E2E по
   [e06-contract-v6-notice.md](release/e06-contract-v6-notice.md) и

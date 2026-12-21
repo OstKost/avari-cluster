@@ -48,6 +48,9 @@ func (r registrationRegistry) ListNodes(ctx context.Context) ([]trust.NodeRecord
 func (r registrationRegistry) HasActiveGrant(ctx context.Context, actorID, action string, now time.Time) (bool, error) {
 	return r.reg.HasActiveGrant(ctx, actorID, action, now)
 }
+func (r registrationRegistry) HasActiveGrantForRole(ctx context.Context, actorID, role, action string, now time.Time) (bool, error) {
+	return r.reg.HasActiveGrantForRole(ctx, actorID, role, action, now)
+}
 
 type registrationExporter struct{}
 

@@ -2,7 +2,7 @@
 
 Дата: 22.12.2026. Ветка: `feat/billing` (worktree `Billing`).
 База: `origin/main` `460b205` (E05) + `contracts/e06-v5` (`a2113db`) +
-`contracts/e06-v6` (`f74a601`, регистрация/одобрение) + billing-слой;
+`contracts/e06-v6` (`6d1d0f2`, регистрация/одобрение/`role:assign`) + billing-слой;
 опубликованный тег **`contracts/e06-v7`** указывает на финальный коммит
 ветки (см. `git show contracts/e06-v7`). Контракт и notice:
 [e06-contract-v7-notice.md](e06-contract-v7-notice.md), ownership:
@@ -12,10 +12,12 @@
 
 ## Синхронизация с v6
 
-`contracts/e06-v6` (`f74a601`) смержен в `feat/billing` после публикации
+`contracts/e06-v6` (`6d1d0f2`) смержен в `feat/billing` после публикации
 тега v6; конфликты разрешены с сохранением обеих ревизий (v6: регистрация
 `POST /api/v1/auth/register`, `GET /api/v1/requests`, `request:decide` +
-baseline grants; v7: billing-маршруты/действия). В `trust.RegistrationBaselineActions`
+baseline grants, `role:assign` с optimistic concurrency/no-escalation и
+`GET /api/v1/roles.accounts[]`; v7: billing-маршруты/действия). В
+`trust.RegistrationBaselineActions`
 аддитивно добавлены `self:balance:read`, `self:billing:pay`,
 `self:billing:snooze`, чтобы одобренный через v6 пользователь мог
 register→approve→login→billing; реальный E2E `P10-REAL-13` подтверждает

@@ -266,7 +266,14 @@ go test -race -v ./internal/importusers
   `self:limit:read`; для выдачи нужна конфигурация
   `Auth.Registration.AuthorityKeyFile` (Ed25519 PKCS#8, 0600, совпадает с
   `Root`) и опциональный `GrantTTL`.
-- Тесты: `go test -race ./internal/node/transport/httpapi -run TestRegistration`.
+- Назначение ролей: `GET /api/v1/roles` отдаёт `accounts[]` (`version`) и
+  `roles[].assignable`; `POST /api/v1/session/commands` action `role:assign`
+  (критический grant + свежий trust, `command.profile_id=actor_id`,
+  `expected_version`, payload `{"role":"user"|"web-admin"}`) меняет роль
+  существующего аккаунта, отзывает сессии цели, запрещает self-change и
+  снятие последнего web-admin, не допускает эскалации/старых grants;
+  `desktop-admin` отклоняется. Billing в v6 не добавлялся.
+- Тесты: `go test -race ./internal/node/transport/httpapi -run 'TestRegistration|TestRoleAssign'`.
   Контракт: `contracts/e06-v6`, уведомление B —
   `_docs/development/release/e06-contract-v6-notice.md`.
 

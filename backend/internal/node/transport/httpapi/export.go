@@ -87,7 +87,7 @@ func RegisterExport(mux *http.ServeMux, owner string, store exportStore, auth ex
 				return
 			}
 			if !operatorTLS && !adminRole(sessionRole) && sess.Registry != nil {
-				ok, err := sess.Registry.HasActiveGrant(r.Context(), sessionActor, "self:profile:export", sess.now())
+				ok, err := sess.Registry.HasActiveGrantForRole(r.Context(), sessionActor, sessionRole, "self:profile:export", sess.now())
 				if err != nil || !ok {
 					w.WriteHeader(403)
 					return

@@ -132,5 +132,18 @@ E02-S01-T01. Политика по OQ-01–03 и OQ-09 утверждена. О�
   registration_unavailable` и аккаунт остаётся Pending. Ключ используется
   только для детерминированных baseline grants одобренных self-registered
   аккаунтов.
+- **Назначение ролей (`role:assign`):** критический grant + свежий trust;
+  меняет роль существующего активного аккаунта `user ↔ web-admin`
+  (`desktop-admin` вне первого релиза и отклоняется по матрице). Optimistic
+  concurrency по `role_version` (`command.expected_version`/payload), аудит
+  `role_assign` без секретов; запрещены смена собственной роли и снятие
+  последнего активного `web-admin`; после смены роли отзываются все сессии
+  целевого аккаунта. Старые grants другого role не возвращаются и не
+  проходят role-aware проверки read/export; новые admin grants автоматически
+  не выдаются — эскалации нет.
+- **Billing:** домен/маршруты billing в `contracts/e06-v6` не добавлялись;
+  заглушка `/api/v1/billing` сохранена совместимой; следующий контракт
+  `contracts/e06-v7` — поток Billing.
 - **Контракт:** `contracts/e06-v6`; Proto не менялся. Фикстуры:
-  `_docs/development/poc-010/fixtures/registration-cases.json`.
+  `_docs/development/poc-010/fixtures/registration-cases.json`,
+  `role-assign-cases.json`.
