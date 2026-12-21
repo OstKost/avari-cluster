@@ -6,6 +6,7 @@ info:
     Предварительный контракт первого вертикального среза. Команды содержат
     подписанный конверт и проверяются при приёме и на Owner. Формат конверта,
     полномочия для чтения и конфигурация TLS определяются Security ADR.
+    Маршруты /users описывают проект контракта до подключения обработчиков.
 paths:
   /api/v1/node:
     get:
@@ -45,6 +46,154 @@ paths:
                   signature: {type: string, format: byte}
         '503':
           description: No current verified registry
+  /api/v1/users:
+    get:
+      operationId: listUsers
+      security:
+        - CatalogRead: []
+      description: >-
+        Только разрешённые grant данные локальной реплики. При неизвестной
+        актуальности stale=true. Чтение не подтверждает доступ к VPN.
+      parameters:
+        - name: after
+          in: query
+          description: Последний полученный UUID, не включается в следующую страницу.
+          schema: {$ref: '#/components/schemas/UserId'}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: Подтверждённые записи каталога с локальной оценкой свежести
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPage'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/Unavailable'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    post:
+      operationId: createUser
+      description: >-
+        Подписанный конверт связывает действие, кластер, владельца, эпоху,
+        operation_id, содержимое команды и UUID из пути при наличии.
+        Повторяйте команду без изменений. Ответ 202 означает локальный приём.
+        До решения Catalog Owner операция ожидает подтверждения. Изменение
+        карточки не выдаёт и не отзывает полномочия.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUser'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/Unavailable'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/users/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UserId'}
+    get:
+      operationId: getUser
+      security:
+        - CatalogRead: []
+      description: >-
+        Только разрешённые grant данные локальной реплики. При неизвестной
+        актуальности stale=true. Чтение не подтверждает доступ к VPN.
+      responses:
+        '200':
+          description: Подтверждённые записи каталога с локальной оценкой свежести
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDetail'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/Unavailable'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    patch:
+      operationId: renameUser
+      description: >-
+        Подписанный конверт связывает действие, кластер, владельца, эпоху,
+        operation_id, содержимое команды и UUID из пути при наличии.
+        Повторяйте команду без изменений. Ответ 202 означает локальный приём.
+        До решения Catalog Owner операция ожидает подтверждения. Изменение
+        карточки не выдаёт и не отзывает полномочия.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenameUser'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/Unavailable'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    delete:
+      operationId: deleteUser
+      description: >-
+        Подписанный конверт связывает действие, кластер, владельца, эпоху,
+        operation_id, содержимое команды и UUID из пути при наличии.
+        Повторяйте команду без изменений. Ответ 202 означает локальный приём.
+        До решения Catalog Owner операция ожидает подтверждения. Изменение
+        карточки не выдаёт и не отзывает полномочия.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteUser'
+      responses:
+        '202':
+          $ref: '#/components/responses/Accepted'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/Unavailable'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /api/v1/profiles:
     post:
       operationId: createProfile
@@ -236,6 +385,7 @@ paths:
             application/json:
               schema:
                 type: object
+                not: {type: object, required: [user_result]}
                 required: [operation_id, status]
                 properties:
                   operation_id:
@@ -247,6 +397,11 @@ paths:
           $ref: '#/components/responses/Unavailable'
 components:
   securitySchemes:
+    CatalogRead:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: Подтверждение полномочий чтения каталога. Формат ожидает Security ADR.
     ExportProof:
       type: apiKey
       in: header
@@ -266,6 +421,87 @@ components:
       schema:
         $ref: '#/components/schemas/Identifier'
   schemas:
+    UserId:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    CatalogVersion:
+      type: integer
+      format: int64
+      minimum: 1
+    UserName:
+      type: string
+      minLength: 1
+      pattern: '^[^\s\x00](?:[^\x00]*[^\s\x00])?$'
+      description: Непустое имя без внешних пробелов и нулевого символа.
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, name, version]
+      properties:
+        id: {$ref: '#/components/schemas/UserId'}
+        name: {$ref: '#/components/schemas/UserName'}
+        version: {$ref: '#/components/schemas/CatalogVersion'}
+    UserPage:
+      type: object
+      additionalProperties: false
+      required: [owner_id, catalog_epoch, stale, users]
+      properties:
+        owner_id: {$ref: '#/components/schemas/Identifier'}
+        catalog_epoch: {$ref: '#/components/schemas/CatalogVersion'}
+        stale: {type: boolean}
+        users: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/User'}}
+        next_after: {$ref: '#/components/schemas/UserId'}
+    UserDetail:
+      type: object
+      additionalProperties: false
+      required: [owner_id, catalog_epoch, stale, user]
+      properties:
+        owner_id: {$ref: '#/components/schemas/Identifier'}
+        catalog_epoch: {$ref: '#/components/schemas/CatalogVersion'}
+        stale: {type: boolean}
+        user: {$ref: '#/components/schemas/User'}
+    CatalogEnvelope:
+      type: string
+      format: byte
+      minLength: 4
+      maxLength: 87384
+      pattern: '^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$'
+      anyOf:
+        - {type: string, maxLength: 87380}
+        - {type: string, pattern: '==$'}
+      description: Подписанный конверт в Base64. После декодирования от 1 до 65536 байт.
+    CreateUser:
+      type: object
+      additionalProperties: false
+      required: [owner_id, catalog_epoch, operation_id, envelope, name]
+      properties:
+        owner_id: {$ref: '#/components/schemas/Identifier'}
+        catalog_epoch: {$ref: '#/components/schemas/CatalogVersion'}
+        operation_id: {$ref: '#/components/schemas/Identifier'}
+        envelope: {$ref: '#/components/schemas/CatalogEnvelope'}
+        name: {$ref: '#/components/schemas/UserName'}
+    RenameUser:
+      type: object
+      additionalProperties: false
+      required: [owner_id, catalog_epoch, operation_id, envelope, name, expected_version]
+      properties:
+        owner_id: {$ref: '#/components/schemas/Identifier'}
+        catalog_epoch: {$ref: '#/components/schemas/CatalogVersion'}
+        operation_id: {$ref: '#/components/schemas/Identifier'}
+        envelope: {$ref: '#/components/schemas/CatalogEnvelope'}
+        name: {$ref: '#/components/schemas/UserName'}
+        expected_version: {$ref: '#/components/schemas/CatalogVersion'}
+    DeleteUser:
+      type: object
+      additionalProperties: false
+      required: [owner_id, catalog_epoch, operation_id, envelope, expected_version]
+      properties:
+        owner_id: {$ref: '#/components/schemas/Identifier'}
+        catalog_epoch: {$ref: '#/components/schemas/CatalogVersion'}
+        operation_id: {$ref: '#/components/schemas/Identifier'}
+        envelope: {$ref: '#/components/schemas/CatalogEnvelope'}
+        expected_version: {$ref: '#/components/schemas/CatalogVersion'}
     Identifier:
       type: string
       minLength: 1
@@ -318,6 +554,11 @@ components:
           $ref: '#/components/schemas/Identifier'
     Operation:
       type: object
+      not:
+        type: object
+        required: [user_result, status]
+        properties:
+          status: {type: string, enum: [AcceptedLocally, Applying, Conflict]}
       required: [operation_id, status]
       properties:
         operation_id:
@@ -325,6 +566,14 @@ components:
         status:
           type: string
           enum: [AcceptedLocally, Applying, Applied, Conflict]
+        user_result:
+          type: object
+          description: UUID и подтверждённая версия при Applied для операции каталога. Доступны в пределах прав чтения.
+          additionalProperties: false
+          required: [user_id, version]
+          properties:
+            user_id: {$ref: '#/components/schemas/UserId'}
+            version: {$ref: '#/components/schemas/CatalogVersion'}
     Error:
       type: object
       required: [error]
