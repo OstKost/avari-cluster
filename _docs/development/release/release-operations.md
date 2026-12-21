@@ -103,8 +103,10 @@ domain-suffix split на реальной Linux VM) — закрыт VM-прог
   + `/admin/v1/trust/checkpoint` (operator mTLS), `/admin/v1/admin/events`
   (доставка подписанных записей membership/node/grant/checkpoint).
 - **Публикация контракта.** Срез `feat/admin-mutations` подготовлен поверх
-  `main`; тег `contracts/e06-v8` публикуется только после появления
-  `contracts/e06-v7` (Billing) поверх v6 (A), merge/rebase и повторной
-  проверки регрессий. Вне scope v8: request/role (v6), billing (v7),
+  `main`, `contracts/e06-v6` (регистрация/`request:decide`) уже смержен и
+  проверен; тег `contracts/e06-v8` публикуется только после появления
+  `contracts/e06-v7` (Billing), merge/rebase и повторной проверки регрессий.
+  Вне scope v8: `role:assign` (нет в фактическом v6, отдельная зависимость A),
+  billing (v7),
   `expires_at`/длительная изоляция (post-RC), Desktop/Mobile, импорт Avari
   Keys и реальный TMA QA/POC-006.

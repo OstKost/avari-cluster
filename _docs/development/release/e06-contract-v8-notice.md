@@ -3,11 +3,12 @@
 [Admin-scope](admin-scope-first-release.md) · [Контракт v5](e06-contract-v5-notice.md) · [Evidence](evidence.md)
 
 Статус: **дизайн и реализация готовы в `feat/admin-mutations`; тег
-`contracts/e06-v8` ещё не опубликован.** На ветке проверено отсутствие
-регрессий к v5; публикация тега и финальная интеграция заблокированы
-ожиданием `contracts/e06-v7` (поток Billing) поверх `contracts/e06-v6`
-(поток A). После появления v6/v7 ветка rebase/merge на v7, перепроверка и
-только затем тег `contracts/e06-v8`.
+`contracts/e06-v8` ещё не опубликован.** `contracts/e06-v6` (поток A:
+регистрация и `request:decide`) уже опубликован и смержен в ветку с
+перепроверкой тестов; публикация тега и финальная интеграция заблокированы
+ожиданием `contracts/e06-v7` (поток Billing). После появления v7 ветка
+merge/rebase на v7, перепроверка регрессий и только затем тег
+`contracts/e06-v8`.
 
 ## Реализованные действия (вместо `400 unsupported_action`)
 
@@ -150,9 +151,11 @@ version,policy_version,policy?,exits[{id,name,priority,enabled,status}]`.
 - Все изменения аддитивны к v5: существующие поля/маршруты/статусы не
   ломаются; `block/unblock`, profile/Owner export, catalog, auth/session,
   passkey/TMA и CORS сохранены.
-- В этом срезе `role:assign`, `request:decide`, `billing:adjust` всё ещё
-  возвращают `400 unsupported_action` и помечены в UI как ожидающие v6/v7;
-  merge v6/v7 заменит их соответствующими потоками.
+- `request:decide` и регистрация/одобрение заявок приходят из смерженного
+  `contracts/e06-v6`; UI заявок использует роль `user` и baseline grants.
+  `role:assign` отсутствует в фактическом `contracts/e06-v6` и остаётся
+  открытой зависимостью потока A; `billing:adjust` ожидает v7 и в этом срезе
+  возвращает `400 unsupported_action`. UI помечает оба зависимых раздела.
 - Вне scope: `expires_at`/предел длительной изоляции (post-RC), Desktop
   Admin/Mobile Client, v0.8 M19–M23, импорт Avari Keys, реальный TMA QA/POC-006.
 - Реальный двух/одноузловой E2E с authority-подписью и live runtime/VM для

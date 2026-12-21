@@ -293,9 +293,11 @@ OpenAPI validation/contract tests PASS; `npm run lint` (0 errors, только
 pre-existing warnings), `npm run typecheck` PASS, `npm test` (25 SDK + 5 UI
 тестов) PASS, `npm run build:apps` PASS, `npm run e2e:fixtures` 18/18 PASS.
 `sh scripts/check-proto.sh` не выполнен из-за отсутствия `protoc` в окружении
-(изменений proto нет). Тег `contracts/e06-v8` не публиковался: в `origin`
-пока отсутствуют `contracts/e06-v6`/`v7`; после появления v7 ветка
-rebase/merge на v7, перепроверка и публикация тега/notice. Реальный E2E на
+(изменений proto нет). `contracts/e06-v6` опубликован и смержен в ветку
+(merge `1613995`) с перепроверкой тестов/фикстур; `contracts/e06-v7` в
+`origin` пока отсутствует, поэтому тег `contracts/e06-v8` не публиковался:
+после появления v7 ветка merge/rebase на v7, перепроверка и публикация
+тега/notice. Реальный E2E на
 `avari-node` с живым runtime/VM для каскадов и внешний authority-контур в этом
 окружении не перепрогонялись (unit/integration с реальным trust-реестром,
 Freshness и HTTP-слоем + fake runtime gate).
