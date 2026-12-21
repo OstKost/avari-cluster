@@ -39,7 +39,7 @@
     },
     "unit_ui": {
       "command": "npm run test:ui",
-      "result": "pass 5/5",
+      "result": "pass 6/6",
       "log": "evidence/check-test.log"
     },
     "build": {
@@ -54,7 +54,7 @@
     },
     "e2e_real_api": {
       "command": "npm run e2e:real",
-      "result": "pass 18/18 single-node + 6/6 multi-node against real avari-node (full contracts/e06-v8: v6+v7+v8)",
+      "result": "pass 19/19 single-node + 7/7 multi-node against real avari-node (full contracts/e06-v8: v6+v7+v8; v8 admin mutations with authority handoff/signing, stale_trust 403, conflict 409, invalid 400, audit, cascade runtime apply/observe)",
       "reports": [
         "evidence/real-api-report.json",
         "evidence/real-multinode-report.json"
@@ -62,7 +62,7 @@
     },
     "e2e_real_multinode": {
       "command": "npm run e2e:real:multinode",
-      "result": "pass 6/6: two real avari-node origins with Node CORS (no proxy), signed discovery, RTT, automatic Peers create delivery, failover, 401 reauth, OperationID/status/draft, Owner export, v6 registration/approval/create/export/role:assign on node-b",
+      "result": "pass 7/7: two real avari-node origins with Node CORS (no proxy), signed discovery, RTT, automatic Peers create delivery, failover, 401 reauth, OperationID/status/draft, Owner export, v6 registration/approval/create/export/role:assign on node-b, v8 admin mutations on node-b (limit, membership/grant/node handoff with authority signing, stale_trust 403/refresh, cascade create/switch, trust checkpoint handoff)",
       "report": "evidence/real-multinode-report.json"
     },
     "e2e_real_passkey": {
@@ -127,9 +127,26 @@
       ]
     },
     "admin_v8": {
-      "result": "backend v8 admin mutations/limits/cascades/nodes + authority handoff; UI/API verified fixtures P10-S02-08 and real P10-REAL-09; backend evidence admin-mutations-v8.md",
+      "command": "node tests/e2e/run-real.mjs (P10-REAL-16) + run-real-multinode.mjs (P10-MULTI-REAL-07); npm run e2e:fixtures (P10-S02-04/08)",
+      "result": "pass: UI forms membership/trust checkpoint (handoff challenge + signed JWS)/grant issue+revoke/node/cascade/limit; OperationCard pending_authority handoff; authority CLI sign-json/signing_request/checkpoint delivery via /admin/v1/admin/events; stale_trust 403 without state change then same-OperationID retry; conflict 409; invalid 400; cascade ApplyCascade/ObserveCascade + audit; real 1-node 19/19 and 2-node 7/7",
       "evidence": [
-        "evidence/admin-mutations-v8.md"
+        "evidence/admin-mutations-v8.md",
+        "evidence/real-api-report.json",
+        "evidence/real-multinode-report.json"
+      ]
+    },
+    "release_tooling": {
+      "commands": [
+        "python3 -B backend/scripts/release/test_release.py",
+        "python3 -B backend/scripts/release/release_preflight.py --version 0.1.0-rc.1 --channel rc",
+        "bash -n backend/scripts/lab/*.sh backend/scripts/release/*.sh",
+        "cd backend && go test -race ./internal/updater ./cmd/avari-cluster-updater"
+      ],
+      "result": "pass: Ran 7 tests OK; PREFLIGHT OK version=0.1.0-rc.1 channel=rc matching_pairs=2; 0 syntax failures; updater ok",
+      "logs": [
+        "evidence/release-scripts-test.log",
+        "evidence/release-preflight.log",
+        "evidence/updater-tests.log"
       ]
     }
   },
@@ -184,5 +201,5 @@
     "v7": "50b684f3bce49844900c603a51e2e9fa3999f05e",
     "v8": "5b0de1a467cf71948d69a2a02db0cc9ef855468a"
   },
-  "client_adaptations_v8": "Merged full v8 with v6/v7 client changes: Web LK public registration/pending/rejected/errors + billing v7 + self limits; Web Admin Requests/Roles v6 accounts+role:assign, Trust/grants/membership v8, Nodes metadata v8, Cascades v8, Limits v8, Billing v7; backend-limits now has no out-of-release/read-only sections; E2E harness seeds Auth.Registration and refreshes trust checkpoint by syncing baseline grant events from Node trust.db into offline issuer DB; full real E2E on v8 18/18 + 6/6"
+  "client_adaptations_v8": "Merged full v8 with v6/v7 client changes: Web LK public registration/pending/rejected/errors + billing v7 + self limits; Web Admin Requests/Roles v6 accounts+role:assign, Trust/grants/membership v8 (membership form, checkpoint challenge/signed JWS form, grant issue/revoke, pending_authority handoff), Nodes metadata v8, Cascades v8, Limits v8, Billing v7; backend-limits now has no out-of-release/read-only sections; E2E harness seeds Auth.Registration and refreshes trust checkpoint by syncing baseline grant events from Node trust.db into offline issuer DB; fake runtime handles cascade apply/observe; v8 authority events signed via CLI sign-json/checkpoint or synthetic authority grant JWS; full real E2E on v8 19/19 + 7/7, UI 6/6"
 }

@@ -16,6 +16,13 @@ import {
   repoRoot,
   screenshot,
 } from './helpers.mjs';
+import {
+  buildGrantEvent,
+  buildGrantToken,
+  pollUiForHandoff,
+  sendAdminSessionCommand,
+  waitRecentOperationCard,
+} from './admin-v8-helpers.mjs';
 
 const tmpRoot = path.join(repoRoot, 'tests/e2e/.tmp/real-node');
 const CLUSTER = 'lab';
@@ -97,6 +104,7 @@ async function waitForNode(port, check) {
 
 function startFakeRuntime(socketPath) {
   const profiles = new Map();
+  const cascades = new Map();
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
@@ -137,6 +145,26 @@ function startFakeRuntime(socketPath) {
           respond(200, payload);
           return;
         }
+        case '/runtime/v1/cascade/apply': {
+          if (!body.cascade_id || !body.operation_id || !body.version || !Array.isArray(body.exits) || body.exits.length === 0) { respond(400); return; }
+          const activeExit = body.manual_exit || body.exits.find((exit) => exit.enabled !== false)?.id || '';
+          const now = new Date().toISOString();
+          cascades.set(body.cascade_id, {
+            cascade_id: body.cascade_id, version: body.version, policy_version: body.policy_version,
+            active_exit: activeExit, status: activeExit ? 'active' : 'unavailable',
+            operation_id: body.operation_id,
+            exits: body.exits.map((exit) => ({ id: exit.id, priority: exit.priority, enabled: exit.enabled !== false, healthy: exit.enabled !== false, last_checked: now, consecutive_failures: 0, consecutive_successes: 1 })),
+            last_switch_at: now, observed_at: now,
+          });
+          respond(204);
+          return;
+        }
+        case '/runtime/v1/cascade/observe': {
+          const observation = cascades.get(body.cascade_id);
+          if (!observation) { respond(404); return; }
+          respond(200, observation);
+          return;
+        }
         default:
           respond(404);
       }
@@ -144,7 +172,7 @@ function startFakeRuntime(socketPath) {
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(socketPath, () => resolve({ server, profiles }));
+    server.listen(socketPath, () => resolve({ server, profiles, cascades }));
   });
 }
 
@@ -287,10 +315,15 @@ async function startRealStack() {
   const tmaPublicHex = tmaPublicRaw.toString('hex');
 
   const grantEvents = [];
+  const CLUSTER_ADMIN_ACTIONS = new Set([
+    'request:decide', 'role:assign',
+    'membership:write', 'trust:checkpoint', 'grant:issue', 'grant:revoke',
+    'node:write', 'cascade:write', 'limit:write',
+  ]);
   const issueGrant = (id, actorId, role, action) => {
-    // v6: request:decide and role:assign use command owner_id "cluster" and
-    // require a grant allowing owner "cluster" or wildcard "*".
-    const owner = action === 'request:decide' || action === 'role:assign' ? 'cluster' : NODE_ID;
+    // Cluster-scoped admin mutations use command owner_id "cluster" and require
+    // a grant allowing owner "cluster" or wildcard "*".
+    const owner = CLUSTER_ADMIN_ACTIONS.has(action) ? 'cluster' : NODE_ID;
     const output = run(membershipBin, ['issue-session-grant', ...membershipArgs, '-grant', id, '-actor', actorId, '-role', role, '-node', owner, '-profile', '*', '-scope', action, '-ttl', '1h']);
     const parsed = JSON.parse(output);
     grantEvents.push(parsed.event);
@@ -386,8 +419,31 @@ async function startRealStack() {
     assert.equal(response.status, 204, `trust checkpoint refresh status ${response.status} ${response.body}`);
     return response.status;
   };
+  const signJson = async (recordType, payload) => {
+    const file = path.join(tmpRoot, `sign-${Date.now()}-${Math.random().toString(16).slice(2)}.json`);
+    await writeFile(file, JSON.stringify(payload));
+    return run(membershipBin, ['sign-json', ...membershipArgs, '-record-type', recordType, '-record-file', file]);
+  };
+  const deliverAdminEvent = async (nodeIdOrToken, maybeToken, maybePort = NODE_PORT) => {
+    const token = maybeToken === undefined ? nodeIdOrToken : maybeToken;
+    const port = maybePort;
+    const response = await httpsRequest({ port, path: '/admin/v1/admin/events', method: 'POST', certDir, body: token, contentType: 'application/jose' });
+    assert.equal(response.status, 204, `admin authority event delivery status ${response.status} ${response.body}`);
+    return response.status;
+  };
+  const signCheckpoint = async (nodeId, challenge, ttl = '5m') => run(membershipBin, ['checkpoint', ...membershipArgs, '-node', nodeId, '-challenge', challenge, '-ttl', ttl]);
+  const freshCheckpointToken = async (nodeId = NODE_ID) => {
+    const challenge = await httpsRequest({ port: NODE_PORT, path: '/admin/v1/trust/challenge', certDir });
+    assert.equal(challenge.status, 200, `trust challenge status ${challenge.status} ${challenge.body}`);
+    return run(membershipBin, ['checkpoint', ...membershipArgs, '-node', nodeId, '-challenge', challenge.body.trim(), '-ttl', '5m']);
+  };
   return {
     refreshTrustCheckpoint,
+    signJson,
+    deliverAdminEvent,
+    signCheckpoint,
+    freshCheckpointToken,
+    rootKey,
     child,
     fakeRuntime,
     collector,
@@ -426,6 +482,18 @@ async function fetchNodeJson(page, nodeOrigin, requestPath, options = {}) {
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     headers: options.headers ?? {},
   });
+}
+
+async function pollOperationApi(page, nodeOrigin, operationId, timeoutMs = 15000) {
+  const started = Date.now();
+  let last = null;
+  while (Date.now() - started < timeoutMs) {
+    const result = await fetchNodeJson(page, nodeOrigin, `/api/v1/operations/${operationId}`);
+    last = result;
+    if (result.status === 200 && ['Applied', 'Conflict', 'Rejected', 'Failed'].includes(result.body?.status)) return result;
+    await page.waitForTimeout(200);
+  }
+  throw new Error(`api operation ${operationId} did not reach terminal status: ${JSON.stringify(last)}`);
 }
 
 async function waitForProfileStatus(page, nodeOrigin, profileId, expectedStatus, timeoutMs = 15000) {
@@ -1225,6 +1293,317 @@ async function main() {
         entry.evidence.push({ promoted: { actorId, role: 'web-admin', version: 2 }, staleVersionConflict: 409, sessionRevoked: revoked.status, promotedLogin: { role: promotedLogin.role, grants: promotedLogin.grants }, demoted: { role: 'user', version: 3 }, selfChangeGuard: 403 });
       });
 
+
+      await runner.run('P10-REAL-16', 'v8 admin-мутации на реальном API: membership/trust checkpoint/grant/node/limit/cascade, handoff, stale 403, conflict 409, invalid 400, аудит', async (entry) => {
+        const v8Ctx = await browser.newContext({ viewport: { width: 1440, height: 960 }, ignoreHTTPSErrors: true });
+        const v8Page = await v8Ctx.newPage();
+        const v8Errors = attachPageDiagnostics(v8Page, entry, 'web-admin-v8');
+        try {
+          await v8Page.goto(`${FRONTEND_ORIGIN}/admin/`);
+          await v8Page.waitForSelector('[data-testid="login-screen"]');
+          await v8Page.fill('#login-name', ADMIN.login);
+          await v8Page.fill('#login-password', ADMIN.password);
+          await v8Page.click('[data-testid="login-submit"]');
+          await v8Page.waitForSelector('.ad-shell', { timeout: 15000 });
+          const csrf = (await readBrowserSessionInfo(v8Page)).csrf;
+          assert.ok(csrf, 'v8 admin CSRF token');
+
+          // 1. limit:write + read /limits through real UI; 409 stale version and 400 invalid payload.
+          await v8Page.locator('.ad-nav a[href="#limits"]').click();
+          await v8Page.waitForSelector('#limits-title');
+          const limitsSection = v8Page.locator('section[aria-labelledby="limits-title"]');
+          await limitsSection.getByRole('button', { name: 'Добавить лимит' }).click();
+          const limitDialog = v8Page.getByRole('dialog');
+          await limitDialog.locator('#limit-subject').fill('user');
+          await limitDialog.locator('#limit-key').selectOption('profiles');
+          await limitDialog.locator('#limit-value').fill('5');
+          await limitDialog.getByRole('button', { name: 'Продолжить' }).click();
+          const limitConfirm = v8Page.locator('[data-testid="confirm-dialog"]');
+          await limitConfirm.waitFor();
+          assert.match(await limitConfirm.innerText(), /user · profiles = 5/);
+          await limitConfirm.locator('[data-testid="confirm-action"]').click();
+          const limitOp = await waitRecentOperationCard(v8Page);
+          assert.equal(await pollOperationUi(v8Page, limitOp.card), 'Applied');
+          await limitsSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+          await v8Page.waitForFunction(() => [...document.querySelectorAll('table.ad-table tr')].some((row) => row.textContent?.includes('user') && row.textContent?.includes('profiles') && row.textContent?.includes('5')));
+          const limitsRead = await fetchNodeJson(v8Page, NODE_ORIGIN, '/api/v1/limits');
+          assert.equal(limitsRead.status, 200);
+          assert.equal(limitsRead.body.limits.find((item) => item.role === 'user' && item.limit_key === 'profiles')?.value, 5);
+
+          const conflictOpId = `op-limit-conflict-${Date.now()}`;
+          const conflict = await sendAdminSessionCommand(v8Page, {
+            nodeOrigin: NODE_ORIGIN, cluster: CLUSTER, csrf, action: 'limit:write',
+            payload: { role: 'user', limit_key: 'profiles', value: 7 }, expectedVersion: 0, operationId: conflictOpId,
+          });
+          assert.equal(conflict.status, 409, `limit stale version ${conflict.status} ${JSON.stringify(conflict.body)}`);
+          assert.equal(conflict.body?.error?.code, 'conflict');
+          const invalidLimit = await sendAdminSessionCommand(v8Page, {
+            nodeOrigin: NODE_ORIGIN, cluster: CLUSTER, csrf, action: 'limit:write',
+            payload: { role: 'user', limit_key: 'profiles', value: -1 }, expectedVersion: 1, operationId: `op-limit-invalid-${Date.now()}`,
+          });
+          assert.equal(invalidLimit.status, 400, `invalid limit ${invalidLimit.status} ${JSON.stringify(invalidLimit.body)}`);
+          assert.equal(invalidLimit.body?.error?.code, 'invalid_request');
+
+          // 2. membership form: pending handoff -> offline CLI sign-json -> signed delivery -> Applied;
+          // then activate from UI (version 2) through another pending handoff.
+          await v8Page.locator('.ad-nav a[href="#trust"]').click();
+          await v8Page.waitForSelector('#trust-title');
+          const trustSection = v8Page.locator('section[aria-labelledby="trust-title"]');
+          await trustSection.getByRole('button', { name: 'Добавить участника' }).click();
+          const memberDialog = v8Page.getByRole('dialog');
+          await memberDialog.locator('#membership-subject').fill('operator-1');
+          await memberDialog.locator('#membership-role').selectOption('operator');
+          await memberDialog.locator('#membership-status').selectOption('Pending');
+          await memberDialog.locator('#membership-note').fill('synthetic handoff');
+          await memberDialog.getByRole('button', { name: 'Продолжить' }).click();
+          const memberConfirm = v8Page.locator('[data-testid="confirm-dialog"]');
+          await memberConfirm.waitFor();
+          assert.match(await memberConfirm.innerText(), /operator-1/);
+          await memberConfirm.locator('[data-testid="confirm-action"]').click();
+          const memberOp = await waitRecentOperationCard(v8Page);
+          const memberHandoff = await pollUiForHandoff(v8Page, memberOp.card);
+          assert.equal(memberHandoff.type, 'membership');
+          assert.equal(memberHandoff.signing_payload.typ, 'avari-membership-record-v1');
+          assert.equal(memberHandoff.signing_payload.subject, 'operator-1');
+          assert.equal(memberHandoff.signing_payload.version, 1);
+          const memberToken = await stack.signJson('avari-membership-record-v1', memberHandoff.signing_payload);
+          await stack.deliverAdminEvent(memberToken);
+          assert.equal(await pollOperationUi(v8Page, memberOp.card), 'Applied');
+          await trustSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+          const memberRow = v8Page.locator('tr', { hasText: 'operator-1' });
+          await memberRow.waitFor();
+          await memberRow.getByRole('button', { name: 'Активировать' }).click();
+          const activateConfirm = v8Page.locator('[data-testid="confirm-dialog"]');
+          await activateConfirm.waitFor();
+          assert.match(await activateConfirm.innerText(), /operator-1/);
+          await activateConfirm.locator('[data-testid="confirm-action"]').click();
+          const activateOp = await waitRecentOperationCard(v8Page);
+          const activateHandoff = await pollUiForHandoff(v8Page, activateOp.card);
+          assert.equal(activateHandoff.signing_payload.version, 2);
+          assert.equal(activateHandoff.signing_payload.status, 'Active');
+          const activateToken = await stack.signJson('avari-membership-record-v1', activateHandoff.signing_payload);
+          await stack.deliverAdminEvent(activateToken);
+          assert.equal(await pollOperationUi(v8Page, activateOp.card), 'Applied');
+          await trustSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+          await v8Page.waitForFunction(() => [...document.querySelectorAll('table.ad-table tr')].some((row) => row.textContent?.includes('operator-1') && row.textContent?.includes('Активен')));
+          const membershipRead = await fetchNodeJson(v8Page, NODE_ORIGIN, '/api/v1/membership');
+          const operatorMember = membershipRead.body.memberships.find((item) => item.subject === 'operator-1');
+          assert.equal(operatorMember?.status, 'Active');
+          assert.equal(operatorMember?.version, 2);
+
+          // 3. trust:checkpoint challenge handoff via UI -> offline CLI checkpoint -> signed delivery -> Applied.
+          await trustSection.getByRole('button', { name: 'Обновить checkpoint' }).click();
+          const checkpointConfirm = v8Page.locator('[data-testid="confirm-dialog"]');
+          await checkpointConfirm.waitFor();
+          await checkpointConfirm.locator('[data-testid="confirm-action"]').click();
+          const checkpointOp = await waitRecentOperationCard(v8Page);
+          const checkpointHandoff = await pollUiForHandoff(v8Page, checkpointOp.card);
+          assert.equal(checkpointHandoff.type, 'trust:checkpoint');
+          assert.ok(checkpointHandoff.challenge, 'trust checkpoint challenge handoff');
+          const checkpointToken = await stack.signCheckpoint(NODE_ID, checkpointHandoff.challenge, '5m');
+          await stack.deliverAdminEvent(checkpointToken);
+          assert.equal(await pollOperationUi(v8Page, checkpointOp.card), 'Applied');
+          const trustAfterHandoff = await fetchNodeJson(v8Page, NODE_ORIGIN, '/api/v1/trust');
+          assert.equal(trustAfterHandoff.body.fresh, true);
+          const checkpointVersionHandoff = trustAfterHandoff.body.checkpoint_version;
+
+          // 4. signed checkpoint form applies an already-signed JWS directly.
+          const signedCheckpoint = await stack.freshCheckpointToken();
+          await trustSection.locator('#trust-checkpoint-token').fill(signedCheckpoint);
+          await trustSection.getByRole('button', { name: 'Применить checkpoint' }).click();
+          const signedCpConfirm = v8Page.locator('[data-testid="confirm-dialog"]');
+          await signedCpConfirm.waitFor();
+          await signedCpConfirm.locator('[data-testid="confirm-action"]').click();
+          const signedCpOp = await waitRecentOperationCard(v8Page);
+          assert.equal(await pollOperationUi(v8Page, signedCpOp.card), 'Applied');
+          const trustAfterSigned = await fetchNodeJson(v8Page, NODE_ORIGIN, '/api/v1/trust');
+          assert.equal(trustAfterSigned.body.fresh, true);
+          assert.equal(signedCpOp.card ? (await signedCpOp.card.getAttribute('data-status')) : null, 'Applied');
+          const signedCpRecord = await fetchNodeJson(v8Page, NODE_ORIGIN, `/api/v1/operations/${signedCpOp.id}`);
+          assert.equal(signedCpRecord.body?.result?.fresh, true);
+
+          // 5. grant:issue via UI: pending signing_request -> authority grant + event -> Applied -> visible.
+          await trustSection.getByRole('button', { name: 'Выдать grant' }).click();
+          const grantDialog = v8Page.getByRole('dialog');
+          await grantDialog.locator('#grant-actor').fill(ADMIN.actorId);
+          await grantDialog.locator('#grant-action').selectOption('self:limit:read');
+          await grantDialog.locator('#grant-role').selectOption('user');
+          await grantDialog.getByRole('button', { name: 'Продолжить' }).click();
+          const grantConfirm = v8Page.locator('[data-testid="confirm-dialog"]');
+          await grantConfirm.waitFor();
+          assert.match(await grantConfirm.innerText(), /self:limit:read/);
+          await grantConfirm.locator('[data-testid="confirm-action"]').click();
+          const grantOp = await waitRecentOperationCard(v8Page);
+          const grantHandoff = await pollUiForHandoff(v8Page, grantOp.card);
+          assert.equal(grantHandoff.type, 'grant:issue');
+          const grantRequest = grantHandoff.signing_request;
+          assert.ok(grantRequest?.grant_id && grantRequest?.not_after, 'grant issue signing request');
+          const grantToken = buildGrantToken(stack.rootKey, {
+            cluster: CLUSTER, grantId: grantRequest.grant_id, actorId: grantRequest.actor_id,
+            action: grantRequest.action, role: grantRequest.role, ownerId: grantRequest.owner_id,
+            profileId: grantRequest.profile_id, notBefore: Math.floor(Date.now() / 1000) - 60, notAfter: grantRequest.not_after,
+          });
+          const issueEvent = buildGrantEvent(stack.rootKey, {
+            cluster: CLUSTER, grantId: grantRequest.grant_id, version: 1, action: 'issue', grantToken,
+          });
+          await stack.deliverAdminEvent(issueEvent);
+          assert.equal(await pollOperationUi(v8Page, grantOp.card), 'Applied');
+          await trustSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+          await v8Page.waitForFunction((grantId) => [...document.querySelectorAll('table.ad-table tr')].some((row) => row.textContent?.includes(grantId)), grantRequest.grant_id);
+          const grantsAfterIssue = await fetchNodeJson(v8Page, NODE_ORIGIN, '/api/v1/grants');
+          const issuedGrant = grantsAfterIssue.body.grants.find((item) => item.grant_id === grantRequest.grant_id);
+          assert.ok(issuedGrant && !issuedGrant.revoked, 'issued grant visible and active in /grants');
+
+          // 6. Grant event made history stale: limit:write is rejected 403 stale_trust without state change,
+          // then refreshed trust checkpoint allows the exact same OperationID retry.
+          const updateOpId = `op-limit-update-${Date.now()}`;
+          const updatePayload = { role: 'user', limit_key: 'profiles', value: 7 };
+          const staleLimit = await sendAdminSessionCommand(v8Page, {
+            nodeOrigin: NODE_ORIGIN, cluster: CLUSTER, csrf, action: 'limit:write',
+            payload: updatePayload, expectedVersion: 1, operationId: updateOpId,
+          });
+          assert.equal(staleLimit.status, 403, `stale limit write ${staleLimit.status} ${JSON.stringify(staleLimit.body)}`);
+          assert.equal(staleLimit.body?.error?.code, 'stale_trust');
+          const limitsAfterStale = await fetchNodeJson(v8Page, NODE_ORIGIN, '/api/v1/limits');
+          assert.equal(limitsAfterStale.body.limits.find((item) => item.role === 'user' && item.limit_key === 'profiles')?.value, 5, 'stale trust mutates nothing');
+          await stack.refreshTrustCheckpoint();
+          const retriedLimit = await sendAdminSessionCommand(v8Page, {
+            nodeOrigin: NODE_ORIGIN, cluster: CLUSTER, csrf, action: 'limit:write',
+            payload: updatePayload, expectedVersion: 1, operationId: updateOpId,
+          });
+          assert.ok([200, 202].includes(retriedLimit.status), `retried limit write ${retriedLimit.status} ${JSON.stringify(retriedLimit.body)}`);
+          const retriedOp = await pollOperationApi(v8Page, NODE_ORIGIN, updateOpId);
+          assert.equal(retriedOp.body?.status, 'Applied');
+          const limitsAfterRetry = await fetchNodeJson(v8Page, NODE_ORIGIN, '/api/v1/limits');
+          const updatedLimit = limitsAfterRetry.body.limits.find((item) => item.role === 'user' && item.limit_key === 'profiles');
+          assert.equal(updatedLimit?.value, 7);
+          assert.equal(updatedLimit?.version, 2);
+
+          // 7. grant:revoke via UI: pending handoff -> signed revoke event -> Applied -> revoked in /grants.
+          await trustSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+          const grantRow = trustSection.locator('table.ad-table tr', { hasText: grantRequest.grant_id }).first();
+          await grantRow.waitFor();
+          await grantRow.getByRole('button', { name: 'Отозвать' }).click();
+          const revokeConfirm = v8Page.locator('[data-testid="confirm-dialog"]');
+          await revokeConfirm.waitFor();
+          assert.match(await revokeConfirm.innerText(), /grant/i);
+          await revokeConfirm.locator('[data-testid="confirm-action"]').click();
+          const revokeOp = await waitRecentOperationCard(v8Page);
+          const revokeHandoff = await pollUiForHandoff(v8Page, revokeOp.card);
+          assert.equal(revokeHandoff.type, 'grant:revoke');
+          assert.equal(revokeHandoff.grant_id, grantRequest.grant_id);
+          const revokeEvent = buildGrantEvent(stack.rootKey, {
+            cluster: CLUSTER, grantId: grantRequest.grant_id, version: 2, action: 'revoke', grantToken,
+          });
+          await stack.deliverAdminEvent(revokeEvent);
+          assert.equal(await pollOperationUi(v8Page, revokeOp.card), 'Applied');
+          const grantsAfterRevoke = await fetchNodeJson(v8Page, NODE_ORIGIN, '/api/v1/grants');
+          assert.equal(grantsAfterRevoke.body.grants.find((item) => item.grant_id === grantRequest.grant_id)?.revoked, true);
+          await stack.refreshTrustCheckpoint();
+
+          // 8. node:write via UI: pending avari-node-record-v1 handoff -> CLI sign-json -> Applied -> /nodes read.
+          await v8Page.locator('.ad-nav a[href="#nodes"]').click();
+          await v8Page.waitForSelector('#nodes-title');
+          const nodesSection = v8Page.locator('section[aria-labelledby="nodes-title"]');
+          await nodesSection.getByRole('button', { name: 'Добавить узел' }).click();
+          const nodeDialog = v8Page.getByRole('dialog');
+          await nodeDialog.locator('#node-id').fill('node-e2e');
+          await nodeDialog.locator('#node-role').selectOption('Exit');
+          await nodeDialog.locator('#node-address').fill('exit-e2e.lab.invalid');
+          await nodeDialog.locator('#node-access').selectOption('public');
+          await nodeDialog.locator('#node-protocols').fill('AmneziaWG');
+          await nodeDialog.getByRole('button', { name: 'Продолжить' }).click();
+          const nodeConfirm = v8Page.locator('[data-testid="confirm-dialog"]');
+          await nodeConfirm.waitFor();
+          assert.match(await nodeConfirm.innerText(), /node-e2e/);
+          await nodeConfirm.locator('[data-testid="confirm-action"]').click();
+          const nodeOp = await waitRecentOperationCard(v8Page);
+          const nodeHandoff = await pollUiForHandoff(v8Page, nodeOp.card);
+          assert.equal(nodeHandoff.type, 'node');
+          assert.equal(nodeHandoff.signing_payload.typ, 'avari-node-record-v1');
+          assert.equal(nodeHandoff.signing_payload.node_id, 'node-e2e');
+          const nodeToken = await stack.signJson('avari-node-record-v1', nodeHandoff.signing_payload);
+          await stack.deliverAdminEvent(nodeToken);
+          assert.equal(await pollOperationUi(v8Page, nodeOp.card), 'Applied');
+          await nodesSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+          await v8Page.waitForFunction(() => [...document.querySelectorAll('table.ad-table tr')].some((row) => row.textContent?.includes('node-e2e') && row.textContent?.includes('exit-e2e.lab.invalid')));
+          const nodesRead = await fetchNodeJson(v8Page, NODE_ORIGIN, '/api/v1/nodes');
+          const nodeMeta = nodesRead.body.nodes.find((item) => item.id === 'node-e2e');
+          assert.equal(nodeMeta?.role, 'Exit');
+          assert.equal(nodeMeta?.address, 'exit-e2e.lab.invalid');
+          assert.equal(nodeMeta?.version, 1);
+          const invalidNode = await sendAdminSessionCommand(v8Page, {
+            nodeOrigin: NODE_ORIGIN, cluster: CLUSTER, csrf, action: 'node:write',
+            payload: { id: 'node-bad', role: 'Entry', address: 'https://user@host/path', access: 'public', protocols: ['awg'] },
+            profileId: 'node-bad', operationId: `op-node-invalid-${Date.now()}`,
+          });
+          assert.equal(invalidNode.status, 400, `invalid node metadata ${invalidNode.status} ${JSON.stringify(invalidNode.body)}`);
+
+          // 9. cascade:write via UI: create + ApplyCascade/ObserveCascade + audit; switch Exit; invalid policy 400.
+          await v8Page.locator('.ad-nav a[href="#cascades"]').click();
+          await v8Page.waitForSelector('#cascades-title');
+          const cascadesSection = v8Page.locator('section[aria-labelledby="cascades-title"]');
+          await cascadesSection.getByRole('button', { name: 'Создать каскад' }).click();
+          const cascadeDialog = v8Page.getByRole('dialog');
+          await cascadeDialog.locator('#cascade-id').fill('cascade-e2e');
+          await cascadeDialog.locator('#cascade-name').fill('E2E Cascade');
+          await cascadeDialog.locator('#cascade-entry').fill('node-a');
+          await cascadeDialog.locator('#cascade-exit').fill('node-b');
+          await cascadeDialog.locator('#cascade-exits').fill('node-b:1, node-a:2');
+          await cascadeDialog.locator('#cascade-policy').fill('{"version":1,"rules":[{"kind":"domain-suffix","value":"example.invalid","action":"Direct"}]}');
+          await cascadeDialog.getByRole('button', { name: 'Продолжить' }).click();
+          const cascadeConfirm = v8Page.locator('[data-testid="confirm-dialog"]');
+          await cascadeConfirm.waitFor();
+          assert.match(await cascadeConfirm.innerText(), /E2E Cascade/);
+          await cascadeConfirm.locator('[data-testid="confirm-action"]').click();
+          const cascadeOp = await waitRecentOperationCard(v8Page);
+          assert.equal(await pollOperationUi(v8Page, cascadeOp.card), 'Applied');
+          await cascadesSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+          await v8Page.waitForFunction(() => [...document.querySelectorAll('article')].some((item) => item.textContent?.includes('E2E Cascade')));
+          const cascadeArticle = cascadesSection.locator('article', { hasText: 'E2E Cascade' });
+          assert.match(await cascadeArticle.innerText(), /node-b/);
+          assert.match(await cascadeArticle.innerText(), /v1/);
+          await cascadeOp.card.getByRole('button', { name: 'Аудит' }).click();
+          await cascadeOp.card.locator('.operation-audit').waitFor();
+          assert.match(await cascadeOp.card.locator('.operation-audit').innerText(), /cascade:write/);
+          await cascadeArticle.getByRole('button', { name: 'Переключить Exit' }).click();
+          const switchConfirm = v8Page.locator('[data-testid="confirm-dialog"]');
+          await switchConfirm.waitFor();
+          await switchConfirm.locator('#switch-exit-cascade-e2e').selectOption('node-a');
+          await switchConfirm.locator('[data-testid="confirm-action"]').click();
+          const switchOp = await waitRecentOperationCard(v8Page);
+          assert.equal(await pollOperationUi(v8Page, switchOp.card), 'Applied');
+          await cascadesSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+          await v8Page.waitForFunction(() => [...document.querySelectorAll('article')].some((item) => item.textContent?.includes('E2E Cascade') && item.textContent?.includes('v2')));
+          const cascadesRead = await fetchNodeJson(v8Page, NODE_ORIGIN, '/api/v1/cascades');
+          const cascadeRecord = cascadesRead.body.cascades.find((item) => item.id === 'cascade-e2e');
+          assert.equal(cascadeRecord?.exit_id, 'node-a');
+          assert.equal(cascadeRecord?.version, 2);
+          assert.equal(cascadeRecord?.status, 'Active');
+          assert.equal(stack.fakeRuntime.cascades.get('cascade-e2e')?.active_exit, 'node-a');
+          const invalidCascade = await sendAdminSessionCommand(v8Page, {
+            nodeOrigin: NODE_ORIGIN, cluster: CLUSTER, csrf, action: 'cascade:write',
+            payload: { name: 'Bad cascade', entry_id: 'node-a', exit_id: 'node-b', protocol: 'AmneziaWG', mode: 'Double Hop', policy: { version: 1, rules: [{ kind: 'process', value: 'curl', action: 'Direct' }] } },
+            profileId: 'cascade-bad', operationId: `op-cascade-invalid-${Date.now()}`,
+          });
+          assert.equal(invalidCascade.status, 400, `invalid cascade policy ${invalidCascade.status} ${JSON.stringify(invalidCascade.body)}`);
+
+          const consoleErrors = v8Errors.filter((error) => !error.includes('Failed to load resource'));
+          assert.equal(consoleErrors.length, 0, `v8 admin console errors: ${consoleErrors.join('; ')}`);
+          await screenshot(v8Page, entry, 'real-web-admin-v8');
+          entry.evidence.push({
+            limit: { initial: 5, updated: 7, version: 2, staleTrustStatus: staleLimit.status, staleTrustCode: staleLimit.body?.error?.code, retryStatus: retriedLimit.status, conflictStatus: conflict.status, invalidStatus: invalidLimit.status },
+            membership: { subject: 'operator-1', handoffVersion: 1, appliedVersion: 2, status: operatorMember?.status },
+            trustCheckpoint: { handoffVersion: checkpointVersionHandoff, signedVersion: trustAfterSigned.body.checkpoint_version },
+            grant: { grantId: grantRequest.grant_id, action: grantRequest.action, revoked: true },
+            node: { id: 'node-e2e', role: nodeMeta?.role, address: nodeMeta?.address, version: nodeMeta?.version, invalidStatus: invalidNode.status },
+            cascade: { id: cascadeRecord?.id, version: cascadeRecord?.version, exit: cascadeRecord?.exit_id, runtimeActiveExit: stack.fakeRuntime.cascades.get('cascade-e2e')?.active_exit, invalidStatus: invalidCascade.status },
+          });
+        } finally {
+          await v8Ctx.close();
+        }
+      });
+
       await runner.run('P10-A11Y-REAL-ADMIN', 'Web Admin реальный API: доступность/консоль', async (entry) => {
         assert.equal(adminErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web Admin console errors: ${adminErrors.join('; ')}`);
         await adminPage.locator('.ad-nav a[href="#profiles"]').click();
@@ -1990,7 +2369,7 @@ async function main() {
       environment: 'local macOS isolated real avari-node + fake Unix runtime + separate HTTPS static frontend origin; browser calls real node origin cross-origin via Node credentialed CORS (no API/CORS proxy); synthetic Auth.Accounts, Auth.Registration (baseline grants), TMA test key, Auth.Passkey (Chromium CDP virtual authenticator), grant v3/v5/v6/v7/v8, signed discovery, synthetic profiles/config/billing only',
       backend_dir: process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend'),
     },
-    note: 'Real avari-node E2E on contracts/e06-v8 (full v6+v7+v8): trusted-origin CORS, password login/cookie/CSRF, grant v3/v5/v6/v7/v8 session commands, read slices/read forms, Collector proxy, block/unblock, rotate metadata/self-export, v6 self-registration/pending denied/approve/reject/self create/Owner export, role:assign promote/demote/stale 409/self 403/revoke session/no escalation, billing v7 (admin settings/requisites, user due/snooze/pending, confirm/reject with reason, manual payment, history/audit/no secrets, foreign 403, XSS text), v8 admin mutations/limits/cascades metadata UI; TMA Ed25519/403 and passkey WebAuthn; real Telegram QA is release-time and not an RC blocker.',
+    note: 'Real avari-node E2E on contracts/e06-v8 (full v6+v7+v8): trusted-origin CORS, password login/cookie/CSRF, grant v3/v5/v6/v7/v8 session commands, read slices/read forms, Collector proxy, block/unblock, rotate metadata/self-export, v6 self-registration/pending denied/approve/reject/self create/Owner export, role:assign promote/demote/stale 409/self 403/revoke session/no escalation, billing v7 (admin settings/requisites, user due/snooze/pending, confirm/reject with reason, manual payment, history/audit/no secrets, foreign 403, XSS text), v8 admin mutations (membership/trust checkpoint handoff + signed checkpoint/grant issue+revoke handoff/node:write/limit:write/cascade:write) with authority signing, stale_trust 403/conflict 409/invalid 400/audit; TMA Ed25519/403 and passkey WebAuthn; real Telegram QA is release-time and not an RC blocker.',
   });
   if (report.summary.fail > 0) process.exitCode = 1;
 }

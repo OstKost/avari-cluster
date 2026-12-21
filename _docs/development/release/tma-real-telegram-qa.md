@@ -20,7 +20,7 @@ P10-14/P10-15 остаются `blocked` в release-time QA (на RC не вли
 (поверх v7 billing и v6 регистрации/одобрения/`role:assign`) опубликован и
 интегрирован; v6 регистрация Web ЛК, одобрение/отклонение заявок, роли
 `user ↔ web-admin`, billing v7 и admin-мутации v8 подтверждены реальным E2E
-(1 узел **18/18**, 2 узла **6/6**, fixtures **21/21**); результаты отражены в
+(1 узел **19/19**, 2 узла **7/7**, fixtures **21/21**); результаты отражены в
 [client-release-evidence.md](client-release-evidence.md) и
 [poc-010-report.md](../poc-010-report.md). Скрытых out-of-release разделов нет.
 `expires_at`/предел длительной изоляции и POC-006/30-дневные измерения —

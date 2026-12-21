@@ -9,14 +9,14 @@
 
  RUN  v3.2.4 /Volumes/KingstonM2/Projects/avari-cluster/packages/client-sdk
 
- ✓ tests/registry.test.ts (7 tests) 23ms
- ✓ tests/node-selector.test.ts (6 tests) 860ms
- ✓ tests/client.test.ts (17 tests) 2216ms
+ ✓ tests/registry.test.ts (7 tests) 22ms
+ ✓ tests/node-selector.test.ts (6 tests) 863ms
+ ✓ tests/client.test.ts (17 tests) 2297ms
 
  Test Files  3 passed (3)
       Tests  30 passed (30)
-   Start at  01:24:15
-   Duration  2.55s (transform 146ms, setup 0ms, collect 349ms, tests 3.10s, environment 0ms, prepare 142ms)
+   Start at  01:43:20
+   Duration  2.67s (transform 162ms, setup 0ms, collect 393ms, tests 3.18s, environment 0ms, prepare 156ms)
 
 
 > @avari/ui-react@0.1.0 test
@@ -25,10 +25,10 @@
 
  RUN  v3.2.4 /Volumes/KingstonM2/Projects/avari-cluster/packages/ui-react
 
- ✓ tests/components.test.tsx (5 tests) 91ms
+ ✓ tests/components.test.tsx (6 tests) 131ms
 
  Test Files  1 passed (1)
-      Tests  5 passed (5)
-   Start at  01:24:18
-   Duration  813ms (transform 89ms, setup 88ms, collect 104ms, tests 91ms, environment 360ms, prepare 25ms)
+      Tests  6 passed (6)
+   Start at  01:43:23
+   Duration  848ms (transform 93ms, setup 83ms, collect 112ms, tests 131ms, environment 348ms, prepare 32ms)
 

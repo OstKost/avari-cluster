@@ -150,9 +150,10 @@ version,policy_version,policy?,exits[{id,name,priority,enabled,status}]`.
   ломаются; `block/unblock`, profile/Owner export, catalog, auth/session,
   passkey/TMA и CORS сохранены.
 - `request:decide`, регистрация/одобрение заявок и `role:assign` приходят из
-  полного `contracts/e06-v6`; UI заявок использует роль `user` и baseline
-  grants, раздел «Роли» в реальном API остаётся read-only до обновления UI
-  назначения ролей потоком B.
+  полного `contracts/e06-v6`; клиентский срез потока B реализовал UI заявок
+  (роль `user` и baseline grants, обязательная причина отклонения) и UI
+  назначения ролей (`user ↔ web-admin`, `desktop-admin` вне 1-го релиза),
+  подтверждено реальным E2E (`P10-REAL-14/15`, `P10-MULTI-REAL-06`).
 - Биллинг v7 (`self:billing:pay/snooze`, `billing:review/adjust/configure`,
   `/self/billing`, `/billing`, `/billing/payments/{id}`, `/billing/audit`)
   сохранён без изменений контракта; `billing:adjust` больше не возвращает
@@ -160,8 +161,12 @@ version,policy_version,policy?,exits[{id,name,priority,enabled,status}]`.
   работают в v7-срезе; v8 добавляет к ним limits/self-limits.
 - Вне scope: `expires_at`/предел длительной изоляции (post-RC), Desktop
   Admin/Mobile Client, v0.8 M19–M23, импорт Avari Keys, реальный TMA QA/POC-006.
-- Реальный двух/одноузловой E2E с authority-подписью и live runtime/VM для
-  каскадов в этом окружении не перепрогонялся: используются unit/integration
-  тесты с реальным `trust.SignedRegistry`/`trust.Freshness`, HTTP-срезом и
-  fake runtime gate; fixtures E2E 20/20 и backend/UI тесты пройдены. Биллинг
-  v7 сохраняет собственные свидетельства потока Billing (15/15 + 5/5).
+- Клиентский поток B перепрогнал реальный E2E на `avari-node` с
+  authority-подписью и fake Unix runtime gate: **1 узел 19/19**, **2 узла 7/7**
+  (`P10-REAL-16`, `P10-MULTI-REAL-07`: membership/trust checkpoint handoff и
+  signed checkpoint, grant issue/revoke granting/signing_request, node:write,
+  cascade:write с ApplyCascade/ObserveCascade, limit:write/read, stale_trust 403,
+  conflict 409, invalid 400, аудит); fixtures E2E **21/21**, SDK **30/30**,
+  UI **6/6**. Live runtime/VM для каскадов остаётся отдельным свидетельством
+  E05; приватный authority-ключ в Node не передаётся. Биллинг v7 сохраняет
+  собственные свидетельства потока Billing (15/15 + 5/5).

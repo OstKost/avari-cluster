@@ -515,11 +515,56 @@ export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOper
     [client, opsTick],
   );
   const [issueOpen, setIssueOpen] = useState(false);
+  const [memberOpen, setMemberOpen] = useState(false);
+  const [editMember, setEditMember] = useState<MembershipRecord | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [membershipError, setMembershipError] = useState<string | null>(null);
+  const [checkpointToken, setCheckpointToken] = useState('');
   const canMembership = client.hasGrant('membership:write');
   const canCheckpoint = client.hasGrant('trust:checkpoint');
   const canGrant = client.hasGrant('grant:issue');
   const canRevoke = client.hasGrant('grant:revoke');
+
+  const openMembership = (member: MembershipRecord | null = null) => {
+    setEditMember(member);
+    setMembershipError(null);
+    setMemberOpen(true);
+  };
+
+  const submitMembership = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const subject = String(editMember?.subject ?? form.get('subject') ?? '').trim();
+    const role = String(form.get('role') ?? 'operator');
+    const status = String(form.get('status') ?? 'Pending') as MembershipRecord['status'];
+    const note = String(form.get('note') ?? '').trim();
+    const nodeIdRaw = String(form.get('node_id') ?? '').trim();
+    const nodeRole = ['node', 'Entry', 'Exit', 'Owner'].includes(role);
+    const nodeId = nodeRole ? (nodeIdRaw || subject) : undefined;
+    if (!subject) { setMembershipError('Укажите subject (actor_id или node_id)'); return; }
+    if (nodeId && nodeId !== subject) { setMembershipError('node_id должен совпадать с subject'); return; }
+    setMembershipError(null);
+    setMemberOpen(false);
+    askConfirm({
+      title: editMember ? 'Изменить membership?' : 'Добавить участника?',
+      targetLabel: 'Участник',
+      target: `${subject} · ${role} · ${status}${note ? ` · ${note}` : ''}`,
+      consequence: 'Изменение membership критическое: сервер проверит роль, grant и свежесть доверия. Без authority-подписанного avari-membership-record-v1 операция останется AcceptedLocally с handoff; после подписи запись применится, результат попадёт в аудит.',
+      confirmLabel: editMember ? 'Сохранить membership' : 'Добавить участника',
+      requirePasskey: true,
+      action: async () => {
+        const operation = await client.api.changeMembership({
+          subject, role, status,
+          ...(note ? { note } : {}),
+          ...(nodeId ? { nodeId } : {}),
+          expectedVersion: editMember?.version ?? 0,
+        });
+        reportOperation(operation);
+        setEditMember(null);
+        return operation;
+      },
+    });
+  };
 
   const changeMembership = (member: MembershipRecord, status: MembershipRecord['status']) => {
     if (!canMembership) return;
@@ -625,12 +670,50 @@ export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOper
                   Обновить checkpoint
                 </button>
               </div>
+              <div className="av-field" style={{ marginTop: 12 }}>
+                <label htmlFor="trust-checkpoint-token">Подписанный checkpoint (compact JWS)</label>
+                <textarea
+                  id="trust-checkpoint-token"
+                  className="av-input"
+                  rows={2}
+                  value={checkpointToken}
+                  onChange={(event) => setCheckpointToken(event.target.value)}
+                  placeholder="Вставьте checkpoint, подписанный offline authority"
+                />
+                <p className="av-help">Challenge handoff можно подписать offline (`avari-membership checkpoint`) и доставить подписанный JWS сюда или через operator mTLS. Приватный ключ authority в UI и Node не передаётся.</p>
+              </div>
+              <div className="ad-inline-actions">
+                <button
+                  type="button"
+                  className="av-btn av-btn--primary av-btn--sm"
+                  disabled={!canCheckpoint || readOnly || !checkpointToken.trim()}
+                  title={readOnly ? READ_ONLY_REASON : !canCheckpoint ? noGrant('trust:checkpoint') : undefined}
+                  onClick={() => askConfirm({
+                    title: 'Применить подписанный trust checkpoint?',
+                    targetLabel: 'Кластер',
+                    target: trust.cluster,
+                    consequence: 'Node проверит подпись authority, кластер, узел, challenge, TTL и монотонность истории. Неподписанный, чужой, просроченный или replay checkpoint будет отклонён; токен не пишется в аудит.',
+                    confirmLabel: 'Применить checkpoint',
+                    requirePasskey: true,
+                    action: async () => {
+                      const operation = await client.api.refreshTrustCheckpoint({ checkpoint: checkpointToken.trim() });
+                      reportOperation(operation);
+                      setCheckpointToken('');
+                      return operation;
+                    },
+                  })}
+                >
+                  Применить checkpoint
+                </button>
+                <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!checkpointToken} onClick={() => setCheckpointToken('')}>Очистить</button>
+              </div>
               {!canCheckpoint ? <p className="ad-muted av-small">{noGrant('trust:checkpoint')}</p> : null}
             </div>
 
             <section className="av-card ad-card-list" aria-labelledby="membership-title">
               <div className="ad-section-head" style={{ marginTop: 0 }}>
-                <div><h2 id="membership-title">Membership</h2><p>Регистрация Node и учётные записи администраторов. Изменения — критический scope.</p></div>
+                <div><h2 id="membership-title">Membership</h2><p>Регистрация Node и учётные записи администраторов. Изменения — критический scope с authority-подписью.</p></div>
+                <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!canMembership || readOnly} title={readOnly ? READ_ONLY_REASON : !canMembership ? noGrant('membership:write') : undefined} onClick={() => openMembership(null)}>Добавить участника</button>
               </div>
               {!canMembership ? <Notice variant="warning" title="Только просмотр">{noGrant('membership:write')}</Notice> : null}
               <div className="ad-table-wrap">
@@ -652,6 +735,7 @@ export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOper
                             ) : (
                               <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!canMembership || readOnly} title={readOnly ? READ_ONLY_REASON : !canMembership ? noGrant('membership:write') : undefined} onClick={() => changeMembership(member, 'Revoked')}>Отозвать</button>
                             )}
+                            <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!canMembership || readOnly} title={readOnly ? READ_ONLY_REASON : !canMembership ? noGrant('membership:write') : undefined} onClick={() => openMembership(member)}>Изменить</button>
                           </td>
                         </tr>
                       );
@@ -724,7 +808,7 @@ export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOper
             <div className="av-field">
               <label htmlFor="grant-action">Действие</label>
               <select id="grant-action" name="action" className="av-select" defaultValue="profile:read">
-                {['create', 'revoke', 'block', 'unblock', 'rotate', 'export', 'critical:create', 'critical:rotate', 'critical:export', 'profile:read', 'profile:update', 'node:read', 'node:write', 'cascade:read', 'cascade:write', 'user:read', 'user:write', 'request:read', 'request:decide', 'membership:read', 'membership:write', 'trust:read', 'trust:checkpoint', 'grant:read', 'grant:issue', 'grant:revoke', 'role:assign', 'audit:read', 'operation:read', 'billing:read', 'billing:adjust'].map((action) => (
+                {['create', 'revoke', 'block', 'unblock', 'rotate', 'export', 'critical:create', 'critical:rotate', 'critical:export', 'profile:read', 'profile:update', 'node:read', 'node:write', 'cascade:read', 'cascade:write', 'user:read', 'user:write', 'request:read', 'request:decide', 'membership:read', 'membership:write', 'trust:read', 'trust:checkpoint', 'grant:read', 'grant:issue', 'grant:revoke', 'role:assign', 'audit:read', 'operation:read', 'billing:read', 'billing:adjust', 'billing:review', 'billing:configure', 'limit:read', 'limit:write', 'self:profile:read', 'self:profile:create', 'self:profile:export', 'self:limit:read', 'self:balance:read', 'self:billing:pay', 'self:billing:snooze', 'self:request:create', 'self:request:read'].map((action) => (
                   <option key={action} value={action}>{action}</option>
                 ))}
               </select>
@@ -749,6 +833,60 @@ export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOper
           <div className="av-sheet__actions">
             <button type="submit" className="av-btn av-btn--primary">Продолжить</button>
             <button type="button" className="av-btn av-btn--ghost" onClick={() => setIssueOpen(false)}>Отмена</button>
+          </div>
+        </form>
+      </Sheet>
+
+      <Sheet
+        open={memberOpen}
+        onClose={() => setMemberOpen(false)}
+        title={editMember ? 'Изменить membership' : 'Добавить участника'}
+        subtitle={`Критическое действие: authority-подпись и свежий trust${editMember ? ` · ожидаемая версия ${editMember.version ?? 0}` : ''}`}
+      >
+        <form className="av-stack" onSubmit={submitMembership} key={editMember?.subject ?? 'new-member'}>
+          <div className="av-form-grid">
+            <div className="av-field">
+              <label htmlFor="membership-subject">Subject (actor_id или node_id)</label>
+              <input id="membership-subject" name="subject" className="av-input" required defaultValue={editMember?.subject ?? ''} readOnly={!!editMember} placeholder="operator-1" />
+            </div>
+            <div className="av-field">
+              <label htmlFor="membership-role">Роль</label>
+              <select id="membership-role" name="role" className="av-select" defaultValue={editMember?.role ?? 'operator'}>
+                <option value="operator">operator</option>
+                <option value="user">user</option>
+                <option value="web-admin">web-admin</option>
+                <option value="desktop-admin">desktop-admin</option>
+                <option value="node">node</option>
+                <option value="Entry">Entry</option>
+                <option value="Exit">Exit</option>
+                <option value="Owner">Owner</option>
+              </select>
+            </div>
+            <div className="av-field">
+              <label htmlFor="membership-status">Статус</label>
+              <select id="membership-status" name="status" className="av-select" defaultValue={editMember?.status ?? 'Pending'}>
+                <option value="Pending">Pending</option>
+                <option value="Active">Active</option>
+                <option value="Revoked">Revoked</option>
+                <option value="Expired">Expired</option>
+              </select>
+            </div>
+            <div className="av-field">
+              <label htmlFor="membership-node-id">Node ID (для node-ролей)</label>
+              <input id="membership-node-id" name="node_id" className="av-input" defaultValue={editMember?.node_id ?? ''} placeholder="совпадает с subject" />
+            </div>
+            <div className="av-field">
+              <label htmlFor="membership-note">Примечание (необязательно)</label>
+              <input id="membership-note" name="note" className="av-input" defaultValue={editMember?.note ?? ''} placeholder="Например, доступ оператора" maxLength={256} />
+            </div>
+          </div>
+          {membershipError ? <Notice variant="danger" role="alert" title="Ошибка">{membershipError}</Notice> : null}
+          <Notice variant="info" title="Authority handoff">
+            Без authority-подписанного события операция останется AcceptedLocally, а в карточке операции появится signing_payload для offline-подписи (`avari-membership sign-json`). Отзыв блокирует ожидающие admin-операции субъекта и новые session-команды.
+          </Notice>
+          <div className="av-sheet__actions">
+            <button type="submit" className="av-btn av-btn--primary">Продолжить</button>
+            <button type="button" className="av-btn av-btn--ghost" onClick={() => setMemberOpen(false)}>Отмена</button>
           </div>
         </form>
       </Sheet>

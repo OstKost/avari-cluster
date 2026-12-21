@@ -15,6 +15,13 @@ import {
   repoRoot,
   screenshot,
 } from './helpers.mjs';
+import {
+  buildGrantEvent,
+  buildGrantToken,
+  pollUiForHandoff,
+  sendAdminSessionCommand,
+  waitRecentOperationCard,
+} from './admin-v8-helpers.mjs';
 
 const tmpRoot = path.join(repoRoot, 'tests/e2e/.tmp/real-multinode');
 const CLUSTER = 'lab';
@@ -36,8 +43,10 @@ const PROBE_DELAY_MS = 220;
 const ADMIN_ACTIONS = [
   'profile:read', 'create', 'revoke', 'rotate', 'critical:rotate', 'block', 'unblock',
   'user:read', 'user:write',
-  'membership:read', 'trust:read', 'grant:read',
-  'node:read', 'cascade:read', 'request:read', 'request:decide', 'role:assign',
+  'membership:read', 'membership:write', 'trust:read', 'trust:checkpoint',
+  'grant:read', 'grant:issue', 'grant:revoke',
+  'node:read', 'node:write', 'cascade:read', 'cascade:write',
+  'request:read', 'request:decide', 'role:assign',
   'audit:read', 'operation:read',
   'billing:read', 'billing:adjust', 'billing:review', 'billing:configure', 'limit:read', 'limit:write',
 ];
@@ -92,6 +101,7 @@ async function waitForNode(port, certDir) {
 
 function startFakeRuntime(socketPath) {
   const profiles = new Map();
+  const cascades = new Map();
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
@@ -139,6 +149,26 @@ function startFakeRuntime(socketPath) {
           respond(200, payload);
           return;
         }
+        case '/runtime/v1/cascade/apply': {
+          if (!body.cascade_id || !body.operation_id || !body.version || !Array.isArray(body.exits) || body.exits.length === 0) { respond(400); return; }
+          const activeExit = body.manual_exit || body.exits.find((exit) => exit.enabled !== false)?.id || '';
+          const now = new Date().toISOString();
+          cascades.set(body.cascade_id, {
+            cascade_id: body.cascade_id, version: body.version, policy_version: body.policy_version,
+            active_exit: activeExit, status: activeExit ? 'active' : 'unavailable',
+            operation_id: body.operation_id,
+            exits: body.exits.map((exit) => ({ id: exit.id, priority: exit.priority, enabled: exit.enabled !== false, healthy: exit.enabled !== false, last_checked: now, consecutive_failures: 0, consecutive_successes: 1 })),
+            last_switch_at: now, observed_at: now,
+          });
+          respond(204);
+          return;
+        }
+        case '/runtime/v1/cascade/observe': {
+          const observation = cascades.get(body.cascade_id);
+          if (!observation) { respond(404); return; }
+          respond(200, observation);
+          return;
+        }
         default:
           respond(404);
       }
@@ -146,7 +176,7 @@ function startFakeRuntime(socketPath) {
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(socketPath, () => resolve({ server, profiles }));
+    server.listen(socketPath, () => resolve({ server, profiles, cascades }));
   });
 }
 
@@ -243,8 +273,13 @@ async function startMultiNodeStack() {
   assert.ok(adminHash.startsWith('$argon2id$') && userHash.startsWith('$argon2id$'));
 
   const grantEvents = [];
+  const CLUSTER_ADMIN_ACTIONS = new Set([
+    'request:decide', 'role:assign',
+    'membership:write', 'trust:checkpoint', 'grant:issue', 'grant:revoke',
+    'node:write', 'cascade:write', 'limit:write',
+  ]);
   const issueGrant = (nodeId, id, actorId, role, action) => {
-    const owner = action === 'request:decide' || action === 'role:assign' ? 'cluster' : nodeId;
+    const owner = CLUSTER_ADMIN_ACTIONS.has(action) ? 'cluster' : nodeId;
     const output = run(membershipBin, [
       'issue-session-grant', ...membershipArgs,
       '-grant', id, '-actor', actorId, '-role', role, '-node', owner,
@@ -361,8 +396,29 @@ async function startMultiNodeStack() {
     return response.status;
   };
 
+  const signJson = async (recordType, payload) => {
+    const file = path.join(tmpRoot, `sign-${Date.now()}-${Math.random().toString(16).slice(2)}.json`);
+    await writeFile(file, JSON.stringify(payload));
+    return run(membershipBin, ['sign-json', ...membershipArgs, '-record-type', recordType, '-record-file', file]);
+  };
+  const signCheckpoint = async (nodeId, challenge, ttl = '5m') => run(membershipBin, ['checkpoint', ...membershipArgs, '-node', nodeId, '-challenge', challenge, '-ttl', ttl]);
+  const freshCheckpointToken = async (nodeId) => {
+    const challenge = await httpsRequest({ port: nodes[nodeId].port, path: '/admin/v1/trust/challenge', certDir });
+    assert.equal(challenge.status, 200, `${nodeId} trust challenge status ${challenge.status} ${challenge.body}`);
+    return run(membershipBin, ['checkpoint', ...membershipArgs, '-node', nodeId, '-challenge', challenge.body.trim(), '-ttl', '5m']);
+  };
+  const deliverAdminEvent = async (nodeId, token) => {
+    const response = await httpsRequest({ port: nodes[nodeId].port, path: '/admin/v1/admin/events', method: 'POST', certDir, body: token, contentType: 'application/jose' });
+    assert.equal(response.status, 204, `${nodeId} admin authority event delivery status ${response.status} ${response.body}`);
+    return response.status;
+  };
   return {
     refreshTrustCheckpoint,
+    signJson,
+    signCheckpoint,
+    freshCheckpointToken,
+    deliverAdminEvent,
+    rootKey,
     certDir,
     pinnedKeyHex,
     discoveryPayload,
@@ -449,6 +505,29 @@ async function confirmSwitchToNodeB(page) {
   await page.waitForSelector('[data-testid="login-screen"]', { timeout: 10000 });
   const loginText = await page.locator('[data-testid="login-screen"]').innerText();
   assert.match(loginText, /Сессия не принята новым API Node|Сохранён контекст/);
+}
+
+async function readBrowserSessionInfo(page, cluster = CLUSTER) {
+  return page.evaluate((clusterId) => {
+    const raw = sessionStorage.getItem(`avari-session.auth.v1.${clusterId}`);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return { csrf: parsed?.csrfToken ?? null, actorId: parsed?.actorId ?? null };
+  }, cluster);
+}
+
+async function pollOperationApi(page, nodeOrigin, operationId, timeoutMs = 15000) {
+  const started = Date.now();
+  let last = null;
+  while (Date.now() - started < timeoutMs) {
+    const result = await page.evaluate(async ({ url }) => {
+      const response = await fetch(url, { credentials: 'include' });
+      return { status: response.status, body: await response.json().catch(() => null) };
+    }, { url: `${nodeOrigin}/api/v1/operations/${operationId}` });
+    last = result;
+    if (result.status === 200 && ['Applied', 'Conflict', 'Rejected', 'Failed'].includes(result.body?.status)) return result;
+    await page.waitForTimeout(200);
+  }
+  throw new Error(`api operation ${operationId} did not reach terminal status: ${JSON.stringify(last)}`);
 }
 
 async function readStoredOperations(page, cluster = CLUSTER) {
@@ -970,6 +1049,228 @@ async function main() {
       }
     });
 
+
+    await runner.run('P10-MULTI-REAL-07', 'Двухузловой v8 на node-b: limit:write, membership и grant issue/revoke handoff с authority-подписью, stale trust 403/refresh, node:write metadata, cascade create/switch, trust checkpoint handoff', async (entry) => {
+      const nodeB = ORIGINS['node-b'];
+      const csrf = (await readBrowserSessionInfo(adminPage)).csrf;
+      assert.ok(csrf, 'node-b admin CSRF token');
+
+      // 1. limit:write + read /limits on node-b.
+      await adminPage.locator('.ad-nav a[href="#limits"]').click();
+      await adminPage.waitForSelector('#limits-title');
+      const limitsSection = adminPage.locator('section[aria-labelledby="limits-title"]');
+      await limitsSection.getByRole('button', { name: 'Добавить лимит' }).click();
+      const limitDialog = adminPage.getByRole('dialog');
+      await limitDialog.locator('#limit-subject').fill('user');
+      await limitDialog.locator('#limit-value').fill('4');
+      await limitDialog.getByRole('button', { name: 'Продолжить' }).click();
+      const limitConfirm = adminPage.locator('[data-testid="confirm-dialog"]');
+      await limitConfirm.waitFor();
+      assert.match(await limitConfirm.innerText(), /user · profiles = 4/);
+      await limitConfirm.locator('[data-testid="confirm-action"]').click();
+      const limitOp = await waitRecentOperationCard(adminPage);
+      assert.equal(await pollOperationUi(adminPage, limitOp.card), 'Applied');
+      await limitsSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+      await adminPage.waitForFunction(() => [...document.querySelectorAll('table.ad-table tr')].some((row) => row.textContent?.includes('user') && row.textContent?.includes('profiles') && row.textContent?.includes('4')));
+      const limitsOnB = await adminPage.evaluate(async (origin) => {
+        const response = await fetch(`${origin}/api/v1/limits`, { credentials: 'include' });
+        return { status: response.status, body: await response.json().catch(() => null) };
+      }, nodeB);
+      assert.equal(limitsOnB.status, 200);
+      assert.equal(limitsOnB.body.limits.find((item) => item.role === 'user' && item.limit_key === 'profiles')?.value, 4);
+
+      // 2. membership:write on node-b via UI form -> pending handoff -> CLI sign-json -> Applied.
+      await adminPage.locator('.ad-nav a[href="#trust"]').click();
+      await adminPage.waitForSelector('#trust-title');
+      const trustSection = adminPage.locator('section[aria-labelledby="trust-title"]');
+      await trustSection.getByRole('button', { name: 'Добавить участника' }).click();
+      const memberDialog = adminPage.getByRole('dialog');
+      await memberDialog.locator('#membership-subject').fill('operator-multi');
+      await memberDialog.locator('#membership-role').selectOption('operator');
+      await memberDialog.locator('#membership-status').selectOption('Pending');
+      await memberDialog.locator('#membership-note').fill('node-b handoff');
+      await memberDialog.getByRole('button', { name: 'Продолжить' }).click();
+      const memberConfirm = adminPage.locator('[data-testid="confirm-dialog"]');
+      await memberConfirm.waitFor();
+      assert.match(await memberConfirm.innerText(), /operator-multi/);
+      await memberConfirm.locator('[data-testid="confirm-action"]').click();
+      const memberOp = await waitRecentOperationCard(adminPage);
+      const memberHandoff = await pollUiForHandoff(adminPage, memberOp.card);
+      assert.equal(memberHandoff.type, 'membership');
+      assert.equal(memberHandoff.signing_payload.typ, 'avari-membership-record-v1');
+      const memberToken = await stack.signJson('avari-membership-record-v1', memberHandoff.signing_payload);
+      await stack.deliverAdminEvent('node-b', memberToken);
+      assert.equal(await pollOperationUi(adminPage, memberOp.card), 'Applied');
+      await trustSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+      await adminPage.waitForFunction(() => [...document.querySelectorAll('table.ad-table tr')].some((row) => row.textContent?.includes('operator-multi')));
+      const membershipOnB = await adminPage.evaluate(async (origin) => {
+        const response = await fetch(`${origin}/api/v1/membership`, { credentials: 'include' });
+        return await response.json();
+      }, nodeB);
+      assert.equal(membershipOnB.memberships.find((item) => item.subject === 'operator-multi')?.status, 'Pending');
+
+      // 3. grant:issue on node-b via UI handoff -> signed grant event -> Applied.
+      await trustSection.getByRole('button', { name: 'Выдать grant' }).click();
+      const grantDialog = adminPage.getByRole('dialog');
+      await grantDialog.locator('#grant-actor').fill(ADMIN.actorId);
+      await grantDialog.locator('#grant-action').selectOption('self:limit:read');
+      await grantDialog.locator('#grant-role').selectOption('user');
+      await grantDialog.getByRole('button', { name: 'Продолжить' }).click();
+      const grantConfirm = adminPage.locator('[data-testid="confirm-dialog"]');
+      await grantConfirm.waitFor();
+      await grantConfirm.locator('[data-testid="confirm-action"]').click();
+      const grantOp = await waitRecentOperationCard(adminPage);
+      const grantHandoff = await pollUiForHandoff(adminPage, grantOp.card);
+      assert.equal(grantHandoff.type, 'grant:issue');
+      const grantRequest = grantHandoff.signing_request;
+      const grantToken = buildGrantToken(stack.rootKey, {
+        cluster: CLUSTER, grantId: grantRequest.grant_id, actorId: grantRequest.actor_id,
+        action: grantRequest.action, role: grantRequest.role, ownerId: grantRequest.owner_id,
+        profileId: grantRequest.profile_id, notBefore: Math.floor(Date.now() / 1000) - 60, notAfter: grantRequest.not_after,
+      });
+      const issueEvent = buildGrantEvent(stack.rootKey, {
+        cluster: CLUSTER, grantId: grantRequest.grant_id, version: 1, action: 'issue', grantToken,
+      });
+      await stack.deliverAdminEvent('node-b', issueEvent);
+      assert.equal(await pollOperationUi(adminPage, grantOp.card), 'Applied');
+      const grantsOnB = await adminPage.evaluate(async (origin) => {
+        const response = await fetch(`${origin}/api/v1/grants`, { credentials: 'include' });
+        return await response.json();
+      }, nodeB);
+      assert.equal(grantsOnB.grants.find((item) => item.grant_id === grantRequest.grant_id)?.revoked ?? false, false);
+
+      // 4. Grant event made node-b history stale: direct limit:write rejected 403 stale_trust,
+      // refresh checkpoint syncs event, same OperationID retry succeeds.
+      const updateOpId = `op-multi-limit-update-${Date.now()}`;
+      const updatePayload = { role: 'user', limit_key: 'profiles', value: 6 };
+      const staleLimit = await sendAdminSessionCommand(adminPage, {
+        nodeOrigin: nodeB, cluster: CLUSTER, csrf, action: 'limit:write',
+        payload: updatePayload, expectedVersion: 1, operationId: updateOpId,
+      });
+      assert.equal(staleLimit.status, 403, `node-b stale limit write ${staleLimit.status} ${JSON.stringify(staleLimit.body)}`);
+      assert.equal(staleLimit.body?.error?.code, 'stale_trust');
+      const limitsAfterStale = await adminPage.evaluate(async (origin) => (await fetch(`${origin}/api/v1/limits`, { credentials: 'include' })).json(), nodeB);
+      assert.equal(limitsAfterStale.limits.find((item) => item.role === 'user' && item.limit_key === 'profiles')?.value, 4);
+      await stack.refreshTrustCheckpoint('node-b');
+      const retriedLimit = await sendAdminSessionCommand(adminPage, {
+        nodeOrigin: nodeB, cluster: CLUSTER, csrf, action: 'limit:write',
+        payload: updatePayload, expectedVersion: 1, operationId: updateOpId,
+      });
+      assert.ok([200, 202].includes(retriedLimit.status), `node-b retried limit write ${retriedLimit.status} ${JSON.stringify(retriedLimit.body)}`);
+      const retriedOp = await pollOperationApi(adminPage, nodeB, updateOpId);
+      assert.equal(retriedOp.body?.status, 'Applied');
+      const limitsAfterRetry = await adminPage.evaluate(async (origin) => (await fetch(`${origin}/api/v1/limits`, { credentials: 'include' })).json(), nodeB);
+      assert.equal(limitsAfterRetry.limits.find((item) => item.role === 'user' && item.limit_key === 'profiles')?.value, 6);
+
+      // 5. grant:revoke on node-b via UI handoff -> signed revoke event -> Applied.
+      await trustSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+      const grantRow = trustSection.locator('table.ad-table tr', { hasText: grantRequest.grant_id }).first();
+      await grantRow.waitFor();
+      await grantRow.getByRole('button', { name: 'Отозвать' }).click();
+      const revokeConfirm = adminPage.locator('[data-testid="confirm-dialog"]');
+      await revokeConfirm.waitFor();
+      await revokeConfirm.locator('[data-testid="confirm-action"]').click();
+      const revokeOp = await waitRecentOperationCard(adminPage);
+      const revokeHandoff = await pollUiForHandoff(adminPage, revokeOp.card);
+      assert.equal(revokeHandoff.type, 'grant:revoke');
+      const revokeEvent = buildGrantEvent(stack.rootKey, {
+        cluster: CLUSTER, grantId: grantRequest.grant_id, version: 2, action: 'revoke', grantToken,
+      });
+      await stack.deliverAdminEvent('node-b', revokeEvent);
+      assert.equal(await pollOperationUi(adminPage, revokeOp.card), 'Applied');
+      const grantsAfterRevoke = await adminPage.evaluate(async (origin) => (await fetch(`${origin}/api/v1/grants`, { credentials: 'include' })).json(), nodeB);
+      assert.equal(grantsAfterRevoke.grants.find((item) => item.grant_id === grantRequest.grant_id)?.revoked, true);
+      await stack.refreshTrustCheckpoint('node-b');
+
+      // 6. node:write metadata on node-b via UI handoff -> CLI sign-json -> Applied.
+      await adminPage.locator('.ad-nav a[href="#nodes"]').click();
+      await adminPage.waitForSelector('#nodes-title');
+      const nodesSection = adminPage.locator('section[aria-labelledby="nodes-title"]');
+      await nodesSection.getByRole('button', { name: 'Добавить узел' }).click();
+      const nodeDialog = adminPage.getByRole('dialog');
+      await nodeDialog.locator('#node-id').fill('node-multi');
+      await nodeDialog.locator('#node-role').selectOption('Exit');
+      await nodeDialog.locator('#node-address').fill('exit-multi.lab.invalid');
+      await nodeDialog.locator('#node-protocols').fill('AmneziaWG');
+      await nodeDialog.getByRole('button', { name: 'Продолжить' }).click();
+      const nodeConfirm = adminPage.locator('[data-testid="confirm-dialog"]');
+      await nodeConfirm.waitFor();
+      await nodeConfirm.locator('[data-testid="confirm-action"]').click();
+      const nodeOp = await waitRecentOperationCard(adminPage);
+      const nodeHandoff = await pollUiForHandoff(adminPage, nodeOp.card);
+      assert.equal(nodeHandoff.type, 'node');
+      assert.equal(nodeHandoff.signing_payload.typ, 'avari-node-record-v1');
+      const nodeToken = await stack.signJson('avari-node-record-v1', nodeHandoff.signing_payload);
+      await stack.deliverAdminEvent('node-b', nodeToken);
+      assert.equal(await pollOperationUi(adminPage, nodeOp.card), 'Applied');
+      await nodesSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+      await adminPage.waitForFunction(() => [...document.querySelectorAll('table.ad-table tr')].some((row) => row.textContent?.includes('node-multi') && row.textContent?.includes('exit-multi.lab.invalid')));
+      const nodesOnB = await adminPage.evaluate(async (origin) => (await fetch(`${origin}/api/v1/nodes`, { credentials: 'include' })).json(), nodeB);
+      assert.equal(nodesOnB.nodes.find((item) => item.id === 'node-multi')?.role, 'Exit');
+
+      // 7. cascade:write on node-b via UI: create + ApplyCascade/ObserveCascade -> switch Exit.
+      await adminPage.locator('.ad-nav a[href="#cascades"]').click();
+      await adminPage.waitForSelector('#cascades-title');
+      const cascadesSection = adminPage.locator('section[aria-labelledby="cascades-title"]');
+      await cascadesSection.getByRole('button', { name: 'Создать каскад' }).click();
+      const cascadeDialog = adminPage.getByRole('dialog');
+      await cascadeDialog.locator('#cascade-id').fill('cascade-multi');
+      await cascadeDialog.locator('#cascade-name').fill('Multi Cascade');
+      await cascadeDialog.locator('#cascade-entry').fill('node-a');
+      await cascadeDialog.locator('#cascade-exit').fill('node-b');
+      await cascadeDialog.locator('#cascade-exits').fill('node-b:1, node-a:2');
+      await cascadeDialog.locator('#cascade-policy').fill('{"version":1,"rules":[{"kind":"domain-suffix","value":"multi.invalid","action":"Direct"}]}');
+      await cascadeDialog.getByRole('button', { name: 'Продолжить' }).click();
+      const cascadeConfirm = adminPage.locator('[data-testid="confirm-dialog"]');
+      await cascadeConfirm.waitFor();
+      await cascadeConfirm.locator('[data-testid="confirm-action"]').click();
+      const cascadeOp = await waitRecentOperationCard(adminPage);
+      assert.equal(await pollOperationUi(adminPage, cascadeOp.card), 'Applied');
+      await cascadesSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+      await adminPage.waitForFunction(() => [...document.querySelectorAll('article')].some((item) => item.textContent?.includes('Multi Cascade')));
+      const cascadeArticle = cascadesSection.locator('article', { hasText: 'Multi Cascade' });
+      await cascadeArticle.getByRole('button', { name: 'Переключить Exit' }).click();
+      const switchConfirm = adminPage.locator('[data-testid="confirm-dialog"]');
+      await switchConfirm.waitFor();
+      await switchConfirm.locator('#switch-exit-cascade-multi').selectOption('node-a');
+      await switchConfirm.locator('[data-testid="confirm-action"]').click();
+      const switchOp = await waitRecentOperationCard(adminPage);
+      assert.equal(await pollOperationUi(adminPage, switchOp.card), 'Applied');
+      const cascadesOnB = await adminPage.evaluate(async (origin) => (await fetch(`${origin}/api/v1/cascades`, { credentials: 'include' })).json(), nodeB);
+      const cascadeRecord = cascadesOnB.cascades.find((item) => item.id === 'cascade-multi');
+      assert.equal(cascadeRecord?.exit_id, 'node-a');
+      assert.equal(cascadeRecord?.version, 2);
+      assert.equal(stack.runtimes['node-b'].cascades.get('cascade-multi')?.active_exit, 'node-a');
+
+      // 8. trust:checkpoint handoff on node-b -> offline CLI checkpoint -> signed delivery -> Applied.
+      await adminPage.locator('.ad-nav a[href="#trust"]').click();
+      await adminPage.waitForSelector('#trust-title');
+      const trustSectionB = adminPage.locator('section[aria-labelledby="trust-title"]');
+      await trustSectionB.getByRole('button', { name: 'Обновить checkpoint' }).click();
+      const checkpointConfirm = adminPage.locator('[data-testid="confirm-dialog"]');
+      await checkpointConfirm.waitFor();
+      await checkpointConfirm.locator('[data-testid="confirm-action"]').click();
+      const checkpointOp = await waitRecentOperationCard(adminPage);
+      const checkpointHandoff = await pollUiForHandoff(adminPage, checkpointOp.card);
+      assert.equal(checkpointHandoff.type, 'trust:checkpoint');
+      assert.ok(checkpointHandoff.challenge);
+      const checkpointToken = await stack.signCheckpoint('node-b', checkpointHandoff.challenge, '5m');
+      await stack.deliverAdminEvent('node-b', checkpointToken);
+      assert.equal(await pollOperationUi(adminPage, checkpointOp.card), 'Applied');
+      const trustOnB = await adminPage.evaluate(async (origin) => (await fetch(`${origin}/api/v1/trust`, { credentials: 'include' })).json(), nodeB);
+      assert.equal(trustOnB.fresh, true);
+      await screenshot(adminPage, entry, 'real-multinode-v8-node-b');
+      entry.evidence.push({
+        node: 'node-b',
+        limit: { value: 6, staleTrustStatus: staleLimit.status, staleTrustCode: staleLimit.body?.error?.code, retryStatus: retriedLimit.status },
+        membership: { subject: 'operator-multi', status: 'Pending' },
+        grant: { grantId: grantRequest.grant_id, revoked: true },
+        nodeMeta: { id: 'node-multi', role: 'Exit', address: 'exit-multi.lab.invalid' },
+        cascade: { id: cascadeRecord?.id, version: cascadeRecord?.version, exit: cascadeRecord?.exit_id, runtimeActiveExit: stack.runtimes['node-b'].cascades.get('cascade-multi')?.active_exit },
+        trustCheckpoint: { fresh: trustOnB.fresh, version: trustOnB.checkpoint_version },
+      });
+    });
+
     assert.deepEqual(adminErrors, [], `Web Admin console errors: ${adminErrors.join('; ')}`);
     assert.deepEqual(state.lkErrors, [], `Web LK console errors: ${state.lkErrors.join('; ')}`);
     await state.lkContext.close();
@@ -987,7 +1288,7 @@ async function main() {
       environment: 'local macOS isolated two real avari-node processes (shared synthetic PKI, mTLS Peers, signed discovery for two real node HTTPS origins, per-node fake Unix runtime, separate HTTPS static frontend origin; browser calls real node origins cross-origin via Node credentialed CORS, no CORS/API proxy; RTT determinism via Playwright route delay on node-b /api/v1/node only; synthetic accounts, Auth.Registration, grant v3/v5/v6/v7/v8, profiles/config/billing only)',
       backend_dir: process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend'),
     },
-    note: 'Real two-node failover E2E on contracts/e06-v8 (full v6+v7+v8): signed discovery for two real node origins with Node CORS, RTT selection, automatic cross-node create delivery via Peers metadata, confirmable switch after node-a SIGKILL, 401 session probe on node-b, password reauthentication, preserved OperationID/status/draft, Owner export and VPN profile state, plus v6 self-registration -> pending login denied -> admin approve on node-b -> login -> create -> Applied -> Owner export -> role:assign promote. No test-only CORS proxy; browser talks directly to real node origins.',
+    note: 'Real two-node failover E2E on contracts/e06-v8 (full v6+v7+v8): signed discovery for two real node origins with Node CORS, RTT selection, automatic cross-node create delivery via Peers metadata, confirmable switch after node-a SIGKILL, 401 session probe on node-b, password reauthentication, preserved OperationID/status/draft, Owner export and VPN profile state, v6 self-registration -> pending login denied -> admin approve on node-b -> login -> create -> Applied -> Owner export -> role:assign promote, plus v8 admin mutations on node-b (limit:write, membership/grant/node handoff with authority signing, stale_trust 403/refresh, cascade create/switch, trust checkpoint handoff). No test-only CORS proxy; browser talks directly to real node origins.',
   });
   if (report.summary.fail > 0) process.exitCode = 1;
 }

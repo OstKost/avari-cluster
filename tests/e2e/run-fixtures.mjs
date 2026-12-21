@@ -180,6 +180,27 @@ async function main() {
       await adminPage.waitForTimeout(200);
       const issued = await adminPage.evaluate(() => window.__avariFixture.state().memberships.find((m) => m.subject === 'operator-1')?.status);
       assert.equal(issued, 'Active');
+
+      // v8 handoff UI: operation card shows pending_authority signing payload.
+      await adminPage.locator('.ad-nav a[href="#operations"]').click();
+      await adminPage.waitForSelector('[data-testid="operation-list"] .operation-card');
+      const handoffCard = adminPage.locator('[data-testid="operation-list"] .operation-card').first();
+      const handoffOpId = (await handoffCard.getAttribute('data-testid'))?.replace('operation-', '') ?? '';
+      await adminPage.evaluate((operationId) => {
+        const state = window.__avariFixture.state();
+        state.operations[operationId].result = {
+          pending_authority: {
+            type: 'membership', authority_required: true,
+            signing_payload: { typ: 'avari-membership-record-v1', subject: 'operator-1', version: 2, status: 'Active' },
+          },
+        };
+      }, handoffOpId);
+      await handoffCard.locator('[data-testid="poll-operation"]').click();
+      await adminPage.waitForSelector('[data-testid="pending-authority-notice"]');
+      assert.match(await adminPage.locator('[data-testid="authority-handoff"]').innerText(), /avari-membership-record-v1/);
+      assert.match(await adminPage.locator('[data-testid="authority-handoff"]').innerText(), /operator-1/);
+      await adminPage.locator('.ad-nav a[href="#trust"]').click();
+      await adminPage.waitForSelector('#trust-title');
     });
 
     await runner.run('P10-S02-05', 'Web Admin: заявки регистрации (approve/reject с причиной) и смена ролей user ↔ web-admin', async (entry) => {

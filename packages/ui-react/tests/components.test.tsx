@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { ConfirmDialog, EmptyState, Icon, IconSprite, Notice, Sheet, StatusBadge, ThemeSwitch } from '../src';
+import { ConfirmDialog, EmptyState, Icon, IconSprite, Notice, OperationCard, Sheet, StatusBadge, ThemeSwitch } from '../src';
 
 describe('shared UI components', () => {
   it('renders accessible status text and icons without relying on color', () => {
@@ -70,5 +70,41 @@ describe('shared UI components', () => {
     render(<><Notice variant="danger" role="alert" title="Ошибка">Причина</Notice><EmptyState title="Пусто" text="Нет данных" /><Icon name="key" /></>);
     expect(screen.getByRole('alert')).toHaveTextContent('Причина');
     expect(screen.getByText('Нет данных')).toBeInTheDocument();
+  });
+
+  it('OperationCard renders pending_authority handoff with payload and poll/audit affordances', () => {
+    const client = {
+      tracker: { poll: vi.fn(), fetchAudit: vi.fn().mockResolvedValue({ entries: [] }) },
+      auth: { hasGrant: () => true },
+      isSessionAccepted: () => true,
+    };
+    render(
+      <OperationCard
+        client={client as never}
+        operation={{
+          operationId: 'op-handoff-1',
+          cluster: 'cluster-synthetic',
+          kind: 'admin',
+          action: 'membership:write',
+          title: 'Изменение membership operator-1',
+          targetId: 'operator-1',
+          ownerId: 'cluster',
+          status: 'AcceptedLocally',
+          createdAt: '2026-12-22T00:00:00.000Z',
+          updatedAt: '2026-12-22T00:00:00.000Z',
+          serverResult: {
+            pending_authority: {
+              type: 'membership',
+              authority_required: true,
+              signing_payload: { subject: 'operator-1', version: 1, status: 'Pending' },
+            },
+          },
+        }}
+      />,
+    );
+    expect(screen.getByTestId('pending-authority-notice')).toHaveTextContent('Ожидает подписи authority');
+    expect(screen.getByTestId('authority-handoff')).toHaveTextContent('"subject": "operator-1"');
+    expect(screen.getByTestId('poll-operation')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Аудит' })).toBeInTheDocument();
   });
 });

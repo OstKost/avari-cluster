@@ -75,3 +75,17 @@ UnsupportedMedia`) ветка синхронизирована merge-комми�
   подменяются `node:write`: используются существующие authority-signed
   `avari-node-event-v1`/`Directory` контуры; metadata узла версионируется и
   отдаётся в `/nodes`.
+
+
+## Обновление клиентского среза v8 (поток B, 22.12.2026)
+
+| Проверка | Результат |
+|---|---|
+| `npm run test:sdk` / `npm run test:ui` | PASS: SDK **30/30**, UI **6/6** (добавлен тест `OperationCard` `pending_authority` handoff) |
+| `npm run e2e:fixtures` | PASS: **21/21** (membership/trust + `pending_authority` handoff UI, Nodes, Cascades, Limits, Billing v7, v6 Requests/Roles, A11Y) |
+| `npm run e2e:real:single` | PASS: **19/19** (`P10-REAL-16`: UI формы membership/trust checkpoint signed JWS/grant issue+revoke/node/cascade/limit, authority CLI `sign-json`/`checkpoint` + `/admin/v1/admin/events`, stale_trust 403 → refresh → retry, conflict 409, invalid 400, cascade `ApplyCascade`/`ObserveCascade` + аудит) |
+| `npm run e2e:real:multinode` | PASS: **7/7** (`P10-MULTI-REAL-07`: v8 admin-мутации на node-b после failover, включая authority handoff/signing и stale/refresh) |
+| `npm run lint` / `npm run typecheck` / `npm run build:apps` | PASS (0 errors; 10 warnings) |
+| Release tooling | `test_release.py` 7 tests OK; `release_preflight.py --version 0.1.0-rc.1 --channel rc` `PREFLIGHT OK matching_pairs=2`; `bash -n` 0 ошибок; `go test -race ./internal/updater ./cmd/avari-cluster-updater` ok |
+
+Подробные свидетельства: [client-release-evidence.md](../client-release-evidence.md), `real-api-report.json`, `real-multinode-report.json`.

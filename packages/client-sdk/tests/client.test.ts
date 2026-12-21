@@ -189,6 +189,21 @@ describe('AuthSession + Api (POC-010 P10-09/10/11/16)', () => {
     expect(cascadeFinal.status).toBe('Applied');
     expect((await client.api.listCascades()).some((item) => item.id === 'cascade-synthetic' && item.version === 1)).toBe(true);
     expect(fixture.controller.calls.some((call) => call.method === 'POST' && call.url.endsWith('/api/v1/session/commands'))).toBe(true);
+
+    // v8 authority handoff: poll keeps the pending_authority payload for UI/operator.
+    const membershipOp = await client.api.changeMembership({ subject: 'operator-1', role: 'operator', status: 'Pending', note: 'synthetic handoff' });
+    const pendingAuthority = {
+      type: 'membership', authority_required: true,
+      signing_payload: { subject: 'operator-1', version: 1, role: 'operator', status: 'Pending', note: 'synthetic handoff' },
+    };
+    const fixtureOperation = fixture.controller.state().operations[membershipOp.operationId] as { result?: Record<string, unknown> };
+    fixtureOperation.result = { pending_authority: pendingAuthority };
+    const handoff = await client.tracker.poll(membershipOp.operationId);
+    expect(handoff.status).toBe('Applying');
+    expect((handoff.serverResult?.pending_authority as { signing_payload?: { subject?: string } } | undefined)?.signing_payload?.subject).toBe('operator-1');
+    const settled = await client.tracker.poll(membershipOp.operationId);
+    expect(settled.status).toBe('Applied');
+    expect((settled.serverResult?.pending_authority as { authority_required?: boolean } | undefined)?.authority_required).toBe(true);
   });
 
   it('logs in TMA with synthetic initData and rejects invalid/expired without logging it', async () => {

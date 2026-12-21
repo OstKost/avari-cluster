@@ -12,3 +12,4 @@
 [PASS] P10-MULTI-REAL-04 — Failover Web Admin: остановка node-a → подтверждаемое переключение на node-b → 401/повторный вход → OperationID/статус, Owner export и VPN-профиль
 [PASS] P10-MULTI-REAL-05 — Failover Web ЛК: 401/повторный вход с сохранением OperationID, черновика и статуса; новый профиль node-b и Owner export
 [PASS] P10-MULTI-REAL-06 — Двухузловой v6: регистрация → pending login denied → approve на node-b → login → create → Applied → Owner export → role:assign
+[PASS] P10-MULTI-REAL-07 — Двухузловой v8 на node-b: limit:write, membership и grant issue/revoke handoff с authority-подписью, stale trust 403/refresh, node:write metadata, cascade create/switch, trust checkpoint handoff
