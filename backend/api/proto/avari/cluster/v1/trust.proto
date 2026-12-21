@@ -64,3 +64,21 @@ message SnapshotRequest {
 message SnapshotResponse {
   string signed_page = 1;
 }
+
+// Requests are scoped to the current catalog owner from authenticated Membership.
+service CatalogReplication {
+  rpc ListIntents(ListCatalogIntentsRequest) returns (ListCatalogIntentsResponse);
+}
+message ListCatalogIntentsRequest {
+  string after = 1;
+  uint32 limit = 2;
+  int64 through = 3;
+}
+message CatalogIntent {
+  string operation_id = 1;
+  bytes signed_envelope = 2;
+}
+message ListCatalogIntentsResponse {
+  repeated CatalogIntent intents = 1;
+  int64 through = 2;
+}

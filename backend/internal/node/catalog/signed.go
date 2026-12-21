@@ -16,6 +16,15 @@ type Decision struct {
 
 // AcceptSigned persists intent only. No user row is changed on admission.
 func (c *Catalog) AcceptSigned(ctx context.Context, expected trust.CatalogCommand, envelope []byte) error {
+	return c.accept(ctx, &expected, envelope)
+}
+
+// AcceptForwarded admits the original signed intent only at its designated Owner.
+func (c *Catalog) AcceptForwarded(ctx context.Context, envelope []byte) error {
+	return c.accept(ctx, nil, envelope)
+}
+
+func (c *Catalog) accept(ctx context.Context, expected *trust.CatalogCommand, envelope []byte) error {
 	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -28,7 +37,7 @@ func (c *Catalog) AcceptSigned(ctx context.Context, expected trust.CatalogComman
 	if err := trust.CheckCatalogMember(ctx, tx, c.node); err != nil {
 		return err
 	}
-	if cmd != expected {
+	if expected != nil && cmd != *expected || expected == nil && cmd.Owner != c.node {
 		return trust.ErrUnauthorized
 	}
 	owner, epoch, err := c.assignment(ctx, tx)
