@@ -53,6 +53,11 @@ type Command struct {
 	Protocol        string
 	ExpectedVersion uint64
 	Kind            Kind
+	// Optional session-client metadata; not part of runtime observations.
+	Name     string `json:",omitempty"`
+	Route    string `json:",omitempty"`
+	UserID   string `json:",omitempty"`
+	ServerID string `json:",omitempty"`
 }
 
 type DecisionStatus string

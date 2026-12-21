@@ -1,0 +1,20 @@
+# Platform / release stream A owns shared contracts, trust, runtime boundary,
+# CI and provisioning. Flow B consumes OpenAPI/Proto/auth fixtures.
+/.github/ @OstKost
+/backend/api/ @OstKost
+/backend/gen/ @OstKost
+/backend/internal/node/trust/ @OstKost
+/backend/internal/node/auth/ @OstKost
+/backend/internal/node/catalog/ @OstKost
+/backend/internal/node/transport/ @OstKost
+/backend/internal/cascade/ @OstKost
+/backend/internal/monitoring/ @OstKost
+/backend/internal/importusers/ @OstKost
+/backend/cmd/avari-node/ @OstKost
+/backend/cmd/avari-runtime/ @OstKost
+/backend/cmd/avari-auth/ @OstKost
+/backend/cmd/avari-collector/ @OstKost
+/backend/cmd/avari-probe/ @OstKost
+/backend/packaging/ @OstKost
+/backend/scripts/ @OstKost
+/_docs/ @OstKost

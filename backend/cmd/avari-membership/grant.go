@@ -13,8 +13,8 @@ import (
 )
 
 type grantOptions struct {
-	id, role, profile, scope, subject, user string
-	epoch                                   int64
+	id, role, profile, scope, subject, user, actor string
+	epoch                                          int64
 }
 type grantOutput struct {
 	Grant   string `json:"grant"`
@@ -100,5 +100,31 @@ func (g grantOptions) run(ctx context.Context, reg *trust.SignedRegistry, key ed
 			return errors.New("grant already revoked")
 		}
 	}
+	return json.NewEncoder(out).Encode(record)
+}
+
+func (g grantOptions) runSession(ctx context.Context, reg *trust.SignedRegistry, key ed25519.PrivateKey, cluster, owner string, ttl time.Duration, now time.Time, out io.Writer) error {
+	if g.id == "" || g.actor == "" || g.role == "" || g.scope == "" || ttl < time.Second || ttl%time.Second != 0 {
+		return errors.New("expected grant, actor, role, scope and positive whole-second TTL")
+	}
+	if owner == "" {
+		owner = "*"
+	}
+	if g.profile == "" {
+		g.profile = "*"
+	}
+	grant, err := trust.SignGrantV3(key, trust.GrantV3{Typ: trust.GrantV3Type, Cluster: cluster, GrantID: g.id, ActorID: g.actor, OwnerID: owner, ProfileID: g.profile, Action: g.scope, Role: g.role, NotBefore: now.Unix(), NotAfter: now.Add(ttl).Unix()})
+	if err != nil {
+		return err
+	}
+	const eventType = "avari-grant-event-v1"
+	event, err := sign(key, eventType, []any{eventType, cluster, g.id, 1, "issue", grant})
+	if err != nil {
+		return err
+	}
+	if err := reg.ApplyGrantEvent(ctx, event); err != nil {
+		return err
+	}
+	record := grantOutput{Grant: grant, Event: event}
 	return json.NewEncoder(out).Encode(record)
 }

@@ -16,7 +16,7 @@
 | GET | /node | Ограниченная информация о данном Node |
 | GET | /cluster | Сводка и свежесть реплики |
 | GET | /nodes | Авторизованный список Node |
-| GET, PATCH | /nodes/{id} | Информация и запрос изменения желаемой конфигурации узла/протоколов; критические изменения только отдельным Desktop Admin grant |
+| GET, PATCH | /nodes/{id} | Информация и запрос изменения желаемой конфигурации узла/протоколов; критические изменения — по критическому grant для Web Admin или Desktop Admin |
 | GET, POST | /users | Список, создание в пределах grant; запись подтверждает Catalog Owner по ADR-009, права выдаёт отдельно Authority |
 | GET, PATCH, DELETE | /users/{id} | Управление пользователем в пределах grant; отзыв полномочий отдельно |
 | GET, POST | /profiles | Список, запрос создания |
@@ -77,4 +77,10 @@ Monitoring API доступен Client только в пределах его �
 ## Разделы, на которые ссылается этот документ
 
 - [Модули и границы runtime](module-architecture.md) — §16
-- [Client, discovery и полномочия](clients.md) — §4
+- [Репозитории и дерево кода](repository-layout.md) — §17
+- [VPN Data Plane](data-plane.md) — §3
+- [Клиенты и полномочия](clients.md) — §4
+- [Данные и репликация](replication.md) — §5
+- [Мониторинг](monitoring.md) — §7
+- [Модель безопасности](security.md) — §8
+- [Этапы реализации и миграция](roadmap.md) — §19

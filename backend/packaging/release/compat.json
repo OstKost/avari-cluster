@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "release": "0.1.0-rc.1",
+  "components": [
+    "avari-node",
+    "avari-runtime",
+    "avari-collector",
+    "avari-probe",
+    "avari-auth",
+    "avari-backup",
+    "avari-membership"
+  ],
+  "artifacts": {
+    "format": "SHA256SUMS per versioned bundle",
+    "deploy_script": "backend/scripts/release/deploy.sh",
+    "upgrade_script": "backend/scripts/release/upgrade.sh",
+    "rollback_script": "backend/scripts/release/rollback.sh"
+  },
+  "supported_os": [
+    {"os": "linux", "arch": "arm64", "distro": "Debian 13"},
+    {"os": "linux", "arch": "amd64", "distro": "Debian 13"}
+  ],
+  "protocols": {
+    "direct": ["awg", "hy2", "mieru", "vless+reality"],
+    "double_hop": ["awg", "hy2", "mieru"]
+  },
+  "node_storage_schema": 7,
+  "accepted_pairs": [
+    {
+      "from": "0.1.0-rc.1",
+      "to": "0.1.0-rc.1",
+      "upgrade": "verified-synthetic",
+      "rollback": "verified-synthetic",
+      "note": "Same-artifact install/rollback rehearsal on an isolated root; cross-version Linux VM pair remains an RC blocker until recorded in E08-S04 evidence."
+    }
+  ],
+  "rollback_requires_backup": true
+}

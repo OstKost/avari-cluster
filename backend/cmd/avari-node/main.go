@@ -25,6 +25,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts"
+	"github.com/OstKost/avari-cluster/backend/internal/node/auth/passkey"
+	"github.com/OstKost/avari-cluster/backend/internal/node/auth/session"
+	"github.com/OstKost/avari-cluster/backend/internal/node/auth/tma"
 	"github.com/OstKost/avari-cluster/backend/internal/node/catalog"
 	"github.com/OstKost/avari-cluster/backend/internal/node/commands"
 	"github.com/OstKost/avari-cluster/backend/internal/node/coordination"
@@ -44,6 +48,36 @@ type config struct {
 	Root                                                              []byte
 	Membership, Grants                                                []string
 	Peers                                                             []struct{ ID, Address, ServerName string }
+	Auth                                                              *authConfig
+	Discovery                                                         *discoveryConfig
+}
+
+type discoveryConfig struct {
+	Payload   []byte
+	Signature []byte
+}
+
+type authConfig struct {
+	Accounts       []accountConfig
+	TrustedOrigins []string
+	TMA            *tmaConfig
+	Passkey        *passkeyConfig
+}
+
+type accountConfig struct {
+	ActorID, Login, PasswordHash, Role string
+	TelegramUserID                     int64
+}
+
+type tmaConfig struct {
+	BotID                          int64
+	PublicKey, MaxAge              string
+	FallbackURL, FallbackPublicKey string
+}
+
+type passkeyConfig struct {
+	RPID    string
+	Origins []string
 }
 
 func main() {
@@ -313,20 +347,89 @@ func run(ctx context.Context, c config) error {
 		return err
 	}
 	auth := operator{op}
-	api, err := httpapi.New(service, store, auth)
+	authSvc, err := buildAuthService(c, authDBPath(c.DataDir), id)
+	if err != nil {
+		return err
+	}
+	defer authSvc.Accounts.Close()
+	authSvc.Catalog = users
+	authSvc.Registry = reg
+	authSvc.Freshness = freshness
+	authSvc.NodeID = id
+	authSvc.ClusterID = c.Cluster
+	rootPub := ed25519.PublicKey(c.Root)
+	authSvc.VerifyGrant = func(ctx context.Context, token string, cmd trust.SessionCommand, role string) error {
+		g, err := trust.VerifySessionCommand(ctx, freshness, rootPub, c.Cluster, token, cmd, time.Now())
+		if err != nil {
+			return err
+		}
+		if role != "" && g.Role != role {
+			return trust.ErrUnauthorized
+		}
+		return nil
+	}
+	readAuth := readAuthorizer{operator: auth, sessions: authSvc}
+	api, err := httpapi.New(service, store, readAuth)
 	if err != nil {
 		return err
 	}
 	var failures atomic.Uint64
 	mux := http.NewServeMux()
-	mux.Handle("/", httpapi.WithCatalogOperations(api, users, auth))
+	directory := httpapi.NewDirectory(c.Cluster, rootPub, store)
+	if c.Discovery != nil {
+		var d httpapi.Directory
+		if err := json.Unmarshal(c.Discovery.Payload, &d); err != nil {
+			return err
+		}
+		if err := directory.Publish(d, c.Discovery.Signature); err != nil {
+			return err
+		}
+	}
+	directory.Register(mux, id)
+	if err := httpapi.RegisterAuth(mux, authSvc); err != nil {
+		return err
+	}
+	if err := httpapi.RegisterSessionCommands(mux, service, authSvc); err != nil {
+		return err
+	}
+	if err := httpapi.RegisterClientRoutes(mux, &httpapi.ClientAPI{Auth: authSvc, Store: store, Catalog: users, Registry: reg, Freshness: freshness, NodeID: id, ClusterID: c.Cluster, OperatorAllowed: func(r *http.Request) bool { return auth.AuthorizeOperation(r.Context(), r, "") == nil }}); err != nil {
+		return err
+	}
+	mux.HandleFunc("POST /admin/v1/discovery", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Header.Get("Content-Type") != "application/json" {
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+			return
+		}
+		var body struct {
+			Payload   []byte `json:"payload"`
+			Signature []byte `json:"signature"`
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&body) != nil || len(body.Payload) == 0 || len(body.Signature) == 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var d httpapi.Directory
+		if json.Unmarshal(body.Payload, &d) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if err := directory.Publish(d, body.Signature); err != nil {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.Handle("/", httpapi.WithCatalogOperations(api, users, readAuth))
 	if err := httpapi.RegisterUserWrites(mux, users); err != nil {
 		return err
 	}
-	if err := httpapi.RegisterSignedUserReads(mux, users, id, verifier); err != nil {
+	if err := httpapi.RegisterSignedUserReads(mux, users, id, verifier, authSvc); err != nil {
 		return err
 	}
-	httpapi.RegisterExport(mux, id, store, verifier, gate)
+	httpapi.RegisterExport(mux, id, store, verifier, gate, authSvc)
 	mux.HandleFunc("GET /admin/v1/confirmed/{owner}/{id}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		owner := r.PathValue("owner")
@@ -474,13 +577,20 @@ func run(ctx context.Context, c config) error {
 		fmt.Fprintf(w, "avari_coordination_failed_cycles_total %d\n", failures.Load())
 	})
 	https := serverTLS.Clone()
+	https.ClientAuth = tls.VerifyClientCertIfGiven
 	https.ClientCAs = operators
 	// ServeTLS also uses ReadHeaderTimeout to bound new handshakes.
 	// Leave time for Shutdown to observe the connection closing.
 	web := &http.Server{TLSConfig: https, ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if auth.AuthorizeOperation(r.Context(), r, "") != nil {
-			w.WriteHeader(403)
+		if publicPath(r.URL.Path) {
+			mux.ServeHTTP(w, r)
 			return
+		}
+		if auth.AuthorizeOperation(r.Context(), r, "") != nil {
+			if !authSvc.AuthenticateSessionRequest(r) {
+				w.WriteHeader(403)
+				return
+			}
 		}
 		mux.ServeHTTP(w, r)
 	})}
@@ -553,4 +663,108 @@ func (r liveRegistry) ApplySigned(ctx context.Context, token string) error {
 	}
 	r.checkLocal()
 	return nil
+}
+
+func authDBPath(dataDir string) string { return filepath.Join(dataDir, "auth.db") }
+
+func publicPath(path string) bool {
+	return path == "/live" || path == "/api/v1/node" || path == "/api/v1/discovery" || path == "/api/v1/operations/session-probe" || strings.HasPrefix(path, "/api/v1/auth/")
+}
+
+type readAuthorizer struct {
+	operator operator
+	sessions *httpapi.AuthService
+}
+
+func (r readAuthorizer) AuthorizeOperation(ctx context.Context, req *http.Request, id string) error {
+	if r.operator.AuthorizeOperation(ctx, req, id) == nil {
+		return nil
+	}
+	if r.sessions != nil && r.sessions.AuthenticateSessionRequest(req) {
+		return nil
+	}
+	return trust.ErrUnauthorized
+}
+
+func buildAuthService(c config, path, nodeID string) (*httpapi.AuthService, error) {
+	store, err := accounts.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	fail := func(err error) (*httpapi.AuthService, error) { store.Close(); return nil, err }
+	if c.Auth != nil {
+		for _, a := range c.Auth.Accounts {
+			existing, err := store.FindByActor(context.Background(), a.ActorID)
+			if errors.Is(err, accounts.ErrNotFound) {
+				if err := store.Create(context.Background(), accounts.Account{ActorID: a.ActorID, Login: a.Login, PasswordHash: a.PasswordHash, Role: a.Role, TelegramUserID: a.TelegramUserID}); err != nil {
+					return fail(err)
+				}
+				continue
+			}
+			if err != nil {
+				return fail(err)
+			}
+			if a.PasswordHash != "" && existing.PasswordHash != a.PasswordHash {
+				if err := store.SetPasswordHash(context.Background(), a.ActorID, a.PasswordHash); err != nil {
+					return fail(err)
+				}
+			}
+			if a.TelegramUserID > 0 && existing.TelegramUserID != a.TelegramUserID {
+				if err := store.BindTelegram(context.Background(), a.ActorID, a.TelegramUserID); err != nil {
+					return fail(err)
+				}
+			}
+		}
+	}
+	sessions, err := session.OpenSQLite(filepath.Join(filepath.Dir(path), "sessions.db"))
+	if err != nil {
+		return fail(err)
+	}
+	manager, err := session.NewManager(session.Config{ClusterID: c.Cluster, NodeID: nodeID, IdleTTL: 30 * time.Minute, AbsoluteTTL: 8 * time.Hour, Store: sessions})
+	if err != nil {
+		return fail(err)
+	}
+	svc := &httpapi.AuthService{Accounts: store, Sessions: manager, Origins: map[string]struct{}{}, IdleTTL: 30 * time.Minute, AbsoluteTTL: 8 * time.Hour}
+	if c.Auth != nil {
+		for _, o := range c.Auth.TrustedOrigins {
+			if o != "" {
+				svc.Origins[o] = struct{}{}
+			}
+		}
+		if c.Auth.TMA != nil {
+			pub, err := tma.ParsePublicKey(c.Auth.TMA.PublicKey)
+			if err != nil {
+				return fail(err)
+			}
+			maxAge := 5 * time.Minute
+			if c.Auth.TMA.MaxAge != "" {
+				maxAge, err = time.ParseDuration(c.Auth.TMA.MaxAge)
+				if err != nil || maxAge <= 0 {
+					return fail(errors.New("invalid TMA MaxAge"))
+				}
+			}
+			svc.TMA = &tma.Verifier{BotID: c.Auth.TMA.BotID, PublicKey: pub, MaxAge: maxAge}
+			if c.Auth.TMA.FallbackURL != "" {
+				fpub, err := tma.ParsePublicKey(c.Auth.TMA.FallbackPublicKey)
+				if err != nil {
+					return fail(err)
+				}
+				svc.Fallback = &tma.FallbackClient{URL: c.Auth.TMA.FallbackURL, PublicKey: fpub, MaxAge: maxAge}
+			}
+		}
+		if c.Auth.Passkey != nil && c.Auth.Passkey.RPID != "" {
+			origins := c.Auth.Passkey.Origins
+			if len(origins) == 0 {
+				for o := range svc.Origins {
+					origins = append(origins, o)
+				}
+			}
+			pm, err := passkey.New(store, c.Auth.Passkey.RPID, origins, time.Now)
+			if err != nil {
+				return fail(err)
+			}
+			svc.Passkeys = pm
+		}
+	}
+	return svc, nil
 }
