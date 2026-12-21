@@ -59,6 +59,8 @@ ip netns exec server sysctl -qw net.ipv4.conf.default.rp_filter=0
 ip netns exec server sysctl -qw net.ipv4.conf.all.accept_local=1
 ip netns exec alice sysctl -qw net.ipv4.conf.all.rp_filter=0
 ip -n server addr add 10.90.0.20/32 dev lo
+ip -n server addr add 10.90.0.30/32 dev lo
+ip -n server addr add 10.90.0.53/32 dev lo
 for i in 1 2; do ip -n "exit$i" addr add 10.90.0.10/32 dev lo; done
 # Keys for Entry<->Exit AWG tunnels.
 for i in 1 2; do
@@ -124,8 +126,9 @@ table inet lab_nat {
 NFT
 # Exit/Direct HTTP and UDP responders.
 cat >responder.py <<'PY'
-import socket, sys, threading
+import socket, struct, sys, threading
 name, host = sys.argv[1], sys.argv[2]
+dns_ip = sys.argv[3] if len(sys.argv) > 3 else host
 def tcp_loop():
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -142,22 +145,36 @@ def tcp_loop():
             pass
         finally:
             c.close()
+def parse_qname(data):
+    off = 12
+    labels = []
+    while off < len(data) and data[off] != 0:
+        l = data[off]; off += 1
+        labels.append(data[off:off+l].decode(errors="ignore")); off += l
+    return ".".join(labels), off + 5
+def dns_reply(data):
+    qname, qend = parse_qname(data)
+    question = data[12:qend]
+    header = data[:2] + b"\x81\x80" + b"\x00\x01\x00\x01\x00\x00\x00\x00"
+    answer = b"\xc0\x0c" + b"\x00\x01\x00\x01" + struct.pack("!I", 60) + b"\x00\x04" + socket.inet_aton(dns_ip)
+    return header + question + answer
 def udp_loop():
     u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     u.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     u.bind((host, 53))
     while True:
         data, addr = u.recvfrom(512)
-        u.sendto((name + "\n").encode(), addr)
+        if len(data) >= 12 and data[2] & 0x80 == 0:
+            u.sendto(dns_reply(data), addr)
+        else:
+            u.sendto((name + "\n").encode(), addr)
 threading.Thread(target=udp_loop, daemon=True).start()
 tcp_loop()
 PY
 chmod 644 responder.py
-for spec in exit1:exit-1 exit2:exit-2 server:direct; do
- ns=${spec%:*}; name=${spec#*:}
- host=10.90.0.10
- if [ "$ns" = server ]; then host=10.90.0.20; fi
- ip netns exec "$ns" python3 -u "$base/responder.py" "$name" "$host" >/dev/null 2>&1 &
+for spec in exit1:exit-1:10.90.0.10:10.90.0.10 exit2:exit-2:10.90.0.10:10.90.0.10 server:direct:10.90.0.20:10.90.0.20 server:direct:10.90.0.30:10.90.0.30 server:dns-direct:10.90.0.53:10.90.0.30; do
+ IFS=: read -r ns name host dns_ip <<<"$spec"
+ ip netns exec "$ns" python3 -u "$base/responder.py" "$name" "$host" "$dns_ip" >/dev/null 2>&1 &
  http_pids+=($!)
 done
 # Cascade runtime configuration (no secrets: only interfaces and probes).
@@ -166,17 +183,21 @@ cat >/root/cascade.json <<'JSON'
  "cascade_id": "awg-cascade",
  "protocol": "awg",
  "policy": {"version": 1, "rules": [
+  {"kind": "domain-suffix", "value": "direct.example.test", "action": "Direct"},
+  {"kind": "domain-suffix", "value": "cascade.example.test", "action": "Cascade"},
   {"kind": "ip-cidr", "value": "10.200.0.0/16", "action": "Direct"},
   {"kind": "ip-cidr", "value": "192.0.1.0/24", "action": "Direct"},
   {"kind": "ip-cidr", "value": "10.77.0.0/16", "action": "Direct"},
   {"kind": "ip-cidr", "value": "10.90.0.20/32", "action": "Direct"},
+  {"kind": "ip-cidr", "value": "10.90.0.53/32", "action": "Direct"},
   {"kind": "port", "value": "53", "action": "Cascade"},
   {"kind": "transport", "value": "udp", "action": "Cascade"}
  ]},
  "exits": [
   {"id": "exit-1", "interface": "ce1", "probe_url": "http://10.90.0.10:8080/health"},
   {"id": "exit-2", "interface": "ce2", "probe_url": "http://10.90.0.10:8080/health"}
- ]
+ ],
+ "dns": {"listen": "10.77.0.1:53", "direct_upstream": "10.90.0.53:53", "cascade_upstream": "10.90.0.10:53"}
 }
 JSON
 chmod 600 /root/cascade.json
@@ -291,11 +312,28 @@ s.sendto(b"probe",(sys.argv[1],53))
 print(s.recv(64).decode().strip())
 PY
 }
+dns_fetch(){ # name -> body via DNS proxy + resolved IP
+ ip netns exec alice python3 - "$1" <<'PY'
+import socket,struct,sys,urllib.request
+name=sys.argv[1]
+qid=0x4242
+qname=b"".join(bytes([len(p)])+p.encode() for p in name.split("."))+b"\x00"
+q=struct.pack("!HHHHHH",qid,0x0100,1,0,0,0)+qname+struct.pack("!HH",1,1)
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(3)
+s.sendto(q,("10.77.0.1",53))
+resp,_=s.recvfrom(512)
+ip=socket.inet_ntoa(resp[-4:])
+req=urllib.request.Request("http://%s:8080/" % ip, headers={"Host":name})
+print(urllib.request.urlopen(req,timeout=3).read().decode().strip())
+PY
+}
 sleep 1
 [ "$(fetch 10.90.0.10:8080 /)" = exit-1 ]
 [ "$(fetch 10.90.0.20:8080 /)" = direct ]
 [ "$(udp_probe 10.90.0.10)" = exit-1 ]
 [ "$(udp_probe 10.90.0.20)" = direct ]
+[ "$(dns_fetch direct.example.test)" = direct ]
+[ "$(dns_fetch cascade.example.test)" = exit-1 ]
 # Fail active exit-1: stop only its responders; local health must fail over to exit-2.
 kill "${http_pids[0]}" || true
 t0=$(date +%s%3N)
@@ -306,6 +344,7 @@ for i in {1..80}; do
 done
 t1=$(date +%s%3N)
 [ "$(fetch 10.90.0.10:8080 /)" = exit-2 ]
+[ "$(dns_fetch cascade.example.test)" = exit-2 ]
 printf 'AVARI_CASCADE RECOVERY_MS %s\n' "$((t1-t0))" >/dev/ttyAMA0
 nodecall cascade/observe observe.json >obs.json
 python3 - <<'PY'
@@ -355,6 +394,8 @@ PY
 if fetch 10.90.0.10:8080 / 2>/dev/null; then false; fi
 [ "$(fetch 10.90.0.20:8080 /)" = direct ]
 [ "$(udp_probe 10.90.0.20)" = direct ]
+[ "$(dns_fetch direct.example.test)" = direct ]
+if dns_fetch cascade.example.test 2>/dev/null; then false; fi
 # Restore exit-1 only: cascade recovers; client profile stayed byte-identical.
 ip netns exec exit1 python3 "$base/responder.py" exit-1 10.90.0.10 >/dev/null 2>&1 &
 http_pids[0]=$!
@@ -364,6 +405,7 @@ for i in {1..80}; do
  sleep .1
 done
 [ "$(fetch 10.90.0.10:8080 /)" = exit-1 ]
+[ "$(dns_fetch cascade.example.test)" = exit-1 ]
 nodecall export profile-only.json >alice.after
 cmp alice.before alice.after
 # Restart Entry runtime and verify persisted active exit is recovered.

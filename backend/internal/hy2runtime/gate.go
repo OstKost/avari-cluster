@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/cascaderuntime"
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	"github.com/apernet/hysteria/core/v2/server"
 	_ "modernc.org/sqlite"
@@ -35,6 +36,8 @@ type Config struct {
 	ServerName       string
 	Certificate      tls.Certificate
 	Routes           []netip.Prefix
+	Router           cascaderuntime.Router
+	ServiceToken     string
 }
 type record struct {
 	Profile profiles.Profile
@@ -81,7 +84,10 @@ func Open(path string, key []byte, c Config) (*Gate, error) {
 		return nil, e
 	}
 	db.SetMaxOpenConns(1)
-	g := &Gate{cfg: c, db: db, lock: lock, leaf: leaf, active: map[string]string{}, access: &access{routes: append([]netip.Prefix(nil), c.Routes...), tokens: map[[32]byte]string{}, sessions: map[string]map[*flow]struct{}{}}}
+	g := &Gate{cfg: c, db: db, lock: lock, leaf: leaf, active: map[string]string{}, access: &access{routes: append([]netip.Prefix(nil), c.Routes...), tokens: map[[32]byte]string{}, sessions: map[string]map[*flow]struct{}{}, router: c.Router}}
+	if c.ServiceToken != "" {
+		g.access.enable(c.ServiceToken)
+	}
 	ok := false
 	defer func() {
 		if !ok {

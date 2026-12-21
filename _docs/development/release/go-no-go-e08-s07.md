@@ -6,13 +6,14 @@ grant-проверками, Collector proxy; на базе v4: CORS для до�
 metadata профиля после rotate, `PendingCommand` metadata, grant/критические
 действия; терминальный отказ — `Rejected` 422). Уведомление B:
 [e06-contract-v5-notice.md](e06-contract-v5-notice.md). PR потока A:
-[#145](https://github.com/OstKost/avari-cluster/pull/145).
+[#147](https://github.com/OstKost/avari-cluster/pull/147) (PR #145 и клиентский
+PR #146 смержены).
 
 ## Зафиксированные версии и артефакты
 
 | Компонент | Версия/SHA | Свидетельство |
 |---|---|---|
-| Backend/Node/runtime/Collector/Probe | `work/platform-release` @ финальный SHA PR #145 (v5 + E05 cascade runtime + E08-S04 VM) | PR CI #145 PASS (v5 run [50848901419](https://github.com/OstKost/avari-cluster/actions/runs/50848901419), финальный run — в PR), `go test ./...` + race изменённых пакетов, VM-отчёты cascade/upgrade |
+| Backend/Node/runtime/Collector/Probe | `work/platform-release` @ `ca689e7` (PR #147; v5 + E05 Hy2/Mieru double hop + DNS domain-suffix split + E08-S04 VM) | PR CI #147 PASS (run [50897197648](https://github.com/OstKost/avari-cluster/actions/runs/50897197648)) и GitGuardian PASS, `go test ./...` + race изменённых пакетов, VM-отчёты cascade/upgrade |
 | Контракт API/auth | `contracts/e06-v5` (v4 + block/unblock, trust/read-срезы, Collector proxy) | `_docs/development/release/e06-contract-freeze.md`, [e06-contract-v5-notice.md](e06-contract-v5-notice.md) |
 | Linux VM образ | Debian 13 ARM64 `lab-awg-verified.qcow2`, SHA-512 `4322dbe8…` | [vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md) |
 | Клиенты потока B | `feat/client-release`, `contracts/e06-v5` merge `6d70f36` (recheck v5 выполнен) | Пакет B: unit 24+5, fixtures E2E 17/17, A11Y, production builds; реальный `e2e:real` на v5 **14/14** одноузловой (CORS без proxy, grant-проверки read и read-формы, Collector proxy available/down, block/unblock, passkey CDP, rotate metadata, UI read-only/скрытие admin-мутаций вне релиза) + **5/5** двухузловой (реальные origin + CORS, автодоставка `create` через Peers, failover); реальный Telegram QA **blocked**; admin-мутации и `expires_at`/длительная изоляция — post-RC (решение владельца 21.12.2026), UI скрывает/помечает их как недоступные в первом релизе |
@@ -22,7 +23,7 @@ metadata профиля после rotate, `PendingCommand` metadata, grant/кр
 | Область | Что требуется на RC | Фактический статус | Вердикт |
 |---|---|---|---|
 | Сквозной сценарий | Чистое развёртывание, выдача, экспорт с Owner, реальное подключение, обновление и отзыв | Clean VM deploy Node/runtime/Collector/Probe + smoke/diagnose PASS (`Release deploy OK`); AWG/Hy2/Mieru/VLESS Direct и Owner/cluster/reboot сценарии на VM PASS; реальные Web Admin/Web ЛК/TMA E2E потока B на `contracts/e06-v5` PASS (**14/14** + **5/5**), включая CORS без proxy, grant-проверки/read-формы, Collector proxy, block/unblock, автодоставку `create` через Peers, выдачу/экспорт с Owner и passkey | **PASS (VM + client B v5)** |
-| Доступность и целостность | Партиция Owner, повтор/конфликт, рестарт, сходимость; отказ активного/всех Exit, split, отсутствие failback, потеря Collector | Pending/Conflict/Rejected/повтор/сходимость и Collector-down проверены синтетикой; на VM подтверждены restart/reboot/backup/owner replacement/revocation. Реальный VM AWG Entry+2 Exit: двойной AWG-туннель, split TCP/UDP/53, failover 287 мс, sticky без failback, fail closed, Direct работает, рестарт runtime восстановил Exit. Hy2/Mieru Double Hop и domain-suffix split на L3 не выполнены | **PASS (VM, AWG POC-001/004/005)** / **BLOCKER RC** — Hy2/Mieru Double Hop + domain split |
+| Доступность и целостность | Партиция Owner, повтор/конфликт, рестарт, сходимость; отказ активного/всех Exit, split, отсутствие failback, потеря Collector | Pending/Conflict/Rejected/повтор/сходимость и Collector-down проверены синтетикой; на VM подтверждены restart/reboot/backup/owner replacement/revocation. Реальные VM Entry+2 Exit для AWG/Hy2/Mieru: двойные туннели, split TCP/UDP/53 + DNS-aware domain-suffix, failover 156/2138/1031 мс, sticky без failback, fail closed, Direct работает, Collector не участвует, профиль клиента неизменен, рестарт восстановил Exit | **PASS (VM, POC-001–005 + domain split)** |
 | Доверие и UX | Матрица прав и Hybrid Policy, аудит без секретов, критические сценарии клиентов и смены API, доступность интерфейса | Grant v2/v3/v5, freshness, отзыв, аудит без секретов, auth/session/CSRF/TMA/passkey — PASS локально/CI; реальный E2E B на `contracts/e06-v5` PASS (**14/14** + **5/5**: CORS без proxy, grant-проверки read-маршрутов, read-формы, `block/unblock`, Collector proxy, passkey, metadata после rotate, автодоставка `PendingCommand`, смена API Node, UI-скрытие admin-мутаций вне релиза, доступность). Реальный Telegram QA TMA — **blocked** (внешний стенд/бот/клиенты). **Решения владельца 2026-12-21:** admin-мутации вынесены post-RC (400 `unsupported_action`, UI скрывает разделы, [admin-scope-first-release.md](admin-scope-first-release.md)), `expires_at`/предел длительной изоляции отложены post-RC — не RC-блокеры | **BLOCKER RC** — только реальный Telegram QA (внешний); admin-мутации и `expires_at` — post-RC |
 | Эксплуатация | Утверждённые SLO, пакет/версии Cluster/Gate, матрица OS/архитектур/протоколов, runbooks, upgrade, backup/restore, runbook импорта и журнал репетиции | VM deploy/smoke/diagnose PASS; backup/restore/reboot/owner-loss PASS на VM; E08-S04 VM PASS: baseline rc.0 → rc.1, миграция Node DB 7→9, mixed-version отказ старого Node, rollback rc1→rc0 с восстановлением БД, smoke PASS; исправлен symlink-дефект deploy/rollback; E08-S09 синтетическая репетиция PASS; runbooks и `compat.json` есть. **SLO утверждён владельцем 2026-12-21: доступность ≥ 99.5% за 30-дневное окно.** Реальные 30-дневные внешние измерения ещё не накоплены и не выдаются за выполненные | **BLOCKER RC (внешний/временной)** — 30-дневные измерения POC-006 |
 | Выпуск | Утверждённые риски/блокеры, план контрольной выкладки и критерии остановки, ответственный за go/no-go | Риски и блокеры перечислены в `evidence.md`; критерии остановки/отката — в `e08-deployment-runbook.md`; ответственный за go/no-go не назначен владельцем | **ОЖИДАЕТ РЕШЕНИЯ ВЛАДЕЛЬЦА** |
@@ -35,22 +36,17 @@ metadata профиля после rotate, `PendingCommand` metadata, grant/кр
 SLO доступности 99.5% за 30-дневное окно утверждён. Нельзя выставлять `go`,
 пока не закрыты:
 
-1. **E05/POC-002–003 (и domain split):** `ApplyCascade`/`ObserveCascade`,
-   health/sticky failover/fail-closed и VM AWG Entry+2 Exit (POC-001/004/005)
-   реализованы и подтверждены; остаются протокольные Hy2/Mieru Entry→Exit
-   tunnel client + VM POC-002/003 и DNS-aware domain-suffix split (на L3
-   fail-closed).
-2. **E08-S02/POC-006:** SLO 99.5% за 30-дневное окно утверждён, но реальные
+1. **E08-S02/POC-006:** SLO 99.5% за 30-дневное окно утверждён, но реальные
    30-дневные внешние измерения ещё не накоплены — внешний/временной блокер
    до накопления данных (не pass).
-3. **TMA:** реальный Telegram QA на целевых клиентах
+2. **TMA:** реальный Telegram QA на целевых клиентах
    (iOS/Android/Desktop/WebView, `signature`/fallback, тестовый бот) —
    внешний QA-блокер. Перепроверка B на `contracts/e06-v5` выполнена:
    `e2e:real` **14/14** + **5/5** без CORS proxy, отчёты в
    `_docs/development/release/evidence/real-*.json`.
-4. **Выпуск:** назначить ответственного за итоговое go/no-go и дату
-   контрольной выкладки/старта 30-дневного окна измерений; merge PR #145
-   выполнен (`3a62fbc`).
+3. **Выпуск:** назначить ответственного за итоговое go/no-go и дату
+   контрольной выкладки/старта 30-дневного окна измерений; merge нового PR
+   после зелёного CI (PR #145 и клиентский PR #146 смержены).
 
 **Вне scope первого релиза (решения владельца 2026-12-21, не RC-блокеры):**
 session-мутации `membership:write`, `trust:checkpoint`, `grant:issue/revoke`,
@@ -82,10 +78,10 @@ session-мутации `membership:write`, `trust:checkpoint`, `grant:issue/revo
 
 ## Вопросы владельцу
 
-1. Подтвердить, что оставшиеся блокеры RC — E05 Hy2/Mieru Double Hop +
-   domain-suffix split, 30-дневные измерения POC-006 и реальный Telegram QA
-   TMA — обязательны для первого релиза; или принять решение об изменении
-   scope (E05/E08-S02/TMA).
+1. Подтвердить, что оставшиеся блокеры RC — 30-дневные измерения POC-006 и
+   реальный Telegram QA TMA (E05/POC-001–005, domain-suffix split, E08-S04 и
+   B v5 закрыты) — обязательны для первого релиза; или принять решение об
+   изменении scope.
 2. Назначить ответственного за итоговое решение go/no-go и дату контрольной
    выкладки / старта 30-дневного окна измерений.
 3. Подтвердить план действий при незакрытых к дате RC блокерах: перенос RC

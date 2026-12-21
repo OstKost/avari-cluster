@@ -3,14 +3,17 @@ package cascaderuntime
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/OstKost/avari-cluster/backend/internal/cascade"
 )
@@ -28,12 +31,13 @@ const (
 // generated packets (Hy2/Mieru adapters). Domain-suffix rules cannot be
 // expressed at L3 and are left to the fail-closed default.
 type LinuxDriver struct {
-	mu       sync.Mutex
-	mark     int
-	table    int
-	priority int
-	closed   bool
-	exits    []ExitConfig
+	mu        sync.Mutex
+	mark      int
+	table     int
+	priority  int
+	closed    bool
+	exits     []ExitConfig
+	policyKey string
 }
 
 func NewLinuxDriver(cfg FileConfig) *LinuxDriver {
@@ -129,9 +133,18 @@ func parsePrefix(value string) (string, error) {
 }
 
 func (d *LinuxDriver) applyPolicy(ctx context.Context, policy cascade.Policy) error {
+	raw, _ := json.Marshal(policy)
+	key := string(raw)
+	if d.policyKey == key {
+		return nil
+	}
 	var b strings.Builder
 	b.WriteString("table inet " + cascadeTableName + " {\n")
+	b.WriteString(" set domain_direct_v4 { type ipv4_addr; flags timeout; }\n")
+	b.WriteString(" set domain_cascade_v4 { type ipv4_addr; flags timeout; }\n")
 	b.WriteString(" chain classify {\n")
+	b.WriteString("  ip daddr @domain_direct_v4 meta mark set 0 return\n")
+	b.WriteString("  ip daddr @domain_cascade_v4 meta mark set " + strconv.Itoa(d.mark) + " return\n")
 	for _, rule := range d.policyRules(policy, d.mark) {
 		b.WriteString("  " + rule + "\n")
 	}
@@ -158,6 +171,7 @@ func (d *LinuxDriver) applyPolicy(ctx context.Context, policy cascade.Policy) er
 	if err := runCommandInput(ctx, b.String(), "nft", "-f", "-"); err != nil {
 		return err
 	}
+	d.policyKey = key
 	// Install the fwmark rule idempotently.
 	_ = exec.CommandContext(ctx, "ip", "-4", "rule", "del", "fwmark", strconv.Itoa(d.mark), "lookup", strconv.Itoa(d.table)).Run()
 	if err := runCommand(ctx, "ip", "-4", "rule", "add", "fwmark", strconv.Itoa(d.mark), "lookup", strconv.Itoa(d.table), "priority", strconv.Itoa(d.priority)); err != nil {
@@ -227,6 +241,29 @@ func (d *LinuxDriver) FailClosed(ctx context.Context, policy cascade.Policy) err
 	return runCommand(ctx, "ip", "-4", "route", "replace", "blackhole", "default", "table", strconv.Itoa(d.table))
 }
 
+func (d *LinuxDriver) SetDomainIP(ctx context.Context, ip netip.Addr, action cascade.Action, ttl time.Duration) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed || !ip.IsValid() {
+		return nil
+	}
+	ip = ip.Unmap()
+	if !ip.Is4() {
+		return nil
+	}
+	set := "domain_direct_v4"
+	other := "domain_cascade_v4"
+	if action == cascade.Cascade {
+		set, other = other, set
+	}
+	seconds := int(ttl / time.Second)
+	if seconds < 1 {
+		seconds = 60
+	}
+	_ = exec.CommandContext(ctx, "nft", "delete", "element", "inet", cascadeTableName, other, "{", ip.String(), "}").Run()
+	return runCommand(ctx, "nft", "add", "element", "inet", cascadeTableName, set, "{", ip.String(), "timeout", strconv.Itoa(seconds)+"s", "}")
+}
+
 func (d *LinuxDriver) Close() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -234,6 +271,7 @@ func (d *LinuxDriver) Close() error {
 		return nil
 	}
 	d.closed = true
+	d.policyKey = ""
 	ctx := context.Background()
 	_ = exec.CommandContext(ctx, "nft", "delete", "table", "inet", cascadeTableName).Run()
 	_ = exec.CommandContext(ctx, "ip", "-4", "rule", "del", "fwmark", strconv.Itoa(d.mark), "lookup", strconv.Itoa(d.table)).Run()
