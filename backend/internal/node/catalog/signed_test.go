@@ -50,26 +50,32 @@ func TestSignedCatalogQueue(t *testing.T) {
 	const event = "avari-grant-event-v1"
 	issue := func(cmd trust.CatalogCommand) ([]byte, string) {
 		now := time.Now().Unix()
-		grant := sign(root, trust.CatalogGrantType, cmd.Operation, actor.Public(), cmd.Owner, cmd.Epoch, cmd.User, cmd.Action, now-1, now+600, "web-admin")
-		check(reg.ApplySigned(ctx, sign(root, event, cmd.Operation, 1, "issue", grant)))
-		sig := sign(actor, "avari-catalog-command-v1", cmd.Operation, cmd.Operation, cmd.Owner, cmd.Epoch, cmd.Action, cmd.User, cmd.Expected, cmd.Name)
+		grantID := "grant-" + cmd.Operation
+		grant := sign(root, trust.CatalogGrantType, grantID, actor.Public(), cmd.Owner, cmd.Epoch, cmd.User, cmd.Action, now-1, now+600, "web-admin")
+		check(reg.ApplySigned(ctx, sign(root, event, grantID, 1, "issue", grant)))
+		sig := sign(actor, "avari-catalog-command-v1", grantID, cmd.Operation, cmd.Owner, cmd.Epoch, cmd.Action, cmd.User, cmd.Expected, cmd.Name)
 		return encode([]string{grant, sig}), grant
 	}
 	create := trust.CatalogCommand{Owner: "a", Epoch: 1, Operation: "create", Action: "create", Name: "Ana"}
 	envelope, createGrant := issue(create)
 	const typ = "avari-catalog-command-v1"
 	for _, proof := range []string{
-		sign(key(), typ, "create", "create", "a", 1, "create", "", 0, "Ana"),
+		sign(key(), typ, "grant-create", "create", "a", 1, "create", "", 0, "Ana"),
 		sign(actor, typ, "other", "create", "a", 1, "create", "", 0, "Ana"),
-		sign(actor, typ, "create", "create", "a", 2, "create", "", 0, "Ana"),
-		sign(actor, typ, "create", "create", "a", 1, "create", "", 1, "Ana"),
-		sign(actor, typ, "create", "create", "a", 1, "delete", "", 0, "Ana"),
+		sign(actor, typ, "grant-create", "create", "a", 2, "create", "", 0, "Ana"),
+		sign(actor, typ, "grant-create", "create", "a", 1, "create", "", 1, "Ana"),
+		sign(actor, typ, "grant-create", "create", "a", 1, "delete", "", 0, "Ana"),
 	} {
 		if err := c.AcceptSigned(ctx, create, encode([]string{createGrant, proof})); !errors.Is(err, trust.ErrUnauthorized) {
 			t.Fatal("invalid proof accepted", err)
 		}
 	}
 	changed := create
+	changed.Operation = "substituted"
+	if err := c.AcceptSigned(ctx, changed, envelope); !errors.Is(err, trust.ErrUnauthorized) {
+		t.Fatal("unbound operation", err)
+	}
+	changed = create
 	changed.Name = "different"
 	if err := c.AcceptSigned(ctx, changed, envelope); !errors.Is(err, trust.ErrUnauthorized) {
 		t.Fatal(err)
@@ -139,7 +145,7 @@ func TestSignedCatalogQueue(t *testing.T) {
 	remove.Operation = "revoked"
 	denied, grant := issue(remove)
 	check(c.AcceptSigned(ctx, remove, denied))
-	check(reg.ApplySigned(ctx, sign(root, event, "revoked", 2, "revoke", grant)))
+	check(reg.ApplySigned(ctx, sign(root, event, "grant-revoked", 2, "revoke", grant)))
 	rejected, err := c.Decide(ctx, "revoked")
 	check(err)
 	if rejected.Status != "Rejected" || rejected.ID != "" {
