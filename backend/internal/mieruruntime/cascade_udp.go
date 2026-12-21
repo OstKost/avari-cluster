@@ -21,6 +21,7 @@ type udpPacket struct {
 type hybridUDP struct {
 	mu     sync.Mutex
 	router cascaderuntime.Router
+	routes []netip.Prefix
 	direct *net.UDPConn
 	exit   map[string]cascaderuntime.UDPConn
 	ch     chan udpPacket
@@ -28,12 +29,12 @@ type hybridUDP struct {
 	once   sync.Once
 }
 
-func newHybridUDP(router cascaderuntime.Router) (*hybridUDP, error) {
+func newHybridUDP(router cascaderuntime.Router, routes []netip.Prefix) (*hybridUDP, error) {
 	direct, err := net.ListenUDP("udp", nil)
 	if err != nil {
 		return nil, err
 	}
-	h := &hybridUDP{router: router, direct: direct, exit: map[string]cascaderuntime.UDPConn{}, ch: make(chan udpPacket, 64), closed: make(chan struct{})}
+	h := &hybridUDP{router: router, routes: append([]netip.Prefix(nil), routes...), direct: direct, exit: map[string]cascaderuntime.UDPConn{}, ch: make(chan udpPacket, 64), closed: make(chan struct{})}
 	go h.readDirect()
 	return h, nil
 }
@@ -83,7 +84,7 @@ func (h *hybridUDP) WriteTo(data []byte, addr string) (int, error) {
 	}
 	if h.router.Route(host, uint16(portNum), "udp") == cascade.Direct {
 		targetHost := host
-		if net.ParseIP(host) == nil {
+		if ip := net.ParseIP(host); ip == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			resolved, err := h.router.ResolveHost(ctx, host)
 			cancel()
@@ -91,6 +92,24 @@ func (h *hybridUDP) WriteTo(data []byte, addr string) (int, error) {
 				return 0, err
 			}
 			targetHost = resolved
+		}
+		addr, err := netip.ParseAddr(targetHost)
+		if err != nil {
+			return 0, errors.New("invalid direct destination")
+		}
+		ip := addr.Unmap()
+		if ip.Zone() != "" || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLoopback() {
+			return 0, errors.New("direct destination denied")
+		}
+		allowed := false
+		for _, route := range h.routes {
+			if route.Contains(ip) {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return 0, errors.New("direct destination denied")
 		}
 		udp, err := net.ResolveUDPAddr("udp", net.JoinHostPort(targetHost, portText))
 		if err != nil {

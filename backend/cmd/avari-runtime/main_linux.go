@@ -307,7 +307,9 @@ func run() error {
 		return err
 	}
 	if cascadeGate != nil {
-		cascadeGate.Start(ctx)
+		if err = cascadeGate.Start(ctx); err != nil {
+			return err
+		}
 	}
 	done := make(chan error, 2)
 	if *observer != -1 {

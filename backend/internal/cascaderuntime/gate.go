@@ -617,19 +617,18 @@ func (g *Gate) tick(ctx context.Context) error {
 }
 
 // Start launches the periodic local health loop. The loop stops with ctx or Close.
-func (g *Gate) Start(ctx context.Context) {
+func (g *Gate) Start(ctx context.Context) error {
 	g.mu.Lock()
 	if g.started || g.closed {
 		g.mu.Unlock()
-		return
+		return nil
 	}
 	g.started = true
 	if g.cfg.DNS != nil && g.cfg.DNS.Listen != "" {
 		if err := g.startDNS(); err != nil {
-			fmt.Fprintf(os.Stderr, "cascade dns listen failed: %v\n", err)
 			g.started = false
 			g.mu.Unlock()
-			return
+			return fmt.Errorf("cascade dns listen failed: %w", err)
 		}
 	}
 	loopCtx, cancel := context.WithCancel(ctx)
@@ -663,6 +662,7 @@ func (g *Gate) Start(ctx context.Context) {
 			}
 		}
 	}()
+	return nil
 }
 
 func (g *Gate) Close() error {
