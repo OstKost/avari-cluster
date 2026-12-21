@@ -325,3 +325,46 @@ func (g *GateClient) ExportBundle(ctx context.Context, username, password, serve
 	}
 	return raw, nil
 }
+
+func (g *GateClient) ResetMieruPassword(ctx context.Context, name, password string) error {
+	return g.do(ctx, http.MethodPatch, "users/"+url.PathEscape(name), map[string]string{"password": password}, nil)
+}
+
+func (g *GateClient) ControlService(ctx context.Context, protocol, action string) (json.RawMessage, error) {
+	path := ""
+	switch protocol {
+	case "mieru":
+		path = "service"
+	case "hy2":
+		path = "hysteria/service"
+	case "awg":
+		path = "amneziawg/service"
+	case "vless":
+		path = "vless/service"
+	default:
+		return nil, errors.New("unsupported protocol")
+	}
+	var raw json.RawMessage
+	if err := g.do(ctx, http.MethodPost, path, map[string]string{"action": action}, &raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+func (g *GateClient) CascadeAction(ctx context.Context, protocol, action string, body json.RawMessage) (json.RawMessage, error) {
+	method := http.MethodPost
+	path := "cascades/" + url.PathEscape(protocol)
+	switch action {
+	case "apply":
+		method = http.MethodPut
+	case "switch", "block", "refresh":
+		path += "/" + action
+	default:
+		return nil, errors.New("unsupported cascade action")
+	}
+	var raw json.RawMessage
+	if err := g.do(ctx, method, path, body, &raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}

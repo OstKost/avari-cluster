@@ -33,6 +33,7 @@ type Config struct {
 	AdminPasswordFile string       `json:"admin_password_file,omitempty"`
 	AdminTokenFile    string       `json:"admin_token_file,omitempty"`
 	StateFile         string       `json:"state_file"`
+	AuditFile         string       `json:"audit_file,omitempty"`
 	AllowedOrigins    []string     `json:"allowed_origins,omitempty"`
 	EntryNode         string       `json:"entry_node"`
 	TimeoutSeconds    int          `json:"timeout_seconds,omitempty"`
@@ -50,6 +51,7 @@ type Service struct {
 	order    []string
 	entry    *node
 	state    *stateStore
+	auditLog *auditStore
 	password string
 	token    string
 	timeout  time.Duration
@@ -86,6 +88,7 @@ func LoadConfig(path string) (Config, error) {
 	cfg.AdminPasswordFile = resolvePath(base, cfg.AdminPasswordFile)
 	cfg.AdminTokenFile = resolvePath(base, cfg.AdminTokenFile)
 	cfg.StateFile = resolvePath(base, cfg.StateFile)
+	cfg.AuditFile = resolvePath(base, cfg.AuditFile)
 	for i := range cfg.Nodes {
 		cfg.Nodes[i].TokenFile = resolvePath(base, cfg.Nodes[i].TokenFile)
 	}
@@ -103,6 +106,9 @@ func LoadConfig(path string) (Config, error) {
 	}
 	if cfg.StateFile == "" {
 		return Config{}, errors.New("state_file required")
+	}
+	if cfg.AuditFile == "" {
+		cfg.AuditFile = defaultAuditPath(cfg.StateFile)
 	}
 	if (cfg.TLSCert == "") != (cfg.TLSKey == "") {
 		return Config{}, errors.New("both TLS cert and key required")
@@ -126,10 +132,14 @@ func New(cfg Config) (*Service, error) {
 	if cfg.TimeoutSeconds < 1 || cfg.TimeoutSeconds > 60 {
 		return nil, errors.New("invalid timeout")
 	}
+	if cfg.AuditFile == "" {
+		cfg.AuditFile = defaultAuditPath(cfg.StateFile)
+	}
 	s := &Service{
 		cfg:      cfg,
 		nodes:    map[string]*node{},
 		state:    nil,
+		auditLog: nil,
 		timeout:  time.Duration(cfg.TimeoutSeconds) * time.Second,
 		sessions: map[string]time.Time{},
 		now:      time.Now,
@@ -183,6 +193,7 @@ func New(cfg Config) (*Service, error) {
 		return nil, err
 	}
 	s.state = state
+	s.auditLog = newAuditStore(cfg.AuditFile)
 	return s, nil
 }
 
@@ -199,11 +210,18 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/nodes", s.auth(s.listNodes))
 	mux.HandleFunc("GET /api/v1/nodes/{id}", s.auth(s.getNode))
 	mux.HandleFunc("GET /api/v1/nodes/{id}/cascades", s.auth(s.nodeCascades))
+	mux.HandleFunc("PUT /api/v1/nodes/{id}/cascades/{protocol}", s.auth(s.cascadeOperation("apply")))
+	mux.HandleFunc("POST /api/v1/nodes/{id}/cascades/{protocol}/switch", s.auth(s.cascadeOperation("switch")))
+	mux.HandleFunc("POST /api/v1/nodes/{id}/cascades/{protocol}/block", s.auth(s.cascadeOperation("block")))
+	mux.HandleFunc("POST /api/v1/nodes/{id}/cascades/{protocol}/refresh", s.auth(s.cascadeOperation("refresh")))
+	mux.HandleFunc("POST /api/v1/nodes/{id}/services/{protocol}", s.auth(s.controlNodeService))
 	mux.HandleFunc("GET /api/v1/users", s.auth(s.listUsers))
 	mux.HandleFunc("POST /api/v1/users", s.auth(s.createUser))
 	mux.HandleFunc("DELETE /api/v1/users/{name}", s.auth(s.deleteUser))
+	mux.HandleFunc("POST /api/v1/users/{name}/password", s.auth(s.resetUserPassword))
 	mux.HandleFunc("POST /api/v1/users/{name}/profiles/export", s.auth(s.exportProfiles))
-	return s.cors(mux)
+	mux.HandleFunc("GET /api/v1/operations", s.auth(s.listOperations))
+	return s.cors(s.audit(mux))
 }
 
 func (s *Service) cors(next http.Handler) http.Handler {
@@ -809,4 +827,148 @@ func (s *Service) exportProfiles(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(append(raw, '\n'))
+}
+
+func validProtocol(protocol string) bool {
+	switch protocol {
+	case "mieru", "hy2", "awg", "vless":
+		return true
+	}
+	return false
+}
+
+func validCascadeProtocol(protocol string) bool {
+	switch protocol {
+	case "mieru", "hy2", "awg":
+		return true
+	}
+	return false
+}
+
+func readRawBody(w http.ResponseWriter, r *http.Request) (json.RawMessage, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	raw, err := io.ReadAll(r.Body)
+	if err != nil || len(raw) == 0 || !json.Valid(raw) {
+		writeError(w, http.StatusBadRequest, "invalid request")
+		return nil, false
+	}
+	var object map[string]json.RawMessage
+	if json.Unmarshal(raw, &object) != nil || object == nil {
+		writeError(w, http.StatusBadRequest, "invalid request")
+		return nil, false
+	}
+	return json.RawMessage(raw), true
+}
+
+func (s *Service) cascadeOperation(action string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		n, ok := s.nodes[r.PathValue("id")]
+		if !ok {
+			writeError(w, http.StatusNotFound, "node not found")
+			return
+		}
+		protocol := r.PathValue("protocol")
+		if !validCascadeProtocol(protocol) {
+			writeError(w, http.StatusBadRequest, "unsupported cascade protocol")
+			return
+		}
+		body, ok := readRawBody(w, r)
+		if !ok {
+			return
+		}
+		ctx, cancel := s.timeoutContext(r)
+		defer cancel()
+		raw, err := n.gate.CascadeAction(ctx, protocol, action, body)
+		if err != nil {
+			writeGateError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(append(raw, '\n'))
+	}
+}
+
+func (s *Service) controlNodeService(w http.ResponseWriter, r *http.Request) {
+	n, ok := s.nodes[r.PathValue("id")]
+	if !ok {
+		writeError(w, http.StatusNotFound, "node not found")
+		return
+	}
+	protocol := r.PathValue("protocol")
+	if !validProtocol(protocol) {
+		writeError(w, http.StatusBadRequest, "unsupported protocol")
+		return
+	}
+	var input struct {
+		Action string `json:"action"`
+	}
+	if !decodeBody(w, r, &input, false) {
+		return
+	}
+	if input.Action != "start" && input.Action != "stop" && input.Action != "restart" {
+		writeError(w, http.StatusBadRequest, "invalid service action")
+		return
+	}
+	ctx, cancel := s.timeoutContext(r)
+	defer cancel()
+	raw, err := n.gate.ControlService(ctx, protocol, input.Action)
+	if err != nil {
+		writeGateError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(append(raw, '\n'))
+}
+
+func (s *Service) resetUserPassword(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !userNamePattern.MatchString(name) {
+		writeError(w, http.StatusBadRequest, "invalid user name")
+		return
+	}
+	var input struct {
+		Password string `json:"password,omitempty"`
+	}
+	if !decodeBody(w, r, &input, true) {
+		return
+	}
+	if input.Password == "" {
+		password, err := generatePassword()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "password generation failed")
+			return
+		}
+		input.Password = password
+	} else if len(input.Password) < 8 || len(input.Password) > 128 {
+		writeError(w, http.StatusBadRequest, "password must be 8..128 characters")
+		return
+	}
+	ctx, cancel := s.timeoutContext(r)
+	defer cancel()
+	status, err := s.entry.gate.Status(ctx)
+	if err != nil {
+		writeGateError(w, err)
+		return
+	}
+	if !status.Mita.Installed {
+		writeError(w, http.StatusConflict, "mieru is not installed on entry node")
+		return
+	}
+	if err := s.entry.gate.ResetMieruPassword(ctx, name, input.Password); err != nil {
+		writeGateError(w, err)
+		return
+	}
+	created := s.now().UTC()
+	if existing, ok := s.state.Get(name); ok && !existing.CreatedAt.IsZero() {
+		created = existing.CreatedAt
+	}
+	if err := s.state.Set(name, storedUser{Password: input.Password, CreatedAt: created}); err != nil {
+		writeError(w, http.StatusInternalServerError, "user state could not be saved")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"name": name, "protocol": "mieru", "updated": true})
 }

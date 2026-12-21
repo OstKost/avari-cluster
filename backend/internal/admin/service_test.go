@@ -74,6 +74,64 @@ func newFakeGate(t *testing.T) *fakeGate {
 		}
 		writeGate(w, 200, map[string]any{"generation": 2, "cascades": []any{map[string]any{"protocol": "mieru", "version": 2, "phase": "active", "active_exit": "exit-a"}}})
 	})
+	mux.HandleFunc("PATCH /v1/users/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(w, r) {
+			return
+		}
+		name := r.PathValue("name")
+		var req struct{ Password string }
+		if !readJSON(r, &req) || req.Password == "" {
+			writeGateTestError(w, 400, "INVALID_ARGUMENT", "invalid")
+			return
+		}
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if _, ok := g.mieruUsers[name]; !ok {
+			writeGateTestError(w, 404, "NOT_FOUND", "missing")
+			return
+		}
+		g.mieruUsers[name] = req.Password
+		writeGate(w, 200, map[string]any{"success": true, "name": name, "revision": "rev"})
+	})
+	for _, path := range []string{"/v1/service", "/v1/hysteria/service", "/v1/amneziawg/service", "/v1/vless/service"} {
+		path := path
+		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
+			if !auth(w, r) {
+				return
+			}
+			var req struct{ Action string }
+			if !readJSON(r, &req) || (req.Action != "start" && req.Action != "stop" && req.Action != "restart") {
+				writeGateTestError(w, 400, "INVALID_ARGUMENT", "invalid")
+				return
+			}
+			writeGate(w, 200, map[string]any{"success": true, "action": req.Action, "message": "done"})
+		})
+	}
+	mux.HandleFunc("PUT /v1/cascades/{protocol}", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(w, r) {
+			return
+		}
+		var req map[string]any
+		if !readJSON(r, &req) || req["operation_id"] == nil {
+			writeGateTestError(w, 400, "INVALID_ARGUMENT", "invalid")
+			return
+		}
+		writeGate(w, 200, map[string]any{"protocol": r.PathValue("protocol"), "version": req["version"], "phase": "configured"})
+	})
+	for _, action := range []string{"switch", "block", "refresh"} {
+		action := action
+		mux.HandleFunc("POST /v1/cascades/{protocol}/"+action, func(w http.ResponseWriter, r *http.Request) {
+			if !auth(w, r) {
+				return
+			}
+			var req map[string]any
+			if !readJSON(r, &req) || req["operation_id"] == nil {
+				writeGateTestError(w, 400, "INVALID_ARGUMENT", "invalid")
+				return
+			}
+			writeGate(w, 200, map[string]any{"protocol": r.PathValue("protocol"), "action": action, "phase": "active"})
+		})
+	}
 	mux.HandleFunc("GET /v1/users", func(w http.ResponseWriter, r *http.Request) {
 		if !auth(w, r) {
 			return
@@ -561,5 +619,107 @@ func TestInvalidInputs(t *testing.T) {
 	resp, _ = env.request(t, "GET", "/api/v1/unknown", token, nil)
 	if resp.StatusCode != 404 && resp.StatusCode != 405 {
 		t.Fatalf("unknown path %d", resp.StatusCode)
+	}
+}
+
+func TestServiceControlResetPasswordAndCascades(t *testing.T) {
+	env := newTestEnv(t)
+	token := env.login(t)
+	resp, data := env.request(t, "POST", "/api/v1/nodes/entry-a/services/mieru", token, map[string]string{"action": "restart"})
+	if resp.StatusCode != 200 || !bytes.Contains(data, []byte(`"success":true`)) {
+		t.Fatalf("service control %d %s", resp.StatusCode, data)
+	}
+	resp, _ = env.request(t, "POST", "/api/v1/nodes/entry-a/services/mieru", token, map[string]string{"action": "evil"})
+	if resp.StatusCode != 400 {
+		t.Fatalf("bad action %d", resp.StatusCode)
+	}
+	resp, _ = env.request(t, "POST", "/api/v1/nodes/entry-a/services/bad", token, map[string]string{"action": "start"})
+	if resp.StatusCode != 400 {
+		t.Fatalf("bad protocol %d", resp.StatusCode)
+	}
+	resp, _ = env.request(t, "POST", "/api/v1/nodes/missing/services/mieru", token, map[string]string{"action": "start"})
+	if resp.StatusCode != 404 {
+		t.Fatalf("missing node %d", resp.StatusCode)
+	}
+	alicePassword := strings.Repeat("f", 16)
+	created, data := env.request(t, "POST", "/api/v1/users", token, map[string]string{"name": "alice", "password": alicePassword})
+	if created.StatusCode != 201 {
+		t.Fatalf("create %d %s", created.StatusCode, data)
+	}
+	resp, data = env.request(t, "POST", "/api/v1/users/alice/password", token, map[string]string{})
+	if resp.StatusCode != 200 || bytes.Contains(data, []byte("password")) {
+		t.Fatalf("reset generated %d %s", resp.StatusCode, data)
+	}
+	stored, ok := env.svc.state.Get("alice")
+	if !ok || stored.Password == alicePassword || len(stored.Password) != 24 || env.gate.mieruUsers["alice"] != stored.Password {
+		t.Fatal("generated password reset not applied")
+	}
+	newPassword := strings.Repeat("g", 16)
+	resp, _ = env.request(t, "POST", "/api/v1/users/alice/password", token, map[string]string{"password": newPassword})
+	if resp.StatusCode != 200 || env.gate.mieruUsers["alice"] != newPassword {
+		t.Fatalf("explicit reset %d", resp.StatusCode)
+	}
+	resp, _ = env.request(t, "POST", "/api/v1/users/alice/password", token, map[string]string{"password": "short"})
+	if resp.StatusCode != 400 {
+		t.Fatalf("short reset %d", resp.StatusCode)
+	}
+	resp, _ = env.request(t, "POST", "/api/v1/users/missing/password", token, map[string]string{"password": newPassword})
+	if resp.StatusCode != 404 {
+		t.Fatalf("missing reset %d", resp.StatusCode)
+	}
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   string
+		want   int
+	}{
+		{"PUT", "/api/v1/nodes/entry-a/cascades/mieru", `{"operation_id":"op1","version":2,"exits":[]}`, 200},
+		{"POST", "/api/v1/nodes/entry-a/cascades/mieru/switch", `{"operation_id":"op2","version":2,"target_exit":"exit-a"}`, 200},
+		{"POST", "/api/v1/nodes/entry-a/cascades/mieru/block", `{"operation_id":"op3","version":2}`, 200},
+		{"POST", "/api/v1/nodes/entry-a/cascades/mieru/refresh", `{"operation_id":"op4","version":2}`, 200},
+		{"PUT", "/api/v1/nodes/entry-a/cascades/bad", `{"operation_id":"op5","version":2}`, 400},
+		{"PUT", "/api/v1/nodes/entry-a/cascades/mieru", `not-json`, 400},
+		{"PUT", "/api/v1/nodes/missing/cascades/mieru", `{"operation_id":"op6","version":2}`, 404},
+	} {
+		req, err := http.NewRequest(tc.method, env.server.URL+tc.path, strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != tc.want {
+			t.Fatalf("%s %s got %d want %d", tc.method, tc.path, res.StatusCode, tc.want)
+		}
+	}
+}
+
+func TestOperationsAudit(t *testing.T) {
+	env := newTestEnv(t)
+	token := env.login(t)
+	alicePassword := strings.Repeat("h", 16)
+	resp, data := env.request(t, "POST", "/api/v1/users", token, map[string]string{"name": "alice", "password": alicePassword})
+	if resp.StatusCode != 201 {
+		t.Fatalf("create %d %s", resp.StatusCode, data)
+	}
+	resp, data = env.request(t, "DELETE", "/api/v1/users/alice", token, nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("delete %d %s", resp.StatusCode, data)
+	}
+	resp, data = env.request(t, "GET", "/api/v1/operations?limit=10", token, nil)
+	if resp.StatusCode != 200 || !bytes.Contains(data, []byte(`"path":"/api/v1/users/alice"`)) || !bytes.Contains(data, []byte(`"method":"DELETE"`)) || bytes.Contains(data, []byte(alicePassword)) || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("operations %d %s", resp.StatusCode, data)
+	}
+	resp, _ = env.request(t, "GET", "/api/v1/operations?limit=9999", token, nil)
+	if resp.StatusCode != 400 {
+		t.Fatalf("invalid limit %d", resp.StatusCode)
+	}
+	info, err := os.Stat(defaultAuditPath(env.cfg.StateFile))
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("audit permissions %v %v", info, err)
 	}
 }

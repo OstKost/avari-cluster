@@ -20,10 +20,10 @@
 
 | ID | Задача | Критерий |
 |---|---|---|
-| P1-1 | Управление каскадами из Admin API | switch/block/refresh/apply с проксированием в Gate и аудитом операции |
-| P1-2 | Управление сервисами нод | start/stop/restart Mieru, Hysteria 2, AWG, VLESS через Admin API |
-| P1-3 | Сброс пароля пользователя | PATCH Mieru password + обновление state |
-| P1-4 | История операций и базовый аудит | Кто, когда, что создал/отозвал/экспортировал |
+| P1-1 | Управление каскадами из Admin API | switch/block/refresh/apply с проксированием в Gate | Готово в API (`PUT /nodes/{id}/cascades/{protocol}`, `POST .../switch|block|refresh`); на установленном Gate 1.1.5 эндпоинты каскадов ещё не поддерживаются, вернут ошибку Gate |
+| P1-2 | Управление сервисами нод | start/stop/restart Mieru, Hysteria 2, AWG, VLESS через Admin API | Готово: `POST /api/v1/nodes/{id}/services/{protocol}` `{action}` |
+| P1-3 | Сброс пароля пользователя | PATCH Mieru password + обновление state | Готово: `POST /api/v1/users/{name}/password` |
+| P1-4 | История операций и базовый аудит | Кто, когда, что создал/отозвал/экспортировал | Готово: JSONL-журнал изменяющих запросов без тел/секретов, `GET /api/v1/operations?limit=100` |
 | P1-5 | Резервная копия конфигов Gate перед изменениями | Снимок перед созданием/удалением пользователя или каскада |
 | P1-6 | Автоматизация чистой установки всех трёх нод | Воспроизводимый bootstrap Gate + admin-сервиса без секретов в репозитории |
 
@@ -41,6 +41,10 @@
 - `POST /api/v1/users` — `{"name":"...","password":"..."}`; пароль можно не указывать — будет сгенерирован и сохранён в state.
 - `DELETE /api/v1/users/{name}` — отзыв пользователя на Entry-ноде; повтор безопасен.
 - `POST /api/v1/users/{name}/profiles/export` — `{}` или `{"password":"...","server_host":"..."}` → bundle профилей Gate; ответ `no-store`.
+- `POST /api/v1/users/{name}/password` — `{}` или `{"password":"..."}` → сброс пароля Mieru и state.
+- `POST /api/v1/nodes/{id}/services/{protocol}` — `{"action":"start|stop|restart"}` для `mieru`, `hy2`, `awg`, `vless`.
+- `PUT /api/v1/nodes/{id}/cascades/{protocol}` и `POST .../{protocol}/switch|block|refresh` — проксирование версионируемых каскадных операций Gate.
+- `GET /api/v1/operations?limit=100` — последние изменяющие операции из JSONL-журнала (без паролей и конфигураций).
 
 ## Подключение к существующим нодам
 
