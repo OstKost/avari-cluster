@@ -96,7 +96,7 @@ func (d *LinuxDriver) policyRules(policy cascade.Policy, mark int) []string {
 	for _, rule := range policy.Rules {
 		action := markAction(rule.Action, mark)
 		switch rule.Kind {
-		case "ip-cidr", "cidr":
+		case "ip-cidr":
 			value := strings.TrimSpace(rule.Value)
 			if _, err := parsePrefix(value); err != nil {
 				continue
@@ -115,7 +115,7 @@ func (d *LinuxDriver) policyRules(policy cascade.Policy, mark int) []string {
 			}
 			rules = append(rules, "meta l4proto tcp tcp dport "+port+" "+action+" return")
 			rules = append(rules, "meta l4proto udp udp dport "+port+" "+action+" return")
-		case "domain-suffix", "domain":
+		case "domain-suffix":
 			// L3 nftables cannot match DNS names. Unmatched traffic takes the
 			// fail-closed Cascade default below.
 		}

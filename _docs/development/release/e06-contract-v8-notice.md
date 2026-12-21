@@ -102,8 +102,7 @@ Payload создания/редактирования: `{name, entry_id, exit_id
 {version, rules:[{kind, value, action: "Direct|Cascade"}]}, exits?:
 [{id, priority, enabled?}]}`; переключение (command.profile_id = cascade id):
 `{exit_id, force?}`. Валидируются ID, дубли, приоритеты 1..1000, protocol,
-version/policy version, правила `domain`, `domain-suffix`, `ip-cidr` (и
-алиас `cidr`), `port`, `transport` TCP/UDP; неизвестные правила/политики
+version/policy version, правила `domain`, `domain-suffix`, `ip-cidr`, `port`, `transport` TCP/UDP; неизвестные правила/политики
 отклоняются (`400`), default-действие — `Cascade` (fail closed). `force`
 допускается только для явного break-glass переключения и требует
 подтверждения/аудита. Durable intent сохраняется до вызова runtime; применяется

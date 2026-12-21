@@ -41,7 +41,7 @@ const (
 )
 
 type Rule struct {
-	Kind   string `json:"kind"` // domain-suffix, ip-cidr, port, transport
+	Kind   string `json:"kind"` // domain, domain-suffix, ip-cidr, port, transport
 	Value  string `json:"value"`
 	Action Action `json:"action"`
 }
@@ -87,7 +87,7 @@ func (p Policy) Validate() error {
 			if !validDomain(v) {
 				return ErrInvalid
 			}
-		case "ip-cidr", "cidr":
+		case "ip-cidr":
 			prefix, err := netip.ParsePrefix(strings.TrimSpace(r.Value))
 			if err != nil || prefix.Masked() != prefix || prefix.Addr().Zone() != "" || prefix.Addr().Is4In6() {
 				return ErrInvalid
@@ -162,7 +162,7 @@ func (p Policy) Match(f Flow) Action {
 			if domain != "" && domain == exact {
 				return r.Action
 			}
-		case "ip-cidr", "cidr":
+		case "ip-cidr":
 			prefix, err := netip.ParsePrefix(strings.TrimSpace(r.Value))
 			if err != nil {
 				return Cascade
