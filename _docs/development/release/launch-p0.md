@@ -37,7 +37,7 @@
 - `GET /api/v1/nodes` — список нод: `id`, `role`, `access` (`public`/`exclusive`/`admin`), `online`, `protocols`, `status`, `capabilities`, ошибка.
 - `GET /api/v1/nodes/{id}` — карточка ноды + `cascades`.
 - `GET /api/v1/nodes/{id}/cascades` — состояние каскадов Gate как есть.
-- `GET /api/v1/users` — объединённый список пользователей Entry-ноды (`mieru`, `awg`, `vless`).
+- `GET /api/v1/users` — объединённый список пользователей Entry-ноды (`mieru`, `awg`, `vless`). Для прямой Exit-ноды добавляется `?node=<id>` (`mithlond`, `entmoot`); `?node=` поддерживается также для создания, удаления, сброса пароля и экспорта, state хранит пароли отдельно по ноде.
 - `POST /api/v1/users` — `{"name":"...","password":"..."}`; пароль можно не указывать — будет сгенерирован и сохранён в state.
 - `DELETE /api/v1/users/{name}` — отзыв пользователя на Entry-ноде; повтор безопасен.
 - `POST /api/v1/users/{name}/profiles/export` — `{}` или `{"password":"...","server_host":"..."}` → bundle профилей Gate; ответ `no-store`.

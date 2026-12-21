@@ -5,6 +5,7 @@ import json
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 
@@ -33,8 +34,10 @@ def main():
     parser.add_argument("--url", required=True, help="admin API base URL")
     parser.add_argument("--password-file", required=True, help="admin password file")
     parser.add_argument("--user", default="", help="test user name; generated if empty")
+    parser.add_argument("--node", default="", help="target node ID for user operations (default entry)")
     args = parser.parse_args()
     base = args.url.rstrip("/")
+    suffix = "?node=" + urllib.parse.quote(args.node, safe="") if args.node else ""
     with open(args.password_file, "rb") as fh:
         password = fh.read().decode().strip()
     status, login = call(base, "POST", "/api/v1/auth/login", body={"password": password})
@@ -53,33 +56,33 @@ def main():
         print("not all nodes are online", file=sys.stderr)
         return 1
     user = args.user or f"smoke-{int(time.time())}"
-    status, created = call(base, "POST", "/api/v1/users", token, {"name": user})
+    status, created = call(base, "POST", "/api/v1/users" + suffix, token, {"name": user})
     if status != 201:
         print("create user failed", status, created, file=sys.stderr)
         return 1
     try:
-        status, listed = call(base, "GET", "/api/v1/users", token)
+        status, listed = call(base, "GET", "/api/v1/users" + suffix, token)
         if status != 200 or not any(u.get("name") == user for u in listed.get("users", [])):
             print("user list check failed", status, file=sys.stderr)
             return 1
-        status, reset = call(base, "POST", f"/api/v1/users/{user}/password", token, {})
+        status, reset = call(base, "POST", f"/api/v1/users/{user}/password" + suffix, token, {})
         if status != 200 or not reset or not reset.get("updated"):
             print("password reset failed", status, reset, file=sys.stderr)
             return 1
-        status, bundle = call(base, "POST", f"/api/v1/users/{user}/profiles/export", token, {})
+        status, bundle = call(base, "POST", f"/api/v1/users/{user}/profiles/export" + suffix, token, {})
         if status != 200 or not bundle.get("profiles"):
             print("profile export failed", status, file=sys.stderr)
             return 1
         protocols = [p.get("id", "") for p in bundle.get("profiles", [])]
         print(json.dumps({"user": user, "created_protocols": created.get("protocols", []), "exported_profiles": protocols, "warnings": listed.get("warnings", [])}, ensure_ascii=False))
-        status, deleted = call(base, "DELETE", f"/api/v1/users/{user}", token)
+        status, deleted = call(base, "DELETE", f"/api/v1/users/{user}" + suffix, token)
         if status != 200:
             print("revoke failed", status, deleted, file=sys.stderr)
             return 1
         print(json.dumps({"revoked": deleted.get("deleted", []), "missing": deleted.get("missing", [])}, ensure_ascii=False))
     finally:
         # Best-effort cleanup; idempotent delete.
-        call(base, "DELETE", f"/api/v1/users/{user}", token)
+        call(base, "DELETE", f"/api/v1/users/{user}" + suffix, token)
     call(base, "POST", "/api/v1/auth/logout", token)
     return 0
 

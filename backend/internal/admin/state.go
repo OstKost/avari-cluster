@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -44,42 +45,66 @@ func loadState(path string) (*stateStore, error) {
 	return s, nil
 }
 
-func (s *stateStore) Get(name string) (storedUser, bool) {
+func userKey(node, name string) string {
+	return node + "/" + name
+}
+
+func (s *stateStore) Get(node, name string) (storedUser, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	u, ok := s.data.Users[name]
+	u, ok := s.data.Users[userKey(node, name)]
 	return u, ok
 }
 
-func (s *stateStore) Set(name string, u storedUser) error {
+func (s *stateStore) Set(node, name string, u storedUser) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	previous, had := s.data.Users[name]
-	s.data.Users[name] = u
+	key := userKey(node, name)
+	previous, had := s.data.Users[key]
+	s.data.Users[key] = u
 	if err := s.saveLocked(); err != nil {
 		if had {
-			s.data.Users[name] = previous
+			s.data.Users[key] = previous
 		} else {
-			delete(s.data.Users, name)
+			delete(s.data.Users, key)
 		}
 		return err
 	}
 	return nil
 }
 
-func (s *stateStore) Delete(name string) error {
+func (s *stateStore) Delete(node, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	previous, had := s.data.Users[name]
+	key := userKey(node, name)
+	previous, had := s.data.Users[key]
 	if !had {
 		return nil
 	}
-	delete(s.data.Users, name)
+	delete(s.data.Users, key)
 	if err := s.saveLocked(); err != nil {
-		s.data.Users[name] = previous
+		s.data.Users[key] = previous
 		return err
 	}
 	return nil
+}
+
+// migrateLegacyKeys moves pre-multi-node user entries under the entry node.
+func (s *stateStore) migrateLegacyKeys(entryNode string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := false
+	for key, user := range s.data.Users {
+		if !strings.Contains(key, "/") {
+			delete(s.data.Users, key)
+			s.data.Users[userKey(entryNode, key)] = user
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return s.saveLocked()
 }
 
 func (s *stateStore) saveLocked() error {

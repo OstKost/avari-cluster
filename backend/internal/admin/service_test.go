@@ -359,7 +359,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		TimeoutSeconds:    2,
 		Nodes: []NodeConfig{
 			{ID: "entry-a", Role: "entry", GateURL: gate.server.URL, TokenFile: tokenFile, ServerHost: "moria.example"},
-			{ID: "exit-b", Role: "exit", GateURL: gate.server.URL, TokenFile: tokenFile},
+			{ID: "exit-b", Role: "exit", GateURL: gate.server.URL, TokenFile: tokenFile, ServerHost: "exit-b.example"},
 		},
 	}
 	svc, err := New(cfg)
@@ -592,14 +592,14 @@ func TestCreateUserRollbackAndGeneratedPassword(t *testing.T) {
 	}
 	env.gate.failAdd["awg"] = false
 	env.gate.mu.Unlock()
-	if _, ok := env.svc.state.Get("bob"); ok {
+	if _, ok := env.svc.state.Get("entry-a", "bob"); ok {
 		t.Fatal("state stored for failed user")
 	}
 	resp, data = env.request(t, "POST", "/api/v1/users", token, map[string]string{"name": "carol"})
 	if resp.StatusCode != 201 || strings.Contains(string(data), "password") {
 		t.Fatalf("generated create %d %s", resp.StatusCode, data)
 	}
-	stored, ok := env.svc.state.Get("carol")
+	stored, ok := env.svc.state.Get("entry-a", "carol")
 	if !ok || len(stored.Password) != 24 || env.gate.mieruUsers["carol"] != stored.Password {
 		t.Fatalf("generated password state %+v %v", stored, ok)
 	}
@@ -664,7 +664,7 @@ func TestServiceControlResetPasswordAndCascades(t *testing.T) {
 	if resp.StatusCode != 200 || bytes.Contains(data, []byte("password")) {
 		t.Fatalf("reset generated %d %s", resp.StatusCode, data)
 	}
-	stored, ok := env.svc.state.Get("alice")
+	stored, ok := env.svc.state.Get("entry-a", "alice")
 	if !ok || stored.Password == alicePassword || len(stored.Password) != 24 || env.gate.mieruUsers["alice"] != stored.Password {
 		t.Fatal("generated password reset not applied")
 	}
@@ -756,7 +756,7 @@ func TestRollbackAfterTimeoutUsesFreshContext(t *testing.T) {
 	if orphan != "" {
 		t.Fatal("mieru user orphaned after AWG timeout")
 	}
-	if _, ok := env.svc.state.Get("alice"); ok {
+	if _, ok := env.svc.state.Get("entry-a", "alice"); ok {
 		t.Fatal("state stored after failed provisioning")
 	}
 }
@@ -785,5 +785,57 @@ func TestResetPasswordStateFailureLeavesGateUnchanged(t *testing.T) {
 	env.gate.mu.Unlock()
 	if got != original {
 		t.Fatal("gate password changed despite state write failure")
+	}
+}
+
+func TestDirectExitNodeUserManagement(t *testing.T) {
+	env := newTestEnv(t)
+	exitGate := newFakeGate(t)
+	gate, err := NewGateClient(exitGate.server.URL, env.cfg.Nodes[1].TokenFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.svc.nodes["exit-b"].gate = gate
+	token := env.login(t)
+	resp, data := env.request(t, "GET", "/api/v1/users?node=exit-b", token, nil)
+	if resp.StatusCode != 200 || !bytes.Contains(data, []byte(`"node_id":"exit-b"`)) {
+		t.Fatalf("exit list %d %s", resp.StatusCode, data)
+	}
+	resp, _ = env.request(t, "GET", "/api/v1/users?node=missing", token, nil)
+	if resp.StatusCode != 404 {
+		t.Fatalf("missing node users %d", resp.StatusCode)
+	}
+	resp, _ = env.request(t, "GET", "/api/v1/users?node=exit-b&other=1", token, nil)
+	if resp.StatusCode != 400 {
+		t.Fatalf("invalid query %d", resp.StatusCode)
+	}
+	alicePassword := strings.Repeat("m", 16)
+	resp, data = env.request(t, "POST", "/api/v1/users?node=exit-b", token, map[string]string{"name": "alice", "password": alicePassword})
+	if resp.StatusCode != 201 || !bytes.Contains(data, []byte(`"node_id":"exit-b"`)) {
+		t.Fatalf("exit create %d %s", resp.StatusCode, data)
+	}
+	resp, data = env.request(t, "GET", "/api/v1/users", token, nil)
+	if resp.StatusCode != 200 || bytes.Contains(data, []byte(`"name":"alice"`)) {
+		t.Fatalf("entry list leaked exit user %d %s", resp.StatusCode, data)
+	}
+	resp, data = env.request(t, "POST", "/api/v1/users/alice/profiles/export?node=exit-b", token, map[string]string{})
+	if resp.StatusCode != 200 || !bytes.Contains(data, []byte("exit-b.example")) {
+		t.Fatalf("exit export %d %s", resp.StatusCode, data)
+	}
+	newPassword := strings.Repeat("n", 16)
+	resp, data = env.request(t, "POST", "/api/v1/users/alice/password?node=exit-b", token, map[string]string{"password": newPassword})
+	if resp.StatusCode != 200 || !bytes.Contains(data, []byte(`"node_id":"exit-b"`)) {
+		t.Fatalf("exit reset %d %s", resp.StatusCode, data)
+	}
+	stored, ok := env.svc.state.Get("exit-b", "alice")
+	if !ok || stored.Password != newPassword {
+		t.Fatal("exit password state not stored separately")
+	}
+	if _, ok := env.svc.state.Get("entry-a", "alice"); ok {
+		t.Fatal("exit state leaked to entry")
+	}
+	resp, data = env.request(t, "DELETE", "/api/v1/users/alice?node=exit-b", token, nil)
+	if resp.StatusCode != 200 || !bytes.Contains(data, []byte(`"node_id":"exit-b"`)) || !bytes.Contains(data, []byte(`"deleted":["mieru","awg","vless"]`)) {
+		t.Fatalf("exit delete %d %s", resp.StatusCode, data)
 	}
 }
