@@ -86,6 +86,13 @@ func RegisterExport(mux *http.ServeMux, owner string, store exportStore, auth ex
 				w.WriteHeader(403)
 				return
 			}
+			if !operatorTLS && !adminRole(sessionRole) && sess.Registry != nil {
+				ok, err := sess.Registry.HasActiveGrantForRole(r.Context(), sessionActor, sessionRole, "self:profile:export", sess.now())
+				if err != nil || !ok {
+					w.WriteHeader(403)
+					return
+				}
+			}
 			if r.Header.Get("X-Avari-Owner") != owner {
 				w.WriteHeader(421)
 				return

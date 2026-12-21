@@ -138,6 +138,34 @@ func SignGrantV3(key ed25519.PrivateKey, g GrantV3) (string, error) {
 	return signed.CompactSerialize()
 }
 
+// GrantEventType is the authority-signed grant event envelope type used by
+// the trust registry to issue or revoke a grant.
+const GrantEventType = "avari-grant-event-v1"
+
+// SignGrantEvent creates a compact JWS authority event for an issued or
+// revoked grant. Version 1 is issue, version 2 is revoke.
+func SignGrantEvent(key ed25519.PrivateKey, cluster, grantID string, version uint64, action, grant string) (string, error) {
+	if len(key) != ed25519.PrivateKeySize || cluster == "" || len(cluster) > 128 || !grantIdentifier.MatchString(grantID) || grant == "" || len(grant) > 65536 {
+		return "", ErrUnauthorized
+	}
+	if !((action == "issue" && version == 1) || (action == "revoke" && version == 2)) {
+		return "", ErrUnauthorized
+	}
+	payload, err := json.Marshal([]any{GrantEventType, cluster, grantID, version, action, grant})
+	if err != nil {
+		return "", err
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: key}, (&jose.SignerOptions{}).WithType(jose.ContentType(GrantEventType)))
+	if err != nil {
+		return "", err
+	}
+	signed, err := signer.Sign(payload)
+	if err != nil {
+		return "", err
+	}
+	return signed.CompactSerialize()
+}
+
 // ParseGrantV3 verifies the authority signature, type header, cluster and
 // claim shape. Revocation and freshness are checked against the registry by
 // VerifySessionCommand or the HTTP handler.
@@ -320,6 +348,13 @@ func (r *SignedRegistry) ListNodes(ctx context.Context) ([]NodeRecord, error) {
 // HasActiveGrant reports whether actorID currently holds a non-revoked,
 // unexpired avari-grant-v3 for action. It is used by session read routes.
 func (r *SignedRegistry) HasActiveGrant(ctx context.Context, actorID, action string, now time.Time) (bool, error) {
+	return r.HasActiveGrantForRole(ctx, actorID, "", action, now)
+}
+
+// HasActiveGrantForRole additionally requires the grant role to match the
+// current session role. After a role change old role grants are no longer
+// usable, preventing escalation/retention across demotion or promotion.
+func (r *SignedRegistry) HasActiveGrantForRole(ctx context.Context, actorID, role, action string, now time.Time) (bool, error) {
 	if actorID == "" || action == "" {
 		return false, nil
 	}
@@ -335,6 +370,9 @@ func (r *SignedRegistry) HasActiveGrant(ctx context.Context, actorID, action str
 		}
 		g, err := ParseGrantV3(token, r.root, r.cluster)
 		if err != nil {
+			continue
+		}
+		if role != "" && g.Role != role {
 			continue
 		}
 		if g.ActorID == actorID && g.Action == action && now.Unix() >= g.NotBefore && now.Unix() < g.NotAfter {

@@ -2,14 +2,19 @@
 
 [POC-010 отчёт](../poc-010-report.md) · [Пакет свидетельств](client-release-evidence.md) · [Контракт v2](e06-contract-freeze.md#ревизия-v2-после-запроса-потока-b) · [Security ADR: TMA initData/fallback](../security-adr.md#tma-telegram-initdata-ed25519-и-fallback) · [TMA README](../../../apps/tma/README.md)
 
-**Статус: BLOCKED (внешний QA-блокер, не pass).** В окружении потока B нет
+**Статус: release-time QA (не RC-блокер, решение владельца 22.12.2026).**
+Реальный Telegram QA для TMA перенесён на этап выпуска/эксплуатации:
+проверка выполняется после контрольной выкладки и при необходимости
+исправляется хотфиксами, так как TMA — не основной сценарий. Чек-лист,
+матрица и фикстуры сохранены как release-time QA. В окружении потока B нет
 реального тестового Telegram-бота, публичного HTTPS-стенда и целевых
-клиентов Telegram (iOS/Android/Desktop/WebView). Автоматические проверки
-покрывают только серверную Ed25519-проверку синтетического `initData` и
-отказ `403` без downgrade (`P10-REAL-06/07`); реальные клиенты, формат
-`signature` в Bot API 8.0+ и fallback через `cmd/avari-auth` на реальном боте
-**должны быть проверены вручную QA** по этому чеклисту. До заполнения
-свидетельств по каждому клиенту P10-14/P10-15 остаются `blocked`.
+клиентов Telegram (iOS/Android/Desktop/WebView), поэтому в RC эти проверки не
+выполнялись. Автоматические проверки покрывают только серверную
+Ed25519-проверку синтетического `initData` и отказ `403` без downgrade
+(`P10-REAL-06/07`); реальные клиенты, формат `signature` в Bot API 8.0+ и
+fallback через `cmd/avari-auth` на реальном боте проверяются вручную QA по
+этому чеклисту после выкладки. До заполнения свидетельств по каждому клиенту
+P10-14/P10-15 остаются `blocked` в release-time QA (на RC не влияют).
 
 ## 1. Предусловия и изоляция
 
@@ -217,15 +222,15 @@ Node обращается к `FallbackURL`; fallback-сервис проверя
   вызывает downgrade.
 - Любой непроверенный клиент/сценарий остаётся `blocked`, а не `pass`.
 
-## 5. Текущее состояние и блокер
+## 5. Текущее состояние (release-time QA, не RC-блокер)
 
 | Что проверено в этом окружении | Статус |
 |---|---|
 | Серверная Ed25519-проверка синтетического `initData` на реальном `avari-node`, создание/Applied/self-профили/Owner export, `403` при неверной подписи без fallback (`P10-REAL-06/07`) | **pass** (синтетика) |
-| `avari-auth` fallback-сервис на реальном тестовом боте (HMAC + Ed25519 confirmation) | **blocked** — нужен тестовый бот/токен и стенд QA |
-| Целевые клиенты Telegram iOS/Android/Desktop/Web/WebView, `signature` presence, fallback-матрица, реальный `/start`/BotFather URL | **blocked** — недоступны в окружении потока B (внешний QA-блокер) |
-| P10-14/P10-15 приёмка | **blocked до ручного прогона QA**; не выдавать за pass |
+| `avari-auth` fallback-сервис на реальном тестовом боте (HMAC + Ed25519 confirmation) | **release-time QA** — нужен тестовый бот/токен и стенд после выкладки |
+| Целевые клиенты Telegram iOS/Android/Desktop/Web/WebView, `signature` presence, fallback-матрица, реальный `/start`/BotFather URL | **release-time QA** — недоступны в окружении потока B; проверка после выкладки |
+| P10-14/P10-15 приёмка | **release-time QA** — заполнить после выкладки; не выдавать за pass до прогона |
 
-После прогона QA: приложить заполненные записи и скриншоты, обновить
-`client-release-evidence.md` и `poc-010-report.md`, снять/уточнить
-блокер в `e06-contract-v3-request.md` при необходимости.
+После выкладки и прогона QA: приложить заполненные записи и скриншоты,
+обновить `client-release-evidence.md` и `poc-010-report.md`, при необходимости
+выпустить хотфикс и снять/уточнить статус в `e06-contract-v3-request.md`.
