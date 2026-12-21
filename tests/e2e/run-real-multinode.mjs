@@ -34,11 +34,12 @@ const FRONTEND_ORIGIN = `https://localhost:${FRONTEND_PORT}`;
 const PROBE_DELAY_MS = 220;
 
 const ADMIN_ACTIONS = [
-  'profile:read', 'create', 'revoke', 'rotate', 'critical:rotate',
+  'profile:read', 'create', 'revoke', 'rotate', 'critical:rotate', 'block', 'unblock',
   'user:read', 'user:write',
   'membership:read', 'trust:read', 'grant:read',
   'node:read', 'cascade:read', 'request:read',
   'audit:read', 'operation:read',
+  'billing:read', 'billing:adjust', 'limit:read', 'limit:write',
 ];
 const USER_ACTIONS = ['self:profile:read', 'self:profile:create', 'self:profile:export', 'self:limit:read'];
 
@@ -863,12 +864,12 @@ async function main() {
   const report = await runner.writeReport({
     build: {
       commit: (() => { try { return run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
-      contract_tag: 'contracts/e06-v4',
-      contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v4'], { cwd: repoRoot }); } catch { return '656a306'; } })(),
+      contract_tag: 'contracts/e06-v5',
+      contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v5'], { cwd: repoRoot }); } catch { return 'a2113db'; } })(),
       environment: 'local macOS isolated two real avari-node processes (shared synthetic PKI, mTLS Peers, signed discovery for two real node HTTPS origins, per-node fake Unix runtime, separate HTTPS static frontend origin; browser calls real node origins cross-origin via Node credentialed CORS, no CORS/API proxy; RTT determinism via Playwright route delay on node-b /api/v1/node only; synthetic accounts, grant v3/v4, profiles/config only)',
       backend_dir: process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend'),
     },
-    note: 'Real two-node failover E2E on contracts/e06-v4: signed discovery for two real node origins with Node CORS (trusted origin 204 preflight, untrusted 403), RTT selection, automatic cross-node create delivery via Peers metadata (no manual Owner resend), confirmable switch after node-a SIGKILL, 401 session probe on node-b, password reauthentication, preserved OperationID/status/draft, Owner export and VPN profile state. No test-only CORS proxy; browser talks directly to real node origins.',
+    note: 'Real two-node failover E2E on contracts/e06-v5: signed discovery for two real node origins with Node CORS (trusted origin 204 preflight, untrusted 403), RTT selection, automatic cross-node create delivery via Peers metadata (no manual Owner resend), confirmable switch after node-a SIGKILL, 401 session probe on node-b, password reauthentication, preserved OperationID/status/draft, Owner export and VPN profile state. No test-only CORS proxy; browser talks directly to real node origins.',
   });
   if (report.summary.fail > 0) process.exitCode = 1;
 }

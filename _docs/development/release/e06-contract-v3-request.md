@@ -45,6 +45,45 @@ export при смене API Node. В реальном API Web Admin эти ра
 отключены/помечены `Недоступно` с пояснением, чтобы не показывать заглушки
 (`P10-REAL-09`); в `fixtures`-режиме они остаются только для демонстрации UI.
 
+## Статус после `contracts/e06-v5` (a2113db, merge в B `6d70f36`)
+
+Поток B перепроверил реальные E2E на `contracts/e06-v5`: одноузловой
+`run-real.mjs` — **14/14 pass**, двухузловой `run-real-multinode.mjs` —
+**5/5 pass** (CORS без proxy, автодоставка `create` через Peers без ручного
+повтора, passkey CDP, rotate metadata/self-export).
+
+**Реализовано в v5 и подтверждено B:**
+
+- `block`/`unblock` профиля (`POST /api/v1/session/commands`,
+  `payload:{"access":"blocked"|"active"}`, critical grant + fresh trust,
+  `Blocked` без Owner export, версия +1, runtime снятие/восстановление доступа,
+  Owner result replication) — `P10-REAL-10`.
+- Grant-проверки read-маршрутов (`401` без сессии, `403` без grant) —
+  `P10-REAL-05` (`user` без `membership:read` → `403 grant required`).
+- Read-формы `/membership` (`node_id/subject/role/status/key_fingerprint`),
+  `/trust` (`checkpoint_version/authority/valid_until`), `/grants` (admin — все,
+  user — свои), `/roles` (встроенная матрица + серверы реестра), `/nodes`
+  (узлы реестра + фактические профили текущего узла) — `P10-REAL-09/11`.
+- Collector proxy для `GET /api/v1/monitoring/overview` при
+  `Monitoring: {CollectorURL, CollectorToken}`: sources/zones, Collector down →
+  `200 collector_available:false`, Bearer-токен не отдаётся браузеру —
+  `P10-REAL-09/11`.
+- Owner export подтверждён контрактом на origin владельца (delegation не
+  вводится); клиент показывает `owner-unavailable/401` и сохраняет
+  OperationID/черновик.
+
+**Сознательно вне первого релиза в v5 (решение A, `400 unsupported_action`):**
+session-мутации `membership:write`, `trust:checkpoint`, `grant:issue`,
+`grant:revoke`, `role:assign`, `node:write`, `cascade:write`, `request:decide`,
+`billing:adjust`, `limit:write`. Read `/cascades`, `/requests`, `/billing` —
+пустые формы с grant-проверкой; `/limits` маршрутов нет; `/roles` read-only;
+`trust:checkpoint` остаётся operator mTLS. В Web Admin:
+Trust/Roles/Nodes read-only с disabled-мутациями и notice, Заявки/Каскады/
+Биллинг скрыты/помечены `Вне релиза` (без заглушек); панель ограничений в
+Настройках. Требуется решение владельца — принять этот scope первого релиза
+или планировать backend-модули до RC. Реальный Telegram остаётся внешним
+QA-блокером ([чеклист](tma-real-telegram-qa.md)).
+
 ## Общие требования к v3
 
 Все клиентские мутации уже отправляются через
@@ -101,11 +140,12 @@ export при смене API Node. В реальном API Web Admin эти ра
 - Все ответы без кэширования: `Cache-Control: no-store`, `Content-Type:
   application/json`; секреты, grant tokens и initData не пишутся в аудит/логи.
 
-## 1. Профили: block / unblock
+## 1. Профили: block / unblock — **исправлено в v5**
 
-**Сейчас (v4):** grant `block`/`unblock` и критический freshness уже
-поддержаны, но `POST /api/v1/session/commands` с `action:"block"` или
-`"unblock"` по-прежнему возвращает:
+**Сейчас (v4 → исправлено в v5):** в v4 `POST /api/v1/session/commands` с
+`action:"block"`/`"unblock"` возвращал `400 unsupported_action`; в v5 handler
+реализован (payload `{"access":"blocked"|"active"}`, `Blocked` не отдаёт export,
+версия +1). Ниже — исходное наблюдение v4:
 
 ```http
 HTTP/1.1 400 Bad Request
@@ -144,7 +184,7 @@ Content-Type: application/json
 - профиль `Blocked` не отдаёт Owner export (`403` на challenge/config),
   профиль после `unblock` снова отдаёт конфигурацию.
 
-## 2. Session-мутации административных доменов
+## 2. Session-мутации административных доменов — **вне первого релиза в v5 (`400 unsupported_action`)**
 
 Клиентский SDK уже формирует для каждой мутации `avari-session-command-v1` и
 отправляет её в `POST /api/v1/session/commands`; атрибуты `method`/`path` в
@@ -261,17 +301,17 @@ Content-Type: application/json
   "reason?","requested_role?"}]`; сейчас пустой список.
 - **Права:** `request:decide` (критический), `request:read` (read).
 
-## 3. Биллинг и лимиты: billing:read/adjust, limit:read/write
+## 3. Биллинг и лимиты: billing:read/adjust, limit:read/write — **read/billing:read в v5, mutations вне релиза**
 
-**Сейчас (v4):**
+**Сейчас (v5):**
 
 - grant actions `billing:read/adjust`, `limit:read/write`, `self:balance:read`
   добавлены и выпускаются (issuance проверен в E2E);
-- `GET /api/v1/billing` всё ещё возвращает пустую заглушку
-  `{"summary":{"balance":0,"currency":"RUB","breakdown":[]},"topups":[]}`;
-- `POST /api/v1/session/commands` с `billing:adjust`/`limit:write` всё ещё не
-  обрабатывает домен (unsupported/invalid action); read-форма и handlers — в
-  следующих срезах.
+- `GET /api/v1/billing` в v5 проверяет grant `billing:read` и возвращает пустую
+  форму `{"summary":{"balance":0,"currency":"RUB","breakdown":[]},"topups":[]}`
+  (UI Биллинг скрыт как вне первого релиза);
+- `POST /api/v1/session/commands` с `billing:adjust`/`limit:write` в v5 вне
+  первого релиза возвращает `400 unsupported_action`; `/limits` маршрутов нет.
 
 **Что использует клиент:**
 
@@ -301,10 +341,12 @@ Content-Type: application/json
     согласовать `validGrantActions`. Ни один UI-экран сейчас не вызывает
     limit-мутацию, но grant-константы и Web Admin ожидают эти scope.
 
-## 4. Monitoring overview и прокси Collector
+## 4. Monitoring overview и прокси Collector — **исправлено в v5**
 
-**Сейчас:** `GET /api/v1/monitoring/overview` (session cookie) возвращает
-заглушку:
+**Сейчас (v5):** `GET /api/v1/monitoring/overview` проверяет grant
+`node:read`/`audit:read` и при `Monitoring: {CollectorURL, CollectorToken}`
+проксирует Collector (verified `P10-REAL-09/11`); без конфигурации возвращает
+прежнюю заглушку:
 
 ```json
 {
@@ -450,7 +492,7 @@ proof от выбранного Node/`critical:export` grant (без прокс�
 cookie и корректно показывает `owner-unavailable/401` — до решения A это не
 блокирует сценарий «профиль владельца доступен после входа на его Node».
 
-### 5.5 Прочие read-формы v2/v4 — **остаются открытыми**
+### 5.5 Прочие read-формы v2/v4 — **реализованы в v5 для membership/trust/grants/roles/nodes; cascades/requests/billing пустые (вне релиза)**
 
 - `GET /api/v1/monitoring/overview`, `/api/v1/billing`, `/api/v1/cascades`,
   `/api/v1/requests`, `/api/v1/roles` возвращают заглушки; `GET
@@ -464,14 +506,14 @@ cookie и корректно показывает `owner-unavailable/401` — д
 
 ## Воспроизведение наблюдений
 
-- Одноузловой реальный E2E: `node tests/e2e/run-real.mjs` (12/12 pass на
-  `contracts/e06-v4`), свидетельства в
+- Одноузловой реальный E2E: `node tests/e2e/run-real.mjs` (14/14 pass на
+  `contracts/e06-v5`), свидетельства в
   [`client-release-evidence.md`](client-release-evidence.md).
 - Двухузловой реальный E2E: `node tests/e2e/run-real-multinode.mjs` (5/5 pass
-  на `contracts/e06-v4`: два реальных origin + Node CORS без proxy, автодоставка
-  `create` через Peers → Owner Applied, failover node-a→node-b, 401 reauth,
-  сохранение OperationID/статуса/черновика, Owner export). Логи и отчёт:
-  `_docs/development/release/evidence/real-multinode-*`.
+  на `contracts/e06-v5`: два реальных origin + Node CORS без proxy,
+  автодоставка `create` через Peers → Owner Applied, failover node-a→node-b,
+  401 reauth, сохранение OperationID/статуса/черновика, Owner export). Логи и
+  отчёт: `_docs/development/release/evidence/real-multinode-*`.
 - Passkey E2E: `P10-REAL-08` в `run-real.mjs` (Chromium CDP virtual
   authenticator: регистрация, вход, step-up критического rotate в Web Admin,
   регистрация/вход в Web ЛК).

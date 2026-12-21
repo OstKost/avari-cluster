@@ -21,7 +21,7 @@ import {
 } from '@avari/ui-react';
 import type { AvariClient, OperationRecord } from '@avari/client-sdk';
 import { describeError } from './hooks';
-import { BACKEND_LIMITATION_BY_SECTION, type BackendLimitation } from './backend-limits';
+import { OUT_OF_RELEASE_SECTION_BY_ID, type OutOfReleaseSection as OutOfReleaseSectionInfo } from './backend-limits';
 import {
   BillingPage,
   CascadesPage,
@@ -321,8 +321,8 @@ function AdminWorkspace({
 
   const renderSection = () => {
     if (!session) return null;
-    const limitation = fixtureMode ? undefined : BACKEND_LIMITATION_BY_SECTION[section];
-    if (limitation) return <BackendUnavailableSection limitation={limitation} />;
+    const limitation = fixtureMode ? undefined : OUT_OF_RELEASE_SECTION_BY_ID[section];
+    if (limitation) return <OutOfReleaseSection limitation={limitation} />;
     switch (section) {
       case 'monitoring': return <MonitoringPage {...pageProps} />;
       case 'requests': return <RequestsPage {...pageProps} />;
@@ -360,7 +360,7 @@ function AdminWorkspace({
           <nav className="av-nav ad-nav" aria-label="Разделы админки">
             {visibleNav.map((item) => {
               const allowed = semanticsFor(item);
-              const limitation = !fixtureMode ? BACKEND_LIMITATION_BY_SECTION[item.id] : undefined;
+              const limitation = !fixtureMode ? OUT_OF_RELEASE_SECTION_BY_ID[item.id] : undefined;
               const disabled = !allowed || !!limitation;
               return (
                 <a
@@ -387,7 +387,7 @@ function AdminWorkspace({
                 >
                   <span className="av-nav-icon" aria-hidden="true"><Icon name={item.icon} /></span>
                   <span className="ad-nav__label">{item.label}</span>
-                  {limitation ? <span className="av-badge av-badge--warning" style={{ marginLeft: 'auto', fontSize: 10 }}>Недоступно</span> : null}
+                  {limitation ? <span className="av-badge av-badge--warning" style={{ marginLeft: 'auto', fontSize: 10 }}>Вне релиза</span> : null}
                 </a>
               );
             })}
@@ -486,18 +486,18 @@ function AdminWorkspace({
   );
 }
 
-function BackendUnavailableSection({ limitation }: { limitation: BackendLimitation }) {
+function OutOfReleaseSection({ limitation }: { limitation: OutOfReleaseSectionInfo }) {
   return (
-    <section className="ad-panel" aria-labelledby="backend-unavailable-title" data-testid="backend-unavailable-section">
+    <section className="ad-panel" aria-labelledby="out-of-release-title" data-testid="out-of-release-section">
       <div className="ad-page-head">
         <div>
           <p className="av-eyebrow">Админка / {limitation.title}</p>
-          <h1 id="backend-unavailable-title">{limitation.title}: раздел недоступен</h1>
+          <h1 id="out-of-release-title">{limitation.title}: раздел вне первого релиза</h1>
           <p className="av-secondary">{limitation.detail}</p>
         </div>
       </div>
-      <Notice variant="warning" title="Backend-срез ещё не реализован" testId="backend-unavailable-notice">
-        Раздел отключён, чтобы не показывать заглушку или пустые данные как рабочие. Доступ откроется после реализации среза в backend contracts/e06-v4+. Сводка ограничений также доступна в «Настройках». Текущий запрос: _docs/development/release/e06-contract-v3-request.md.
+      <Notice variant="warning" title="Раздел вне первого релиза" testId="out-of-release-notice">
+        Раздел скрыт, чтобы не показывать пустую форму или заглушку как рабочие данные. Admin-мутации вне первого релиза возвращают 400 unsupported_action; чтение соответствующих доменов в contracts/e06-v5 не даёт данных для первого релиза. Сводка ограничений доступна в «Настройках».
       </Notice>
     </section>
   );

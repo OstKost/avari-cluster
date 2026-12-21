@@ -24,7 +24,7 @@ import type {
   TopupRequest,
 } from '@avari/client-sdk';
 import { describeError, formatDate, formatTime, useAsyncData } from './hooks';
-import { BACKEND_LIMITATIONS, BLOCK_UNBLOCK_LIMITATION } from './backend-limits';
+import { OUT_OF_RELEASE_MUTATIONS, OUT_OF_RELEASE_SECTIONS, READ_ONLY_REASON, READ_ONLY_SECTIONS } from './backend-limits';
 import type { PageProps } from './App';
 
 function AsyncContent<T>({
@@ -508,7 +508,8 @@ export function UsersPage({ client, opsTick, askConfirm, reportOperation }: Page
 
 // ============================== Membership / Trust / Grants ==============================
 
-export function TrustPage({ client, opsTick, askConfirm, reportOperation }: PageProps) {
+export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
+  const readOnly = !fixtureMode;
   const { loading, data, error, reload } = useAsyncData(
     async () => {
       const [membership, trust, grants] = await Promise.all([client.api.getMembership(), client.api.getTrust(), client.api.listGrants()]);
@@ -580,10 +581,15 @@ export function TrustPage({ client, opsTick, askConfirm, reportOperation }: Page
         actions={
           <>
             <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>
-            {canGrant ? <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => { setFormError(null); setIssueOpen(true); }}>Выдать grant</button> : null}
+            {canGrant ? <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => { setFormError(null); setIssueOpen(true); }}>Выдать grant</button> : null}
           </>
         }
       />
+      {readOnly ? (
+        <Notice variant="info" role="status" title="Только чтение" testId="readonly-trust">
+          Чтение membership, trust и grants доступно по grant v5. Изменения membership/trust/grants вне первого релиза: admin-мутации возвращают 400 unsupported_action.
+        </Notice>
+      ) : null}
       <AsyncContent loading={loading} error={error} data={data} reload={reload}>
         {({ membership, trust, grants }) => (
           <>
@@ -603,8 +609,8 @@ export function TrustPage({ client, opsTick, askConfirm, reportOperation }: Page
                 <button
                   type="button"
                   className="av-btn av-btn--secondary av-btn--sm"
-                  disabled={!canCheckpoint}
-                  title={!canCheckpoint ? noGrant('trust:checkpoint') : undefined}
+                  disabled={!canCheckpoint || readOnly}
+                  title={readOnly ? READ_ONLY_REASON : !canCheckpoint ? noGrant('trust:checkpoint') : undefined}
                   onClick={() => askConfirm({
                     title: 'Обновить trust checkpoint?',
                     targetLabel: 'Кластер',
@@ -645,9 +651,9 @@ export function TrustPage({ client, opsTick, askConfirm, reportOperation }: Page
                           <td data-label="Обновлено">{formatDate(member.updated_at)}</td>
                           <td data-label="Действие" className="ad-cell-actions">
                             {member.status !== 'Active' ? (
-                              <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={!canMembership} title={!canMembership ? noGrant('membership:write') : undefined} onClick={() => changeMembership(member, 'Active')}>Активировать</button>
+                              <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={!canMembership || readOnly} title={readOnly ? READ_ONLY_REASON : !canMembership ? noGrant('membership:write') : undefined} onClick={() => changeMembership(member, 'Active')}>Активировать</button>
                             ) : (
-                              <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!canMembership} title={!canMembership ? noGrant('membership:write') : undefined} onClick={() => changeMembership(member, 'Revoked')}>Отозвать</button>
+                              <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!canMembership || readOnly} title={readOnly ? READ_ONLY_REASON : !canMembership ? noGrant('membership:write') : undefined} onClick={() => changeMembership(member, 'Revoked')}>Отозвать</button>
                             )}
                           </td>
                         </tr>
@@ -681,8 +687,8 @@ export function TrustPage({ client, opsTick, askConfirm, reportOperation }: Page
                             <button
                               type="button"
                               className="av-btn av-btn--ghost av-btn--sm"
-                              disabled={!canRevoke || !!grant.revoked}
-                              title={!canRevoke ? noGrant('grant:revoke') : undefined}
+                              disabled={!canRevoke || !!grant.revoked || readOnly}
+                              title={readOnly ? READ_ONLY_REASON : !canRevoke ? noGrant('grant:revoke') : undefined}
                               onClick={() => askConfirm({
                                 title: 'Отозвать grant?',
                                 targetLabel: 'Grant',
@@ -755,7 +761,8 @@ export function TrustPage({ client, opsTick, askConfirm, reportOperation }: Page
 
 // ============================== Roles ==============================
 
-export function RolesPage({ client, opsTick, askConfirm, reportOperation }: PageProps) {
+export function RolesPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
+  const readOnly = !fixtureMode;
   const { loading, data, error, reload } = useAsyncData(() => client.api.getRoleMatrix(), [client, opsTick]);
   const [draft, setDraft] = useState<RoleMatrix | null>(null);
   const [editing, setEditing] = useState(false);
@@ -821,6 +828,11 @@ export function RolesPage({ client, opsTick, askConfirm, reportOperation }: Page
         description="Матрица доступа ролей к серверам. Эксклюзивные серверы бесплатны и недоступны другим ролям."
         actions={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>}
       />
+      {readOnly ? (
+        <Notice variant="info" role="status" title="Только чтение" testId="readonly-roles">
+          Матрица ролей и серверов доступна для чтения. Изменение матрицы (role:assign) вне первого релиза: admin-мутация возвращает 400 unsupported_action.
+        </Notice>
+      ) : null}
       <AsyncContent loading={loading} error={error} data={data} reload={reload}>
         {() => matrix ? (
           <div className="av-card">
@@ -832,7 +844,7 @@ export function RolesPage({ client, opsTick, askConfirm, reportOperation }: Page
                 </div>
                 <div className="ad-matrix__actions">
                   {!editing ? (
-                    <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={!canEdit} title={!canEdit ? noGrant('role:assign') : undefined} onClick={() => setEditing(true)}>Редактировать</button>
+                    <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={!canEdit || readOnly} title={readOnly ? READ_ONLY_REASON : !canEdit ? noGrant('role:assign') : undefined} onClick={() => setEditing(true)}>Редактировать</button>
                   ) : (
                     <>
                       <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={save}>Сохранить</button>
@@ -842,7 +854,7 @@ export function RolesPage({ client, opsTick, askConfirm, reportOperation }: Page
                 </div>
               </div>
               <p className="ad-matrix__status" role="status" aria-live="polite">
-                {editing ? `Режим редактирования. Изменений: ${changes.length}. Сохранение требует подтверждения.` : 'Просмотр матрицы. Нажмите «Редактировать», чтобы изменить доступ ролей к серверам.'}
+                {readOnly ? 'Режим только для чтения: admin-мутации вне первого релиза.' : editing ? `Режим редактирования. Изменений: ${changes.length}. Сохранение требует подтверждения.` : 'Просмотр матрицы. Нажмите «Редактировать», чтобы изменить доступ ролей к серверам.'}
               </p>
               {!canEdit ? <Notice variant="warning" title="Только просмотр">{noGrant('role:assign')}</Notice> : null}
               <div className="ad-matrix__scroll" tabIndex={0} role="region" aria-label="Матрица доступа ролей к серверам — прокрутите по горизонтали">
@@ -902,7 +914,7 @@ function profileFilter(profile: Profile): 'active' | 'pending' | 'draft' | 'arch
   return 'active';
 }
 
-export function ProfilesPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
+export function ProfilesPage({ client, opsTick, askConfirm, reportOperation }: PageProps) {
   const { loading, data, error, reload } = useAsyncData(() => client.api.listProfiles(), [client, opsTick]);
   const [filter, setFilter] = useState<'all' | 'active' | 'pending' | 'draft' | 'archived'>('all');
   const [search, setSearch] = useState('');
@@ -913,7 +925,6 @@ export function ProfilesPage({ client, fixtureMode, opsTick, askConfirm, reportO
   const canRotate = client.hasGrant(['critical:rotate', 'rotate']);
   const canRevoke = client.hasGrant(['revoke', 'critical:revoke']);
   const canBlock = client.hasGrant(['block', 'unblock']);
-  const blockUnavailable = !fixtureMode;
 
   const filtered = useMemo(() => {
     const list = data?.profiles ?? [];
@@ -969,11 +980,7 @@ export function ProfilesPage({ client, fixtureMode, opsTick, askConfirm, reportO
           </>
         }
       />
-      {blockUnavailable ? (
-        <Notice variant="info" role="status" title="Блокировка профиля недоступна" testId="backend-unavailable-block">
-          {BLOCK_UNBLOCK_LIMITATION.detail} Кнопка отключена до backend-среза; создание, ротация, отзыв и экспорт работают.
-        </Notice>
-      ) : null}
+
       {data?.stale ? <Notice variant="warning" role="status" title="Данные устарели">Последняя синхронизация {formatDate(data.synced_at)}.</Notice> : null}
       <div className="ad-toolbar-row">
         <div className="av-tabs" role="tablist" aria-label="Фильтр профилей">
@@ -1027,12 +1034,11 @@ export function ProfilesPage({ client, fixtureMode, opsTick, askConfirm, reportO
                       >
                         Экспорт
                       </button>
-                      {canBlock || blockUnavailable ? (
+                      {canBlock ? (
                         <button
                           type="button"
                           className="av-btn av-btn--ghost av-btn--sm"
-                          disabled={blockUnavailable || profile.status === 'Revoked'}
-                          title={blockUnavailable ? BLOCK_UNBLOCK_LIMITATION.detail : profile.status === 'Revoked' ? 'Недоступно для отозванного профиля' : undefined}
+                          disabled={profile.status === 'Revoked'}
                           onClick={() => askConfirm({
                             title: profile.status === 'Blocked' ? 'Разблокировать профиль?' : 'Заблокировать профиль?',
                             targetLabel: 'Профиль',
@@ -1156,7 +1162,8 @@ export function ProfilesPage({ client, fixtureMode, opsTick, askConfirm, reportO
 
 // ============================== Nodes ==============================
 
-export function NodesPage({ client, opsTick, askConfirm, reportOperation }: PageProps) {
+export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
+  const readOnly = !fixtureMode;
   const { loading, data, error, reload } = useAsyncData(() => client.api.listNodes(), [client, opsTick]);
   const [addOpen, setAddOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -1200,10 +1207,15 @@ export function NodesPage({ client, opsTick, askConfirm, reportOperation }: Page
         actions={
           <>
             <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>
-            <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!canWrite} title={!canWrite ? noGrant('node:write') : undefined} onClick={() => { setFormError(null); setAddOpen(true); }}>Добавить узел</button>
+            <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!canWrite || readOnly} title={readOnly ? READ_ONLY_REASON : !canWrite ? noGrant('node:write') : undefined} onClick={() => { setFormError(null); setAddOpen(true); }}>Добавить узел</button>
           </>
         }
       />
+      {readOnly ? (
+        <Notice variant="info" role="status" title="Только чтение" testId="readonly-nodes">
+          Список узлов реестра и число профилей текущего узла доступны для чтения. Добавление узла (node:write) вне первого релиза: admin-мутация возвращает 400 unsupported_action.
+        </Notice>
+      ) : null}
       {!canWrite ? <Notice variant="warning" title="Только просмотр">{noGrant('node:write')}</Notice> : null}
       <AsyncContent loading={loading} error={error} data={data} reload={reload} empty={<EmptyState icon="nodes" title="Узлов пока нет" />}>
         {(nodes) => nodes.length === 0 ? <EmptyState icon="nodes" title="Узлов пока нет" /> : (
@@ -1638,15 +1650,20 @@ export function SettingsPage({
           </div>
         </section>
         <section className="av-card av-stack" data-testid="backend-limitations" style={{ gridColumn: '1 / -1' }}>
-          <h2 className="av-card__title">Ограничения backend contracts/e06-v4</h2>
+          <h2 className="av-card__title">Ограничения backend contracts/e06-v5</h2>
           <p className="av-help">
-            В реальном API следующие разделы и действия отключены или помечены как недоступные, чтобы не показывать заглушки и пустые ответы как рабочие данные.
-            {fixtureMode ? ' В режиме fixtures они доступны только для демонстрации UI и не являются свидетельством готовности backend.' : ''}
+            Реализовано в v5: block/unblock профиля, grant-проверки и read-формы membership/trust/grants/roles/nodes, Collector proxy для мониторинга.
+            Admin-мутации вне первого релиза возвращают 400 unsupported_action и отключены/скрыты, чтобы не показывать пустые формы как рабочие данные.
+            {fixtureMode ? ' В режиме fixtures разделы доступны только для демонстрации UI и не являются свидетельством готовности backend.' : ''}
           </p>
           <ul className="av-stack av-stack--sm av-small">
-            {BACKEND_LIMITATIONS.map((item) => (
-              <li key={item.id}><strong>{item.title}:</strong> {item.detail}</li>
+            {READ_ONLY_SECTIONS.map((item) => (
+              <li key={item.id}><strong>Только чтение · {item.title}:</strong> {item.detail}</li>
             ))}
+            {OUT_OF_RELEASE_SECTIONS.map((item) => (
+              <li key={item.id}><strong>Скрыто до следующего релиза · {item.title}:</strong> {item.detail}</li>
+            ))}
+            <li><strong>Admin-мутации вне первого релиза (400 unsupported_action):</strong> <span className="av-mono">{OUT_OF_RELEASE_MUTATIONS.join(', ')}</span></li>
           </ul>
         </section>
       </div>

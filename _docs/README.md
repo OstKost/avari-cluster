@@ -6,8 +6,8 @@
 - [Предложение по AI PDLC](development/workflow.md) — SDD, тестирование, роли, задачи, ветки и релизы.
 - [Client contract freeze (E06-S05/S02/S04)](development/client-contract-freeze.md) — зафиксированная версия контрактов, ожидаемые маршруты и вопросы потоку A.
 - [POC-010 отчёт по Web/TMA](development/poc-010-report.md) — сценарии переключения API Node, OperationID, ошибки, блокеры.
-- [Пакет клиентских свидетельств E08-S07/S08](development/release/client-release-evidence.md) — сборки, окружение, E2E на `contracts/e06-v4` (12/12 1 узел + 5/5 2 узла, passkey, CORS без proxy), доступность и блокеры.
-- [Уведомление о контракте v4](development/release/e06-contract-v4-notice.md) — что исправлено потоком A и что осталось вне v4.
+- [Пакет клиентских свидетельств E08-S07/S08](development/release/client-release-evidence.md) — сборки, окружение, E2E на `contracts/e06-v5` (14/14 1 узел + 5/5 2 узла, block/unblock, grant-проверки, Collector proxy, passkey, CORS без proxy), доступность и блокеры.
+- [Уведомление о контракте v5](development/release/e06-contract-v5-notice.md) — что исправлено потоком A и что осталось вне первого релиза.
 - [Запрос контракта v3 потоку A](development/release/e06-contract-v3-request.md) — exact method/path/body/status/permissions по backend-пробелам и найденным дефектам.
 - [Manual QA TMA на реальных Telegram-клиентах](development/release/tma-real-telegram-qa.md) — воспроизводимый чеклист и фикстуры (внешний QA-блокер).
 - [Шаблон Task Contract](development/task-template.md) — контекст на одну задачу и форма передачи результата.

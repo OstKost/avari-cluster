@@ -584,6 +584,7 @@ export function OperationCard({
   };
 
   const terminal = ['Applied', 'Rejected', 'Conflict', 'Forbidden', 'StaleTrust'].includes(operation.status);
+  const canAudit = client.auth.hasGrant('audit:read');
   return (
     <article className="av-card operation-card" data-testid={`operation-${operation.operationId}`} data-status={operation.status}>
       <div className="av-row av-between">
@@ -632,9 +633,11 @@ export function OperationCard({
             Продолжить с тем же ID
           </button>
         ) : null}
-        <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={loadAudit} disabled={busy}>
-          Аудит
-        </button>
+        {canAudit ? (
+          <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={loadAudit} disabled={busy}>
+            Аудит
+          </button>
+        ) : null}
       </div>
     </article>
   );

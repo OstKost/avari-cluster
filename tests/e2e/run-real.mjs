@@ -26,15 +26,17 @@ const FRONTEND_PORT = 29443;
 const NODE_ORIGIN = `https://localhost:${NODE_PORT}`;
 const FRONTEND_ORIGIN = `https://localhost:${FRONTEND_PORT}`;
 const BOT_ID = 424242;
+const COLLECTOR_TOKEN = 'collector-synthetic-token-v5';
 const ADMIN = { actorId: 'admin-main', login: 'admin@lab.invalid', password: 'admin-synthetic-pass', role: 'web-admin' };
 const USER = { actorId: 'user-main', login: 'user@lab.invalid', password: 'user-synthetic-pass', role: 'user', telegramId: 424242 };
 
 const ADMIN_ACTIONS = [
-  'profile:read', 'create', 'revoke', 'rotate', 'critical:rotate',
+  'profile:read', 'create', 'revoke', 'rotate', 'critical:rotate', 'block', 'unblock',
   'user:read', 'user:write',
   'membership:read', 'trust:read', 'grant:read',
-  'node:read', 'cascade:read', 'request:read',
-  'audit:read', 'operation:read',
+  'membership:write', 'trust:checkpoint', 'grant:issue', 'grant:revoke',
+  'node:read', 'node:write', 'cascade:read', 'cascade:write', 'request:read', 'request:decide',
+  'audit:read', 'operation:read', 'role:assign',
   'billing:read', 'billing:adjust', 'limit:read', 'limit:write',
 ];
 const USER_ACTIONS = ['self:profile:read', 'self:profile:create', 'self:profile:export', 'self:limit:read'];
@@ -201,6 +203,56 @@ async function startFrontendServer({ certDir, pinnedKeyHex }) {
   return { server };
 }
 
+function startFakeCollector() {
+  const state = { requests: 0, unauthorized: 0, closed: false };
+  const server = http.createServer((req, res) => {
+    state.requests += 1;
+    if (req.headers.authorization !== `Bearer ${COLLECTOR_TOKEN}`) {
+      state.unauthorized += 1;
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'forbidden' }));
+      return;
+    }
+    const now = new Date().toISOString();
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.url === '/api/v1/monitoring/status') {
+      res.end(JSON.stringify({
+        probes: [{
+          probe_id: 'probe-local-1', node_id: NODE_ID, point: 'local', status: 'Up', freshness: 'Fresh',
+          last_seen: now, last_observed: now,
+          checks: [{ point: 'local', type: 'Connectivity', target: 'avari.local/healthz', status: 'Up', freshness: 'Fresh', observed_at: now, detail: 'synthetic Collector check' }],
+        }],
+      }));
+      return;
+    }
+    if (req.url === '/api/v1/monitoring/connectivity') {
+      res.end(JSON.stringify({ cells: [] }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      resolve({
+        server,
+        token: COLLECTOR_TOKEN,
+        url: `http://127.0.0.1:${address.port}`,
+        state,
+        async close() {
+          if (state.closed) return;
+          state.closed = true;
+          server.closeAllConnections?.();
+          await new Promise((done) => server.close(() => done()));
+        },
+      });
+    });
+  });
+}
+
 async function startRealStack() {
   await mkdir(path.join(repoRoot, 'tests/e2e/.tmp'), { recursive: true });
   await rm(tmpRoot, { recursive: true, force: true });
@@ -251,6 +303,7 @@ async function startRealStack() {
   }));
   const discoverySignature = crypto.sign(null, Buffer.concat([Buffer.from('avari.discovery.v1\0'), discoveryPayload]), rootKey);
 
+  const collector = await startFakeCollector();
   const config = {
     TrustMaxAge: '5m',
     Cluster: CLUSTER,
@@ -282,6 +335,7 @@ async function startRealStack() {
       TMA: { BotID: BOT_ID, PublicKey: tmaPublicHex, MaxAge: '5m' },
       Passkey: { RPID: 'localhost', Origins: [FRONTEND_ORIGIN] },
     },
+    Monitoring: { CollectorURL: collector.url, CollectorToken: collector.token },
   };
   const configPath = path.join(tmpRoot, 'node.json');
   await writeFile(configPath, JSON.stringify(config, null, 2));
@@ -305,6 +359,7 @@ async function startRealStack() {
   return {
     child,
     fakeRuntime,
+    collector,
     frontend,
     certDir,
     port: NODE_PORT,
@@ -316,11 +371,45 @@ async function startRealStack() {
     logPath,
     stop: async () => {
       try { frontend.server.close(); } catch { /* ignore */ }
+      try { await collector.close(); } catch { /* ignore */ }
       try { fakeRuntime.server.close(); } catch { /* ignore */ }
       try { child.kill('SIGTERM'); } catch { /* ignore */ }
       await new Promise((resolve) => setTimeout(resolve, 300));
     },
   };
+}
+
+async function fetchNodeJson(page, nodeOrigin, requestPath, options = {}) {
+  return page.evaluate(async ({ url, hasBody, method, body, headers }) => {
+    const init = { method, credentials: 'include', headers };
+    if (hasBody) init.body = body;
+    const response = await fetch(url, init);
+    const text = await response.text();
+    let parsed = null;
+    try { parsed = JSON.parse(text); } catch { parsed = text; }
+    return { status: response.status, body: parsed, text };
+  }, {
+    url: `${nodeOrigin}${requestPath}`,
+    method: options.method ?? 'GET',
+    hasBody: options.body !== undefined,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    headers: options.headers ?? {},
+  });
+}
+
+async function waitForProfileStatus(page, nodeOrigin, profileId, expectedStatus, timeoutMs = 15000) {
+  const started = Date.now();
+  let last = null;
+  while (Date.now() - started < timeoutMs) {
+    const result = await fetchNodeJson(page, nodeOrigin, '/api/v1/profiles');
+    if (result.status === 200) {
+      const profile = result.body.profiles.find((item) => item.id === profileId);
+      last = profile ?? null;
+      if (profile?.status === expectedStatus) return profile;
+    }
+    await page.waitForTimeout(300);
+  }
+  throw new Error(`profile ${profileId} did not reach ${expectedStatus}; last=${JSON.stringify(last)}`);
 }
 
 async function pollOperationUi(page, locator, timeoutMs = 20000) {
@@ -339,6 +428,13 @@ async function pollOperationUi(page, locator, timeoutMs = 20000) {
 
 async function waitForProfileRow(page, selector, timeoutMs = 15000) {
   await page.waitForSelector(selector, { timeout: timeoutMs });
+}
+
+async function readStoredOperations(page, cluster = CLUSTER) {
+  return page.evaluate((clusterId) => {
+    const raw = localStorage.getItem(`avari.operations.v1.${clusterId}`);
+    return raw ? JSON.parse(raw) : [];
+  }, cluster);
 }
 
 async function readBrowserSessionInfo(page, cluster = CLUSTER) {
@@ -587,52 +683,229 @@ async function main() {
         entry.evidence.push({ operationId, catalogStatus });
       });
 
-      await runner.run('P10-REAL-09', 'Web Admin реальный API: незавершённые backend-срезы отключены/помечены и не показывают заглушки', async (entry) => {
-        const limitedSections = ['monitoring', 'requests', 'trust', 'roles', 'nodes', 'cascades', 'billing'];
+      await runner.run('P10-REAL-09', 'Web Admin реальный API: read-разделы v5, только чтение для admin-мутаций и скрытие разделов вне первого релиза', async (entry) => {
+        const hiddenSections = ['requests', 'cascades', 'billing'];
         const disabledSections = [];
-        for (const id of limitedSections) {
+        for (const id of hiddenSections) {
           const link = adminPage.locator(`.ad-nav a[href="#${id}"]`);
           assert.equal(await link.count(), 1, `nav item ${id} should be present in API mode`);
           assert.equal(await link.getAttribute('aria-disabled'), 'true', `nav item ${id} should be aria-disabled`);
           const text = await link.innerText();
-          assert.match(text, /Недоступно/, `nav item ${id} should carry unavailable badge`);
+          assert.match(text, /Вне релиза/, `nav item ${id} should be marked out of release`);
           const title = await link.getAttribute('title');
-          assert.match(title ?? '', /contracts\/e06-v4|не реализован/i, `nav item ${id} should explain backend limitation`);
+          assert.match(title ?? '', /вне первого релиза|unsupported_action/i, `nav item ${id} should explain scope`);
           disabledSections.push(id);
         }
-        await adminPage.locator('.ad-nav a[href="#monitoring"]').evaluate((element) => element.click());
+        for (const id of ['monitoring', 'trust', 'roles', 'nodes']) {
+          const link = adminPage.locator(`.ad-nav a[href="#${id}"]`);
+          assert.equal(await link.count(), 1, `nav item ${id} should be present`);
+          assert.equal(await link.getAttribute('aria-disabled'), null, `nav item ${id} should be enabled in v5`);
+        }
+
+        // Monitoring is backed by Node Collector proxy (contracts/e06-v5).
+        await adminPage.locator('.ad-nav a[href="#monitoring"]').click();
+        await adminPage.waitForSelector('#monitoring-title');
+        await adminPage.waitForFunction(() => document.body.innerText.includes('probe-local-1'), null, { timeout: 10000 });
+        assert.equal(await adminPage.locator('[data-testid="collector-unavailable"]').count(), 0, 'Collector proxy must report available');
+        const monitoringText = await adminPage.locator('.ad-content').innerText();
+        assert.match(monitoringText, /probe-local-1/);
+        assert.match(monitoringText, /avari\.local\/healthz/);
+        assert.doesNotMatch(monitoringText, /collector-synthetic-token-v5/);
+        await screenshot(adminPage, entry, 'real-web-admin-monitoring');
+
+        // Trust/Roles/Nodes are read-only views in v5 (admin mutations out of first release).
+        await adminPage.locator('.ad-nav a[href="#trust"]').click();
+        await adminPage.waitForSelector('#trust-title');
+        await adminPage.waitForSelector('[data-testid="readonly-trust"]');
+        await adminPage.waitForFunction(() => document.body.innerText.includes('SHA256:'), null, { timeout: 10000 });
+        const trustText = await adminPage.locator('.ad-content').innerText();
+        assert.match(trustText, /node-a/);
+        assert.match(trustText, /Trust checkpoint/);
+        assert.match(trustText, /self:profile:read/);
+        assert.equal(await adminPage.getByRole('button', { name: 'Выдать grant' }).isDisabled(), true);
+        assert.equal(await adminPage.getByRole('button', { name: 'Обновить checkpoint' }).isDisabled(), true);
+        assert.equal(await adminPage.getByRole('button', { name: 'Отозвать' }).first().isDisabled(), true);
+
+        await adminPage.locator('.ad-nav a[href="#roles"]').click();
+        await adminPage.waitForSelector('#roles-title');
+        await adminPage.waitForSelector('[data-testid="readonly-roles"]');
+        await adminPage.waitForFunction(() => document.body.innerText.includes('Web Admin'), null, { timeout: 10000 });
+        const rolesText = await adminPage.locator('.ad-content').innerText();
+        assert.match(rolesText, /Web Admin/);
+        assert.match(rolesText, /node-a/);
+        assert.equal(await adminPage.getByRole('button', { name: 'Редактировать' }).isDisabled(), true);
+
+        await adminPage.locator('.ad-nav a[href="#nodes"]').click();
+        await adminPage.waitForSelector('#nodes-title');
+        await adminPage.waitForSelector('[data-testid="readonly-nodes"]');
+        await adminPage.waitForFunction(() => document.body.innerText.includes('Owner'), null, { timeout: 10000 });
+        const nodesText = await adminPage.locator('.ad-content').innerText();
+        assert.match(nodesText, /node-a/);
+        assert.match(nodesText, /Owner/);
+        assert.equal(await adminPage.getByRole('button', { name: 'Добавить узел' }).isDisabled(), true);
+
+        await adminPage.locator('.ad-nav a[href="#requests"]').evaluate((element) => element.click());
         await adminPage.waitForSelector('[data-testid="result-notice"]');
         const noticeText = await adminPage.locator('[data-testid="result-notice"]').innerText();
-        assert.match(noticeText, /Мониторинг/);
-        assert.match(noticeText, /Collector/);
-        assert.match(noticeText, /contracts\/e06-v4/);
+        assert.match(noticeText, /Заявки/);
+        assert.match(noticeText, /вне первого релиза/i);
+        assert.match(noticeText, /unsupported_action/);
         await adminPage.evaluate(() => { location.hash = '#billing'; });
-        await adminPage.waitForSelector('[data-testid="backend-unavailable-section"]');
-        assert.match(await adminPage.locator('[data-testid="backend-unavailable-section"] h1').innerText(), /Биллинг: раздел недоступен/);
-        assert.match(await adminPage.locator('[data-testid="backend-unavailable-notice"]').innerText(), /backend-срез|заглушку/i);
-
-        await adminPage.locator('.ad-nav a[href="#profiles"]').click();
-        await adminPage.waitForSelector('#profiles-title');
-        await adminPage.waitForSelector(`[data-testid="profile-row-${adminProfileId}"]`);
-        const blockNotice = adminPage.locator('[data-testid="backend-unavailable-block"]');
-        await blockNotice.waitFor();
-        assert.match(await blockNotice.innerText(), /block\/unblock/);
-        assert.match(await blockNotice.innerText(), /400 unsupported_action/);
-        const blockButton = adminPage.locator(`[data-testid="profile-row-${adminProfileId}"]`).getByRole('button', { name: 'Заблокировать' });
-        assert.equal(await blockButton.isDisabled(), true, 'block/unblock button must be disabled on real API');
-        assert.match((await blockButton.getAttribute('title')) ?? '', /400 unsupported_action/);
+        await adminPage.waitForSelector('[data-testid="out-of-release-section"]');
+        assert.match(await adminPage.locator('[data-testid="out-of-release-section"] h1').innerText(), /Биллинг: раздел вне первого релиза/);
+        assert.match(await adminPage.locator('[data-testid="out-of-release-notice"]').innerText(), /unsupported_action|пустую форму/i);
 
         await adminPage.locator('.ad-nav a[href="#settings"]').click();
         await adminPage.waitForSelector('#settings-title');
         const limitations = adminPage.locator('[data-testid="backend-limitations"]');
         await limitations.waitFor();
         const limitationsText = await limitations.innerText();
-        for (const label of ['Мониторинг', 'Заявки', 'Доступ и доверие', 'Роли', 'Узлы', 'Каскады', 'Биллинг', 'Блокировка/разблокировка профиля']) {
+        for (const label of ['contracts/e06-v5', 'Доступ и доверие', 'Роли', 'Узлы', 'Заявки', 'Каскады', 'Биллинг', 'membership:write', 'billing:adjust', 'limit:write']) {
           assert.match(limitationsText, new RegExp(label.replace('/', '\\/')));
         }
-        assert.match(limitationsText, /contracts\/e06-v4/);
         await screenshot(adminPage, entry, 'real-web-admin-backend-limits');
-        entry.evidence.push({ disabledSections, disabledBadge: 'Недоступно', unavailableSectionRendered: 'billing', blockUnblockDisabledWithReason: true, settingsLimitationsPanel: true });
+        entry.evidence.push({ disabledSections, disabledBadge: 'Вне релиза', readOnlySections: ['trust', 'roles', 'nodes'], monitoringCollectorProxy: true, outOfReleaseSectionRendered: 'billing', settingsLimitationsPanel: true });
+      });
+
+      await runner.run('P10-REAL-10', 'Web Admin реальный API: block/unblock профиля (критический grant + fresh trust), Blocked без экспорта, затем разблокировка', async (entry) => {
+        await adminPage.locator('.ad-nav a[href="#profiles"]').click();
+        await adminPage.waitForSelector('#profiles-title');
+        await adminPage.getByRole('button', { name: 'Создать профиль' }).click();
+        const createDialog = adminPage.getByRole('dialog');
+        await createDialog.locator('#profile-name').fill('Block Target Profile');
+        await createDialog.locator('#profile-owner').selectOption('node-a');
+        await createDialog.getByRole('button', { name: 'Создать', exact: true }).click();
+        await adminPage.waitForSelector('.operation-card:has-text("Block Target Profile")');
+        const createCard = adminPage.locator('.operation-card', { hasText: 'Block Target Profile' }).first();
+        const createStatus = await pollOperationUi(adminPage, createCard, 25000);
+        assert.equal(createStatus, 'Applied', `create block target status ${createStatus}`);
+        const createdRecord = (await readStoredOperations(adminPage)).find((item) => item.title?.includes('Block Target Profile'));
+        assert.ok(createdRecord?.targetId, 'block target profile id stored');
+        const blockProfileId = createdRecord.targetId;
+        const before = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/profiles');
+        const beforeProfile = before.body.profiles.find((item) => item.id === blockProfileId);
+        assert.equal(beforeProfile?.status, 'Applied');
+        assert.equal(beforeProfile?.version, 1);
+        await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+        await adminPage.waitForSelector(`[data-testid="profile-row-${blockProfileId}"]`);
+        let row = adminPage.locator(`[data-testid="profile-row-${blockProfileId}"]`);
+        const blockButton = row.getByRole('button', { name: 'Заблокировать' });
+        assert.equal(await blockButton.isEnabled(), true, 'block button must be enabled with block grant');
+        await blockButton.click();
+        const confirm = adminPage.locator('[data-testid="confirm-dialog"]');
+        await confirm.waitFor();
+        assert.match(await confirm.innerText(), /Блокировка|Заблокировать профиль/);
+        await confirm.locator('[data-testid="confirm-action"]').click();
+        await adminPage.waitForSelector('.operation-card:has-text("Блокировка профиля Block Target Profile")');
+        const blockCard = adminPage.locator('.operation-card', { hasText: 'Блокировка профиля Block Target Profile' }).first();
+        const blockStatus = await pollOperationUi(adminPage, blockCard, 25000);
+        assert.equal(blockStatus, 'Applied', `block operation status ${blockStatus}; beforeVersion=${beforeProfile.version}; card=${await blockCard.innerText()}`);
+        const blockedProfile = await waitForProfileStatus(adminPage, NODE_ORIGIN, blockProfileId, 'Blocked');
+        assert.ok(blockedProfile.version > beforeProfile.version, 'block increments profile version');
+        await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+        await adminPage.waitForSelector(`[data-testid="profile-row-${blockProfileId}"]`);
+        row = adminPage.locator(`[data-testid="profile-row-${blockProfileId}"]`);
+        await row.getByRole('button', { name: 'Разблокировать' }).waitFor({ timeout: 10000 });
+        assert.equal(await row.getByRole('button', { name: 'Экспорт' }).isDisabled(), true, 'Blocked profile must not offer export');
+        const session = await readBrowserSessionInfo(adminPage);
+        const challenge = await fetchNodeJson(adminPage, NODE_ORIGIN, `/api/v1/profiles/${blockProfileId}/config/challenge`, {
+          method: 'POST',
+          headers: { 'X-Avari-Owner': NODE_ID, 'X-Avari-CSRF': session.csrf ?? '' },
+        });
+        assert.equal(challenge.status, 403, `blocked profile export challenge status ${challenge.status}`);
+        await screenshot(adminPage, entry, 'real-web-admin-blocked');
+
+        await row.getByRole('button', { name: 'Разблокировать' }).click();
+        const unblockConfirm = adminPage.locator('[data-testid="confirm-dialog"]');
+        await unblockConfirm.waitFor();
+        assert.match(await unblockConfirm.innerText(), /Разблокировать профиль/);
+        await unblockConfirm.locator('[data-testid="confirm-action"]').click();
+        await adminPage.waitForSelector('.operation-card:has-text("Разблокировка профиля Block Target Profile")');
+        const unblockCard = adminPage.locator('.operation-card', { hasText: 'Разблокировка профиля Block Target Profile' }).first();
+        const unblockStatus = await pollOperationUi(adminPage, unblockCard, 25000);
+        assert.equal(unblockStatus, 'Applied', `unblock operation status ${unblockStatus}; blockedVersion=${blockedProfile.version}; card=${await unblockCard.innerText()}`);
+        const unblockedProfile = await waitForProfileStatus(adminPage, NODE_ORIGIN, blockProfileId, 'Applied');
+        assert.ok(unblockedProfile.version > blockedProfile.version, 'unblock increments profile version');
+        await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+        await adminPage.waitForSelector(`[data-testid="profile-row-${blockProfileId}"]`);
+        row = adminPage.locator(`[data-testid="profile-row-${blockProfileId}"]`);
+        const exportButton = row.getByRole('button', { name: 'Экспорт' });
+        assert.equal(await exportButton.isEnabled(), true, 'export enabled after unblock');
+        await exportButton.click();
+        await adminPage.waitForSelector('[data-testid="export-ready"]', { timeout: 10000 });
+        const exportText = await adminPage.locator('[data-testid="config-export-sheet"]').innerText();
+        assert.match(exportText, /node-a/);
+        assert.match(exportText, /Конфигурация готова/);
+        await adminPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
+        entry.evidence.push({ profileId: blockProfileId, blockStatus, blockedStatus: blockedProfile.status, blockedVersion: blockedProfile.version, blockedExportChallengeStatus: challenge.status, unblockStatus, unblockedStatus: unblockedProfile.status, unblockedVersion: unblockedProfile.version, exportAfterUnblock: 'node-a' });
+      });
+
+      await runner.run('P10-REAL-11', 'Web Admin реальный API: grant-проверки read-срезов, полные формы v5 и Collector proxy для monitoring/overview', async (entry) => {
+        const membership = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/membership');
+        assert.equal(membership.status, 200);
+        const memberA = membership.body.memberships.find((item) => (item.node_id ?? item.subject) === 'node-a');
+        assert.ok(memberA, 'membership includes node-a');
+        assert.match(memberA.key_fingerprint ?? '', /^SHA256:[0-9a-f]+$/, 'membership key fingerprint shape');
+        assert.equal(memberA.status, 'Active');
+
+        const trust = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/trust');
+        assert.equal(trust.status, 200);
+        assert.equal(trust.body.cluster, CLUSTER);
+        assert.equal(trust.body.authority, CLUSTER);
+        assert.equal(trust.body.fresh, true);
+        assert.ok(Number(trust.body.checkpoint_version) > 0, 'trust checkpoint_version present');
+        assert.ok(!Number.isNaN(Date.parse(trust.body.valid_until)), 'trust valid_until present');
+
+        const grants = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/grants');
+        assert.equal(grants.status, 200);
+        assert.ok(Array.isArray(grants.body.grants));
+        assert.ok(grants.body.grants.some((item) => item.action === 'create'));
+        assert.ok(grants.body.grants.some((item) => item.action === 'self:profile:read'), 'admin sees all grants (including user grants)');
+        assert.ok(grants.body.grants.some((item) => item.action === 'billing:read'), 'billing:read grant visible');
+
+        const roles = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/roles');
+        assert.equal(roles.status, 200);
+        assert.ok(roles.body.roles.some((item) => item.id === 'web-admin'));
+        assert.ok(roles.body.roles.some((item) => item.id === 'user'));
+        assert.ok(roles.body.servers.some((item) => item.id === 'node-a'));
+
+        const nodes = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/nodes');
+        assert.equal(nodes.status, 200);
+        const nodeA = nodes.body.nodes.find((item) => item.id === 'node-a');
+        assert.equal(nodeA?.role, 'Owner');
+        assert.equal(nodeA?.online, true);
+        assert.ok(nodeA?.profiles >= 1, 'nodes reports current node profile count');
+        assert.ok(Array.isArray(nodeA?.protocols) && nodeA.protocols.includes('awg'));
+
+        const cascades = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/cascades');
+        assert.equal(cascades.status, 200);
+        assert.deepEqual(cascades.body.cascades, []);
+        const requests = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/requests');
+        assert.equal(requests.status, 200);
+        assert.deepEqual(requests.body.requests, []);
+        const billing = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/billing');
+        assert.equal(billing.status, 200);
+        assert.equal(billing.body.summary.currency, 'RUB');
+        assert.deepEqual(billing.body.topups, []);
+
+        const overview = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/monitoring/overview');
+        assert.equal(overview.status, 200);
+        assert.equal(overview.body.collector_available, true);
+        assert.equal(overview.body.collector_error, null);
+        assert.ok(overview.body.sources.some((item) => item.id === 'probe-local-1'));
+        const healthyZone = overview.body.zones.find((zone) => zone.id === 'healthy');
+        assert.ok(healthyZone?.checks.some((check) => check.target === 'avari.local/healthz' && check.result === 'ok'));
+        assert.equal(overview.text.includes(stack.collector.token), false, 'Collector bearer token must not leak to browser');
+        assert.equal(stack.collector.state.unauthorized, 0, 'Node must authenticate to Collector with internal token');
+        assert.ok(stack.collector.state.requests >= 2, 'Node proxies status and connectivity');
+
+        await stack.collector.close();
+        const down = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/monitoring/overview');
+        assert.equal(down.status, 200, 'Collector down must keep overview 200');
+        assert.equal(down.body.collector_available, false);
+        assert.ok(typeof down.body.collector_error === 'string' && down.body.collector_error.length > 0);
+        assert.equal(down.text.includes(stack.collector.token), false, 'Collector token must not leak when Collector is down');
+        entry.evidence.push({ membership: memberA, trust: trust.body, grantsVisible: grants.body.grants.length, nodeProfiles: nodeA.profiles, roles: roles.body.roles.map((item) => item.id), emptyReadSlices: ['cascades', 'requests', 'billing'], collectorProxy: { available: overview.body.collector_available, sources: overview.body.sources, zones: overview.body.zones.map((zone) => ({ id: zone.id, checks: zone.checks.length })), collectorRequests: stack.collector.state.requests }, collectorDown: { available: down.body.collector_available, error: down.body.collector_error, tokenLeaked: false } });
       });
 
       await runner.run('P10-A11Y-REAL-ADMIN', 'Web Admin реальный API: доступность/консоль', async (entry) => {
@@ -696,8 +969,12 @@ async function main() {
           const profiles = await (await fetch(`${nodeOrigin}/api/v1/profiles`, { credentials: 'include' })).json().catch(() => null);
           const session = await (await fetch(`${nodeOrigin}/api/v1/session`, { credentials: 'include' })).json();
           const list = await (await fetch(`${nodeOrigin}/api/v1/self/profiles`, { credentials: 'include' })).json();
-          return { profiles, session, selfProfiles: list };
+          const membershipResponse = await fetch(`${nodeOrigin}/api/v1/membership`, { credentials: 'include' });
+          const membershipBody = await membershipResponse.json().catch(() => null);
+          return { profiles, session, selfProfiles: list, membershipGrantCheck: { status: membershipResponse.status, body: membershipBody } };
         }, NODE_ORIGIN);
+        assert.equal(foreign.membershipGrantCheck.status, 403, 'v5: user without membership:read must get 403 grant required');
+        assert.equal(foreign.membershipGrantCheck.body?.error?.message, 'grant required');
         assert.ok(Array.isArray(foreign.selfProfiles.profiles));
         assert.equal(foreign.selfProfiles.profiles.some((item) => item.name === 'Real Admin Profile'), false);
         // /api/v1/profiles requires admin role -> 403 for user.
@@ -706,7 +983,7 @@ async function main() {
           return { status: response.status, body: await response.json().catch(() => null) };
         }, NODE_ORIGIN);
         assert.equal(adminListResponse.status, 403);
-        entry.evidence.push({ operationId, lkProfileId, foreignAdminListStatus: adminListResponse.status });
+        entry.evidence.push({ operationId, lkProfileId, foreignAdminListStatus: adminListResponse.status, userMembershipWithoutGrant: foreign.membershipGrantCheck });
         await screenshot(lkPage, entry, 'real-web-lk');
       });
 
@@ -952,12 +1229,12 @@ async function main() {
   const report = await runner.writeReport({
     build: {
       commit: (() => { try { return run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
-      contract_tag: 'contracts/e06-v4',
-      contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v4'], { cwd: repoRoot }); } catch { return '656a306'; } })(),
+      contract_tag: 'contracts/e06-v5',
+      contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v5'], { cwd: repoRoot }); } catch { return 'a2113db'; } })(),
       environment: 'local macOS isolated real avari-node + fake Unix runtime + separate HTTPS static frontend origin; browser calls real node origin cross-origin via Node credentialed CORS (no API/CORS proxy); synthetic Auth.Accounts, TMA test key, Auth.Passkey (Chromium CDP virtual authenticator), grant v3/v4, signed discovery, synthetic profiles/config only',
       backend_dir: process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend'),
     },
-    note: 'Real avari-node E2E on contracts/e06-v4: trusted-origin CORS and untrusted 403 preflight, password login, cookie+CSRF, grant v3/v4 session commands (billing/limit grants), discovery, Owner export (session), audit, Conflict/403, rotate metadata preserved (name/route/user_id/server_id) and user self-list/export after admin rotate, TMA Ed25519 initData, passkey WebAuthn register/login/step-up; unfinished backend sections are disabled/marked with explicit reason in Web Admin (no stub pages). Remaining backend gaps: block/unblock handler, session mutations/read forms for admin domains, Collector proxy, owner export across nodes, real Telegram clients.',
+    note: 'Real avari-node E2E on contracts/e06-v5: trusted-origin CORS and untrusted 403 preflight, password login, cookie+CSRF, grant v3/v5 session commands, Grant-checked read slices and full read forms (membership/trust/grants/roles/nodes), Collector proxy for monitoring/overview (available and Collector-down 200 without token leak), block/unblock profile with critical grant/fresh trust, Blocked export 403 and unblock, rotate metadata and self-list/export after admin rotate, TMA Ed25519 initData, passkey WebAuthn register/login/step-up; admin mutations out of first release are hidden/read-only marked in UI (no stub pages); real Telegram clients remain external QA blocker.',
   });
   if (report.summary.fail > 0) process.exitCode = 1;
 }

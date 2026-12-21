@@ -14,7 +14,7 @@
    22:17  warning  Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components
   208:17  warning  Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components
   377:17  warning  Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components
-  894:1   warning  This rule can't verify that `export *` only exports components                                                                  react-refresh/only-export-components
+  897:1   warning  This rule can't verify that `export *` only exports components                                                                  react-refresh/only-export-components
 
 ✖ 7 problems (0 errors, 7 warnings)
 

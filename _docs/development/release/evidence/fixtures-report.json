@@ -1,15 +1,15 @@
 {
   "suite": "fixtures",
-  "started_at": "2026-12-21T17:01:07.330Z",
-  "finished_at": "2026-12-21T17:01:37.395Z",
+  "started_at": "2026-12-21T17:17:07.015Z",
+  "finished_at": "2026-12-21T17:17:38.367Z",
   "results": [
     {
       "scenario_id": "P10-S02-01",
       "poc": "POC-010",
       "description": "Web Admin: вход по логину/паролю, состояния ошибок и passkey-заглушка",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:07.610Z",
-      "duration_ms": 2927,
+      "started_at": "2026-12-21T17:17:07.266Z",
+      "duration_ms": 3097,
       "evidence": [
         {
           "label": "web-admin",
@@ -40,8 +40,8 @@
       "poc": "POC-010",
       "description": "Web Admin: профили — создание, Pending → Applied, Conflict/Forbidden видны, критические подтверждения и аудит",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:10.537Z",
-      "duration_ms": 1841,
+      "started_at": "2026-12-21T17:17:10.363Z",
+      "duration_ms": 1910,
       "evidence": [
         {
           "accessibilityAudit": {
@@ -60,7 +60,7 @@
           }
         },
         {
-          "operationId": "a3de9f5d-d1d6-4e85-b6cd-3c9a008ad25f",
+          "operationId": "fb67b1a8-feb3-4c3b-8299-0afb2934a98f",
           "result": "pending→applied verified in UI"
         },
         {
@@ -74,8 +74,8 @@
       "poc": "POC-010",
       "description": "Web Admin: каталог пользователей — создание/переименование/удаление с подтверждением и Pending",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:12.378Z",
-      "duration_ms": 2508,
+      "started_at": "2026-12-21T17:17:12.273Z",
+      "duration_ms": 2490,
       "evidence": [
         {
           "accessibilityAudit": {
@@ -101,8 +101,8 @@
       "poc": "POC-010",
       "description": "Web Admin: membership/trust — stale trust, критический checkpoint, отказ 403 без автоповтора",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:14.886Z",
-      "duration_ms": 1282,
+      "started_at": "2026-12-21T17:17:14.763Z",
+      "duration_ms": 1245,
       "evidence": [
         {
           "accessibilityAudit": {
@@ -128,8 +128,8 @@
       "poc": "POC-010",
       "description": "Web Admin: заявки, роли, узлы, каскады, биллинг — критические действия с подтверждением",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:16.168Z",
-      "duration_ms": 3762,
+      "started_at": "2026-12-21T17:17:16.008Z",
+      "duration_ms": 3717,
       "evidence": [
         {
           "accessibilityAudit": {
@@ -171,8 +171,8 @@
       "poc": "POC-010",
       "description": "Web Admin: мониторинг E07-S05, Collector недоступен, детальная проверка",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:19.930Z",
-      "duration_ms": 1373,
+      "started_at": "2026-12-21T17:17:19.725Z",
+      "duration_ms": 1344,
       "evidence": [
         {
           "accessibilityAudit": {
@@ -198,8 +198,8 @@
       "poc": "POC-010",
       "description": "Web Admin: потеря API Node → подтверждаемое переключение → 401 reauth → продолжение того же OperationID",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:21.303Z",
-      "duration_ms": 2602,
+      "started_at": "2026-12-21T17:17:21.069Z",
+      "duration_ms": 2581,
       "evidence": [],
       "error": null
     },
@@ -208,8 +208,8 @@
       "poc": "POC-010",
       "description": "Web Admin: клавиатура, контраст, фокус, отсутствие горизонтальной прокрутки",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:23.905Z",
-      "duration_ms": 76,
+      "started_at": "2026-12-21T17:17:23.650Z",
+      "duration_ms": 74,
       "evidence": [
         {
           "accessibilityAudit": {
@@ -251,8 +251,8 @@
       "poc": "POC-010",
       "description": "Web ЛК: вход пользователем, только собственные профили, чужие недоступны",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:24.078Z",
-      "duration_ms": 2504,
+      "started_at": "2026-12-21T17:17:23.831Z",
+      "duration_ms": 2392,
       "evidence": [
         {
           "label": "web-lk",
@@ -301,8 +301,8 @@
       "poc": "POC-010",
       "description": "Web ЛК: экспорт напрямую с Owner; Owner unavailable показан явно",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:26.582Z",
-      "duration_ms": 236,
+      "started_at": "2026-12-21T17:17:26.223Z",
+      "duration_ms": 206,
       "evidence": [],
       "error": null
     },
@@ -311,11 +311,11 @@
       "poc": "POC-010",
       "description": "Web ЛК: черновик и OperationID переживают reload, смену Node и повторный вход",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:26.818Z",
-      "duration_ms": 2988,
+      "started_at": "2026-12-21T17:17:26.429Z",
+      "duration_ms": 2933,
       "evidence": [
         {
-          "operationId": "33c27b3f-ade7-4aaf-93c0-350906c76bc1",
+          "operationId": "1b0cc198-ea00-4d2f-a79b-08f37fb0f63d",
           "draftRestored": true,
           "reauth": true
         }
@@ -327,8 +327,8 @@
       "poc": "POC-010",
       "description": "Web ЛК: доступность, контраст и мобильная ширина",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:29.806Z",
-      "duration_ms": 48,
+      "started_at": "2026-12-21T17:17:29.362Z",
+      "duration_ms": 51,
       "evidence": [
         {
           "accessibilityAudit": {
@@ -370,8 +370,8 @@
       "poc": "POC-010",
       "description": "TMA: синтетический initData, только собственные профили, мобильный контур",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:29.922Z",
-      "duration_ms": 2647,
+      "started_at": "2026-12-21T17:17:29.482Z",
+      "duration_ms": 3784,
       "evidence": [
         {
           "label": "tma",
@@ -420,8 +420,8 @@
       "poc": "POC-010",
       "description": "TMA: получение конфигурации с Owner, восстановление стартового URL",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:32.570Z",
-      "duration_ms": 549,
+      "started_at": "2026-12-21T17:17:33.266Z",
+      "duration_ms": 599,
       "evidence": [
         {
           "accessibilityAudit": {
@@ -447,11 +447,11 @@
       "poc": "POC-010",
       "description": "TMA: потеря API Node, подтверждение смены, повторная Telegram-сессия, сохранение OperationID и черновика",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:33.119Z",
-      "duration_ms": 3168,
+      "started_at": "2026-12-21T17:17:33.865Z",
+      "duration_ms": 3356,
       "evidence": [
         {
-          "operationId": "ff7f8ccd-fdcd-49c6-8065-0f218df02ebd",
+          "operationId": "959b1ef0-9bab-4e69-a120-53a9555de45f",
           "node": "node-b",
           "draftRestored": true
         },
@@ -466,7 +466,7 @@
             "keyboard": {
               "focused": true,
               "tag": "BUTTON",
-              "label": "Аудит",
+              "label": "Проверить",
               "outline": "solid 2px"
             }
           }
@@ -479,8 +479,8 @@
       "poc": "POC-010",
       "description": "TMA: все узлы недоступны → recovery-экран с документированным стартовым URL",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:36.287Z",
-      "duration_ms": 903,
+      "started_at": "2026-12-21T17:17:37.221Z",
+      "duration_ms": 950,
       "evidence": [
         {
           "label": "tma-recovery",
@@ -513,8 +513,8 @@
       "poc": "POC-010",
       "description": "TMA: доступность, контраст, фокус, отсутствие горизонтальной прокрутки",
       "result": "pass",
-      "started_at": "2026-12-21T17:01:37.190Z",
-      "duration_ms": 34,
+      "started_at": "2026-12-21T17:17:38.171Z",
+      "duration_ms": 36,
       "evidence": [
         {
           "accessibilityAudit": {
@@ -542,7 +542,7 @@
     "blocked": 0
   },
   "build": {
-    "commit": "ca5d848e157b9b59bd28663803f6358a20df130b",
+    "commit": "6d70f36b6ab45244155587b6c46502a91f15fab3",
     "environment": "macOS local isolated preview servers + fixtures; synthetic data only",
     "chrome": "auto-detected Google Chrome"
   },

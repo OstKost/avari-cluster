@@ -10,7 +10,9 @@
 [PASS] P10-REAL-02 — Web Admin через реальный API: вход, профиль Pending → Applied, Owner export, аудит
 [PASS] P10-REAL-03 — Web Admin через реальный API: Conflict и отказ 403 без автоповтора
 [PASS] P10-REAL-04 — Web Admin через реальный API: каталог пользователей session-командой
-[PASS] P10-REAL-09 — Web Admin реальный API: незавершённые backend-срезы отключены/помечены и не показывают заглушки
+[PASS] P10-REAL-09 — Web Admin реальный API: read-разделы v5, только чтение для admin-мутаций и скрытие разделов вне первого релиза
+[PASS] P10-REAL-10 — Web Admin реальный API: block/unblock профиля (критический grant + fresh trust), Blocked без экспорта, затем разблокировка
+[PASS] P10-REAL-11 — Web Admin реальный API: grant-проверки read-срезов, полные формы v5 и Collector proxy для monitoring/overview
 [PASS] P10-A11Y-REAL-ADMIN — Web Admin реальный API: доступность/консоль
 [PASS] P10-REAL-05 — Web ЛК через реальный API: вход, только свои профили, создание → Applied, Owner export, чужой профиль 403
 [PASS] P10-A11Y-REAL-LK — Web ЛК реальный API: доступность/консоль

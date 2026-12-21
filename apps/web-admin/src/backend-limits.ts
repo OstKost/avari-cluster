@@ -1,68 +1,67 @@
-export type LimitedSectionId =
-  | 'monitoring'
-  | 'requests'
-  | 'trust'
-  | 'roles'
-  | 'nodes'
-  | 'cascades'
-  | 'billing';
+export type OutOfReleaseSectionId = 'cascades' | 'requests' | 'billing';
 
-export interface BackendLimitation {
-  id: LimitedSectionId | 'profile-block';
+export interface OutOfReleaseSection {
+  id: OutOfReleaseSectionId;
   title: string;
   detail: string;
 }
 
 /**
- * Sections/actions that remain unavailable on real backend contracts/e06-v4.
- * They are rendered as disabled with an explicit explanation instead of
- * showing empty/stub responses as if they were working data.
+ * Sections hidden/disabled on real backend contracts/e06-v5: session
+ * mutations are intentionally out of the first release (400 unsupported_action)
+ * and read endpoints for these domains return empty forms without data source.
  */
-export const BACKEND_LIMITATIONS: BackendLimitation[] = [
-  {
-    id: 'monitoring',
-    title: 'Мониторинг',
-    detail: 'Прокси Collector для GET /api/v1/monitoring/overview не реализован в contracts/e06-v4 (Node возвращает collector_available:false).',
-  },
+export const OUT_OF_RELEASE_SECTIONS: OutOfReleaseSection[] = [
   {
     id: 'requests',
     title: 'Заявки',
-    detail: 'Session-мутация request:decide и полная read-форма GET /api/v1/requests не реализованы в contracts/e06-v4.',
-  },
-  {
-    id: 'trust',
-    title: 'Доступ и доверие',
-    detail: 'Session-мутации membership:write, trust:checkpoint, grant:issue/revoke и полные read-формы membership/grants не реализованы в contracts/e06-v4.',
-  },
-  {
-    id: 'roles',
-    title: 'Роли',
-    detail: 'Session-мутация role:assign и полная read-форма GET /api/v1/roles не реализованы в contracts/e06-v4.',
-  },
-  {
-    id: 'nodes',
-    title: 'Узлы',
-    detail: 'Session-мутация node:write и полная read-форма GET /api/v1/nodes не реализованы в contracts/e06-v4.',
+    detail: 'Session-мутация request:decide вне первого релиза (400 unsupported_action); read /api/v1/requests возвращает пустую форму.',
   },
   {
     id: 'cascades',
     title: 'Каскады',
-    detail: 'Session-мутация cascade:write и полная read-форма GET /api/v1/cascades не реализованы в contracts/e06-v4.',
+    detail: 'Session-мутация cascade:write вне первого релиза (400 unsupported_action); read /api/v1/cascades возвращает пустую форму.',
   },
   {
     id: 'billing',
     title: 'Биллинг',
-    detail: 'Полная read-форма GET /api/v1/billing и session-мутация billing:adjust не реализованы в contracts/e06-v4.',
-  },
-  {
-    id: 'profile-block',
-    title: 'Блокировка/разблокировка профиля',
-    detail: 'Handler block/unblock не реализован в contracts/e06-v4: POST /api/v1/session/commands возвращает 400 unsupported_action.',
+    detail: 'Session-мутация billing:adjust и limit:write вне первого релиза (400 unsupported_action); read /api/v1/billing возвращает пустую сводку.',
   },
 ];
 
-export const BACKEND_LIMITATION_BY_SECTION: Partial<Record<string, BackendLimitation>> = Object.fromEntries(
-  BACKEND_LIMITATIONS.filter((item): item is BackendLimitation & { id: LimitedSectionId } => item.id !== 'profile-block').map((item) => [item.id, item]),
+export const OUT_OF_RELEASE_SECTION_BY_ID: Partial<Record<string, OutOfReleaseSection>> = Object.fromEntries(
+  OUT_OF_RELEASE_SECTIONS.map((item) => [item.id, item]),
 );
 
-export const BLOCK_UNBLOCK_LIMITATION = BACKEND_LIMITATIONS.find((item) => item.id === 'profile-block')!;
+export const READ_ONLY_SECTIONS = [
+  {
+    id: 'trust',
+    title: 'Доступ и доверие',
+    detail: 'Чтение membership/trust/grants по grant v5 доступно; изменения membership:write, trust:checkpoint, grant:issue/revoke вне первого релиза (400 unsupported_action).',
+  },
+  {
+    id: 'roles',
+    title: 'Роли',
+    detail: 'Матрица ролей и серверов доступна только для чтения; role:assign вне первого релиза (400 unsupported_action).',
+  },
+  {
+    id: 'nodes',
+    title: 'Узлы',
+    detail: 'Список узлов реестра доступен только для чтения; node:write вне первого релиза (400 unsupported_action).',
+  },
+];
+
+export const READ_ONLY_REASON = 'Вне первого релиза: admin-мутация возвращает 400 unsupported_action; раздел доступен только для чтения.';
+
+export const OUT_OF_RELEASE_MUTATIONS = [
+  'membership:write',
+  'trust:checkpoint',
+  'grant:issue',
+  'grant:revoke',
+  'role:assign',
+  'node:write',
+  'cascade:write',
+  'request:decide',
+  'billing:adjust',
+  'limit:write',
+];

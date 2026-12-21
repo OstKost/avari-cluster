@@ -13,9 +13,9 @@ rendering chunks...
 computing gzip size...
 dist/index.html                     0.48 kB │ gzip:   0.31 kB
 dist/assets/index-eQocgHgI.css    105.58 kB │ gzip:  18.20 kB
-dist/assets/fixtures-ejjwTT8v.js   31.16 kB │ gzip:   9.29 kB
-dist/assets/index-G3hL1Fdm.js     411.35 kB │ gzip: 120.18 kB
-✓ built in 420ms
+dist/assets/fixtures-A9W4H-s6.js   31.16 kB │ gzip:   9.29 kB
+dist/assets/index-CFVBISGX.js     412.85 kB │ gzip: 120.37 kB
+✓ built in 412ms
 
 > @avari/web-lk@0.1.0 build
 > vite build
@@ -25,11 +25,11 @@ transforming...
 ✓ 58 modules transformed.
 rendering chunks...
 computing gzip size...
-dist/index.html                     0.50 kB │ gzip:   0.35 kB
+dist/index.html                     0.50 kB │ gzip:   0.34 kB
 dist/assets/index-CDSp7j2O.css     72.30 kB │ gzip:  13.79 kB
-dist/assets/fixtures-uBJhNh_x.js   31.16 kB │ gzip:   9.29 kB
-dist/assets/index-DR2N4E_n.js     355.43 kB │ gzip: 108.15 kB
-✓ built in 373ms
+dist/assets/fixtures-SX9S60zm.js   31.16 kB │ gzip:   9.29 kB
+dist/assets/index-BlXyT_Ml.js     355.47 kB │ gzip: 108.16 kB
+✓ built in 385ms
 
 > @avari/tma-user@0.1.0 build
 > vite build
@@ -41,6 +41,6 @@ rendering chunks...
 computing gzip size...
 dist/index.html                     0.60 kB │ gzip:   0.36 kB
 dist/assets/index-BhEOTkcN.css     88.49 kB │ gzip:  16.03 kB
-dist/assets/fixtures-BcQo9cyO.js   31.16 kB │ gzip:   9.29 kB
-dist/assets/index-BWIgNdJp.js     351.43 kB │ gzip: 107.17 kB
-✓ built in 474ms
+dist/assets/fixtures-CA14bLCK.js   31.16 kB │ gzip:   9.29 kB
+dist/assets/index-C2lrifBW.js     351.47 kB │ gzip: 107.19 kB
+✓ built in 457ms
