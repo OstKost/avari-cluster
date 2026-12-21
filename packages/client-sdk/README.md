@@ -88,7 +88,7 @@ npm run preview:demo -w @avari/client-sdk   # http://127.0.0.1:4180/
 ## Проверки
 
 ```sh
-npm run test:sdk      # 25 unit-тестов: registry/fixtures/ошибки, NodeSelector/RTT/switch, auth/CSRF, OperationTracker, Owner export, billing fixtures
+npm run test:sdk      # 29 unit-тестов: registry/fixtures/ошибки, NodeSelector/RTT/switch, auth/CSRF/register, OperationTracker, Owner export, v6 approval/role:assign, billing v7 fixtures, v8 limits/admin fixtures
 npm run typecheck
 npm run build:sdk
 ```
@@ -106,4 +106,4 @@ admin-срез (`billing:review`/`billing:adjust`/`billing:configure` крити
 
 ## Реальные API-зависимости (поток A)
 
-SDK выровнен по полному контракту **`contracts/e06-v7`** (billing поверх полного v6: регистрация/одобрение/`role:assign`) и **`contracts/e06-v8`** (admin-мутации поверх v7; см. [v8 notice](../../_docs/development/release/e06-contract-v8-notice.md), [v7 notice](../../_docs/development/release/e06-contract-v7-notice.md), [v5 notice](../../_docs/development/release/e06-contract-v5-notice.md)). SDK поддерживает `GET/PUT /api/v1/limits`, `GET /api/v1/self/limits`, создание/редактирование узлов и каскадов, `expected_version` для membership/node/cascade, биллинг v7 (`self/billing`, `billing:review/adjust/configure`, `self:billing:pay/snooze`) и отображение `result.pending_authority` handoff в OperationCard. Fixtures/unit-тесты обновлены (25 SDK + 5 UI); реальный E2E биллинга v7 — 15/15 + 5/5 по [billing evidence](../../_docs/development/release/billing-release-evidence.md); реальный Telegram остаётся release-time QA.
+SDK выровнен по полному контракту **`contracts/e06-v8`** поверх **v7** (billing поверх полного v6: регистрация/одобрение/`role:assign`) и **v6**: v8 admin-мутации (limits/self-limits, membership, trust checkpoint, grants, узлы, каскады, `expected_version`, `result.pending_authority` handoff), v7 billing (`self/billing`, `billing:review/adjust/configure`, `self:billing:pay/snooze`), v6 registration (`client.register`/`POST /api/v1/auth/register`, `registration_pending`/`registration_rejected`), `decideRequest` (`request:decide`, reason обязательна для reject), `getRoleMatrix` (accounts/assignable) и `assignRole` (`role:assign`, expected_version, `self_role_change_forbidden`/`last_web_admin`/`conflict`/`invalid_role`); см. [v8 notice](../../_docs/development/release/e06-contract-v8-notice.md), [v7 notice](../../_docs/development/release/e06-contract-v7-notice.md), [v6 notice](../../_docs/development/release/e06-contract-v6-notice.md), [_docs/development/client-contract-freeze.md](../../_docs/development/client-contract-freeze.md). Fixtures/unit обновлены; реальный E2E на полном v8 включает v6 регистрацию/одобрение/роли, биллинг v7, v8 admin-мутации, passkey, TMA Ed25519/403; реальный Telegram остаётся release-time QA (не RC-блокер).

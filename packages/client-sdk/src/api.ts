@@ -19,6 +19,7 @@ import type {
   OwnProfile,
   Profile,
   ProfileListResponse,
+  RoleAccount,
   RoleMatrix,
   SessionGrant,
   TrustState,
@@ -297,35 +298,55 @@ export class AvariApi {
     return response.requests ?? [];
   }
 
-  async decideRequest(request: AccessRequest, decision: 'approve' | 'reject', input: { role?: string; reason?: string } = {}): Promise<OperationRecord> {
+  async decideRequest(request: AccessRequest, decision: 'approve' | 'reject', input: { reason?: string; role?: 'user' } = {}): Promise<OperationRecord> {
+    const reason = input.reason?.trim();
+    if (decision === 'reject' && !reason) {
+      throw new AvariError('invalid', 'Укажите причину отклонения заявки', { code: 'invalid_request' });
+    }
+    if (input.role && input.role !== 'user') {
+      throw new AvariError('invalid', 'При одобрении регистрации допустима только роль user', { code: 'invalid_request' });
+    }
+    const payload: Record<string, unknown> = { decision };
+    if (input.role) payload.role = input.role;
+    if (reason) payload.reason = reason;
+    const label = request.name ?? request.username ?? request.subject;
     return this.client.mutate({
       action: 'request:decide',
       method: 'POST',
-      path: `/api/v1/requests/${encodeURIComponent(request.id)}/decide`,
+      path: '/api/v1/session/commands',
       kind: 'admin',
-      title: decision === 'approve' ? `Одобрение заявки ${request.subject}` : `Отклонение заявки ${request.subject}`,
+      title: decision === 'approve' ? `Одобрение регистрации ${label}` : `Отклонение регистрации ${label}`,
       targetId: request.id,
       ownerId: 'cluster',
       expectedVersion: 0,
-      payload: { decision, ...input },
+      payload,
     });
   }
 
   async getRoleMatrix(): Promise<RoleMatrix> {
-    return this.client.request<RoleMatrix>('GET', '/api/v1/roles');
+    const matrix = await this.client.request<RoleMatrix>('GET', '/api/v1/roles');
+    return {
+      roles: Array.isArray(matrix.roles) ? matrix.roles.map((role) => ({ ...role, assignable: role.id === 'desktop-admin' ? false : role.assignable ?? true })) : [],
+      servers: Array.isArray(matrix.servers) ? matrix.servers : [],
+      accounts: Array.isArray(matrix.accounts) ? matrix.accounts : [],
+      stale: matrix.stale ?? false,
+    };
   }
 
-  async saveRoleMatrix(matrix: RoleMatrix): Promise<OperationRecord> {
+  async assignRole(account: RoleAccount, role: 'user' | 'web-admin'): Promise<OperationRecord> {
+    if (role !== 'user' && role !== 'web-admin') {
+      throw new AvariError('invalid', 'Роль недоступна в первом релизе', { code: 'invalid_role' });
+    }
     return this.client.mutate({
       action: 'role:assign',
-      method: 'PUT',
-      path: '/api/v1/roles/matrix',
+      method: 'POST',
+      path: '/api/v1/session/commands',
       kind: 'admin',
-      title: 'Сохранение матрицы ролей',
-      targetId: 'roles',
+      title: `Смена роли ${account.login}: ${account.role} → ${role}`,
+      targetId: account.actor_id,
       ownerId: 'cluster',
-      expectedVersion: 0,
-      payload: { roles: matrix.roles },
+      expectedVersion: account.version,
+      payload: { role },
     });
   }
 

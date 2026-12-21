@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ConfigExportSheet,
   EmptyState,
@@ -24,7 +24,7 @@ import type {
   NodeSelectorSnapshot,
   OperationRecord,
   Profile,
-  RoleMatrix,
+  RoleAccount,
 } from '@avari/client-sdk';
 import { describeError, formatDate, formatTime, useAsyncData } from './hooks';
 import { BILLING_ACTIONS_V7, OUT_OF_RELEASE_MUTATIONS, OUT_OF_RELEASE_SECTIONS, OWNER_SCOPE_DECISION, READ_ONLY_REASON, READ_ONLY_SECTIONS } from './backend-limits';
@@ -243,37 +243,33 @@ export function RequestsPage({ client, opsTick, askConfirm, reportOperation }: P
   const decide = (request: AccessRequest, decision: 'approve' | 'reject') => {
     if (!canDecide) return;
     askConfirm({
-      title: decision === 'approve' ? 'Одобрить заявку?' : 'Отклонить заявку?',
-      subtitle: 'Пользователь получит роль и уведомление; решение попадёт в аудит',
+      title: decision === 'approve' ? 'Одобрить регистрацию?' : 'Отклонить регистрацию?',
+      subtitle: 'Критическое действие: нужен свежий trust checkpoint; решение записывается в аудит узла',
       targetLabel: 'Заявитель',
-      target: `${request.username ?? request.subject} · ${request.kind}`,
+      target: `${request.name ?? request.subject} · ${request.username ?? request.id} · ${request.id}`,
       consequence: decision === 'approve'
-        ? 'Регистрация будет одобрена с ролью user; сервер автоматически выдаст baseline grants self:profile:read/create/export и self:limit:read. Пароль и секреты не сохраняются в UI.'
-        : 'Заявка на регистрацию будет отклонена, причина сохранится в истории решений и войдёт в аудит.',
+        ? 'Аккаунт станет Active с ролью user и получит стартовые grants (self:profile:read/create/export, self:limit:read). После одобрения пользователь сможет войти в Web ЛК; административные роли автоматически не выдаются.'
+        : 'Заявка будет отклонена, причина сохранится в истории решений. Вход для этого логина будет запрещён (403 registration_rejected).',
       confirmLabel: decision === 'approve' ? 'Одобрить' : 'Отклонить',
       danger: decision === 'reject',
       requirePasskey: true,
       extra: decision === 'approve' ? (
-        <div className="av-field">
-          <label>Роль при одобрении</label>
-          <p className="av-help">user — базовая роль Web ЛК с self-service grants. Административные роли выдаются только оператором authority.</p>
-        </div>
+        <p className="av-help">Роль после одобрения: <strong>user</strong>. Административные роли при одобрении не назначаются.</p>
       ) : (
         <div className="av-field">
-          <label htmlFor="reject-reason">Причина отказа</label>
-          <input id="reject-reason" className="av-input" type="text" required placeholder="Например, не подтверждён аккаунт" />
+          <label htmlFor="reject-reason">Причина отклонения (обязательно)</label>
+          <input id="reject-reason" className="av-input" type="text" maxLength={512} placeholder="Например, не подтверждён аккаунт" />
         </div>
       ),
       action: async () => {
-        if (decision === 'approve') {
-          const operation = await client.api.decideRequest(request, 'approve', { role: 'user' });
-          reportOperation(operation);
-          return operation;
+        let reason: string | undefined;
+        if (decision === 'reject') {
+          reason = (document.getElementById('reject-reason') as HTMLInputElement | null)?.value?.trim();
+          if (!reason) throw new Error('Укажите причину отклонения');
         }
-        const reason = (document.getElementById('reject-reason') as HTMLInputElement | null)?.value?.trim() || '';
-        if (!reason) throw new Error('Укажите причину отказа');
-        const operation = await client.api.decideRequest(request, 'reject', { reason });
+        const operation = await client.api.decideRequest(request, decision, reason ? { reason } : {});
         reportOperation(operation);
+        reload();
         return operation;
       },
     });
@@ -283,11 +279,14 @@ export function RequestsPage({ client, opsTick, askConfirm, reportOperation }: P
       <PageHead
         id="requests-title"
         eyebrow="Админка / Заявки"
-        title="Заявки на доступ"
-        description="Заявки на самостоятельную регистрацию Web ЛК. Одобрение выдаёт роль user и baseline self-service grants; отклонение требует причины."
+        title="Заявки на регистрацию"
+        description="Самостоятельные заявки пользователей Web ЛК. До одобрения вход запрещён; одобрение выдаёт роль user и стартовые grants."
         actions={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>}
       />
       {!canDecide ? <Notice variant="warning" title="Только просмотр">{noGrant('request:decide')}</Notice> : null}
+      <Notice variant="info" title="Критическое действие" testId="requests-scope-notice">
+        Для списка нужен grant request:read, для approve/reject — критический grant request:decide и свежий trust checkpoint. Причина отказа обязательна и сохраняется в истории.
+      </Notice>
       <AsyncContent loading={loading} error={error} data={data} reload={reload} empty={<EmptyState icon="inbox" title="Заявок пока нет" />}>
         {(requests) => {
           const fresh = requests.filter((request) => request.status === 'New');
@@ -298,23 +297,23 @@ export function RequestsPage({ client, opsTick, askConfirm, reportOperation }: P
                 <div><h2>Новые заявки</h2><p>Счётчик обновляется после каждого решения.</p></div>
               </div>
               {fresh.length === 0 ? (
-                <EmptyState icon="inbox" title="Новых заявок нет" text="Когда появятся новые заявки, они отобразятся здесь." />
+                <EmptyState icon="inbox" title="Новых заявок нет" text="Когда появятся новые заявки на регистрацию, они отобразятся здесь." />
               ) : (
                 <div className="ad-card-grid">
                   {fresh.map((request) => (
-                    <article key={request.id} className="ad-request">
+                    <article key={request.id} className="ad-request" data-testid={`request-${request.id}`}>
                       <div className="ad-request__head">
                         <div className="ad-request__user">
-                          <span className="av-avatar av-avatar--sm" aria-hidden="true">{(request.username ?? request.subject).replace('@', '').slice(0, 1).toUpperCase()}</span>
+                          <span className="av-avatar av-avatar--sm" aria-hidden="true">{(request.name ?? request.username ?? request.subject).replace('@', '').slice(0, 1).toUpperCase()}</span>
                           <div>
-                            <h2 className="ad-request__name">{request.username ?? request.subject}</h2>
-                            <p className="ad-request__meta">{request.kind} · {formatDate(request.created_at)}</p>
+                            <h2 className="ad-request__name">{request.name ?? request.subject}</h2>
+                            <p className="ad-request__meta">{request.username ?? request.subject} · {request.kind === 'registration' ? 'Регистрация' : request.kind} · {formatDate(request.created_at)}</p>
                           </div>
                         </div>
                         <StatusBadge status="New" />
                       </div>
                       <dl className="ad-request__info">
-                        <div><dt>Роль после одобрения:</dt><dd>user (Web ЛК)</dd></div>
+                        <div><dt>Запрошена роль:</dt><dd>{request.requested_role ?? 'user'}</dd></div>
                         <div><dt>ID заявки:</dt><dd className="av-mono">{request.id}</dd></div>
                       </dl>
                       <div className="ad-request__actions">
@@ -334,10 +333,10 @@ export function RequestsPage({ client, opsTick, askConfirm, reportOperation }: P
                 <div className="av-card">
                   <div className="ad-history-list">
                     {processed.map((request) => (
-                      <div key={request.id} className="ad-history-row">
+                      <div key={request.id} className="ad-history-row" data-testid={`request-processed-${request.id}`}>
                         <div className="ad-history-row__main">
                           <span className={`ad-history-row__dot ${request.status === 'Approved' ? 'ad-history-row__dot--success' : 'ad-history-row__dot--neutral'}`} aria-hidden="true" />
-                          <div><strong>{request.username ?? request.subject}</strong> · {request.status === 'Approved' ? 'Одобрена' : 'Отклонена'}{request.reason ? ` · ${request.reason}` : ''} · {request.decided_by ?? '—'}</div>
+                          <div><strong>{request.name ?? request.username ?? request.subject}</strong> · {request.username ? `${request.username} · ` : ''}{request.status === 'Approved' ? 'Одобрена' : 'Отклонена'}{request.reason ? ` · ${request.reason}` : ''} · {request.decided_by ?? '—'} · <span className="av-mono">{request.id}</span></div>
                         </div>
                         <span className="ad-history-row__meta">{formatDate(request.decided_at)}</span>
                       </div>
@@ -759,59 +758,47 @@ export function TrustPage({ client, fixtureMode, opsTick, askConfirm, reportOper
 
 // ============================== Roles ==============================
 
-export function RolesPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
-  const readOnly = !fixtureMode;
+export function RolesPage({ client, opsTick, askConfirm, reportOperation }: PageProps) {
   const { loading, data, error, reload } = useAsyncData(() => client.api.getRoleMatrix(), [client, opsTick]);
-  const [draft, setDraft] = useState<RoleMatrix | null>(null);
-  const [editing, setEditing] = useState(false);
-  const canEdit = client.hasGrant('role:assign');
+  const canAssign = client.hasGrant('role:assign');
+  const [targetRoles, setTargetRoles] = useState<Record<string, 'user' | 'web-admin'>>({});
+  const accounts = data?.accounts ?? [];
+  const session = client.auth.session;
+  const assignableRoles = (data?.roles ?? []).filter((role) => role.assignable !== false && (role.id === 'user' || role.id === 'web-admin'));
+  const roleOptions = assignableRoles.length > 0
+    ? assignableRoles
+    : [
+        { id: 'user', name: 'Пользователь', servers: [] },
+        { id: 'web-admin', name: 'Web Admin', servers: [] },
+      ];
 
-  useEffect(() => {
-    if (data && !editing) setDraft(data);
-  }, [data, editing]);
-
-  const matrix = draft ?? data ?? null;
-  const changes = useMemo(() => {
-    if (!data || !draft) return [];
-    const list: string[] = [];
-    for (const role of draft.roles) {
-      const original = data.roles.find((item) => item.id === role.id);
-      for (const server of draft.servers) {
-        const before = original?.servers.includes(server.id) ?? false;
-        const after = role.servers.includes(server.id);
-        if (before !== after) list.push(`${role.name}: ${server.name} ${after ? 'доступ открыт' : 'доступ закрыт'}`);
-      }
-    }
-    return list;
-  }, [data, draft]);
-
-  const toggle = (roleId: string, serverId: string, checked: boolean) => {
-    setDraft((current) => {
-      if (!current) return current;
-      return {
-        ...current,
-        roles: current.roles.map((role) =>
-          role.id === roleId
-            ? { ...role, servers: checked ? Array.from(new Set([...role.servers, serverId])) : role.servers.filter((id) => id !== serverId) }
-            : role,
-        ),
-      };
-    });
-  };
-
-  const save = () => {
-    if (!draft) return;
+  const changeRole = (account: RoleAccount) => {
+    if (!canAssign) return;
+    const selected = targetRoles[account.actor_id];
+    const nextRole = selected ?? (account.role === 'user' ? 'web-admin' : 'user');
+    if (nextRole === account.role) return;
     askConfirm({
-      title: 'Сохранить матрицу ролей?',
-      targetLabel: 'Изменения',
-      target: changes.length > 0 ? changes.join('; ') : 'Матрица без изменений',
-      consequence: 'Изменение доступа ролей к серверам пересматривает доступ пользователей. Критическое действие требует свежего доверия и аудита.',
-      confirmLabel: 'Сохранить',
+      title: 'Сменить роль аккаунта?',
+      subtitle: 'Критическое действие: нужен свежий trust checkpoint; решение записывается в аудит role_assign',
+      targetLabel: 'Аккаунт',
+      target: `${account.name ?? account.login} (${account.login}) · ${account.actor_id}`,
+      consequence: `Роль будет изменена: ${account.role} → ${nextRole}. Сессии целевого аккаунта будут отозваны (потребуется повторный вход). Новые административные grants автоматически не выдаются; старые grants другой роли перестают действовать. Ожидаемая версия: ${account.version}.`,
+      confirmLabel: 'Сменить роль',
       requirePasskey: true,
+      extra: (
+        <div className="av-field">
+          <p className="av-help">Новая роль: <strong>{nextRole}</strong>. Optimistic concurrency: expected_version = <span className="av-mono">{account.version}</span>. При конфликте версии (409) обновите список и повторите.</p>
+        </div>
+      ),
       action: async () => {
-        const operation = await client.api.saveRoleMatrix(draft);
+        const operation = await client.api.assignRole(account, nextRole);
         reportOperation(operation);
-        setEditing(false);
+        setTargetRoles((previous) => {
+          const next = { ...previous };
+          delete next[account.actor_id];
+          return next;
+        });
+        reload();
         return operation;
       },
     });
@@ -822,82 +809,119 @@ export function RolesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
       <PageHead
         id="roles-title"
         eyebrow="Админка / Роли"
-        title="Роли и доступ к серверам"
-        description="Матрица доступа ролей к серверам. Эксклюзивные серверы бесплатны и недоступны другим ролям."
+        title="Роли и аккаунты"
+        description="Назначение ролей существующим аккаунтам: user ↔ web-admin. desktop-admin вне первого релиза."
         actions={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>}
       />
-      {readOnly ? (
-        <Notice variant="info" role="status" title="Только чтение" testId="readonly-roles">
-          Backend полного contracts/e06-v6 уже поддерживает role:assign для существующих аккаунтов; UI назначения ролей обновляется потоком B. Старый матричный редактор остаётся read-only и не отправляет role:assign.
-        </Notice>
-      ) : null}
+      {!canAssign ? <Notice variant="warning" title="Только просмотр">{noGrant('role:assign')}</Notice> : null}
+      <Notice variant="info" title="Scope ролей первого релиза" testId="roles-scope-notice">
+        В contracts/e06-v6 доступны роли <strong>user</strong> и <strong>web-admin</strong> (grant role:assign + свежий trust). desktop-admin не назначается в первом релизе (400 invalid_role). Смена роли отзывает сессии целевого аккаунта и пишет аудит role_assign.
+      </Notice>
       <AsyncContent loading={loading} error={error} data={data} reload={reload}>
-        {() => matrix ? (
-          <div className="av-card">
-            <div className={`ad-matrix-panel ${editing ? 'is-editing' : ''}`.trim()}>
-              <div className="ad-matrix__toolbar">
-                <div className="ad-matrix__legend">
-                  <span><b>✓</b> доступ открыт</span>
-                  <span><i>—</i> доступа нет</span>
+        {(matrix) => (
+          <>
+            <section className="av-card ad-card-list" aria-labelledby="role-accounts-title">
+              <div className="av-row av-between">
+                <div>
+                  <h2 className="av-card__title" id="role-accounts-title">Аккаунты и текущие роли</h2>
+                  <p className="av-help">Список из GET /api/v1/roles (accounts[] с версией роли). Смена роли использует optimistic concurrency (expected_version).</p>
                 </div>
-                <div className="ad-matrix__actions">
-                  {!editing ? (
-                    <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={!canEdit || readOnly} title={readOnly ? READ_ONLY_REASON : !canEdit ? noGrant('role:assign') : undefined} onClick={() => setEditing(true)}>Редактировать</button>
-                  ) : (
-                    <>
-                      <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={save}>Сохранить</button>
-                      <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => { setDraft(data ?? null); setEditing(false); }}>Отмена</button>
-                    </>
-                  )}
-                </div>
+                <span className="av-badge av-badge--neutral">{accounts.length} аккаунтов</span>
               </div>
-              <p className="ad-matrix__status" role="status" aria-live="polite">
-                {readOnly ? 'Режим только для чтения: backend v6 role:assign доступен, UI назначения ролей обновляется потоком B.' : editing ? `Режим редактирования. Изменений: ${changes.length}. Сохранение требует подтверждения.` : 'Просмотр матрицы. Нажмите «Редактировать», чтобы изменить доступ ролей к серверам.'}
-              </p>
-              {!canEdit ? <Notice variant="warning" title="Только просмотр">{noGrant('role:assign')}</Notice> : null}
-              <div className="ad-matrix__scroll" tabIndex={0} role="region" aria-label="Матрица доступа ролей к серверам — прокрутите по горизонтали">
-                <table className="ad-matrix">
+              {accounts.length === 0 ? (
+                <EmptyState icon="users" title="Аккаунтов нет" text="Список аккаунтов появится после загрузки данных ролей." />
+              ) : (
+                <div className="ad-table-wrap" data-testid="roles-accounts">
+                  <table className="ad-table ad-table--stack">
+                    <thead>
+                      <tr>
+                        <th scope="col">Аккаунт</th>
+                        <th scope="col">Текущая роль</th>
+                        <th scope="col">Статус</th>
+                        <th scope="col">Версия</th>
+                        <th scope="col">Новая роль</th>
+                        <th scope="col">Действие</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {accounts.map((account) => {
+                        const active = account.status === 'active' || account.status === 'Active';
+                        const idSuffix = account.actor_id.replace(/[^A-Za-z0-9_-]/g, '-');
+                        const selectedRole = targetRoles[account.actor_id] ?? (account.role === 'user' ? 'web-admin' : 'user');
+                        const isSelf = session?.actorId === account.actor_id;
+                        return (
+                          <tr key={account.actor_id} data-testid={`role-account-${idSuffix}`}>
+                            <td data-label="Аккаунт">
+                              <strong>{account.name ?? account.login}</strong>
+                              <div className="ad-table__hint">{account.login} · <span className="av-mono">{account.actor_id}</span>{account.self_registered ? ' · self-registered' : ''}{isSelf ? ' · это вы' : ''}</div>
+                            </td>
+                            <td data-label="Текущая роль"><span className="av-badge av-badge--info">{account.role}</span></td>
+                            <td data-label="Статус"><span className="av-badge av-badge--neutral">{account.status}</span></td>
+                            <td data-label="Версия"><span className="av-mono">{account.version}</span></td>
+                            <td data-label="Новая роль">
+                              <select
+                                className="av-select"
+                                id={`role-select-${idSuffix}`}
+                                aria-label={`Новая роль для ${account.login}`}
+                                value={selectedRole}
+                                disabled={!canAssign || !active}
+                                onChange={(event) => setTargetRoles((previous) => ({ ...previous, [account.actor_id]: event.target.value as 'user' | 'web-admin' }))}
+                              >
+                                {roleOptions.map((role) => (
+                                  <option key={role.id} value={role.id}>{role.name ?? role.id} ({role.id})</option>
+                                ))}
+                              </select>
+                              {account.role === 'desktop-admin' ? <div className="ad-table__hint">desktop-admin вне первого релиза; доступно назначение user/web-admin.</div> : null}
+                            </td>
+                            <td data-label="Действие" className="ad-cell-actions">
+                              <button
+                                type="button"
+                                className="av-btn av-btn--primary av-btn--sm"
+                                disabled={!canAssign || !active || selectedRole === account.role}
+                                title={!canAssign ? noGrant('role:assign') : !active ? 'Аккаунт не активен' : selectedRole === account.role ? 'Выберите другую роль' : undefined}
+                                onClick={() => changeRole(account)}
+                                data-testid={`role-assign-${idSuffix}`}
+                              >
+                                Сменить роль
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="av-help">Смена собственной роли отклоняется сервером (403 self_role_change_forbidden); снятие последнего активного web-admin — 409 last_web_admin; устаревшая версия — 409 conflict. При отказе 403/stale_trust данные не меняются, автоматического повтора нет.</p>
+            </section>
+            <section className="av-card ad-card-list" aria-labelledby="role-matrix-title" data-testid="roles-matrix-readonly">
+              <div className="av-row av-between">
+                <div>
+                  <h2 className="av-card__title" id="role-matrix-title">Матрица ролей и серверов</h2>
+                  <p className="av-help">Справочно из GET /api/v1/roles. Редактирование матрицы/лимитов не входит в contracts/e06-v6 и ожидает отдельный слой.</p>
+                </div>
+                <span className="av-badge av-badge--warning">Только чтение</span>
+              </div>
+              <div className="ad-table-wrap">
+                <table className="ad-table ad-table--stack">
                   <thead>
-                    <tr>
-                      <th scope="col">Роль</th>
-                      {matrix.servers.map((server) => (
-                        <th key={server.id} scope="col">
-                          <span className="ad-matrix__server">{server.name}<small className={server.free ? 'is-free' : undefined}>{server.exclusive ? 'Эксклюзив · 0 ₮' : 'общий сервер'}</small></span>
-                        </th>
-                      ))}
-                    </tr>
+                    <tr><th scope="col">Роль</th><th scope="col">Описание</th><th scope="col">Назначаемая в v6</th><th scope="col">Серверы</th></tr>
                   </thead>
                   <tbody>
                     {matrix.roles.map((role) => (
                       <tr key={role.id}>
-                        <th scope="row"><span className="ad-matrix__role">{role.name}<small>{role.description ?? ''}</small></span></th>
-                        {matrix.servers.map((server) => {
-                          const checked = role.servers.includes(server.id);
-                          return (
-                            <td key={server.id}>
-                              <label className="ad-matrix__cell">
-                                <input
-                                  className="ad-matrix__check"
-                                  type="checkbox"
-                                  checked={checked}
-                                  disabled={!editing}
-                                  aria-label={`${role.name} — ${server.name}`}
-                                  onChange={(event) => toggle(role.id, server.id, event.target.checked)}
-                                />
-                                <span className="ad-matrix__ui" aria-hidden="true" />
-                              </label>
-                            </td>
-                          );
-                        })}
+                        <td data-label="Роль"><strong>{role.name}</strong><div className="ad-table__hint av-mono">{role.id}</div></td>
+                        <td data-label="Описание">{role.description ?? '—'}</td>
+                        <td data-label="Назначаемая в v6">{role.assignable === false ? 'нет' : 'да'}</td>
+                        <td data-label="Серверы">{role.servers.length > 0 ? role.servers.join(', ') : '—'}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <p className="av-help">В просмотре ячейки заблокированы и показывают ✓ или —. В режиме редактирования доступны чекбоксы, сохранение требует подтверждения со списком изменений.</p>
-            </div>
-          </div>
-        ) : <EmptyState icon="roles" title="Матрица недоступна" />}
+            </section>
+          </>
+        )}
       </AsyncContent>
     </section>
   );
@@ -2138,10 +2162,11 @@ export function SettingsPage({
         <section className="av-card av-stack" data-testid="backend-limitations" style={{ gridColumn: '1 / -1' }}>
           <h2 className="av-card__title">Admin-мутации и состав релиза (contracts/e06-v8 поверх v7/v6)</h2>
           <p className="av-help">
-            {OWNER_SCOPE_DECISION} В этом срезе реализованы membership, trust checkpoint (authority-signed handoff), grant issue/revoke, метаданные узлов, каскады с ApplyCascade/ObserveCascade и лимиты (с реальным применением при создании профиля); v6 и v7 backend/UI сохранены.
+            {OWNER_SCOPE_DECISION} В этом срезе реализованы membership, trust checkpoint (authority-signed handoff), grant issue/revoke, метаданные узлов, каскады с ApplyCascade/ObserveCascade и лимиты (с реальным применением при создании профиля); v6 и v7 backend/UI сохранены. Потоком B добавлены UI публичной регистрации Web ЛК и назначения ролей user ↔ web-admin (desktop-admin вне первого релиза).
             {fixtureMode ? ' В режиме fixtures разделы доступны только для демонстрации UI и не являются свидетельством готовности backend.' : ''}
           </p>
           <ul className="av-stack av-stack--sm av-small">
+            <li><strong>Реализовано в v6:</strong> регистрация/одобрение/reject заявок; роли user ↔ web-admin (desktop-admin вне 1-го релиза).</li>
             <li><strong>Биллинг v7 (доступно в первом релизе):</strong> <span className="av-mono">{BILLING_ACTIONS_V7.join(', ')}</span>; admin-действия критические (grant + свежий trust), self-действия только для роли user.</li>
             {READ_ONLY_SECTIONS.map((item) => (
               <li key={item.id}><strong>Только чтение · {item.title}:</strong> {item.detail}</li>

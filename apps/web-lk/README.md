@@ -14,6 +14,7 @@ npm run preview -w @avari/web-lk     # http://127.0.0.1:4174/
 
 ## Реализованный контур
 
+- **Публичная регистрация (v6):** форма логин/пароль/имя (`POST /api/v1/auth/register`), экран ожидания одобрения, понятные ошибки weak_password/rate_limited, duplicate возвращает generic Pending; вход до approval запрещён (`403 registration_pending`/`registration_rejected`) без cookie/сессий; после approval — обычный вход, self-профили и экспорт; passkey регистрируется после входа.
 - Вход по логину/паролю; passkey — дополнительный способ при поддержке сервера; при попытке входа ролью администратора показывается отказ («требуется роль user»).
 - **Только собственные ресурсы:** `GET /api/v1/self/profiles`, `GET /api/v1/self/profiles/{id}`; сервер отклоняет чужие профили (403); UI не показывает чужие профили и не запрашивает их.
 - Обзор (активные подключения, сводка ключей), «Мои ключи» (фильтры Все/Активные/Ожидают/Черновик/Архив, поиск, состояния loading/empty/no-results/error/pending/draft/archived), **«Оплата»** (статус взноса due/paid/pending/snoozed, рекомендованные сумма/период/даты/дни, реквизиты, snooze, отправка подтверждения оплаты с заметкой, история pending/confirmed/rejected с причиной отклонения; только свои данные с сервера, XSS-безопасный вывод, loading/error/empty и a11y), «Доступность» (базовый статус серверов, stale/offline), «Операции», «Профиль».
@@ -31,5 +32,5 @@ npm run preview -w @avari/web-lk     # http://127.0.0.1:4174/
 ## Проверки
 
 - `npm run typecheck`, `npm run build -w @avari/web-lk`
-- Fixtures E2E: `P10-S02-LK-01`, `P10-S02-LK-02`, `P10-S02-LK-03` (биллинг), `P10-09/P10-10`, `P10-LK-A11Y` (`node tests/e2e/run-fixtures.mjs`).
-- Реальный API: `P10-REAL-05`, `P10-REAL-08`, `P10-REAL-12` (биллинг) — **pass** на `avari-node` (`contracts/e06-v5` + billing v7 draft): вход (CORS direct), только свои профили, создание→Applied, Owner export по session, 403 на чужие/админские ресурсы и grant-проверка, passkey register/login через Chromium CDP virtual authenticator, self-list/export после rotate, billing статус/реквизиты/snooze/pending/история; `P10-MULTI-REAL-03/05` — **pass** two-node failover: 401 reauth на node-b, сохранение OperationID/статуса/черновика, новый профиль на node-b и Owner export.
+- Fixtures E2E: `P10-S02-LK-04` (v6 регистрация/pending/errors), `P10-S02-LK-01`, `P10-S02-LK-02`, `P10-S02-LK-03` (биллинг v7), `P10-09/P10-10`, `P10-LK-A11Y` (`node tests/e2e/run-fixtures.mjs`, 21/21).
+- Реальный API: `P10-REAL-05`, `P10-REAL-08` — **pass** на `avari-node` (CORS direct, свои профили, создание→Applied, Owner export, 403 на чужие ресурсы, passkey register/login/step-up, self-list/export после rotate); `P10-REAL-12` — биллинг v7 (статус/реквизиты/snooze/pending/история/аудит); `P10-REAL-14/15` — v6 публичная регистрация → pending denied → approve → login → self create/export, reject, role:assign promote/demote/stale 409/self 403; `P10-MULTI-REAL-03/05/06` — **pass** two-node failover + v6 регистрация/одобрение/создание/Owner export/role:assign на node-b.

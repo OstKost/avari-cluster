@@ -16,6 +16,16 @@ fallback через `cmd/avari-auth` на реальном боте провер
 этому чеклисту после выкладки. До заполнения свидетельств по каждому клиенту
 P10-14/P10-15 остаются `blocked` в release-time QA (на RC не влияют).
 
+Дополнительно (coordination update, 22.12.2026): полный `contracts/e06-v8`
+(поверх v7 billing и v6 регистрации/одобрения/`role:assign`) опубликован и
+интегрирован; v6 регистрация Web ЛК, одобрение/отклонение заявок, роли
+`user ↔ web-admin`, billing v7 и admin-мутации v8 подтверждены реальным E2E
+(1 узел **18/18**, 2 узла **6/6**, fixtures **21/21**); результаты отражены в
+[client-release-evidence.md](client-release-evidence.md) и
+[poc-010-report.md](../poc-010-report.md). Скрытых out-of-release разделов нет.
+`expires_at`/предел длительной изоляции и POC-006/30-дневные измерения —
+post-RC; импорт/экспорт пользователей Avari Keys отменён.
+
 ## 1. Предусловия и изоляция
 
 - [ ] Отдельный **тестовый бот** в BotFather (не production), токен хранится
@@ -223,14 +233,14 @@ Node обращается к `FallbackURL`; fallback-сервис проверя
 - Любой непроверенный клиент/сценарий остаётся `blocked`, а не `pass`.
 
 ## 5. Текущее состояние (release-time QA, не RC-блокер)
-
 | Что проверено в этом окружении | Статус |
 |---|---|
 | Серверная Ed25519-проверка синтетического `initData` на реальном `avari-node`, создание/Applied/self-профили/Owner export, `403` при неверной подписи без fallback (`P10-REAL-06/07`) | **pass** (синтетика) |
-| `avari-auth` fallback-сервис на реальном тестовом боте (HMAC + Ed25519 confirmation) | **release-time QA** — нужен тестовый бот/токен и стенд после выкладки |
-| Целевые клиенты Telegram iOS/Android/Desktop/Web/WebView, `signature` presence, fallback-матрица, реальный `/start`/BotFather URL | **release-time QA** — недоступны в окружении потока B; проверка после выкладки |
-| P10-14/P10-15 приёмка | **release-time QA** — заполнить после выкладки; не выдавать за pass до прогона |
+| `avari-auth` fallback-сервис на реальном тестовом боте (HMAC + Ed25519 confirmation) | **release-time QA** — нужен тестовый бот/токен и стенд после выкладки (не RC-блокер) |
+| Целевые клиенты Telegram iOS/Android/Desktop/Web/WebView, `signature` presence, fallback-матрица, реальный `/start`/BotFather URL | **release-time QA** — недоступны в окружении потока B; проверка после выкладки (не RC-блокер) |
+| P10-14/P10-15 приёмка | **pending до ручного прогона QA после выкладки**; не выдавать за pass |
 
 После выкладки и прогона QA: приложить заполненные записи и скриншоты,
 обновить `client-release-evidence.md` и `poc-010-report.md`, при необходимости
 выпустить хотфикс и снять/уточнить статус в `e06-contract-v3-request.md`.
+Результаты реального Telegram QA не считать RC-блокером.

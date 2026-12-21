@@ -182,36 +182,77 @@ async function main() {
       assert.equal(issued, 'Active');
     });
 
-    await runner.run('P10-S02-05', 'Web Admin: заявки, роли, узлы, каскады, биллинг — критические действия с подтверждением', async (entry) => {
-      // Requests
+    await runner.run('P10-S02-05', 'Web Admin: заявки регистрации (approve/reject с причиной) и смена ролей user ↔ web-admin', async (entry) => {
+      // Requests: approve registration
       await adminPage.locator('.ad-nav a[href="#requests"]').click();
       await adminPage.waitForSelector('#requests-title');
+      await adminPage.waitForSelector('[data-testid="requests-scope-notice"]');
       await auditPage(adminPage, entry, 'web-admin-requests');
-      const requestCard = adminPage.locator('.ad-request', { hasText: '@marina' });
+      const requestCard = adminPage.locator('[data-testid="request-reg-marina"]');
+      await requestCard.waitFor();
+      assert.match(await requestCard.innerText(), /marina@avari/);
       await requestCard.getByRole('button', { name: 'Одобрить' }).click();
       const dialog = adminPage.locator('[data-testid="confirm-dialog"]');
       await dialog.waitFor();
-      assert.match(await dialog.innerText(), /Роль при одобрении[\s\S]*user/);
+      assert.equal(await dialog.locator('#approve-role').count(), 0, 'v6 approve must not offer admin role selection');
+      assert.match(await dialog.innerText(), /роль user|Роль после одобрения|Роль при одобрении/i);
       await dialog.locator('[data-testid="confirm-action"]').click();
       await adminPage.waitForSelector('[data-testid="result-notice"]');
-      await adminPage.waitForTimeout(200);
-      assert.match(await adminPage.locator('.ad-content').innerText(), /@marina/);
+      await adminPage.waitForSelector('[data-testid="request-processed-reg-marina"]');
+      assert.match(await adminPage.locator('[data-testid="request-processed-reg-marina"]').innerText(), /Одобрена/);
 
-      // Roles matrix
+      // Requests: reject requires reason and stores it
+      const rejectCard = adminPage.locator('[data-testid="request-reg-ilya"]');
+      await rejectCard.getByRole('button', { name: 'Отклонить' }).click();
+      const rejectDialog = adminPage.locator('[data-testid="confirm-dialog"]');
+      await rejectDialog.waitFor();
+      await rejectDialog.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForFunction(() => document.querySelector('[data-testid="confirm-dialog"]')?.innerText.includes('Укажите причину отклонения'));
+      await rejectDialog.locator('#reject-reason').fill('не подтверждён аккаунт');
+      await rejectDialog.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="request-processed-reg-ilya"]');
+      const rejectedText = await adminPage.locator('[data-testid="request-processed-reg-ilya"]').innerText();
+      assert.match(rejectedText, /Отклонена/);
+      assert.match(rejectedText, /не подтверждён аккаунт/);
+
+      // Roles: accounts list, promote approved user, self-change guard
       await adminPage.locator('.ad-nav a[href="#roles"]').click();
       await adminPage.waitForSelector('#roles-title');
-      await adminPage.getByRole('button', { name: 'Редактировать' }).click();
-      const checkbox = adminPage.locator('input[aria-label="Стандарт — Exit D · Эксклюзив"]');
-      await checkbox.check();
-      await adminPage.getByRole('button', { name: 'Сохранить' }).click();
-      await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
-      assert.match(await adminPage.locator('[data-testid="confirm-dialog"]').innerText(), /Стандарт.*Exit D/);
-      await adminPage.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="roles-scope-notice"]');
+      await adminPage.waitForSelector('[data-testid="roles-accounts"]');
+      assert.equal(await adminPage.getByRole('button', { name: 'Редактировать' }).count(), 0, 'old matrix editing is not part of v6');
+      const accountsText = await adminPage.locator('[data-testid="roles-accounts"]').innerText();
+      assert.match(accountsText, /admin@avari/);
+      assert.match(accountsText, /user@avari/);
+      const matrixText = await adminPage.locator('[data-testid="roles-matrix-readonly"]').innerText();
+      assert.match(matrixText, /desktop-admin/);
+      assert.match(matrixText, /Только чтение/);
+      const marinaRow = adminPage.locator('[data-testid="role-account-reg-marina"]');
+      await marinaRow.waitFor();
+      await adminPage.locator('#role-select-reg-marina').selectOption('web-admin');
+      await adminPage.locator('[data-testid="role-assign-reg-marina"]').click();
+      const roleDialog = adminPage.locator('[data-testid="confirm-dialog"]');
+      await roleDialog.waitFor();
+      assert.match(await roleDialog.innerText(), /web-admin/);
+      assert.match(await roleDialog.innerText(), /expected_version/i);
+      await roleDialog.locator('[data-testid="confirm-action"]').click();
       await adminPage.waitForSelector('[data-testid="result-notice"]');
-      await adminPage.waitForTimeout(250);
-      assert.equal(await adminPage.locator('input[aria-label="Стандарт — Exit D · Эксклюзив"]').isChecked(), true);
+      await adminPage.waitForFunction(() => document.querySelector('[data-testid="role-account-reg-marina"]')?.innerText.includes('web-admin'));
+      assert.match(await adminPage.locator('[data-testid="role-account-reg-marina"]').innerText(), /web-admin/);
+      assert.match(await adminPage.locator('[data-testid="result-notice"]').innerText(), /Операция применена/);
+      await screenshot(adminPage, entry, 'web-admin-roles');
 
-      // Nodes
+      // Self role change must be rejected by server and shown clearly
+      await adminPage.locator('#role-select-admin-main').selectOption('user');
+      await adminPage.locator('[data-testid="role-assign-admin-main"]').click();
+      await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
+      await adminPage.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForFunction(() => document.querySelector('[data-testid="result-notice"]')?.innerText.includes('собственную роль'));
+      assert.match(await adminPage.locator('[data-testid="result-notice"]').innerText(), /Отказ прав/);
+      assert.match(await adminPage.locator('[data-testid="role-account-admin-main"]').innerText(), /web-admin/);
+      entry.evidence.push({ approved: 'reg-marina', rejected: 'reg-ilya', roleAssigned: 'reg-marina → web-admin', selfChangeGuard: '403 self_role_change_forbidden' });
+
+      // Nodes (fixture demo of v8-scope forms; real API hides/read-only until v8)
       await adminPage.locator('.ad-nav a[href="#nodes"]').click();
       await adminPage.waitForSelector('#nodes-title');
       await adminPage.getByRole('button', { name: 'Добавить узел' }).click();
@@ -253,11 +294,24 @@ async function main() {
       assert.equal(await adminPage.locator('[data-testid="billing-payment-2"]').count(), 0, 'confirmed payment removed from pending list');
     });
 
-    await runner.run('P10-S02-07', 'Web Admin: биллинг — отклонение с причиной, ручная запись и настройка реквизитов', async (entry) => {
+    await runner.run('P10-S02-07', 'Web Admin: биллинг — stale trust, отклонение с причиной, ручная запись и настройка реквизитов', async (entry) => {
       await adminPage.locator('.ad-nav a[href="#billing"]').click();
       await adminPage.waitForSelector('#billing-title');
       const pending = adminPage.locator('[data-testid="billing-payment-4"]');
       await pending.waitFor();
+      // stale trust: critical billing:review is rejected and payment stays pending
+      await adminPage.evaluate(() => { window.__avariFixture.setScenario('stale-trust'); });
+      await pending.getByRole('button', { name: 'Отклонить' }).click();
+      const staleDialog = adminPage.locator('[data-testid="confirm-dialog"]');
+      await staleDialog.waitFor();
+      await staleDialog.locator('#billing-reject-reason-4').fill('Перевод не найден');
+      await staleDialog.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForFunction(() => document.querySelector('[data-testid="confirm-dialog"]')?.innerText.match(/свежий trust checkpoint|доверие|stale_trust/i));
+      assert.match(await staleDialog.innerText(), /свежий trust checkpoint|доверие|stale_trust/i);
+      assert.equal(await adminPage.locator('[data-testid="billing-payment-4"]').count(), 1, 'payment stays pending after stale trust');
+      await staleDialog.locator('[data-testid="cancel-action"]').click();
+      await adminPage.waitForSelector('[data-testid="confirm-dialog"]', { state: 'detached' });
+      await adminPage.evaluate(() => { window.__avariFixture.setScenario('normal'); });
       await pending.getByRole('button', { name: 'Отклонить' }).click();
       const rejectDialog = adminPage.locator('[data-testid="confirm-dialog"]');
       await rejectDialog.waitFor();
@@ -414,8 +468,67 @@ async function main() {
     const lkPage = await lkContext.newPage();
     let lkErrors = [];
 
-    await runner.run('P10-S02-LK-01', 'Web ЛК: вход пользователем, только собственные профили, чужие недоступны', async (entry) => {
+    await runner.run('P10-S02-LK-04', 'Web ЛК: публичная регистрация, pending, weak/duplicate/rate-limit и запрет входа до approval', async (entry) => {
       lkErrors = attachPageDiagnostics(lkPage, entry, 'web-lk');
+      await lkPage.goto(`${servers.lk}/?fixtures=1`);
+      await lkPage.waitForSelector('[data-testid="login-screen"]');
+      await lkPage.click('[data-testid="show-register"]');
+      await lkPage.waitForSelector('[data-testid="register-login"]');
+      await lkPage.fill('[data-testid="register-login"]', 'new.user@avari');
+      await lkPage.fill('[data-testid="register-password"]', 'short');
+      await lkPage.fill('[data-testid="register-name"]', 'Новый пользователь');
+      await lkPage.click('[data-testid="register-submit"]');
+      await lkPage.waitForSelector('[data-testid="register-error"]');
+      assert.match(await lkPage.locator('[data-testid="register-error"]').innerText(), /12–256/);
+
+      await lkPage.fill('[data-testid="register-password"]', 'synthetic strong pass 2026');
+      await lkPage.click('[data-testid="register-submit"]');
+      await lkPage.waitForSelector('[data-testid="registration-pending"]');
+      assert.match(await lkPage.locator('[data-testid="registration-pending"]').innerText(), /new.user@avari|Ожидает одобрения/);
+      await screenshot(lkPage, entry, 'web-lk-registration-pending');
+
+      // Login before approval is denied with a clear pending message and no session shell.
+      await lkPage.click('[data-testid="pending-back"]');
+      await lkPage.fill('#login-name', 'new.user@avari');
+      await lkPage.fill('#login-password', 'synthetic strong pass 2026');
+      await lkPage.click('[data-testid="login-submit"]');
+      await lkPage.waitForSelector('[data-testid="login-error"]');
+      assert.match(await lkPage.locator('[data-testid="login-error"]').innerText(), /Ожидает одобрения|ожидает одобрения/);
+      assert.equal(await lkPage.locator('[data-lk-shell]').count(), 0);
+
+      // Duplicate valid registration returns generic Pending (anti-enumeration) and does not create second request.
+      const before = await lkPage.evaluate(() => window.__avariFixture.state().requests.filter((r) => r.username === 'new.user@avari').length);
+      await lkPage.click('[data-testid="show-register"]');
+      await lkPage.fill('[data-testid="register-login"]', 'new.user@avari');
+      await lkPage.fill('[data-testid="register-password"]', 'synthetic strong pass 2026');
+      await lkPage.click('[data-testid="register-submit"]');
+      await lkPage.waitForSelector('[data-testid="registration-pending"]');
+      const after = await lkPage.evaluate(() => window.__avariFixture.state().requests.filter((r) => r.username === 'new.user@avari').length);
+      assert.equal(after, before, 'duplicate registration must not create another request');
+      await lkPage.click('[data-testid="pending-back"]');
+
+      // Rejected registration login is rejected with clear reason.
+      await lkPage.fill('#login-name', 'rejected@avari');
+      await lkPage.fill('#login-password', 'synthetic-rejected-pass');
+      await lkPage.click('[data-testid="login-submit"]');
+      await lkPage.waitForSelector('[data-testid="login-error"]');
+      assert.match(await lkPage.locator('[data-testid="login-error"]').innerText(), /Регистрация отклонена/);
+
+      // Rate limit error is shown on the registration form.
+      await lkPage.click('[data-testid="show-register"]');
+      await lkPage.evaluate(() => window.__avariFixture.setScenario('registration-rate-limited'));
+      await lkPage.fill('[data-testid="register-login"]', 'limited.user@avari');
+      await lkPage.fill('[data-testid="register-password"]', 'synthetic strong pass 2026');
+      await lkPage.click('[data-testid="register-submit"]');
+      await lkPage.waitForSelector('[data-testid="register-error"]');
+      assert.match(await lkPage.locator('[data-testid="register-error"]').innerText(), /Слишком много попыток/);
+      await lkPage.evaluate(() => window.__avariFixture.setScenario('normal'));
+      await lkPage.click('[data-testid="register-back"]');
+      await lkPage.waitForSelector('[data-testid="login-submit"]');
+      entry.evidence.push({ pending: 'new.user@avari', duplicateGenericPending: true, rejected: 'rejected@avari', weak: 'shown', rateLimit: 'shown' });
+    });
+
+    await runner.run('P10-S02-LK-01', 'Web ЛК: вход пользователем, только собственные профили, чужие недоступны', async (entry) => {
       await lkPage.goto(`${servers.lk}/?fixtures=1`);
       await lkPage.waitForSelector('[data-testid="login-screen"]');
       await auditPage(lkPage, entry, 'web-lk-login');

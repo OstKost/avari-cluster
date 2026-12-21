@@ -2,7 +2,7 @@ import { fromBase64Url, toBase64Url, utf8 } from './encoding';
 import { AvariError, isAvariError } from './errors';
 import type { HttpTransport } from './http';
 import type { KeyValueStorage } from './storage';
-import type { SessionGrant, SessionInfoResponse, SessionIssued, SessionState } from './types';
+import type { RegistrationAccepted, SessionGrant, SessionInfoResponse, SessionIssued, SessionState } from './types';
 
 export interface AuthSessionOptions {
   cluster: string;
@@ -97,6 +97,23 @@ export class AuthSession {
     };
     this.persist();
     return this.state;
+  }
+
+  /**
+   * Public self-registration. Server returns generic 202 Pending for valid
+   * requests (including duplicate logins) and never issues a session here.
+   */
+  async registerPassword(login: string, password: string, name?: string): Promise<RegistrationAccepted> {
+    if (!login.trim() || !password) throw new AvariError('invalid', 'Укажите логин и пароль');
+    const displayName = name?.trim();
+    const accepted = await this.options.transport.request<RegistrationAccepted>('POST', '/api/v1/auth/register', {
+      body: { login: login.trim(), password, ...(displayName ? { name: displayName } : {}) },
+      authenticated: false,
+    });
+    if (!accepted || accepted.status !== 'Pending') {
+      throw new AvariError('unavailable', 'Некорректный ответ регистрации');
+    }
+    return accepted;
   }
 
   async loginPassword(login: string, password: string, nodeId: string): Promise<SessionState> {

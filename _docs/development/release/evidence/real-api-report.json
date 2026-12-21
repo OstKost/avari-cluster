@@ -1,15 +1,15 @@
 {
   "suite": "real-api",
-  "started_at": "2026-12-21T18:39:11.235Z",
-  "finished_at": "2026-12-21T18:39:53.639Z",
+  "started_at": "2026-12-21T22:25:00.670Z",
+  "finished_at": "2026-12-21T22:26:03.018Z",
   "results": [
     {
       "scenario_id": "P10-REAL-01",
       "poc": "POC-010",
       "description": "Реальный avari-node + discovery + auth-маршруты + session-probe",
       "result": "pass",
-      "started_at": "2026-12-21T18:39:11.235Z",
-      "duration_ms": 6034,
+      "started_at": "2026-12-21T22:25:00.670Z",
+      "duration_ms": 5472,
       "evidence": [
         {
           "nodeLog": "tests/e2e/artifacts/real-node.log",
@@ -33,8 +33,8 @@
       "poc": "POC-010",
       "description": "Web Admin через реальный API: вход, профиль Pending → Applied, Owner export, аудит",
       "result": "pass",
-      "started_at": "2026-12-21T18:39:17.680Z",
-      "duration_ms": 3410,
+      "started_at": "2026-12-21T22:25:06.582Z",
+      "duration_ms": 3966,
       "evidence": [
         {
           "label": "web-admin",
@@ -44,8 +44,8 @@
           "screenshot": "tests/e2e/artifacts/real-web-admin.png"
         },
         {
-          "operationId": "317ff159-e186-44aa-8e9a-0b03dc1c07fc",
-          "profileId": "profile-e5736a70-0fc4-4f72-b66a-9e6e7da489d0",
+          "operationId": "40837077-908b-49e8-a978-91fa847a6baa",
+          "profileId": "profile-b21111ac-59c5-4ac8-bff3-21582208a88e",
           "initialStatus": "AcceptedLocally",
           "finalStatus": "Applied",
           "exportOwner": "node-a",
@@ -59,11 +59,11 @@
       "poc": "POC-010",
       "description": "Web Admin через реальный API: Conflict и отказ 403 без автоповтора",
       "result": "pass",
-      "started_at": "2026-12-21T18:39:21.090Z",
-      "duration_ms": 3124,
+      "started_at": "2026-12-21T22:25:10.548Z",
+      "duration_ms": 2283,
       "evidence": [
         {
-          "conflictOperation": "real-external-rotate-1797878361169",
+          "conflictOperation": "real-external-rotate-1797891910616",
           "conflictStatus": "Conflict",
           "forbiddenStatus": 403,
           "forbiddenBody": {
@@ -81,21 +81,21 @@
       "poc": "POC-010",
       "description": "Web Admin через реальный API: каталог пользователей session-командой",
       "result": "pass",
-      "started_at": "2026-12-21T18:39:24.214Z",
-      "duration_ms": 2316,
+      "started_at": "2026-12-21T22:25:12.831Z",
+      "duration_ms": 2333,
       "evidence": [
         {
           "screenshot": "tests/e2e/artifacts/real-web-admin-users.png"
         },
         {
-          "operationId": "63908ed0-9f28-4bb2-a10c-27a290db7693",
+          "operationId": "6693b9e9-6864-492f-b0ab-84d00218340f",
           "catalogStatus": {
             "status": 200,
             "body": {
-              "operation_id": "63908ed0-9f28-4bb2-a10c-27a290db7693",
+              "operation_id": "6693b9e9-6864-492f-b0ab-84d00218340f",
               "status": "Applied",
               "user_result": {
-                "user_id": "43bf684e-fee1-4a47-baed-8b24a473707b",
+                "user_id": "6404639d-5a85-4893-aa50-e1ddff3dd593",
                 "version": 1
               }
             }
@@ -107,10 +107,10 @@
     {
       "scenario_id": "P10-REAL-09",
       "poc": "POC-010",
-      "description": "Web Admin реальный API: read-разделы v5, только чтение для admin-мутаций и скрытие разделов вне первого релиза",
+      "description": "Web Admin реальный API v8: все разделы v6/v7/v8 включены, Trust/Nodes формы, Роли accounts, Заявки, Биллинг/Каскады/Лимиты",
       "result": "pass",
-      "started_at": "2026-12-21T18:39:26.530Z",
-      "duration_ms": 540,
+      "started_at": "2026-12-21T22:25:15.164Z",
+      "duration_ms": 1251,
       "evidence": [
         {
           "screenshot": "tests/e2e/artifacts/real-web-admin-monitoring.png"
@@ -119,20 +119,26 @@
           "screenshot": "tests/e2e/artifacts/real-web-admin-backend-limits.png"
         },
         {
-          "disabledSections": [
+          "disabledSections": [],
+          "enabledSections": [
+            "monitoring",
             "requests",
-            "cascades",
-            "billing"
-          ],
-          "disabledBadge": "Вне 1-го релиза",
-          "ownerDecision": "admin mutations and expires_at/durable isolation post-RC",
-          "readOnlySections": [
+            "users",
             "trust",
             "roles",
-            "nodes"
+            "profiles",
+            "nodes",
+            "cascades",
+            "limits",
+            "billing",
+            "operations",
+            "settings"
           ],
+          "rolesAccountsUi": true,
+          "trustMutationsEnabledV8": true,
+          "nodesMutationsEnabledV8": true,
+          "billingEnabledV7": true,
           "monitoringCollectorProxy": true,
-          "outOfReleaseSectionRendered": "billing",
           "settingsLimitationsPanel": true
         }
       ],
@@ -143,14 +149,14 @@
       "poc": "POC-010",
       "description": "Web Admin реальный API: block/unblock профиля (критический grant + fresh trust), Blocked без экспорта, затем разблокировка",
       "result": "pass",
-      "started_at": "2026-12-21T18:39:27.070Z",
-      "duration_ms": 4809,
+      "started_at": "2026-12-21T22:25:16.415Z",
+      "duration_ms": 4745,
       "evidence": [
         {
           "screenshot": "tests/e2e/artifacts/real-web-admin-blocked.png"
         },
         {
-          "profileId": "profile-a53f6458-c840-46b2-bbb0-8377d13b861c",
+          "profileId": "profile-1203f539-041b-472e-9c5f-86aaddd0239d",
           "blockStatus": "Applied",
           "blockedStatus": "Blocked",
           "blockedVersion": 2,
@@ -168,8 +174,8 @@
       "poc": "POC-010",
       "description": "Web Admin реальный API: grant-проверки read-срезов, полные формы v5 и Collector proxy для monitoring/overview",
       "result": "pass",
-      "started_at": "2026-12-21T18:39:31.879Z",
-      "duration_ms": 48,
+      "started_at": "2026-12-21T22:25:21.160Z",
+      "duration_ms": 52,
       "evidence": [
         {
           "membership": {
@@ -177,17 +183,17 @@
             "subject": "node-a",
             "role": "node",
             "status": "Active",
-            "key_fingerprint": "SHA256:09b6ffe559c5336ee4935ec641f81a4db754e18f247dcfffc47c5edbc6b38439"
+            "key_fingerprint": "SHA256:03873dfac17c6825bd62d104ed7335eb29b73a9f485aece8d1c0194b03090e58"
           },
           "trust": {
             "authority": "lab",
-            "checked_at": "2026-12-21T18:39:31Z",
-            "checkpoint_version": 34,
+            "checked_at": "2026-12-21T22:25:21Z",
+            "checkpoint_version": 39,
             "cluster": "lab",
             "fresh": true,
-            "valid_until": "2026-12-21T18:44:17Z"
+            "valid_until": "2026-12-21T22:30:06Z"
           },
-          "grantsVisible": 33,
+          "grantsVisible": 38,
           "nodeProfiles": 2,
           "roles": [
             "web-admin",
@@ -196,14 +202,14 @@
           ],
           "emptyReadSlices": [
             "cascades",
-            "requests",
             "billing"
           ],
+          "rolesAccounts": 2,
           "collectorProxy": {
             "available": true,
             "sources": [
               {
-                "at": "2026-12-21T18:39:31Z",
+                "at": "2026-12-21T22:25:21Z",
                 "id": "probe-local-1",
                 "name": "local · probe-local-1",
                 "status": "ok"
@@ -227,9 +233,78 @@
           },
           "collectorDown": {
             "available": false,
-            "error": "collector unavailable: Get \"http://127.0.0.1:62452/api/v1/monitoring/status\": dial tcp 127.0.0.1:62452: connect: connection refused",
+            "error": "collector unavailable: Get \"http://127.0.0.1:63041/api/v1/monitoring/status\": dial tcp 127.0.0.1:63041: connect: connection refused",
             "tokenLeaked": false
           }
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-REAL-14",
+      "poc": "POC-010",
+      "description": "Регистрация Web ЛК v6: register → pending login denied → admin approve → login → self create → Applied → Owner export; reject и ошибки",
+      "result": "pass",
+      "started_at": "2026-12-21T22:25:21.213Z",
+      "duration_ms": 9099,
+      "evidence": [
+        {
+          "label": "web-lk-v6",
+          "consoleErrors": []
+        },
+        {
+          "screenshot": "tests/e2e/artifacts/real-web-lk-registration-pending.png"
+        },
+        {
+          "screenshot": "tests/e2e/artifacts/real-web-lk-registered.png"
+        },
+        {
+          "registered": "new.user@lab.invalid",
+          "weak": 400,
+          "duplicate": 202,
+          "rateLimit": 429,
+          "pendingLogin": 403,
+          "approvedAccount": "reg-2FJAKOPLTWMSXA7ZTHB6D2G4IU",
+          "createOperationId": "669c3978-2278-4b0a-a13a-b6277bf006bd",
+          "createStatus": "Applied",
+          "profileId": "profile-b9ab1383-8243-4a9e-b9cd-aa1cd6c4d1d8",
+          "rejected": "reject.user@lab.invalid",
+          "audit": "no password in storage"
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-REAL-15",
+      "poc": "POC-010",
+      "description": "Роли v6: promote user→web-admin, stale version 409, revoke session, no old-role grants, demote web-admin→user, self-change 403",
+      "result": "pass",
+      "started_at": "2026-12-21T22:25:30.312Z",
+      "duration_ms": 4927,
+      "evidence": [
+        {
+          "screenshot": "tests/e2e/artifacts/real-web-admin-roles.png"
+        },
+        {
+          "screenshot": "tests/e2e/artifacts/real-web-lk-after-role.png"
+        },
+        {
+          "promoted": {
+            "actorId": "reg-2FJAKOPLTWMSXA7ZTHB6D2G4IU",
+            "role": "web-admin",
+            "version": 2
+          },
+          "staleVersionConflict": 409,
+          "sessionRevoked": 403,
+          "promotedLogin": {
+            "role": "web-admin",
+            "grants": []
+          },
+          "demoted": {
+            "role": "user",
+            "version": 3
+          },
+          "selfChangeGuard": 403
         }
       ],
       "error": null
@@ -239,8 +314,8 @@
       "poc": "POC-010",
       "description": "Web Admin реальный API: доступность/консоль",
       "result": "pass",
-      "started_at": "2026-12-21T18:39:31.927Z",
-      "duration_ms": 40,
+      "started_at": "2026-12-21T22:25:35.239Z",
+      "duration_ms": 47,
       "evidence": [
         {
           "accessibilityAudit": {
@@ -262,132 +337,7 @@
           "apiResponses": [
             {
               "method": "GET",
-              "url": "/api/v1/operations/91494192-2346-428e-b29d-857db1f9300d",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/profiles",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/profiles",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/profiles",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/profiles",
-              "status": 200
-            },
-            {
-              "method": "POST",
-              "url": "/api/v1/profiles/profile-a53f6458-c840-46b2-bbb0-8377d13b861c/config/challenge",
-              "status": 403
-            },
-            {
-              "method": "POST",
-              "url": "/api/v1/session/commands",
-              "status": 202
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/profiles",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/profiles",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/operations/1985758c-a280-4c76-b462-5a614c405fa4",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/profiles",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/operations/1985758c-a280-4c76-b462-5a614c405fa4",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/profiles",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/operations/1985758c-a280-4c76-b462-5a614c405fa4",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/profiles",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/profiles",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/profiles",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/profiles",
-              "status": 200
-            },
-            {
-              "method": "POST",
-              "url": "/api/v1/profiles/profile-a53f6458-c840-46b2-bbb0-8377d13b861c/config/challenge",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/profiles/profile-a53f6458-c840-46b2-bbb0-8377d13b861c/config",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/membership",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/trust",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/grants",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/roles",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/nodes",
-              "status": 200
-            },
-            {
-              "method": "GET",
-              "url": "/api/v1/cascades",
+              "url": "/api/v1/monitoring/overview",
               "status": 200
             },
             {
@@ -397,17 +347,142 @@
             },
             {
               "method": "GET",
-              "url": "/api/v1/billing",
+              "url": "/api/v1/requests",
               "status": 200
             },
             {
               "method": "GET",
-              "url": "/api/v1/monitoring/overview",
+              "url": "/api/v1/requests",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "url": "/api/v1/session/commands",
+              "status": 202
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/requests",
               "status": 200
             },
             {
               "method": "GET",
-              "url": "/api/v1/monitoring/overview",
+              "url": "/api/v1/requests",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/roles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/requests",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "url": "/api/v1/session/commands",
+              "status": 202
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/requests",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/requests",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/requests",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/roles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/roles",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "url": "/api/v1/session/commands",
+              "status": 202
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/roles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/roles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/roles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/roles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/roles",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "url": "/api/v1/session/commands",
+              "status": 202
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/roles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/roles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/roles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/roles",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "url": "/api/v1/session/commands",
+              "status": 403
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/roles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/roles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/roles",
               "status": 200
             }
           ]
@@ -420,16 +495,16 @@
       "poc": "POC-010",
       "description": "Web ЛК через реальный API: вход, только свои профили, создание → Applied, Owner export, чужой профиль 403",
       "result": "pass",
-      "started_at": "2026-12-21T18:39:32.043Z",
-      "duration_ms": 6317,
+      "started_at": "2026-12-21T22:25:35.359Z",
+      "duration_ms": 5547,
       "evidence": [
         {
           "label": "web-lk",
           "consoleErrors": []
         },
         {
-          "operationId": "18d45893-f485-430b-be64-27abf109e377",
-          "lkProfileId": "profile-56a6213c-c649-4d67-95b0-9c6b6871966e",
+          "operationId": "f4c3dc37-3809-4441-abea-9746fa816083",
+          "lkProfileId": "profile-e63efcb6-cf1a-4253-bdcf-8bf252c63fed",
           "foreignAdminListStatus": 403,
           "userMembershipWithoutGrant": {
             "status": 403,
@@ -452,8 +527,8 @@
       "poc": "POC-010",
       "description": "Web ЛК реальный API: доступность/консоль",
       "result": "pass",
-      "started_at": "2026-12-21T18:39:38.360Z",
-      "duration_ms": 63,
+      "started_at": "2026-12-21T22:25:40.906Z",
+      "duration_ms": 75,
       "evidence": [
         {
           "accessibilityAudit": {
@@ -482,10 +557,85 @@
             "keyboard": {
               "focused": true,
               "tag": "A",
-              "label": "Доступность",
+              "label": "Оплата",
               "outline": "solid 2px"
             }
           }
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-REAL-12",
+      "poc": "POC-010",
+      "description": "Биллинг реальный API: реквизиты admin → статус/реквизиты user → pending → confirm/reject → история/аудит/повтор/чужой 403/XSS",
+      "result": "pass",
+      "started_at": "2026-12-21T22:25:40.981Z",
+      "duration_ms": 4323,
+      "evidence": [
+        {
+          "accessibilityAudit": {
+            "label": "real-web-lk-billing",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Личный кабинет",
+            "h1": "Биллинг и оплата",
+            "keyboard": {
+              "focused": true,
+              "tag": "INPUT",
+              "label": "",
+              "outline": "none 3px"
+            }
+          }
+        },
+        {
+          "accessibilityAudit": {
+            "label": "real-web-admin-billing",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Web Admin",
+            "h1": "Биллинг и оплата",
+            "keyboard": {
+              "focused": true,
+              "tag": "BUTTON",
+              "label": "Скрыть",
+              "outline": "solid 2px"
+            }
+          }
+        },
+        {
+          "screenshot": "tests/e2e/artifacts/real-web-lk-billing.png"
+        },
+        {
+          "screenshot": "tests/e2e/artifacts/real-web-admin-billing.png"
+        },
+        {
+          "configured": {
+            "recommended_amount_kopecks": 25000,
+            "period_days": 30,
+            "sbp_phone": "+7 (919) 000-00-01"
+          },
+          "pendingPaymentId": 1,
+          "replayStatus": 200,
+          "conflictStatus": 409,
+          "rejectedPaymentId": 2,
+          "rejectionReason": "Не найден перевод",
+          "manualPaymentId": 3,
+          "foreignPaymentStatus": 403,
+          "ownPaymentStatus": 200,
+          "userAdminOverviewStatus": 403,
+          "auditActions": [
+            "settings_updated",
+            "reminder_snoozed",
+            "payment_submitted",
+            "payment_confirmed",
+            "payment_rejected",
+            "payment_recorded_admin"
+          ],
+          "auditNoSecrets": true,
+          "xssRenderedAsText": true
         }
       ],
       "error": null
@@ -495,8 +645,8 @@
       "poc": "POC-010",
       "description": "TMA через реальный API: Telegram initData (Ed25519), свои профили, создание → Applied, Owner export",
       "result": "pass",
-      "started_at": "2026-12-21T18:39:38.502Z",
-      "duration_ms": 4455,
+      "started_at": "2026-12-21T22:25:45.404Z",
+      "duration_ms": 4457,
       "evidence": [
         {
           "label": "tma",
@@ -506,8 +656,8 @@
           "screenshot": "tests/e2e/artifacts/real-tma.png"
         },
         {
-          "operationId": "5eae7e60-3bd0-4978-b8f0-4547c67b0034",
-          "tmaProfileId": "profile-3c7603e6-76bc-4878-9a6c-02d22aaafa8a",
+          "operationId": "7266d94f-992e-437d-afbf-644a6ed46f9d",
+          "tmaProfileId": "profile-b08e3b3c-f19a-47eb-8889-224f5d8f0fe7",
           "auth": "Ed25519 Telegram initData verified on Node",
           "exportOwner": "node-a"
         }
@@ -519,8 +669,8 @@
       "poc": "POC-010",
       "description": "TMA через реальный API: неверная подпись initData → 403 без downgrade, recovery-экран",
       "result": "pass",
-      "started_at": "2026-12-21T18:39:42.957Z",
-      "duration_ms": 311,
+      "started_at": "2026-12-21T22:25:49.861Z",
+      "duration_ms": 263,
       "evidence": [
         {
           "label": "tma-invalid-initdata",
@@ -539,8 +689,8 @@
       "poc": "POC-010",
       "description": "Passkey WebAdmin/WebЛК: регистрация, вход и step-up критического действия (Chromium CDP virtual authenticator)",
       "result": "pass",
-      "started_at": "2026-12-21T18:39:43.268Z",
-      "duration_ms": 9828,
+      "started_at": "2026-12-21T22:25:50.124Z",
+      "duration_ms": 9404,
       "evidence": [
         {
           "label": "passkey-web-admin",
@@ -613,17 +763,17 @@
           "lkRotateStatus": "Applied",
           "metadataAfterRotate": {
             "admin": {
-              "id": "profile-e5736a70-0fc4-4f72-b66a-9e6e7da489d0",
+              "id": "profile-b21111ac-59c5-4ac8-bff3-21582208a88e",
               "name": "Real Admin Profile",
               "owner_id": "node-a",
               "protocol": "AmneziaWG",
               "route": "Direct",
               "status": "Applied",
               "version": 3,
-              "operation_id": "23917ba5-c3a5-4f6a-9585-096b0cda42e8"
+              "operation_id": "12f11335-8863-432f-8d49-e1f95ba0a235"
             },
             "lk": {
-              "id": "profile-56a6213c-c649-4d67-95b0-9c6b6871966e",
+              "id": "profile-e63efcb6-cf1a-4253-bdcf-8bf252c63fed",
               "name": "Real LK Key",
               "owner_id": "node-a",
               "protocol": "AmneziaWG",
@@ -632,10 +782,38 @@
               "server_id": "node-a",
               "status": "Applied",
               "version": 2,
-              "operation_id": "983a6bb7-d501-4e36-9109-ad508cf1cbd6"
+              "operation_id": "e003c662-70b0-4b3a-b651-cd02862d9934"
             }
           },
           "selfListAndExportAfterRotate": true
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-REAL-13",
+      "poc": "POC-010",
+      "description": "Регистрация v6 → одобрение admin → вход → биллинг v7: baseline grants и pending-заявка",
+      "result": "pass",
+      "started_at": "2026-12-21T22:25:59.528Z",
+      "duration_ms": 2919,
+      "evidence": [
+        {
+          "staleBillingReviewStatus": 403,
+          "staleBillingErrorCode": "stale_trust",
+          "retryAfterFreshTrustStatus": 200,
+          "confirmedPaymentStatus": "confirmed",
+          "registrationRequestId": "reg-KHB5CFZCF6UITAPHYLN7G6CXWV",
+          "pendingLoginStatus": 403,
+          "approveStatus": 202,
+          "baselineBillingGrants": [
+            "self:balance:read",
+            "self:billing:pay",
+            "self:billing:snooze"
+          ],
+          "selfBillingStatusAfterApprove": "due",
+          "paymentId": 4,
+          "paymentStatus": "pending"
         }
       ],
       "error": null
@@ -645,8 +823,8 @@
       "poc": "POC-010",
       "description": "TMA реальный API: доступность/консоль/ширина",
       "result": "pass",
-      "started_at": "2026-12-21T18:39:53.096Z",
-      "duration_ms": 57,
+      "started_at": "2026-12-21T22:26:02.447Z",
+      "duration_ms": 51,
       "evidence": [
         {
           "accessibilityAudit": {
@@ -669,16 +847,16 @@
     }
   ],
   "summary": {
-    "pass": 14,
+    "pass": 18,
     "fail": 0,
     "blocked": 0
   },
   "build": {
-    "commit": "56a511859f00ecb47f7c4b60fd69045b2a9974c6",
-    "contract_tag": "contracts/e06-v5",
-    "contract_merge_sha": "a2113db111e9ad26e4b474305a69b98754a51e8b",
-    "environment": "local macOS isolated real avari-node + fake Unix runtime + separate HTTPS static frontend origin; browser calls real node origin cross-origin via Node credentialed CORS (no API/CORS proxy); synthetic Auth.Accounts, TMA test key, Auth.Passkey (Chromium CDP virtual authenticator), grant v3/v4, signed discovery, synthetic profiles/config only",
+    "commit": "546823ee09f292336bf3bab90be29a00a6be76a9",
+    "contract_tag": "contracts/e06-v8",
+    "contract_merge_sha": "5b0de1a467cf71948d69a2a02db0cc9ef855468a",
+    "environment": "local macOS isolated real avari-node + fake Unix runtime + separate HTTPS static frontend origin; browser calls real node origin cross-origin via Node credentialed CORS (no API/CORS proxy); synthetic Auth.Accounts, Auth.Registration (baseline grants), TMA test key, Auth.Passkey (Chromium CDP virtual authenticator), grant v3/v5/v6/v7/v8, signed discovery, synthetic profiles/config/billing only",
     "backend_dir": "/Volumes/KingstonM2/Projects/avari-cluster/backend"
   },
-  "note": "Real avari-node E2E on contracts/e06-v5: trusted-origin CORS and untrusted 403 preflight, password login, cookie+CSRF, grant v3/v5 session commands, Grant-checked read slices and full read forms (membership/trust/grants/roles/nodes), Collector proxy for monitoring/overview (available and Collector-down 200 without token leak), block/unblock profile with critical grant/fresh trust, Blocked export 403 and unblock, rotate metadata and self-list/export after admin rotate, TMA Ed25519 initData, passkey WebAuthn register/login/step-up; admin mutations out of first release are hidden/read-only marked in UI (no stub pages); real Telegram clients remain external QA blocker."
+  "note": "Real avari-node E2E on contracts/e06-v8 (full v6+v7+v8): trusted-origin CORS, password login/cookie/CSRF, grant v3/v5/v6/v7/v8 session commands, read slices/read forms, Collector proxy, block/unblock, rotate metadata/self-export, v6 self-registration/pending denied/approve/reject/self create/Owner export, role:assign promote/demote/stale 409/self 403/revoke session/no escalation, billing v7 (admin settings/requisites, user due/snooze/pending, confirm/reject with reason, manual payment, history/audit/no secrets, foreign 403, XSS text), v8 admin mutations/limits/cascades metadata UI; TMA Ed25519/403 and passkey WebAuthn; real Telegram QA is release-time and not an RC blocker."
 }

@@ -254,12 +254,12 @@ function AdminWorkspace({
       if (operation) {
         setRecentOperationId(operation.operationId);
         const summary: Record<string, { variant: 'success' | 'warning' | 'danger' | 'info'; title: string; text: string }> = {
-          Applied: { variant: 'success', title: 'Операция применена', text: `OperationID ${operation.operationId}. Audit ID: ${operation.auditId ?? '—'}.` },
+          Applied: { variant: 'success', title: 'Операция применена', text: `OperationID ${operation.operationId}. Audit ID: ${operation.auditId ?? '—'}.${operation.result?.role ? ` Роль: ${operation.result.role}, версия: ${operation.result.version ?? '—'}.` : ''}` },
           AcceptedLocally: { variant: 'warning', title: 'Команда принята локально', text: `Ожидает подтверждение (authority/Owner/runtime). OperationID ${operation.operationId} сохранён; статус и handoff доступны в карточке операции.` },
           Applying: { variant: 'warning', title: 'Операция применяется', text: `OperationID ${operation.operationId}. Ожидается подтверждение runtime.` },
-          Conflict: { variant: 'danger', title: 'Конфликт версии', text: `Данные изменены. Обновите объект перед повтором. OperationID ${operation.operationId}.` },
-          Forbidden: { variant: 'danger', title: 'Отказ прав', text: 'Сервер отклонил действие. Автоматический повтор не выполняется.' },
-          StaleTrust: { variant: 'danger', title: 'Требуется актуальное доверие', text: 'Критическое действие отклонено сервером: доверие устарело.' },
+          Conflict: { variant: 'danger', title: 'Конфликт версии или решения', text: `${operation.error ?? 'Данные изменены.'} Обновите данные перед повтором. OperationID ${operation.operationId}.` },
+          Forbidden: { variant: 'danger', title: 'Отказ прав', text: `${operation.error ?? 'Сервер отклонил действие.'} Автоматический повтор не выполняется.` },
+          StaleTrust: { variant: 'danger', title: 'Требуется свежий trust checkpoint', text: `${operation.error ?? 'Критическое действие отклонено сервером: доверие устарело.'} Получите новый checkpoint и повторите.` },
           Rejected: { variant: 'danger', title: 'Операция отклонена', text: operation.error ?? 'Узел-владелец отклонил операцию.' },
           AuthRequired: { variant: 'warning', title: 'Требуется повторный вход', text: 'Войдите повторно — операция продолжится с тем же OperationID.' },
         };
@@ -501,8 +501,8 @@ function OutOfReleaseSection({ limitation }: { limitation: OutOfReleaseSectionIn
           <p className="av-secondary">{limitation.detail}</p>
         </div>
       </div>
-      <Notice variant="warning" title="Ожидает merge смежного контракта" testId="out-of-release-notice">
-        Полные contracts/e06-v6 (заявки/роли) и contracts/e06-v7 (биллинг) смержены; скрытых разделов вне релиза нет. Сводка состава релиза доступна в «Настройках».
+      <Notice variant="warning" title="Раздел недоступен в текущем контракте" testId="out-of-release-notice">
+        Полные contracts/e06-v6/v7/v8 и клиентские разделы первого релиза интегрированы; скрытых разделов вне релиза нет. Сводка состава релиза доступна в «Настройках».
       </Notice>
     </section>
   );

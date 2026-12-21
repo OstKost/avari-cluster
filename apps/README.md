@@ -4,10 +4,10 @@
 
 | Каталог | Назначение | Статус против реального API |
 |---|---|---|
-| [packages/client-sdk](../packages/client-sdk/README.md) | общий TS SDK: registry/RTT, сессия/CSRF, grant v3/v5/session command, Operation Tracker, Owner export, passkey, fixtures POC-010 | unit/fixtures + реальный E2E pass на `contracts/e06-v5` (14/14 + 5/5) |
-| [apps/web-admin](web-admin/README.md) | Web Admin — основной полный админ-контур (E06-S02) | fixtures + A11Y + реальный E2E pass (`contracts/e06-v5`); block/unblock, read-only Trust/Roles/Nodes, скрытые Заявки/Каскады/Биллинг (admin-мутации вне релиза) |
-| [apps/web-lk](web-lk/README.md) | Web ЛК — пользовательский кабинет | fixtures + A11Y + реальный E2E pass (`contracts/e06-v5`) |
-| [apps/tma](tma/README.md) | TMA User — Telegram Mini App (E06-S04) | fixtures + A11Y + реальный E2E pass на v5 (Ed25519 initData, отказ 403); реальные Telegram-клиенты — **blocked** (внешний QA, [чеклист и фикстуры](../_docs/development/release/tma-real-telegram-qa.md)) |
+| [packages/client-sdk](../packages/client-sdk/README.md) | общий TS SDK: registry/RTT, сессия/CSRF, register/approval/role:assign v6, grant v3/v5/v6/v7/v8, billing v7, limits/admin v8, Operation Tracker, Owner export, passkey, fixtures POC-010 | unit 29/29 + fixtures 21/21 + реальный E2E pass на `contracts/e06-v8` (18/18 + 6/6) |
+| [apps/web-admin](web-admin/README.md) | Web Admin — основной полный админ-контур (E06-S02) | fixtures + A11Y + реальный E2E pass (`contracts/e06-v8`); v6 Заявки/Роли, v7 Биллинг, v8 Trust/Nodes/Каскады/Лимиты, block/unblock/Collector; скрытых разделов нет |
+| [apps/web-lk](web-lk/README.md) | Web ЛК — пользовательский кабинет | fixtures + A11Y + реальный E2E pass (`contracts/e06-v8`, включая публичную регистрацию/одобрение, billing v7, self-лимиты) |
+| [apps/tma](tma/README.md) | TMA User — Telegram Mini App (E06-S04) | fixtures + A11Y + реальный E2E pass на v6 (Ed25519 initData, отказ 403); реальные Telegram-клиенты — **release-time QA** (не RC-блокер; [чеклист и фикстуры](../_docs/development/release/tma-real-telegram-qa.md)) |
 
 Общие React-компоненты (`@avari/ui-react`) и дизайн-система (`@avari/ui` 1.0.0, каталог `design-system/`) переиспользуются Web Admin, Web ЛК и TMA.
 
@@ -20,7 +20,7 @@ npm run typecheck
 npm run lint
 npm run build:apps
 npm run e2e:fixtures   # Playwright/Chrome по production-сборкам + fixtures
-npm run e2e:real       # реальный avari-node (contracts/e06-v5): 14/14 (1 узел, block/reads/Collector/passkey) и 5/5 (2 узла, failover, autopeers)
+npm run e2e:real       # реальный avari-node (contracts/e06-v8): 18/18 (1 узел, reg/approval/roles/billing/v8 admin/block/reads/Collector/passkey) и 6/6 (2 узла, failover, autopeers, v6 reg/roles)
 ```
 
 Подробности контракта и блокеров: [_docs/development/client-contract-freeze.md](../_docs/development/client-contract-freeze.md), отчёт POC-010: [_docs/development/poc-010-report.md](../_docs/development/poc-010-report.md), пакет свидетельств: [_docs/development/release/client-release-evidence.md](../_docs/development/release/client-release-evidence.md), запрос контракта v3: [_docs/development/release/e06-contract-v3-request.md](../_docs/development/release/e06-contract-v3-request.md), manual QA TMA: [_docs/development/release/tma-real-telegram-qa.md](../_docs/development/release/tma-real-telegram-qa.md).

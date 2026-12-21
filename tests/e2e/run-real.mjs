@@ -288,10 +288,10 @@ async function startRealStack() {
 
   const grantEvents = [];
   const issueGrant = (id, actorId, role, action) => {
-    // v6: request:decide uses command owner_id "cluster" and requires a grant
-    // that allows owner "cluster" or wildcard "*". Other actions keep node scope.
-    const ownerArgs = action === 'request:decide' ? [] : ['-node', NODE_ID];
-    const output = run(membershipBin, ['issue-session-grant', ...membershipArgs, '-grant', id, '-actor', actorId, '-role', role, ...ownerArgs, '-profile', '*', '-scope', action, '-ttl', '1h']);
+    // v6: request:decide and role:assign use command owner_id "cluster" and
+    // require a grant allowing owner "cluster" or wildcard "*".
+    const owner = action === 'request:decide' || action === 'role:assign' ? 'cluster' : NODE_ID;
+    const output = run(membershipBin, ['issue-session-grant', ...membershipArgs, '-grant', id, '-actor', actorId, '-role', role, '-node', owner, '-profile', '*', '-scope', action, '-ttl', '1h']);
     const parsed = JSON.parse(output);
     grantEvents.push(parsed.event);
   };
@@ -363,7 +363,31 @@ async function startRealStack() {
   const frontend = await startFrontendServer({ certDir, pinnedKeyHex });
   const logPath = path.join(artifactsDir, 'real-node.log');
   await writeFile(logPath, logStream.join(''));
+  const refreshTrustCheckpoint = async () => {
+    // v6 approval issues baseline grants directly into the Node trust registry;
+    // sync those signed grant events into the offline issuer DB before signing
+    // the next checkpoint (otherwise history digest cannot match).
+    const trustDbPath = path.join(dataDir, 'trust.db');
+    const offlineDbPath = path.join(tmpRoot, 'offline.db');
+    const offlineMax = Number(run('sqlite3', [offlineDbPath, 'SELECT COALESCE(MAX(sequence),0) FROM trust_events;']) || '0');
+    const rows = run('sqlite3', ['-separator', '\t', trustDbPath, `SELECT te.sequence, ge.event_jws FROM trust_events te JOIN grant_events ge ON ge.event_jws=te.event_jws WHERE te.sequence > ${offlineMax} ORDER BY te.sequence;`]);
+    const pending = rows ? rows.split('\n').filter(Boolean) : [];
+    for (const [index, line] of pending.entries()) {
+      const parts = line.split('\t');
+      const event = parts[parts.length - 1];
+      const file = path.join(tmpRoot, `trust-event-${offlineMax + index + 1}.jws`);
+      await writeFile(file, event);
+      run(membershipBin, ['record-grant', ...membershipArgs, '-event', file]);
+    }
+    const challenge = await httpsRequest({ port: NODE_PORT, path: '/admin/v1/trust/challenge', certDir });
+    assert.equal(challenge.status, 200, `trust challenge status ${challenge.status} ${challenge.body}`);
+    const token = run(membershipBin, ['checkpoint', ...membershipArgs, '-node', NODE_ID, '-challenge', challenge.body.trim(), '-ttl', '5m']);
+    const response = await httpsRequest({ port: NODE_PORT, path: '/admin/v1/trust/checkpoint', method: 'POST', certDir, body: token, contentType: 'application/jose' });
+    assert.equal(response.status, 204, `trust checkpoint refresh status ${response.status} ${response.body}`);
+    return response.status;
+  };
   return {
+    refreshTrustCheckpoint,
     child,
     fakeRuntime,
     collector,
@@ -457,6 +481,10 @@ async function main() {
   const runner = new TestRunner('real-api');
   let stack;
   let adminProfileId = '';
+  const v6State = { login: 'new.user@lab.invalid', password: 'synthetic strong pass 2026', name: 'New User', actorId: '', profileId: '', rejectLogin: 'reject.user@lab.invalid', rejectPassword: 'synthetic rejected pass 2026' };
+  let v6LkContext;
+  let v6LkPage;
+  let v6LkErrors = [];
 
   try {
     await runner.run('P10-REAL-01', 'Реальный avari-node + discovery + auth-маршруты + session-probe', async (entry) => {
@@ -690,28 +718,16 @@ async function main() {
         entry.evidence.push({ operationId, catalogStatus });
       });
 
-      await runner.run('P10-REAL-09', 'Web Admin реальный API: read-разделы v5, только чтение для admin-мутаций, скрытие вне релиза и доступный биллинг v7', async (entry) => {
-        const hiddenSections = ['requests', 'cascades'];
+      await runner.run('P10-REAL-09', 'Web Admin реальный API v8: все разделы v6/v7/v8 включены, Trust/Nodes формы, Роли accounts, Заявки, Биллинг/Каскады/Лимиты', async (entry) => {
         const disabledSections = [];
-        for (const id of hiddenSections) {
-          const link = adminPage.locator(`.ad-nav a[href="#${id}"]`);
-          assert.equal(await link.count(), 1, `nav item ${id} should be present in API mode`);
-          assert.equal(await link.getAttribute('aria-disabled'), 'true', `nav item ${id} should be aria-disabled`);
-          const text = await link.innerText();
-          assert.match(text, /Вне 1-го релиза/, `nav item ${id} should be marked out of first release`);
-          const title = await link.getAttribute('title');
-          assert.match(title ?? '', /первом релизе|post-RC|unsupported_action/i, `nav item ${id} should explain scope`);
-          disabledSections.push(id);
-        }
-        for (const id of ['monitoring', 'trust', 'roles', 'nodes', 'billing']) {
+        for (const id of ['monitoring', 'requests', 'users', 'trust', 'roles', 'profiles', 'nodes', 'cascades', 'limits', 'billing', 'operations', 'settings']) {
           const link = adminPage.locator(`.ad-nav a[href="#${id}"]`);
           assert.equal(await link.count(), 1, `nav item ${id} should be present`);
-          assert.equal(await link.getAttribute('aria-disabled'), null, `nav item ${id} should be enabled`);
+          assert.equal(await link.getAttribute('aria-disabled'), null, `nav item ${id} should be enabled in full v6/v7/v8`);
+          const text = await link.innerText();
+          assert.doesNotMatch(text, /Вне 1-го релиза/, `nav item ${id} should not be marked out of release`);
         }
-        const billingLink = adminPage.locator('.ad-nav a[href="#billing"]');
-        assert.doesNotMatch(await billingLink.innerText(), /Вне 1-го релиза/, 'billing is implemented in v7');
 
-        // Monitoring is backed by Node Collector proxy (contracts/e06-v5).
         await adminPage.locator('.ad-nav a[href="#monitoring"]').click();
         await adminPage.waitForSelector('#monitoring-title');
         await adminPage.waitForFunction(() => document.body.innerText.includes('probe-local-1'), null, { timeout: 10000 });
@@ -722,58 +738,69 @@ async function main() {
         assert.doesNotMatch(monitoringText, /collector-synthetic-token-v5/);
         await screenshot(adminPage, entry, 'real-web-admin-monitoring');
 
-        // Trust/Roles/Nodes are read-only views in v5 (admin mutations out of first release).
+        // v8: Trust/grants membership mutations are enabled in real UI (no read-only banner).
         await adminPage.locator('.ad-nav a[href="#trust"]').click();
         await adminPage.waitForSelector('#trust-title');
-        await adminPage.waitForSelector('[data-testid="readonly-trust"]');
         await adminPage.waitForFunction(() => document.body.innerText.includes('SHA256:'), null, { timeout: 10000 });
+        assert.equal(await adminPage.locator('[data-testid="readonly-trust"]').count(), 0, 'Trust mutations are enabled in v8');
         const trustText = await adminPage.locator('.ad-content').innerText();
         assert.match(trustText, /node-a/);
         assert.match(trustText, /Trust checkpoint/);
         assert.match(trustText, /self:profile:read/);
-        assert.equal(await adminPage.getByRole('button', { name: 'Выдать grant' }).isDisabled(), true);
-        assert.equal(await adminPage.getByRole('button', { name: 'Обновить checkpoint' }).isDisabled(), true);
-        assert.equal(await adminPage.getByRole('button', { name: 'Отозвать' }).first().isDisabled(), true);
+        assert.equal(await adminPage.getByRole('button', { name: 'Выдать grant' }).isDisabled(), false);
+        assert.equal(await adminPage.getByRole('button', { name: 'Обновить checkpoint' }).isDisabled(), false);
 
+        // v6: Roles accounts UI with role:assign (desktop-admin not assignable); matrix read-only reference.
         await adminPage.locator('.ad-nav a[href="#roles"]').click();
         await adminPage.waitForSelector('#roles-title');
-        await adminPage.waitForSelector('[data-testid="readonly-roles"]');
-        await adminPage.waitForFunction(() => document.body.innerText.includes('Web Admin'), null, { timeout: 10000 });
+        await adminPage.waitForSelector('[data-testid="roles-scope-notice"]');
+        await adminPage.waitForSelector('[data-testid="roles-accounts"]');
+        await adminPage.waitForFunction(() => document.body.innerText.includes('admin@lab.invalid'), null, { timeout: 10000 });
+        assert.equal(await adminPage.locator('[data-testid="readonly-roles"]').count(), 0, 'roles assignment is enabled in v6 UI');
+        assert.equal(await adminPage.getByRole('button', { name: 'Редактировать' }).count(), 0, 'old matrix editor replaced by accounts role assignment');
         const rolesText = await adminPage.locator('.ad-content').innerText();
         assert.match(rolesText, /Web Admin/);
-        assert.match(rolesText, /node-a/);
-        assert.equal(await adminPage.getByRole('button', { name: 'Редактировать' }).isDisabled(), true);
+        assert.match(rolesText, /desktop-admin/);
+        assert.match(rolesText, /Только чтение/);
 
+        // v8: Nodes metadata mutations are enabled; read-only banner is gone.
         await adminPage.locator('.ad-nav a[href="#nodes"]').click();
         await adminPage.waitForSelector('#nodes-title');
-        await adminPage.waitForSelector('[data-testid="readonly-nodes"]');
-        await adminPage.waitForFunction(() => document.body.innerText.includes('Owner'), null, { timeout: 10000 });
+        await adminPage.waitForFunction(() => document.body.innerText.includes('node-a'), null, { timeout: 10000 });
+        assert.equal(await adminPage.locator('[data-testid="readonly-nodes"]').count(), 0, 'Nodes mutations are enabled in v8');
         const nodesText = await adminPage.locator('.ad-content').innerText();
         assert.match(nodesText, /node-a/);
-        assert.match(nodesText, /Owner/);
-        assert.equal(await adminPage.getByRole('button', { name: 'Добавить узел' }).isDisabled(), true);
+        assert.equal(await adminPage.getByRole('button', { name: 'Добавить узел' }).isDisabled(), false);
 
-        await adminPage.locator('.ad-nav a[href="#requests"]').evaluate((element) => element.click());
-        await adminPage.waitForSelector('[data-testid="result-notice"]');
-        const noticeText = await adminPage.locator('[data-testid="result-notice"]').innerText();
-        assert.match(noticeText, /Заявки/);
-        assert.match(noticeText, /первом релизе|post-RC/i);
-        assert.match(noticeText, /unsupported_action/);
-        await adminPage.evaluate(() => { location.hash = '#cascades'; });
-        await adminPage.waitForSelector('[data-testid="out-of-release-section"]');
-        assert.match(await adminPage.locator('[data-testid="out-of-release-section"] h1').innerText(), /Каскады: раздел недоступен в первом релизе/);
-        assert.match(await adminPage.locator('[data-testid="out-of-release-notice"]').innerText(), /post-RC|первом релизе|unsupported_action/i);
+        // v6: Requests page enabled and readable.
+        await adminPage.locator('.ad-nav a[href="#requests"]').click();
+        await adminPage.waitForSelector('#requests-title');
+        await adminPage.waitForSelector('[data-testid="requests-scope-notice"]');
+        await adminPage.waitForTimeout(300);
+        assert.match(await adminPage.locator('.ad-content').innerText(), /Заявки на доступ|Заявки на регистрацию/);
+
+        // v7/v8: Billing, Cascades and Limits are enabled sections (no out-of-release page).
+        for (const [id, titleId, pattern] of [
+          ['cascades', '#cascades-title', /Каскад/],
+          ['limits', '#limits-title', /Лимит/],
+          ['billing', '#billing-title', /Биллинг|Оплата/],
+        ]) {
+          await adminPage.locator(`.ad-nav a[href="#${id}"]`).click();
+          await adminPage.waitForSelector(titleId);
+          assert.equal(await adminPage.locator('[data-testid="out-of-release-section"]').count(), 0, `${id} must not render out-of-release page`);
+          assert.match(await adminPage.locator('.ad-content').innerText(), pattern);
+        }
 
         await adminPage.locator('.ad-nav a[href="#settings"]').click();
         await adminPage.waitForSelector('#settings-title');
         const limitations = adminPage.locator('[data-testid="backend-limitations"]');
         await limitations.waitFor();
         const limitationsText = await limitations.innerText();
-        for (const label of ['contracts/e06-v5', 'v7', 'post-RC', 'Доступ и доверие', 'Роли', 'Узлы', 'Заявки', 'Каскады', 'membership:write', 'limit:write', 'billing:review', 'self:billing:pay']) {
-          assert.match(limitationsText, new RegExp(label.replace('/', '\\/')));
+        for (const label of ['contracts/e06-v6', 'contracts/e06-v7', 'contracts/e06-v8', 'Реализовано в v6', 'Биллинг v7', 'billing:review', 'self:billing:pay', 'expires_at / длительная изоляция']) {
+          assert.match(limitationsText, new RegExp(label.replaceAll('/', '\\/')));
         }
         await screenshot(adminPage, entry, 'real-web-admin-backend-limits');
-        entry.evidence.push({ disabledSections, disabledBadge: 'Вне 1-го релиза', ownerDecision: 'admin mutations and expires_at/durable isolation post-RC', readOnlySections: ['trust', 'roles', 'nodes'], billingEnabledV7: true, monitoringCollectorProxy: true, outOfReleaseSectionRendered: 'cascades', settingsLimitationsPanel: true });
+        entry.evidence.push({ disabledSections, enabledSections: ['monitoring', 'requests', 'users', 'trust', 'roles', 'profiles', 'nodes', 'cascades', 'limits', 'billing', 'operations', 'settings'], rolesAccountsUi: true, trustMutationsEnabledV8: true, nodesMutationsEnabledV8: true, billingEnabledV7: true, monitoringCollectorProxy: true, settingsLimitationsPanel: true });
       });
 
       await runner.run('P10-REAL-10', 'Web Admin реальный API: block/unblock профиля (критический grant + fresh trust), Blocked без экспорта, затем разблокировка', async (entry) => {
@@ -874,9 +901,11 @@ async function main() {
 
         const roles = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/roles');
         assert.equal(roles.status, 200);
-        assert.ok(roles.body.roles.some((item) => item.id === 'web-admin'));
-        assert.ok(roles.body.roles.some((item) => item.id === 'user'));
+        assert.ok(roles.body.roles.some((item) => item.id === 'web-admin' && item.assignable === true));
+        assert.ok(roles.body.roles.some((item) => item.id === 'user' && item.assignable === true));
+        assert.ok(roles.body.roles.some((item) => item.id === 'desktop-admin' && item.assignable === false));
         assert.ok(roles.body.servers.some((item) => item.id === 'node-a'));
+        assert.ok(Array.isArray(roles.body.accounts) && roles.body.accounts.some((item) => item.login === ADMIN.login && Number(item.version) >= 1));
 
         const nodes = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/nodes');
         assert.equal(nodes.status, 200);
@@ -917,7 +946,283 @@ async function main() {
         assert.equal(down.body.collector_available, false);
         assert.ok(typeof down.body.collector_error === 'string' && down.body.collector_error.length > 0);
         assert.equal(down.text.includes(stack.collector.token), false, 'Collector token must not leak when Collector is down');
-        entry.evidence.push({ membership: memberA, trust: trust.body, grantsVisible: grants.body.grants.length, nodeProfiles: nodeA.profiles, roles: roles.body.roles.map((item) => item.id), emptyReadSlices: ['cascades', 'requests', 'billing'], collectorProxy: { available: overview.body.collector_available, sources: overview.body.sources, zones: overview.body.zones.map((zone) => ({ id: zone.id, checks: zone.checks.length })), collectorRequests: stack.collector.state.requests }, collectorDown: { available: down.body.collector_available, error: down.body.collector_error, tokenLeaked: false } });
+        entry.evidence.push({ membership: memberA, trust: trust.body, grantsVisible: grants.body.grants.length, nodeProfiles: nodeA.profiles, roles: roles.body.roles.map((item) => item.id), emptyReadSlices: ['cascades', 'billing'], rolesAccounts: roles.body.accounts.length, collectorProxy: { available: overview.body.collector_available, sources: overview.body.sources, zones: overview.body.zones.map((zone) => ({ id: zone.id, checks: zone.checks.length })), collectorRequests: stack.collector.state.requests }, collectorDown: { available: down.body.collector_available, error: down.body.collector_error, tokenLeaked: false } });
+      });
+
+      await runner.run('P10-REAL-14', 'Регистрация Web ЛК v6: register → pending login denied → admin approve → login → self create → Applied → Owner export; reject и ошибки', async (entry) => {
+        v6LkContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, ignoreHTTPSErrors: true });
+        v6LkPage = await v6LkContext.newPage();
+        v6LkErrors = attachPageDiagnostics(v6LkPage, entry, 'web-lk-v6');
+        await v6LkPage.goto(`${FRONTEND_ORIGIN}/lk/`);
+        await v6LkPage.waitForSelector('[data-testid="login-screen"]');
+        assert.equal(await v6LkPage.locator('[data-testid="show-register"]').count(), 1, 'Web LK must expose public registration');
+        await v6LkPage.click('[data-testid="show-register"]');
+        await v6LkPage.fill('[data-testid="register-login"]', v6State.login);
+        await v6LkPage.fill('[data-testid="register-password"]', 'short');
+        await v6LkPage.fill('[data-testid="register-name"]', v6State.name);
+        await v6LkPage.click('[data-testid="register-submit"]');
+        await v6LkPage.waitForSelector('[data-testid="register-error"]');
+        assert.match(await v6LkPage.locator('[data-testid="register-error"]').innerText(), /12–256/);
+
+        await v6LkPage.fill('[data-testid="register-password"]', v6State.password);
+        await v6LkPage.click('[data-testid="register-submit"]');
+        await v6LkPage.waitForSelector('[data-testid="registration-pending"]');
+        assert.match(await v6LkPage.locator('[data-testid="registration-pending"]').innerText(), /Ожидает одобрения|new\.user@lab\.invalid/);
+        await screenshot(v6LkPage, entry, 'real-web-lk-registration-pending');
+
+        await v6LkPage.click('[data-testid="pending-back"]');
+        await v6LkPage.fill('#login-name', v6State.login);
+        await v6LkPage.fill('#login-password', v6State.password);
+        await v6LkPage.click('[data-testid="login-submit"]');
+        await v6LkPage.waitForSelector('[data-testid="login-error"]');
+        assert.match(await v6LkPage.locator('[data-testid="login-error"]').innerText(), /Ожидает одобрения|ожидает одобрения/);
+        assert.equal(await v6LkPage.locator('[data-lk-shell]').count(), 0, 'pending account must not get a session shell');
+        const cookiesPending = await v6LkContext.cookies();
+        assert.equal(cookiesPending.some((cookie) => cookie.name === '__Host-avari_session' && cookie.value), false, 'pending login must not set session cookie');
+
+        const apiChecks = await v6LkPage.evaluate(async ({ nodeOrigin, login, password }) => {
+          const post = (path, body) => fetch(`${nodeOrigin}${path}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+          const weak = await post('/api/v1/auth/register', { login: 'weak.check@lab.invalid', password: 'short' });
+          const weakBody = await weak.json().catch(() => null);
+          const dup = await post('/api/v1/auth/register', { login, password });
+          const dupBody = await dup.json().catch(() => null);
+          let rate = { status: 0, body: null };
+          for (let i = 0; i < 7; i += 1) {
+            const response = await post('/api/v1/auth/register', { login: 'rate.limit@lab.invalid', password: 'short' });
+            rate = { status: response.status, body: await response.json().catch(() => null) };
+            if (response.status === 429) break;
+          }
+          const pending = await post('/api/v1/auth/password/login', { login, password });
+          const pendingBody = await pending.json().catch(() => null);
+          return { weak: { status: weak.status, body: weakBody }, duplicate: { status: dup.status, body: dupBody }, rate, pending: { status: pending.status, body: pendingBody } };
+        }, { nodeOrigin: NODE_ORIGIN, login: v6State.login, password: v6State.password });
+        assert.equal(apiChecks.weak.status, 400);
+        assert.equal(apiChecks.weak.body?.error?.code, 'weak_password');
+        assert.equal(apiChecks.duplicate.status, 202);
+        assert.equal(apiChecks.duplicate.body?.status, 'Pending');
+        assert.equal(apiChecks.rate.status, 429);
+        assert.equal(apiChecks.rate.body?.error?.code, 'rate_limited');
+        assert.equal(apiChecks.pending.status, 403);
+        assert.equal(apiChecks.pending.body?.error?.code, 'registration_pending');
+        const cookiesAfterApiPending = await v6LkContext.cookies();
+        assert.equal(cookiesAfterApiPending.some((cookie) => cookie.name === '__Host-avari_session' && cookie.value), false, 'direct pending login must not set cookie');
+
+        await adminPage.locator('.ad-nav a[href="#requests"]').click();
+        await adminPage.waitForSelector('#requests-title');
+        await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+        await adminPage.waitForFunction((login) => document.querySelectorAll('.ad-request').length >= 1 && [...document.querySelectorAll('.ad-request')].some((el) => el.textContent?.includes(login)), v6State.login, { timeout: 10000 });
+        const matchingCards = adminPage.locator('.ad-request', { hasText: v6State.login });
+        assert.equal(await matchingCards.count(), 1, 'duplicate registration must not create a second request');
+        const card = matchingCards.first();
+        assert.match(await card.innerText(), /Регистрация/);
+        assert.match(await card.innerText(), /user/);
+        await card.getByRole('button', { name: 'Одобрить' }).click();
+        const approveDialog = adminPage.locator('[data-testid="confirm-dialog"]');
+        await approveDialog.waitFor();
+        assert.equal(await approveDialog.locator('#approve-role').count(), 0, 'v6 approve role is fixed to user');
+        await approveDialog.locator('[data-testid="confirm-action"]').click();
+        await adminPage.waitForSelector('[data-testid="confirm-dialog"]', { state: 'detached', timeout: 15000 });
+        await adminPage.waitForSelector('.operation-card:has-text("Одобрение регистрации")', { timeout: 15000 });
+        await adminPage.waitForFunction(() => document.querySelector('[data-testid="result-notice"]')?.innerText.includes('Операция применена'), null, { timeout: 10000 });
+        await adminPage.waitForFunction((login) => document.getElementById('requests-title') && [...document.querySelectorAll('.ad-history-row')].some((el) => el.textContent?.includes(login) && /Одобрена/.test(el.textContent ?? '')), v6State.login, { timeout: 10000 });
+        await stack.refreshTrustCheckpoint();
+        const rolesAfterApprove = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/roles');
+        const newAccount = rolesAfterApprove.body.accounts.find((item) => item.login === v6State.login);
+        assert.ok(newAccount, 'approved account listed in roles accounts');
+        assert.equal(newAccount.role, 'user');
+        assert.equal(newAccount.status, 'active');
+        v6State.actorId = newAccount.actor_id;
+
+        await v6LkPage.fill('#login-name', v6State.login);
+        await v6LkPage.fill('#login-password', v6State.password);
+        await v6LkPage.click('[data-testid="login-submit"]');
+        await v6LkPage.waitForSelector('[data-lk-shell]', { timeout: 15000 });
+        await v6LkPage.waitForSelector('.lk-api');
+        assert.match(await v6LkPage.locator('.lk-api').innerText(), /node-a/);
+        await v6LkPage.locator('.lk-sidebar a[href="#keys"]').click();
+        await v6LkPage.waitForSelector('#lk-keys-title');
+        await v6LkPage.getByRole('button', { name: 'Создать ключ' }).first().click();
+        const createDialog = v6LkPage.getByRole('dialog');
+        await createDialog.locator('#lk-create-name').fill('Registered User Key');
+        await createDialog.getByRole('button', { name: 'Создать ключ' }).click();
+        await v6LkPage.waitForTimeout(300);
+        await v6LkPage.locator('.lk-sidebar a[href="#operations"]').click();
+        await v6LkPage.waitForSelector('[data-testid="lk-operation-list"] .operation-card');
+        const opCard = v6LkPage.locator('[data-testid="lk-operation-list"] .operation-card').first();
+        const opId = (await opCard.getAttribute('data-testid'))?.replace('operation-', '') ?? '';
+        const finalStatus = await pollOperationUi(v6LkPage, opCard, 30000);
+        assert.equal(finalStatus, 'Applied', `registered user create status ${finalStatus}`);
+        await v6LkPage.waitForTimeout(500);
+        await v6LkPage.locator('.lk-sidebar a[href="#keys"]').click();
+        await v6LkPage.waitForSelector('#lk-keys-title');
+        const article = v6LkPage.locator('article.av-key-card', { hasText: 'Registered User Key' });
+        await article.waitFor({ timeout: 10000 });
+        v6State.profileId = (await article.getAttribute('data-testid'))?.replace('lk-profile-', '') ?? '';
+        await article.getByRole('button', { name: 'Получить конфигурацию' }).click();
+        await v6LkPage.waitForSelector('[data-testid="export-ready"]', { timeout: 10000 });
+        const exportText = await v6LkPage.locator('[data-testid="config-export-sheet"]').innerText();
+        assert.match(exportText, /node-a/);
+        assert.match(exportText, /Конфигурация готова/);
+        await v6LkPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
+        const storageDump = await v6LkPage.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }));
+        assert.equal(storageDump.includes(v6State.password), false, 'password must not be persisted in browser storage');
+        await screenshot(v6LkPage, entry, 'real-web-lk-registered');
+
+        const rejectRegister = await v6LkPage.evaluate(async ({ nodeOrigin, login, password }) => {
+          const response = await fetch(`${nodeOrigin}/api/v1/auth/register`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login, password, name: 'Rejected User' }) });
+          return { status: response.status, body: await response.json().catch(() => null) };
+        }, { nodeOrigin: NODE_ORIGIN, login: v6State.rejectLogin, password: v6State.rejectPassword });
+        assert.equal(rejectRegister.status, 202);
+        assert.equal(rejectRegister.body?.status, 'Pending');
+        await adminPage.locator('.ad-nav a[href="#requests"]').click();
+        await adminPage.waitForSelector('#requests-title');
+        await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+        await adminPage.waitForFunction((login) => [...document.querySelectorAll('.ad-request')].some((el) => el.textContent?.includes(login)), v6State.rejectLogin, { timeout: 10000 });
+        const rejectCard = adminPage.locator('.ad-request', { hasText: v6State.rejectLogin }).first();
+        await rejectCard.getByRole('button', { name: 'Отклонить' }).click();
+        const rejectDialog = adminPage.locator('[data-testid="confirm-dialog"]');
+        await rejectDialog.waitFor();
+        await rejectDialog.locator('[data-testid="confirm-action"]').click();
+        await adminPage.waitForFunction(() => document.querySelector('[data-testid="confirm-dialog"]')?.innerText.includes('Укажите причину отклонения'));
+        await rejectDialog.locator('#reject-reason').fill('synthetic reject reason');
+        await rejectDialog.locator('[data-testid="confirm-action"]').click();
+        await adminPage.waitForSelector('[data-testid="confirm-dialog"]', { state: 'detached', timeout: 15000 });
+        await adminPage.waitForFunction((login) => [...document.querySelectorAll('.ad-history-row')].some((el) => el.textContent?.includes(login) && /Отклонена/.test(el.textContent ?? '') && /synthetic reject reason/.test(el.textContent ?? '')), v6State.rejectLogin, { timeout: 10000 });
+        const rejectCtx = await browser.newContext({ viewport: { width: 1280, height: 900 }, ignoreHTTPSErrors: true });
+        try {
+          const rejectPage = await rejectCtx.newPage();
+          await rejectPage.goto(`${FRONTEND_ORIGIN}/lk/`);
+          await rejectPage.waitForSelector('[data-testid="login-screen"]');
+          await rejectPage.fill('#login-name', v6State.rejectLogin);
+          await rejectPage.fill('#login-password', v6State.rejectPassword);
+          await rejectPage.click('[data-testid="login-submit"]');
+          await rejectPage.waitForSelector('[data-testid="login-error"]');
+          assert.match(await rejectPage.locator('[data-testid="login-error"]').innerText(), /Регистрация отклонена/);
+          assert.equal(await rejectPage.locator('[data-lk-shell]').count(), 0);
+          const rejectCookies = await rejectCtx.cookies();
+          assert.equal(rejectCookies.some((cookie) => cookie.name === '__Host-avari_session' && cookie.value), false);
+        } finally {
+          await rejectCtx.close();
+        }
+        entry.evidence.push({ registered: v6State.login, weak: apiChecks.weak.status, duplicate: apiChecks.duplicate.status, rateLimit: apiChecks.rate.status, pendingLogin: apiChecks.pending.status, approvedAccount: v6State.actorId, createOperationId: opId, createStatus: finalStatus, profileId: v6State.profileId, rejected: v6State.rejectLogin, audit: 'no password in storage' });
+      });
+
+      await runner.run('P10-REAL-15', 'Роли v6: promote user→web-admin, stale version 409, revoke session, no old-role grants, demote web-admin→user, self-change 403', async (entry) => {
+        const actorId = v6State.actorId;
+        assert.ok(actorId, 'approved account actor id');
+        await stack.refreshTrustCheckpoint();
+
+        const staleContext = await browser.newContext({ viewport: { width: 1440, height: 960 }, ignoreHTTPSErrors: true });
+        try {
+          const stalePage = await staleContext.newPage();
+          await stalePage.goto(`${FRONTEND_ORIGIN}/admin/`);
+          await stalePage.waitForSelector('[data-testid="login-screen"]');
+          await stalePage.fill('#login-name', ADMIN.login);
+          await stalePage.fill('#login-password', ADMIN.password);
+          await stalePage.click('[data-testid="login-submit"]');
+          await stalePage.waitForSelector('.ad-shell', { timeout: 15000 });
+          await stalePage.locator('.ad-nav a[href="#roles"]').click();
+          await stalePage.waitForSelector('#roles-title');
+          await stalePage.waitForSelector(`[data-testid="role-account-${actorId}"]`);
+          assert.match(await stalePage.locator(`[data-testid="role-account-${actorId}"]`).innerText(), /user/);
+
+          await adminPage.locator('.ad-nav a[href="#roles"]').click();
+          await adminPage.waitForSelector('#roles-title');
+          await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+          await adminPage.waitForSelector(`[data-testid="role-account-${actorId}"]`);
+          const accountRow = adminPage.locator(`[data-testid="role-account-${actorId}"]`);
+          assert.match(await accountRow.innerText(), /user/);
+          assert.match(await accountRow.innerText(), /active/);
+          await adminPage.locator(`#role-select-${actorId}`).selectOption('web-admin');
+          await adminPage.locator(`[data-testid="role-assign-${actorId}"]`).click();
+          const promoteDialog = adminPage.locator('[data-testid="confirm-dialog"]');
+          await promoteDialog.waitFor();
+          assert.match(await promoteDialog.innerText(), /web-admin/);
+          assert.match(await promoteDialog.innerText(), /expected_version/i);
+          await promoteDialog.locator('[data-testid="confirm-action"]').click();
+          await adminPage.waitForSelector('[data-testid="confirm-dialog"]', { state: 'detached', timeout: 15000 });
+          await adminPage.waitForSelector('.operation-card:has-text("Смена роли")', { timeout: 15000 });
+          await adminPage.waitForFunction(() => {
+            const notice = document.querySelector('[data-testid="result-notice"]')?.innerText ?? '';
+            return notice.includes('Операция применена') && notice.includes('web-admin');
+          }, null, { timeout: 10000 });
+          const promoteNotice = await adminPage.locator('[data-testid="result-notice"]').innerText();
+          assert.match(promoteNotice, /Операция применена/);
+          assert.match(promoteNotice, /Audit ID/);
+          assert.match(promoteNotice, /web-admin/);
+          await adminPage.waitForFunction((id) => document.querySelector(`[data-testid="role-account-${id}"]`)?.textContent?.includes('web-admin'), actorId, { timeout: 10000 });
+          const afterPromote = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/roles');
+          const promotedAccount = afterPromote.body.accounts.find((item) => item.actor_id === actorId);
+          assert.equal(promotedAccount?.role, 'web-admin');
+          assert.equal(promotedAccount?.version, 2);
+
+          await stalePage.locator(`#role-select-${actorId}`).selectOption('web-admin');
+          await stalePage.locator(`[data-testid="role-assign-${actorId}"]`).click();
+          const staleDialog = stalePage.locator('[data-testid="confirm-dialog"]');
+          await staleDialog.waitFor();
+          await staleDialog.locator('[data-testid="confirm-action"]').click();
+          await stalePage.waitForFunction(() => document.querySelector('[data-testid="result-notice"]')?.innerText.includes('Конфликт'), null, { timeout: 10000 });
+          const staleNotice = await stalePage.locator('[data-testid="result-notice"]').innerText();
+          assert.match(staleNotice, /Конфликт/);
+          assert.match(staleNotice, /Обновите данные|уже изменились|version/i);
+        } finally {
+          await staleContext.close();
+        }
+
+        const revoked = await v6LkPage.evaluate(async (nodeOrigin) => {
+          const response = await fetch(`${nodeOrigin}/api/v1/session`, { credentials: 'include' });
+          return { status: response.status, body: await response.json().catch(() => null) };
+        }, NODE_ORIGIN);
+        assert.ok(revoked.status === 401 || revoked.status === 403, `target session must be revoked after role change, got ${revoked.status}`);
+        await v6LkContext.clearCookies();
+        const promotedLogin = await v6LkPage.evaluate(async ({ nodeOrigin, login, password }) => {
+          const loginResponse = await fetch(`${nodeOrigin}/api/v1/auth/password/login`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login, password }) });
+          const loginBody = await loginResponse.json().catch(() => null);
+          const sessionResponse = await fetch(`${nodeOrigin}/api/v1/session`, { credentials: 'include' });
+          const sessionBody = await sessionResponse.json().catch(() => null);
+          return { loginStatus: loginResponse.status, role: loginBody?.role, sessionStatus: sessionResponse.status, grants: Array.isArray(sessionBody?.grants) ? sessionBody.grants.map((grant) => grant.action) : [] };
+        }, { nodeOrigin: NODE_ORIGIN, login: v6State.login, password: v6State.password });
+        assert.equal(promotedLogin.loginStatus, 200);
+        assert.equal(promotedLogin.role, 'web-admin');
+        assert.equal(promotedLogin.grants.includes('role:assign'), false, 'promotion must not auto-issue admin grants');
+        assert.equal(promotedLogin.grants.includes('request:decide'), false, 'promotion must not auto-issue request:decide');
+        assert.equal(promotedLogin.grants.includes('self:profile:create'), false, 'old user-role baseline grants must not be returned for web-admin role');
+        await v6LkContext.clearCookies();
+
+        await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
+        await adminPage.waitForFunction((id) => document.querySelector(`[data-testid="role-account-${id}"]`)?.textContent?.includes('web-admin'), actorId, { timeout: 10000 });
+        await adminPage.locator(`#role-select-${actorId}`).selectOption('user');
+        await adminPage.locator(`[data-testid="role-assign-${actorId}"]`).click();
+        const demoteDialog = adminPage.locator('[data-testid="confirm-dialog"]');
+        await demoteDialog.waitFor();
+        await demoteDialog.locator('[data-testid="confirm-action"]').click();
+        await adminPage.waitForSelector('[data-testid="confirm-dialog"]', { state: 'detached', timeout: 15000 });
+        await adminPage.waitForFunction((id) => document.querySelector(`[data-testid="role-account-${id}"]`)?.textContent?.includes('user'), actorId, { timeout: 10000 });
+        const afterDemote = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/roles');
+        const demotedAccount = afterDemote.body.accounts.find((item) => item.actor_id === actorId);
+        assert.equal(demotedAccount?.role, 'user');
+        assert.equal(demotedAccount?.version, 3);
+
+        const adminAccount = afterDemote.body.accounts.find((item) => item.login === ADMIN.login);
+        const adminIdSuffix = adminAccount.actor_id.replace(/[^A-Za-z0-9_-]/g, '-');
+        await adminPage.locator(`#role-select-${adminIdSuffix}`).selectOption('user');
+        await adminPage.locator(`[data-testid="role-assign-${adminIdSuffix}"]`).click();
+        const selfDialog = adminPage.locator('[data-testid="confirm-dialog"]');
+        await selfDialog.waitFor();
+        await selfDialog.locator('[data-testid="confirm-action"]').click();
+        await adminPage.waitForSelector('[data-testid="confirm-dialog"]', { state: 'detached', timeout: 15000 });
+        await adminPage.waitForFunction(() => document.querySelector('[data-testid="result-notice"]')?.innerText.includes('собственную роль'), null, { timeout: 10000 });
+        const selfNotice = await adminPage.locator('[data-testid="result-notice"]').innerText();
+        assert.match(selfNotice, /Отказ прав/);
+        assert.match(selfNotice, /собственную роль/);
+        const afterSelf = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/roles');
+        assert.equal(afterSelf.body.accounts.find((item) => item.actor_id === adminAccount.actor_id)?.role, 'web-admin');
+        await screenshot(adminPage, entry, 'real-web-admin-roles');
+        await screenshot(v6LkPage, entry, 'real-web-lk-after-role');
+
+        assert.equal(v6LkErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web LK v6 console errors: ${v6LkErrors.join('; ')}`);
+        await v6LkContext.close();
+        entry.evidence.push({ promoted: { actorId, role: 'web-admin', version: 2 }, staleVersionConflict: 409, sessionRevoked: revoked.status, promotedLogin: { role: promotedLogin.role, grants: promotedLogin.grants }, demoted: { role: 'user', version: 3 }, selfChangeGuard: 403 });
       });
 
       await runner.run('P10-A11Y-REAL-ADMIN', 'Web Admin реальный API: доступность/консоль', async (entry) => {
@@ -1602,7 +1907,52 @@ async function main() {
           }, NODE_ORIGIN);
           const newPending = adminOverview.payments.find((payment) => payment.actor_id === registration.id && payment.status === 'pending');
           assert.ok(newPending, 'new registered user payment visible in admin billing');
+
+          // Approval added baseline grant events, so the previous trust checkpoint is stale for critical billing:review.
+          const adminSessionAfterApprove = await regAdminPage.evaluate(async (nodeOrigin) => {
+            const response = await fetch(`${nodeOrigin}/api/v1/session`, { credentials: 'include' });
+            return await response.json();
+          }, NODE_ORIGIN);
+          const reviewGrant = adminSessionAfterApprove.grants.find((grant) => grant.action === 'billing:review' && (!grant.owner_id || grant.owner_id === '*' || grant.owner_id === NODE_ID));
+          assert.ok(reviewGrant?.token, 'admin billing:review grant issued');
+          const adminCsrf = (await readBrowserSessionInfo(regAdminPage)).csrf;
+          const sendBillingReview = async (operationId) => {
+            const payload = { payment_id: newPending.id, decision: 'confirm', reason: '' };
+            const body = {
+              grant: reviewGrant.token,
+              command: {
+                v: 'avari-session-command-v1', cluster: CLUSTER, operation_id: operationId,
+                actor_id: ADMIN.actorId, grant_id: reviewGrant.grant_id, action: 'billing:review',
+                owner_id: NODE_ID, profile_id: String(newPending.id), expected_version: 0,
+                payload_sha256: sha256Hex(JSON.stringify(payload)),
+              },
+              payload,
+            };
+            return regAdminPage.evaluate(async ({ nodeOrigin, body, csrf }) => {
+              const response = await fetch(`${nodeOrigin}/api/v1/session/commands`, {
+                method: 'POST', credentials: 'include',
+                headers: { 'Content-Type': 'application/json', 'X-Avari-CSRF': csrf },
+                body: JSON.stringify(body),
+              });
+              return { status: response.status, body: await response.json().catch(() => null) };
+            }, { nodeOrigin: NODE_ORIGIN, body, csrf: adminCsrf });
+          };
+          const staleReview = await sendBillingReview(`op-review-stale-${Date.now()}`);
+          assert.equal(staleReview.status, 403, `stale billing review status ${staleReview.status} ${JSON.stringify(staleReview.body)}`);
+          assert.equal(staleReview.body?.error?.code, 'stale_trust');
+          const pendingAfterStale = (await regAdminPage.evaluate(async (nodeOrigin) => (await fetch(`${nodeOrigin}/api/v1/billing`, { credentials: 'include' })).json(), NODE_ORIGIN)).payments.find((payment) => payment.id === newPending.id);
+          assert.equal(pendingAfterStale?.status, 'pending', 'stale trust must not change payment state');
+          await stack.refreshTrustCheckpoint();
+          const confirmedReview = await sendBillingReview(`op-review-confirm-${Date.now()}`);
+          assert.equal(confirmedReview.status, 200, `confirmed billing review status ${confirmedReview.status} ${JSON.stringify(confirmedReview.body)}`);
+          assert.equal(confirmedReview.body?.status, 'Applied');
+          const confirmedPayment = (await regAdminPage.evaluate(async (nodeOrigin) => (await fetch(`${nodeOrigin}/api/v1/billing`, { credentials: 'include' })).json(), NODE_ORIGIN)).payments.find((payment) => payment.id === newPending.id);
+          assert.equal(confirmedPayment?.status, 'confirmed', 'retry after fresh trust confirms payment');
           entry.evidence.push({
+            staleBillingReviewStatus: staleReview.status,
+            staleBillingErrorCode: staleReview.body?.error?.code,
+            retryAfterFreshTrustStatus: confirmedReview.status,
+            confirmedPaymentStatus: confirmedPayment?.status,
             registrationRequestId: registration.id,
             pendingLoginStatus: pendingLogin.status,
             approveStatus: approve.status,
@@ -1635,12 +1985,12 @@ async function main() {
   const report = await runner.writeReport({
     build: {
       commit: (() => { try { return run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
-      contract_tag: 'contracts/e06-v7',
-      contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v7'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
-      environment: 'local macOS isolated real avari-node + fake Unix runtime + separate HTTPS static frontend origin; browser calls real node origin cross-origin via Node credentialed CORS (no API/CORS proxy); synthetic Auth.Accounts, TMA test key, Auth.Passkey (Chromium CDP virtual authenticator), grant v3/v5/v7, signed discovery, synthetic profiles/config/billing only',
+      contract_tag: 'contracts/e06-v8',
+      contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v8'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
+      environment: 'local macOS isolated real avari-node + fake Unix runtime + separate HTTPS static frontend origin; browser calls real node origin cross-origin via Node credentialed CORS (no API/CORS proxy); synthetic Auth.Accounts, Auth.Registration (baseline grants), TMA test key, Auth.Passkey (Chromium CDP virtual authenticator), grant v3/v5/v6/v7/v8, signed discovery, synthetic profiles/config/billing only',
       backend_dir: process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend'),
     },
-    note: 'Real avari-node E2E on contracts/e06-v7 (base v5+v6): trusted-origin CORS and untrusted 403 preflight, password login, cookie+CSRF, grant v3 session commands, Grant-checked read slices and read forms, Collector proxy for monitoring/overview, block/unblock profile with critical grant/fresh trust, rotate metadata/self export, billing P10-REAL-12 (admin requisites/settings, user due/snooze/pending, repeat 200/conflict 409, admin confirm/reject with reason, manual payment, history/audit without secrets, foreign 403, XSS text, a11y), v6→v7 P10-REAL-13 (register→pending denied→admin approve→login→baseline grants→self billing→pending payment visible in admin), TMA Ed25519 initData, passkey WebAuthn. Remaining admin mutations outside first release are hidden/read-only marked in UI (no stub pages); real Telegram clients remain QA release-time; B client v6 UI (registration form/Requests) is updated in stream B.',
+    note: 'Real avari-node E2E on contracts/e06-v8 (full v6+v7+v8): trusted-origin CORS, password login/cookie/CSRF, grant v3/v5/v6/v7/v8 session commands, read slices/read forms, Collector proxy, block/unblock, rotate metadata/self-export, v6 self-registration/pending denied/approve/reject/self create/Owner export, role:assign promote/demote/stale 409/self 403/revoke session/no escalation, billing v7 (admin settings/requisites, user due/snooze/pending, confirm/reject with reason, manual payment, history/audit/no secrets, foreign 403, XSS text), v8 admin mutations/limits/cascades metadata UI; TMA Ed25519/403 and passkey WebAuthn; real Telegram QA is release-time and not an RC blocker.',
   });
   if (report.summary.fail > 0) process.exitCode = 1;
 }
