@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,12 +32,14 @@ func TestLiveRevocation(t *testing.T) {
 	echo, e := net.Listen("tcp4", "127.0.0.1:0")
 	check(e)
 	defer echo.Close()
+	var accepted atomic.Int32
 	go func() {
 		for {
 			c, e := echo.Accept()
 			if e != nil {
 				return
 			}
+			accepted.Add(1)
 			go func() { defer c.Close(); io.Copy(c, c) }()
 		}
 	}()
@@ -71,6 +74,8 @@ func TestLiveRevocation(t *testing.T) {
 	b := a
 	b.ID = "second"
 	var datagrams net.PacketConn
+	var retired [][]byte
+	var baseline []byte
 	dial := func(p profiles.Profile) net.Conn {
 		op := p.ID + ":" + strconv.FormatUint(p.Version, 10)
 		check(g.Ensure(t.Context(), op, p))
@@ -81,6 +86,13 @@ func TestLiveRevocation(t *testing.T) {
 		check(e)
 		if string(data) != string(again) {
 			t.Fatal("retry changed credential")
+		}
+		if p.ID == a.ID {
+			retired = append(retired, data)
+		} else if baseline == nil {
+			baseline = data
+		} else if !bytes.Equal(baseline, data) {
+			t.Fatal("control credential changed")
 		}
 		var profile pb.ClientProfile
 		check(protojson.Unmarshal(data, &profile))
@@ -151,6 +163,29 @@ func TestLiveRevocation(t *testing.T) {
 		}
 		ping(dial(b))
 	}
+	// Mieru can silently drop unknown users. Check the destination and
+	// live control on both sides of each attempt, not the dial timeout alone.
+	for _, data := range retired {
+		ping(dial(b))
+		before := accepted.Load()
+		var profile pb.ClientProfile
+		check(protojson.Unmarshal(data, &profile))
+		cl := client.NewClient()
+		check(cl.Store(&client.ClientConfig{Profile: &profile}))
+		check(cl.Start())
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		conn, err := cl.DialContext(ctx, echo.Addr())
+		cancel()
+		if conn != nil {
+			conn.Close()
+		}
+		cl.Stop()
+		// DialContext returns its underlying connection even on handshake failure.
+		if err == nil || accepted.Load() != before {
+			t.Fatal("retired credential established a stream or reached the destination")
+		}
+	}
+	ping(dial(b))
 	observed, e := g.Observe(t.Context(), a.ID)
 	check(e)
 	if observed == nil || *observed != a {
