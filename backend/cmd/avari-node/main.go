@@ -287,6 +287,8 @@ func run(ctx context.Context, c config) error {
 	if err != nil {
 		return err
 	}
+	trustgrpc.RegisterCatalogReplication(rpc, reg, users)
+	var catalogPeers []catalog.IntentSource
 	var peers []coordination.Peer
 	for _, p := range c.Peers {
 		client, err := trustgrpc.NewClient(p.Address, &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair}, ServerName: p.ServerName, RootCAs: roots}, p.ID, reg)
@@ -294,6 +296,7 @@ func run(ctx context.Context, c config) error {
 			return err
 		}
 		defer client.Close()
+		catalogPeers = append(catalogPeers, client)
 		peers = append(peers, coordination.Peer{ID: p.ID, Client: client})
 	}
 	gate := runtimeport.NewClient(c.Socket)
@@ -487,13 +490,14 @@ func run(ctx context.Context, c config) error {
 	}
 	defer b.Close()
 
-	done := make(chan error, 4)
+	done := make(chan error, 5)
 	go func() { done <- web.ServeTLS(a, "", "") }()
 	go func() { done <- rpc.Serve(b) }()
 	go func() { done <- coord.Run(ctx, time.Second, func(error) { failures.Add(1) }) }()
 	go func() { done <- users.Run(ctx, time.Second, func(error) { failures.Add(1) }) }()
+	go func() { done <- users.Pull(ctx, time.Second, catalogPeers, func(error) { failures.Add(1) }) }()
 	log.Printf("node started HTTPS=%s gRPC=%s", c.HTTPS, c.GRPC)
-	remaining := 4
+	remaining := 5
 	select {
 	case <-ctx.Done():
 	case err = <-done:

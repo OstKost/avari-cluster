@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"database/sql"
+	"time"
 )
 
 type PendingIntent struct {
@@ -44,4 +45,56 @@ func (c *Catalog) PendingForOwner(ctx context.Context, owner, after string, limi
 		pending = append(pending, item)
 	}
 	return pending, rows.Err()
+}
+
+type IntentSource interface {
+	ListCatalogIntents(context.Context, string) ([]PendingIntent, error)
+}
+
+// Pull fetches one page per peer per cycle. A completed scan restarts so
+// newly admitted commands behind the cursor and retryable grants can converge.
+func (c *Catalog) Pull(ctx context.Context, interval time.Duration, peers []IntentSource, onError func(error)) error {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	cursors := make([]string, len(peers))
+	var lastEpoch int64
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
+		owner, epoch, err := c.Current(ctx)
+		if err != nil || owner != c.node {
+			continue
+		}
+		if epoch != lastEpoch {
+			clear(cursors)
+			lastEpoch = epoch
+		}
+		for i, source := range peers {
+			call, cancel := context.WithTimeout(ctx, 2*time.Second)
+			items, err := source.ListCatalogIntents(call, cursors[i])
+			cancel()
+			if err != nil {
+				if ctx.Err() == nil && onError != nil {
+					onError(err)
+				}
+				continue
+			}
+			if len(items) == 0 {
+				cursors[i] = ""
+				continue
+			}
+			for _, item := range items {
+				if ctx.Err() != nil {
+					return nil
+				}
+				if err := c.AcceptForwarded(ctx, item.Envelope); err != nil && onError != nil {
+					onError(err)
+				}
+				cursors[i] = item.Operation
+			}
+		}
+	}
 }
