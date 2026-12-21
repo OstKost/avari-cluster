@@ -119,6 +119,9 @@ func (s *Store) ImportDecision(ctx context.Context, ownerID, operationID string,
 		if err != nil {
 			return fmt.Errorf("write profile: %w", err)
 		}
+		if err := upsertProfileMetadata(ctx, conn, cmd); err != nil {
+			return err
+		}
 		status = Applying
 	default:
 		return ErrDecisionMismatch

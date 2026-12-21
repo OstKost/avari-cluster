@@ -84,6 +84,11 @@ def run(args, work):
     if args.cluster:
         for name in ("avari-node", "avari-membership", "replay"):
             shutil.copyfile(args.cluster / name, seed / name)
+    if args.release_bundle:
+        script = "release.sh"
+        shutil.copytree(args.release_bundle, seed / "bundle")
+        shutil.copytree(Path(__file__).resolve().parents[1] / "release", seed / "scripts/release")
+        shutil.copytree(Path(__file__).resolve().parents[2] / "packaging/systemd", seed / "packaging/systemd")
     if args.reboot:
         (seed / "reboot").touch()
         for name in ("avari-node", "avari-membership", "avari-backup", "replay"):
@@ -122,6 +127,8 @@ def run(args, work):
         return direct_report(serial, "MIERU_CLUSTER")
     if args.combined:
         return direct_report(serial, "COMBINED")
+    if args.release_bundle:
+        return direct_report(serial, "RELEASE")
     if args.mieru_test:
         return direct_report(serial, "MIERU")
     if args.hy2_test:
@@ -142,7 +149,7 @@ def direct_report(serial, expected="OK"):
             if re.fullmatch(rb"AVARI_DIRECT FAILED [0-9]+", line):
                 print(line.decode())
         raise ValueError("Direct scenario incomplete")
-    print({"VLESS_CLUSTER": "VLESS cluster OK", "VLESS": "VLESS RuntimePort OK", "XRAY": "Xray Direct OK", "HY2": "Hy2 Direct OK", "MIERU": "Mieru Direct OK"}.get(expected, f"AWG Direct {expected}"), flush=True)
+    print({"VLESS_CLUSTER": "VLESS cluster OK", "VLESS": "VLESS RuntimePort OK", "XRAY": "Xray Direct OK", "HY2": "Hy2 Direct OK", "MIERU": "Mieru Direct OK", "RELEASE": "Release deploy OK"}.get(expected, f"AWG Direct {expected}"), flush=True)
     return 0
 
 
@@ -162,6 +169,7 @@ def main():
     parser.add_argument("--mieru-test", type=Path, help="Linux arm64 Mieru lifecycle test binary")
     parser.add_argument("--mieru-cluster", action="store_true", help="use Mieru through Node alongside active AWG")
     parser.add_argument("--vless-cluster", type=Path, help="Linux arm64 Xray client for distributed VLESS with AWG")
+    parser.add_argument("--release-bundle", type=Path, help="Linux arm64 release bundle directory with SHA256SUMS for E08-S01 deploy/smoke/diagnose")
     args = parser.parse_args()
     if args.vless_cluster and (not args.cluster or args.combined or args.mieru_cluster):
         parser.error("--vless-cluster requires --cluster without another protocol scenario")
@@ -182,6 +190,8 @@ def main():
         parser.error("--service-bin and --reboot must be used together")
     if args.reboot and not args.runtime:
         parser.error("--reboot requires --runtime")
+    if args.release_bundle and any([args.runtime, args.xray, args.xray_test, args.cluster, args.reboot, args.hy2_test, args.mieru_test, args.combined, args.mieru_cluster, args.vless_cluster]):
+        parser.error("--release-bundle requires a dedicated scenario")
     if not re.fullmatch("[a-fA-F0-9]{128}", args.sha512) or args.timeout <= 0:
         parser.error("require 128 hex digits for SHA-512 and positive timeout")
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))

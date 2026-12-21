@@ -84,12 +84,12 @@ func TestActionSetAndCritical(t *testing.T) {
 	if ValidAction("admin:*") || ValidAction("") {
 		t.Fatal("unknown action accepted")
 	}
-	for _, action := range []string{"critical:create", "critical:rotate", "critical:export", "membership:write", "grant:issue", "role:assign", "cascade:write"} {
+	for _, action := range []string{"critical:create", "critical:rotate", "critical:export", "membership:write", "grant:issue", "role:assign", "cascade:write", "block", "unblock", "billing:adjust", "limit:write"} {
 		if !IsCritical(action) {
 			t.Fatalf("expected critical action %q", action)
 		}
 	}
-	for _, action := range []string{"create", "block", "self:profile:create", "profile:read"} {
+	for _, action := range []string{"create", "self:profile:create", "profile:read"} {
 		if IsCritical(action) {
 			t.Fatalf("unexpected critical action %q", action)
 		}

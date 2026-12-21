@@ -158,7 +158,9 @@ if [[ ! -d /root/avari-reboot ]]; then
   src=/var/lib/avari-$pair
   dst=$lab/stage/$pair
   for file in "$src"/*.db "$src"/*.db-wal "$src"/node.id; do
-   if [[ -f $file ]]; then cmp "$file" "$dst/${file##*/}"; fi
+   if [[ -f $file && ${file##*/} != sessions.db && ${file##*/} != sessions.db-wal ]]; then
+    cmp "$file" "$dst/${file##*/}"
+   fi
   done
   [[ ! -e $dst/key ]]
   mv "$src" "$lab/original-$pair"

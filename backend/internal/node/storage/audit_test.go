@@ -121,7 +121,7 @@ func TestAuditMigrationRollback(t *testing.T) {
 		s, e = Open(path)
 		check(e)
 		check(s.db.QueryRow("PRAGMA user_version").Scan(&version))
-		if version != 7 {
+		if version != 8 {
 			t.Fatal(version)
 		}
 		ok, e := s.AcceptDirectory("lab", 6, [32]byte{42})

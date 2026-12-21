@@ -1109,7 +1109,8 @@ paths:
         Требует независимой авторизации чтения для конкретной операции (операторский
         mTLS или Node-сессия). Статус Pending соответствует AcceptedLocally/Applying
         до подтверждения Owner/runtime; Conflict — явный конфликт версии или
-        OperationID; Failed — терминальный отказ (в том числе Rejected 422).
+        OperationID; терминальный отказ Owner — Rejected (422). Значение Failed
+        зарезервировано клиентским состоянием и не расширяет v1 enum ответа 200.
         Стабильный operation_id сохраняется при повторе и смене API Node.
       parameters:
         - $ref: '#/components/parameters/OperationId'
@@ -1386,7 +1387,7 @@ components:
         profile_id: {$ref: '#/components/schemas/Identifier'}
         action:
           type: string
-          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, self:profile:read, self:profile:create, self:profile:export, self:limit:read, self:request:create, self:request:read]
+          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, critical:revoke, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, billing:read, billing:adjust, limit:read, limit:write, self:profile:read, self:profile:create, self:profile:export, self:balance:read, self:limit:read, self:request:create, self:request:read]
         role: {type: string, enum: [web-admin, desktop-admin, user]}
         not_before: {type: integer, minimum: 1}
         not_after: {type: integer, minimum: 1}
@@ -1402,7 +1403,7 @@ components:
         grant_id: {$ref: '#/components/schemas/Identifier'}
         action:
           type: string
-          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, self:profile:read, self:profile:create, self:profile:export, self:limit:read, self:request:create, self:request:read]
+          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, critical:revoke, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, billing:read, billing:adjust, limit:read, limit:write, self:profile:read, self:profile:create, self:profile:export, self:balance:read, self:limit:read, self:request:create, self:request:read]
         owner_id: {$ref: '#/components/schemas/Identifier'}
         profile_id: {$ref: '#/components/schemas/Identifier'}
         expected_version: {type: integer, minimum: 0, maximum: 18446744073709551615}
@@ -1580,7 +1581,7 @@ components:
           $ref: '#/components/schemas/Identifier'
         status:
           type: string
-          enum: [AcceptedLocally, Applying, Applied, Failed, Conflict]
+          enum: [AcceptedLocally, Applying, Applied, Conflict]
         user_result:
           type: object
           description: UUID и подтверждённая версия при Applied для операции каталога. Доступны в пределах прав чтения.

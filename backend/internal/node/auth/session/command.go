@@ -98,7 +98,7 @@ func ValidAction(action string) bool {
 func IsCritical(action string) bool {
 	switch action {
 	case "critical:create", "critical:rotate", "critical:export",
-		"node:write", "cascade:write", "request:decide",
+		"block", "unblock", "node:write", "cascade:write", "request:decide",
 		"membership:write", "trust:checkpoint", "grant:issue", "grant:revoke",
 		"role:assign", "billing:adjust", "limit:write":
 		return true
