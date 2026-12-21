@@ -3,6 +3,7 @@ module github.com/OstKost/avari-cluster/backend
 go 1.27
 
 require (
+	filippo.io/age v1.3.1
 	github.com/apernet/hysteria/core/v2 v2.14.1
 	github.com/enfein/mieru/v3 v3.41.0
 	github.com/getkin/kin-openapi v0.133.0
@@ -17,6 +18,7 @@ require (
 )
 
 require (
+	filippo.io/hpke v0.4.0 // indirect
 	github.com/apernet/quic-go v0.65.1-0.20261109005002-2895f039137a // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/ghodss/yaml v1.0.1-0.20220118164431-d8423dcdf344 // indirect

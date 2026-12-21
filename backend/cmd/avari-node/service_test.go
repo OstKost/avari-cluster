@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"filippo.io/age"
 	"github.com/go-jose/go-jose/v4"
 )
 
@@ -50,6 +51,10 @@ func TestServiceFixture(t *testing.T) {
 		write(name+".pub", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pub}))
 		return k
 	}
+	recovery, err := age.GenerateX25519Identity()
+	check(err)
+	write("recovery.key", []byte(recovery.String()))
+	write("recipient", []byte(recovery.Recipient().String()))
 	caKey, root, user := key("ca"), key("root"), key("actor")
 	key("result")
 	now := time.Now()
