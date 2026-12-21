@@ -143,3 +143,34 @@ go test -race ./cmd/avari-node
 
 Контрактные тесты проверяют OpenAPI ответов login/ошибок, cookie/CSRF/Origin,
 TMA Ed25519/fallback/replay, passkey, grant v3 и отсутствие секретов в аудите.
+
+## Наблюдаемость E07: Probe и Collector
+
+Реализованы отдельные `cmd/avari-collector` и `cmd/avari-probe` на пакете
+`internal/monitoring`. Collector хранит историю в SQLite с retention, принимает
+пакеты наблюдений и heartbeat с отдельным токеном Probe (только отчётность) и
+отдаёт read-only API по отдельному токену: `/api/v1/monitoring/status`,
+`/connectivity`, `/history`, `/alerts`. Наблюдение содержит `probe_id`, `point`,
+`type`, `target`, `observed_at`, `status`, `latency_ms`/`detail` без секретов.
+Повтор `id` идемпотентен (дедупликация). Retention удаляет старые наблюдения.
+
+- `Fresh` — последнее наблюдение/heartbeat моложе `stale-after`; `Down` в этом
+  окне — подтверждённый отказ. `Stale` — данные устарели (сохраняется
+  `last_known_status`). `Unknown` — подтверждённого наблюдения ещё нет.
+- Алерт открывается после `alert-threshold` последовательных `Down` и
+  закрывается при `Up`; история алертов доступна в `/alerts`.
+- Probe использует ограниченную очередь (по умолчанию 100): при недоступности
+  Collector старые наблюдения вытесняются, а после восстановления отправляется
+  явный маркер `type=gap` с числом потерянных; `/history` возвращает `gaps`.
+  VPN/runtime и локальный failover не обращаются к Collector и продолжают работу.
+
+Проверки:
+
+```sh
+go test -race ./internal/monitoring
+```
+
+Синтетические тесты покрывают дедупликацию, retention, Stale/Unknown, алерты,
+недоступность Collector с ограниченной очередью и восстановлением с видимым
+пробелом в истории. Отказ Collector во время каскадного failover и развёртывание
+на чистых Linux VM проверяются отдельными свидетельствами E05/E07/E08-S01.

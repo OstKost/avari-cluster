@@ -289,6 +289,177 @@ paths:
           $ref: '#/components/responses/Conflict'
         '415':
           $ref: '#/components/responses/UnsupportedMedia'
+  /api/v1/monitoring/observations:
+    post:
+      operationId: ingestObservations
+      summary: Принять пакет наблюдений Probe (Collector API)
+      description: >-
+        Выполняется независимым Collector. Probe token разрешает только
+        отправку наблюдений и heartbeat. Повтор observation id идемпотентен.
+      security:
+        - ProbeBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 1000
+              items:
+                $ref: '#/components/schemas/Observation'
+      responses:
+        '202':
+          description: Пакет принят
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [accepted, stored, duplicates]
+                properties:
+                  accepted: {type: integer, minimum: 1}
+                  stored: {type: integer, minimum: 0}
+                  duplicates: {type: integer, minimum: 0}
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/monitoring/heartbeat:
+    post:
+      operationId: collectorHeartbeat
+      summary: Heartbeat Probe (Collector API)
+      security:
+        - ProbeBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProbeHeartbeat'
+      responses:
+        '204':
+          description: Heartbeat принят
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/monitoring/status:
+    get:
+      operationId: monitoringStatus
+      summary: Статус Probe и проверок с Stale/Unknown (Collector API)
+      security:
+        - CollectorBearer: []
+      responses:
+        '200':
+          description: Текущий статус
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [probes]
+                properties:
+                  probes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProbeStatus'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/monitoring/connectivity:
+    get:
+      operationId: monitoringConnectivity
+      summary: Матрица доступности по точкам и типам проверок (Collector API)
+      security:
+        - CollectorBearer: []
+      responses:
+        '200':
+          description: Матрица доступности
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [cells]
+                properties:
+                  cells:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ConnectivityCell'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/monitoring/history:
+    get:
+      operationId: monitoringHistory
+      summary: История наблюдений и видимые пробелы (Collector API)
+      security:
+        - CollectorBearer: []
+      parameters:
+        - name: probe_id
+          in: query
+          schema: {type: string}
+        - name: type
+          in: query
+          schema: {type: string}
+        - name: from
+          in: query
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          schema: {type: string, format: date-time}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 1000}
+      responses:
+        '200':
+          description: История
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [observations, gaps]
+                properties:
+                  observations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Observation'
+                  gaps:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HistoryGap'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/monitoring/alerts:
+    get:
+      operationId: monitoringAlerts
+      summary: Алерты Collector (Collector API)
+      security:
+        - CollectorBearer: []
+      parameters:
+        - name: state
+          in: query
+          schema: {type: string, enum: [open, closed]}
+      responses:
+        '200':
+          description: Алерты
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [alerts]
+                properties:
+                  alerts:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Alert'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/v1/users/challenge:
     post:
       operationId: catalogReadChallenge
@@ -689,6 +860,14 @@ components:
       in: header
       name: Authorization
       description: Avari и подписанный конверт в base64url без заполнения
+    ProbeBearer:
+      type: http
+      scheme: bearer
+      description: Отдельный токен Probe; разрешает только наблюдения и heartbeat.
+    CollectorBearer:
+      type: http
+      scheme: bearer
+      description: Токен авторизованного read-only API Collector.
     SessionCookie:
       type: apiKey
       in: cookie
@@ -715,6 +894,96 @@ components:
       schema:
         $ref: '#/components/schemas/Identifier'
   schemas:
+    Observation:
+      type: object
+      additionalProperties: false
+      required: [id, probe_id, point, type, status, observed_at]
+      properties:
+        id: {type: string, minLength: 1, maxLength: 128}
+        probe_id: {type: string, minLength: 1, maxLength: 128}
+        point: {type: string, minLength: 1, maxLength: 128}
+        type: {type: string, minLength: 1, maxLength: 64}
+        target: {type: string, maxLength: 512}
+        status: {type: string, enum: [Up, Down, Degraded, Unknown]}
+        observed_at: {type: string, format: date-time}
+        received_at: {type: string, format: date-time}
+        latency_ms: {type: integer}
+        detail: {type: string, maxLength: 512}
+    ProbeHeartbeat:
+      type: object
+      additionalProperties: false
+      required: [probe_id, sent_at]
+      properties:
+        probe_id: {type: string, minLength: 1, maxLength: 128}
+        node_id: {type: string, maxLength: 128}
+        sent_at: {type: string, format: date-time}
+    CheckStatus:
+      type: object
+      additionalProperties: false
+      required: [point, type, status, freshness]
+      properties:
+        point: {type: string}
+        type: {type: string}
+        target: {type: string}
+        status: {type: string}
+        freshness: {type: string, enum: [Fresh, Stale, Unknown]}
+        last_known_status: {type: string}
+        observed_at: {type: string, format: date-time}
+        latency_ms: {type: integer}
+        detail: {type: string}
+    ProbeStatus:
+      type: object
+      additionalProperties: false
+      required: [probe_id, status, freshness, checks]
+      properties:
+        probe_id: {type: string}
+        node_id: {type: string}
+        point: {type: string}
+        status: {type: string, enum: [Up, Down, Degraded, Unknown, Stale]}
+        freshness: {type: string, enum: [Fresh, Stale, Unknown]}
+        last_seen: {type: string, format: date-time}
+        last_observed: {type: string, format: date-time}
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/CheckStatus'
+    ConnectivityCell:
+      type: object
+      additionalProperties: false
+      required: [point, type, status, freshness, probes]
+      properties:
+        point: {type: string}
+        type: {type: string}
+        target: {type: string}
+        status: {type: string}
+        freshness: {type: string, enum: [Fresh, Stale, Unknown]}
+        last_known_status: {type: string}
+        observed_at: {type: string, format: date-time}
+        probes:
+          type: array
+          items: {type: string}
+    HistoryGap:
+      type: object
+      additionalProperties: false
+      required: [from, to, duration_ms, reason]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        duration_ms: {type: integer}
+        reason: {type: string}
+    Alert:
+      type: object
+      additionalProperties: false
+      required: [id, key, state, reason, opened_at, opened_observation]
+      properties:
+        id: {type: integer}
+        key: {type: string}
+        state: {type: string, enum: [open, closed]}
+        reason: {type: string}
+        opened_at: {type: string, format: date-time}
+        closed_at: {type: string, format: date-time}
+        opened_observation: {type: string}
+        closed_observation: {type: string}
     PasswordLogin:
       type: object
       additionalProperties: false
