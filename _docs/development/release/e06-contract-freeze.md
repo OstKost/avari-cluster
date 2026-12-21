@@ -376,3 +376,18 @@ CI `oasdiff` отклонил добавление `Failed` в существу�
 [admin-scope-first-release.md](admin-scope-first-release.md). Ревизия v5
 остаётся актуальной для клиентов; новых изменений публичного e06-контракта в
 раунде E05/E08 не было.
+
+
+## Утверждённые решения владельца (2026-12-21)
+
+1. **Session-мутации админ-доменов** (`membership:write`, `trust:checkpoint`,
+   `grant:issue/revoke`, `role:assign`, `node:write`, `cascade:write`,
+   `request:decide`, `billing:adjust`, `limit:write`) вынесены за первый релиз
+   (post-RC). Backend оставляет `400 unsupported_action`; клиентские разделы
+   скрываются/помечаются ([admin-scope-first-release.md](admin-scope-first-release.md)).
+2. **`expires_at` профиля и предельный срок длительной изоляции**
+   (E02/POC-009) отложены в post-RC; в первом релизе не реализуются и
+   зафиксированы как известное ограничение/вне scope, не RC-блокер.
+3. **SLO E08-S02/POC-006 утверждён:** доступность **99.5% за 30-дневное окно
+   наблюдения**. Реальные 30-дневные измерения остаются RC-блокером до
+   накопления данных (внешний/временной блокер, не pass).

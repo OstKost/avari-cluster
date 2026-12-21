@@ -20,6 +20,8 @@
   `0.1.0-rc.1 → 0.1.0-rc.0` (`rollback: verified`, требуется восстановление
   backup БД; downgrade upgrade не принимается).
 
+Сборка bundle: `backend/scripts/lab/build-bundles.sh 1b1a71c /private/tmp/avari-bundles`.
+
 Команда:
 
 ```sh

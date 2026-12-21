@@ -89,3 +89,6 @@ pre-upgrade БД (schema 7), smoke PASS. В `compat.json` зафиксирова
 исправлен дефект `deploy.sh`/`rollback.sh`: `mv current.tmp current` при
 `current`-symlink на каталог не переключал версию; заменено на `ln -sfn`.
 Детали: [evidence/vm-upgrade-2026-12-21.md](evidence/vm-upgrade-2026-12-21.md).
+Сборка версионированных bundle для репетиции:
+`backend/scripts/lab/build-bundles.sh [baseline-ref] [out-dir]` (baseline —
+`main` `1b1a71c`; бинарники не коммитятся).
