@@ -10,11 +10,13 @@
 /backend/internal/cascade/ @OstKost
 /backend/internal/monitoring/ @OstKost
 /backend/internal/importusers/ @OstKost
+/backend/internal/updater/ @OstKost
 /backend/cmd/avari-node/ @OstKost
 /backend/cmd/avari-runtime/ @OstKost
 /backend/cmd/avari-auth/ @OstKost
 /backend/cmd/avari-collector/ @OstKost
 /backend/cmd/avari-probe/ @OstKost
+/backend/cmd/avari-cluster-updater/ @OstKost
 /backend/packaging/ @OstKost
 /backend/scripts/ @OstKost
 /_docs/ @OstKost

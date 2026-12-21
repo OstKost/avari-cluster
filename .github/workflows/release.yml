@@ -1,0 +1,190 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version without leading v (for example 0.2.0-rc.1)'
+        required: true
+      channel:
+        description: 'Release channel'
+        required: true
+        default: stable
+        type: choice
+        options:
+          - stable
+          - rc
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      channel: ${{ steps.meta.outputs.channel }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Resolve version and channel
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            version="$INPUT_VERSION"
+            channel="$INPUT_CHANNEL"
+          else
+            tag="$REF_NAME"
+            case "$tag" in
+              v*) ;;
+              *) echo "tag must start with v" >&2; exit 1 ;;
+            esac
+            version="${tag#v}"
+            if [[ "$version" == *-* ]]; then channel="rc"; else channel="stable"; fi
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9]+)*$'; then
+            echo "invalid version: $version" >&2
+            exit 1
+          fi
+          case "$channel" in
+            stable|rc) ;;
+            *) echo "invalid channel: $channel" >&2; exit 1 ;;
+          esac
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'channel=%s\n' "$channel" >> "$GITHUB_OUTPUT"
+          printf 'tag=v%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+  preflight:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate release prerequisites and print owner checklist
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          CHANNEL: ${{ needs.meta.outputs.channel }}
+        run: |
+          python3 -B backend/scripts/release/release_preflight.py \
+            --version "$VERSION" \
+            --channel "$CHANNEL" \
+            --compat-file backend/packaging/release/compat.json \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: [meta, preflight]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Build versioned bundle
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: bash scripts/release/build-bundle.sh --version "$VERSION" --arch "$ARCH" --out ../dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.arch }}
+          path: dist/avari-${{ needs.meta.outputs.version }}-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [meta, preflight, build]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: bundle-*
+          merge-multiple: true
+      - name: Build and sign release manifest
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          CHANNEL: ${{ needs.meta.outputs.channel }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ needs.meta.outputs.tag }}
+          AVARI_RELEASE_SIGNING_KEY: ${{ secrets.AVARI_RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/release/release_preflight.py \
+            --version "$VERSION" --channel "$CHANNEL" \
+            --compat-file packaging/release/compat.json \
+            --require-signing-key
+          umask 077
+          key_file="$RUNNER_TEMP/release-signing-key.pem"
+          printf '%s\n' "$AVARI_RELEASE_SIGNING_KEY" > "$key_file"
+          chmod 600 "$key_file"
+          trap 'rm -f "$key_file"' EXIT
+          go run ./cmd/avari-cluster-updater manifest \
+            --version "$VERSION" --channel "$CHANNEL" \
+            --artifact-dir ../dist \
+            --base-url "$BASE_URL" \
+            --compat-file packaging/release/compat.json \
+            --out ../dist/release-manifest.json
+          go run ./cmd/avari-cluster-updater sign-manifest \
+            --key-file "$key_file" \
+            --in ../dist/release-manifest.json \
+            --out ../dist/release-manifest.json.sig
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          VERSION: ${{ needs.meta.outputs.version }}
+          CHANNEL: ${{ needs.meta.outputs.channel }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          prerelease=()
+          if [ "$CHANNEL" != "stable" ]; then
+            prerelease+=(--prerelease)
+          fi
+          args=(
+            "$TAG"
+            "../dist/avari-$VERSION-linux-amd64.tar.gz"
+            "../dist/avari-$VERSION-linux-arm64.tar.gz"
+            ../dist/release-manifest.json
+            ../dist/release-manifest.json.sig
+            --title "Avari Cluster $VERSION"
+            --generate-notes
+          )
+          if [ "$CHANNEL" = "stable" ]; then
+            args+=(--latest)
+          fi
+          if [ "$EVENT_NAME" = "push" ]; then
+            gh release create "${args[@]}" "${prerelease[@]}" --verify-tag
+          else
+            gh release create "${args[@]}" "${prerelease[@]}" --target "$TARGET_SHA"
+          fi

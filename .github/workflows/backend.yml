@@ -51,10 +51,13 @@ jobs:
           bash -n scripts/lab/upgrade.sh
           bash -n scripts/lab/build-bundles.sh
           GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/avari-runtime
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/avari-cluster-updater
           python3 -B -m unittest discover -s scripts/lab -p 'awg_test.py'
       - name: Test release deployment scripts
         run: |
-          for f in scripts/release/*.sh; do sh -n "$f"; done
+          for f in scripts/release/*.sh; do
+            if [ "$f" = "scripts/release/build-bundle.sh" ]; then bash -n "$f"; else sh -n "$f"; fi
+          done
           python3 -B scripts/release/test_release.py
       - name: Check Node imports
         run: sh scripts/check-boundaries.sh

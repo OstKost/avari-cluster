@@ -64,3 +64,14 @@ runtime отказывается запускаться. Ошибка bind DNS �
 `avari-runtime` периодически сверяет фактическое состояние nft/ip rule/route
 для AWG-каскада; drift переводит каскадный класс в fail-closed и отражается в
 `ObserveCascade` как `unavailable`.
+
+## Pull-обновление
+
+`avari-cluster-updater.service` и `avari-cluster-updater.timer` выполняют проверку
+подписанного manifest каждые 30 минут. Сервис работает от root, потому что
+устанавливает версионированный bundle и перезапускает службы; `ProtectSystem=strict`
+разрешает запись только в штатные каталоги (`/usr/local/libexec/avari`,
+`/etc/systemd/system`, state/cache updater, каталоги состояния avari и
+`/var/backups`). Если хуки обновления пишут в другие пути, добавьте drop-in с
+`ReadWritePaths=` для них. Конфигурация и хуки описаны в
+[runbook E08](../../../_docs/development/release/e08-deployment-runbook.md#автоматическое-pull-обновление-avari-cluster-updater).
