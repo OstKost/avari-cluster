@@ -1,0 +1,12 @@
+#!/bin/sh
+# A persistent mask, the manager's loaded state and the running process
+# state must agree. Never stop an operator's standalone service implicitly.
+set -eu
+unit=avari-server-gate.service
+if [ "$(readlink "/etc/systemd/system/$unit")" = /dev/null ] &&
+   [ "$(systemctl show "$unit" -p LoadState --value)" = masked ] &&
+   [ "$(systemctl show "$unit" -p ActiveState --value)" = inactive ]; then
+    exit 0
+fi
+echo 'Managed runtime requires an inactive, persistently masked avari-server-gate.service' >&2
+exit 1

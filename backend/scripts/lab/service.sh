@@ -1,0 +1,52 @@
+# Sourced only by direct.sh inside its disposable reboot guest.
+[[ ${BASH_SOURCE[0]} == /run/lab-seed/service.sh && -f /run/lab-seed/reboot &&
+   $(cat /var/lib/cloud/data/instance-id) =~ ^avari-[a-f0-9]{32}$ &&
+   $(uname -m) == aarch64 && -c /dev/ttyAMA0 ]] || exit 1
+legacy=avari-server-gate.service
+unit=avari-runtime.service
+lib=/usr/local/libexec/avari
+if [[ ! -d /root/avari-reboot ]]; then
+ install -D -m 755 /run/lab-seed/runtime "$lib/avari-runtime"
+ install -m 755 /run/lab-seed/check-legacy "$lib/check-legacy"
+ install -m 644 /run/lab-seed/runtime.service "/etc/systemd/system/$unit"
+ install -d -m 700 /etc/avari-runtime
+ head -c 32 /dev/urandom >/etc/avari-runtime/key
+ echo 'AVARI_RUNTIME_ARGS="-owner b -node-uid 65534 -observer-uid 65533 -mieru-listen 127.0.0.1:24445 -mieru-endpoint 127.0.0.1:24445 -mieru-allow 127.0.0.1/32"' >/etc/avari-runtime/runtime.env
+ # A harmless process stands in for the standalone writer.
+ cat >"/run/systemd/system/$legacy" <<'UNIT'
+[Service]
+ExecStart=/usr/bin/sleep infinity
+Restart=always
+UNIT
+ systemctl daemon-reload
+ systemctl start "$unit"
+ [[ $(systemctl show "$unit" -p ActiveState --value) == inactive ]]
+ systemctl start "$legacy"
+ systemctl start "$unit"
+ [[ $(systemctl show "$unit" -p ActiveState --value) == inactive ]]
+ systemctl is-active --quiet "$legacy"
+ systemctl mask "$legacy"
+ systemctl start "$unit"
+ [[ $(systemctl show "$unit" -p ActiveState --value) == inactive ]]
+ systemctl is-active --quiet "$legacy"
+ systemctl stop "$legacy"
+ systemctl enable --now "$unit"
+fi
+systemctl is-active --quiet "$unit"
+if systemctl start "$legacy"; then exit 1; fi
+for i in {1..100}; do
+ if [[ -S /run/avari-runtime/runtime.sock.read && -S /run/avari-runtime/runtime.sock ]]; then break; fi
+ sleep .1
+done
+setpriv --reuid=65533 --regid=65533 --clear-groups python3 -I - <<'PY'
+import http.client,json,socket
+c=http.client.HTTPConnection("localhost")
+c.sock=socket.socket(socket.AF_UNIX)
+c.sock.settimeout(4)
+c.sock.connect("/run/avari-runtime/runtime.sock.read")
+c.request("POST","/runtime/v1/capabilities","{}")
+r=c.getresponse()
+if r.status!=200 or json.load(r)["protocols"]!=["mieru"]:
+ raise RuntimeError("runtime not ready")
+PY
+systemctl stop "$unit"

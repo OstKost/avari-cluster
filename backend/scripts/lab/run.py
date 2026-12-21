@@ -86,6 +86,10 @@ def run(args, work):
             shutil.copyfile(args.cluster / name, seed / name)
     if args.reboot:
         (seed / "reboot").touch()
+        units = Path(__file__).resolve().parents[2] / "packaging/systemd"
+        shutil.copyfile(units / "avari-runtime.service", seed / "runtime.service")
+        shutil.copyfile(units / "check-legacy", seed / "check-legacy")
+        shutil.copyfile(Path(__file__).with_name("service.sh"), seed / "service.sh")
     shutil.copyfile(Path(__file__).with_name(script), seed / "user-data")
     subprocess.run(["hdiutil", "makehybrid", "-quiet", "-iso", "-joliet",
                     "-default-volume-name", "cidata", "-o", "seed.iso", "seed"],

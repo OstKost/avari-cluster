@@ -13,6 +13,7 @@ trap 'finish "$?" "$LINENO"' EXIT
 trap 'failed=$LINENO' ERR
 mkdir /run/lab-seed
 mount -t iso9660 -o ro,nosuid,nodev,noexec /dev/disk/by-label/cidata /run/lab-seed
+if [[ -f /run/lab-seed/reboot ]]; then source /run/lab-seed/service.sh; fi
 bin=/root/runtime
 install -m 700 /run/lab-seed/runtime "$bin"
 base=$(mktemp -d /run/avari-test.XXXXXXXX)
