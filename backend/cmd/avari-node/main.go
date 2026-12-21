@@ -312,7 +312,10 @@ func run(ctx context.Context, c config) error {
 	}
 	var failures atomic.Uint64
 	mux := http.NewServeMux()
-	mux.Handle("/", api)
+	mux.Handle("/", httpapi.WithCatalogOperations(api, users, auth))
+	if err := httpapi.RegisterUserWrites(mux, users); err != nil {
+		return err
+	}
 	if err := httpapi.RegisterSignedUserReads(mux, users, id, verifier); err != nil {
 		return err
 	}
@@ -484,12 +487,13 @@ func run(ctx context.Context, c config) error {
 	}
 	defer b.Close()
 
-	done := make(chan error, 3)
+	done := make(chan error, 4)
 	go func() { done <- web.ServeTLS(a, "", "") }()
 	go func() { done <- rpc.Serve(b) }()
 	go func() { done <- coord.Run(ctx, time.Second, func(error) { failures.Add(1) }) }()
+	go func() { done <- users.Run(ctx, time.Second, func(error) { failures.Add(1) }) }()
 	log.Printf("node started HTTPS=%s gRPC=%s", c.HTTPS, c.GRPC)
-	remaining := 3
+	remaining := 4
 	select {
 	case <-ctx.Done():
 	case err = <-done:

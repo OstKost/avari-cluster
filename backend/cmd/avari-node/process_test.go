@@ -592,6 +592,21 @@ func TestDistributedReplay(t *testing.T) {
 			readUsers(target, readProof(issuedRead, id, target), 403)
 		}
 	}
+	const createGrantID = "catalog-create"
+	const createOperation = "catalog-create-op"
+	var createGrant issued
+	check(json.Unmarshal([]byte(invoke("issue-catalog-grant", "-grant", createGrantID, "-node", "c", "-catalog-epoch", "2", "-role", "web-admin", "-scope", "create", "-subject", subjectPath, "-ttl", "10m")), &createGrant))
+	catalogSignature := sign(user, "avari-catalog-command-v1", createGrantID, createOperation, "c", 2, "create", "", 0, "Boris")
+	sensitive = append(sensitive, []byte(createGrant.Grant), []byte(catalogSignature))
+	command := marshal(map[string]any{"owner_id": "c", "catalog_epoch": 2, "operation_id": createOperation, "name": "Boris", "envelope": marshal([]string{createGrant.Grant, catalogSignature})})
+	post(2, usersPath, "application/json", command, 403)
+	post(2, "/admin/v1/grants", "application/jose", []byte(createGrant.Event), 204)
+	post(2, usersPath, "application/json", command, 202)
+	const operationPath = "/api/v1/operations/" + createOperation
+	request(2, operationPath+"?kind=catalog", 200, `"user_result":`)
+	request(2, operationPath, 404, "")
+	post(2, usersPath, "application/json", command, 202)
+	request(2, operationPath+"?kind=catalog", 200, `"status":"Applied"`)
 	stopC(true)
 	retired := invoke("revoke", "-node", "c", "-version", "2")
 	post(1, "/admin/v1/membership", "application/jose", []byte(retired), 204)
