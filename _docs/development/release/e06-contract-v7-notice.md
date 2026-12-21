@@ -226,6 +226,14 @@ RFC3339 или `null`.
 `415` при не-JSON Content-Type. `billing:adjust` больше не входит в
 `400 unsupported_action`; остальные список unsupported не изменён.
 
+**Совместимость с v5/v6 (`POST /api/v1/session/commands`):** существующие
+ответы статусов `400`, `404`, `409`, `415` сохраняют прежнюю схему
+`Error{error: string}` (без изменения типа `error`); новые billing-ответы
+добавляются аддитивно: `200 BillingMutationApplied`, `429 TooManyRequests`,
+`500 AuthUnavailable`. Billing-мутации возвращают для `400/404/409`
+плоский `{"error":"..."}` (как в существующей схеме), для `403/429/5xx` —
+`AuthError`. `oasdiff` против `main`/v6 не видит breaking changes.
+
 ## Модель данных и ownership (кратко; подробно в ADR)
 
 - Node-локальный durable SQLite-журнал в `operations.db`, миграция

@@ -177,6 +177,32 @@ func writeBillingStoreError(w http.ResponseWriter, err error) {
 	}
 }
 
+// writeBillingSessionError keeps the existing session/commands error envelope
+// (Error{error:string}) for the statuses already documented in v5/v6 OpenAPI:
+// 400/404/409. Newer statuses (403/429/5xx) use the AuthError envelope.
+func writeBillingSessionError(w http.ResponseWriter, status int, message string) {
+	write(w, status, response{Error: message})
+}
+
+func writeBillingSessionStoreError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, storage.ErrBillingInvalid):
+		writeBillingSessionError(w, http.StatusBadRequest, "invalid request")
+	case errors.Is(err, storage.ErrBillingConflict):
+		writeBillingSessionError(w, http.StatusConflict, "operation ID conflict")
+	case errors.Is(err, storage.ErrBillingNotPending):
+		writeBillingSessionError(w, http.StatusConflict, "payment already reviewed")
+	case errors.Is(err, storage.ErrBillingPending):
+		writeBillingSessionError(w, http.StatusConflict, "pending payment already exists")
+	case errors.Is(err, storage.ErrBillingNotFound):
+		writeBillingSessionError(w, http.StatusNotFound, "payment not found")
+	case errors.Is(err, storage.ErrNotFound):
+		writeBillingSessionError(w, http.StatusNotFound, "not found")
+	default:
+		writeAuthError(w, http.StatusInternalServerError, "unavailable", "billing unavailable")
+	}
+}
+
 func writeBillingApplied(w http.ResponseWriter, operationID string, paymentID *int64) {
 	body := map[string]any{"operation_id": operationID, "status": "Applied"}
 	if paymentID != nil {
@@ -248,7 +274,7 @@ func dispatchBillingSessionCommand(w http.ResponseWriter, r *http.Request, auth 
 	case "self:billing:pay":
 		var input billingPayPayload
 		if !decodeStrict(payload, &input) {
-			writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid billing payload")
+			writeBillingSessionError(w, http.StatusBadRequest, "invalid request")
 			return true
 		}
 		if !auth.allowBillingSubmit(s.ActorID) {
@@ -258,7 +284,7 @@ func dispatchBillingSessionCommand(w http.ResponseWriter, r *http.Request, auth 
 		}
 		payment, _, err := auth.Store.BillingSubmitPayment(r.Context(), auth.NodeID, s.ActorID, opID, input.AmountKopecks, input.Note, now)
 		if err != nil {
-			writeBillingStoreError(w, err)
+			writeBillingSessionStoreError(w, err)
 			return true
 		}
 		auth.recordBillingAudit(r, s.ActorID, "billing_payment_submit", "Allowed", "payment_id="+strconv.FormatInt(payment.ID, 10))
@@ -266,11 +292,11 @@ func dispatchBillingSessionCommand(w http.ResponseWriter, r *http.Request, auth 
 	case "self:billing:snooze":
 		var input billingSnoozePayload
 		if !decodeStrict(payload, &input) {
-			writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid billing payload")
+			writeBillingSessionError(w, http.StatusBadRequest, "invalid request")
 			return true
 		}
 		if _, _, err := auth.Store.BillingSnooze(r.Context(), auth.NodeID, s.ActorID, opID, input.Days, now); err != nil {
-			writeBillingStoreError(w, err)
+			writeBillingSessionStoreError(w, err)
 			return true
 		}
 		auth.recordBillingAudit(r, s.ActorID, "billing_reminder_snooze", "Allowed", "")
@@ -278,12 +304,12 @@ func dispatchBillingSessionCommand(w http.ResponseWriter, r *http.Request, auth 
 	case "billing:review":
 		var input billingReviewPayload
 		if !decodeStrict(payload, &input) {
-			writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid billing payload")
+			writeBillingSessionError(w, http.StatusBadRequest, "invalid request")
 			return true
 		}
 		payment, _, err := auth.Store.BillingReviewPayment(r.Context(), auth.NodeID, s.ActorID, input.PaymentID, opID, input.Decision, input.Reason, now)
 		if err != nil {
-			writeBillingStoreError(w, err)
+			writeBillingSessionStoreError(w, err)
 			return true
 		}
 		auditAction := "billing_payment_confirmed"
@@ -295,13 +321,13 @@ func dispatchBillingSessionCommand(w http.ResponseWriter, r *http.Request, auth 
 	case "billing:adjust":
 		var input billingManualPayload
 		if !decodeStrict(payload, &input) {
-			writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid billing payload")
+			writeBillingSessionError(w, http.StatusBadRequest, "invalid request")
 			return true
 		}
 		if auth.Accounts != nil {
 			if _, err := auth.Accounts.FindByActor(r.Context(), input.ActorID); err != nil {
 				if errors.Is(err, accounts.ErrNotFound) {
-					writeAuthError(w, http.StatusNotFound, "not_found", "actor not found")
+					writeBillingSessionError(w, http.StatusNotFound, "actor not found")
 				} else {
 					writeAuthError(w, http.StatusInternalServerError, "unavailable", "accounts unavailable")
 				}
@@ -310,7 +336,7 @@ func dispatchBillingSessionCommand(w http.ResponseWriter, r *http.Request, auth 
 		}
 		payment, _, err := auth.Store.BillingRecordManualPayment(r.Context(), auth.NodeID, s.ActorID, opID, input.ActorID, input.AmountKopecks, input.Note, input.PeriodDays, now)
 		if err != nil {
-			writeBillingStoreError(w, err)
+			writeBillingSessionStoreError(w, err)
 			return true
 		}
 		auth.recordBillingAudit(r, s.ActorID, "billing_payment_recorded_admin", "Allowed", "payment_id="+strconv.FormatInt(payment.ID, 10))
@@ -318,20 +344,20 @@ func dispatchBillingSessionCommand(w http.ResponseWriter, r *http.Request, auth 
 	case "billing:configure":
 		var input billingConfigurePayload
 		if !decodeStrict(payload, &input) {
-			writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid billing payload")
+			writeBillingSessionError(w, http.StatusBadRequest, "invalid request")
 			return true
 		}
 		if _, _, err := auth.Store.BillingUpdateSettings(r.Context(), auth.NodeID, s.ActorID, opID, storage.BillingSettingsUpdate{
 			Currency: input.Currency, RecommendedAmountKopecks: input.RecommendedAmountKopecks,
 			PeriodDays: input.PeriodDays, SBPPhone: input.SBPPhone, SBPBank: input.SBPBank, PaymentNote: input.PaymentNote,
 		}, now); err != nil {
-			writeBillingStoreError(w, err)
+			writeBillingSessionStoreError(w, err)
 			return true
 		}
 		auth.recordBillingAudit(r, s.ActorID, "billing_settings_updated", "Allowed", "")
 		writeBillingApplied(w, opID, nil)
 	default:
-		writeAuthError(w, http.StatusBadRequest, "invalid_request", "unsupported billing action")
+		writeBillingSessionError(w, http.StatusBadRequest, "unsupported billing action")
 	}
 	return true
 }
