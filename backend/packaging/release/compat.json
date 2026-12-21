@@ -17,12 +17,29 @@
     "rollback_script": "backend/scripts/release/rollback.sh"
   },
   "supported_os": [
-    {"os": "linux", "arch": "arm64", "distro": "Debian 13"},
-    {"os": "linux", "arch": "amd64", "distro": "Debian 13"}
+    {
+      "os": "linux",
+      "arch": "arm64",
+      "distro": "Debian 13"
+    },
+    {
+      "os": "linux",
+      "arch": "amd64",
+      "distro": "Debian 13"
+    }
   ],
   "protocols": {
-    "direct": ["awg", "hy2", "mieru", "vless+reality"],
-    "double_hop": ["awg", "hy2", "mieru"]
+    "direct": [
+      "awg",
+      "hy2",
+      "mieru",
+      "vless+reality"
+    ],
+    "double_hop": [
+      "awg",
+      "hy2",
+      "mieru"
+    ]
   },
   "node_storage_schema": 10,
   "accepted_pairs": [
@@ -31,14 +48,14 @@
       "to": "0.1.0-rc.1",
       "upgrade": "verified",
       "rollback": "verified",
-      "note": "Cross-version Linux VM rehearsal 2026-12-21: baseline bundle 0.1.0-rc.0 (main 1b1a71c Node/runtime/backup/membership + current collector/probe/auth) -> 0.1.0-rc.1; historical VM run covered Node storage schema 7 -> 9. Current branch contracts/e06-v7 adds billing ledger schema 9 -> 10; Linux VM upgrade rerun for schema 10 is pending RC (local migration/rollback tests pass). Rollback restores consistent pre-upgrade DB backup (schema 7)."
+      "note": "Cross-version Linux VM rehearsal 2026-12-22 on final merged main c4fcb04 (v6+v7+v8+Nodes reliability+release-tooling; work/platform-release merge 8d1116c): baseline bundle 0.1.0-rc.0 (main 1b1a71c Node/runtime/backup/membership + current collector/probe/auth) -> 0.1.0-rc.1; Node storage schema 7 -> 10 (profile_metadata + billing_payments), operation op preserved, smoke/diagnose PASS; old Node rejects v10 (unsupported database version 10); rollback restores consistent pre-upgrade DB backup (schema 7). Evidence: _docs/development/release/evidence/vm-upgrade-schema10-2026-12-22.md"
     },
     {
       "from": "0.1.0-rc.1",
       "to": "0.1.0-rc.0",
       "upgrade": "not-verified",
       "rollback": "verified",
-      "note": "Rollback from current to baseline requires restoring the consistent pre-upgrade DB backup (schema 10 -> 7); downgrade upgrade is not accepted. Historical VM verification covered schema 9 -> 7; schema 10 billing tables require the same backup-restore rollback."
+      "note": "Rollback from current to baseline requires restoring the consistent pre-upgrade DB backup (schema 10 -> 7); downgrade upgrade is not accepted. Verified on final merged code Linux VM 2026-12-22: operation op preserved, baseline smoke PASS. Evidence: _docs/development/release/evidence/vm-upgrade-schema10-2026-12-22.md"
     },
     {
       "from": "0.1.0-rc.1",

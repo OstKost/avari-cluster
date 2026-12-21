@@ -1,70 +1,68 @@
 # E08-S04 · VM-репетиция upgrade/rollback для Node storage schema 10 (billing ledger)
 
-Дата: 2026-12-22. Статус: **PASS (ранняя VM-репетиция на кандидате
-`origin/feat/admin-mutations` @ `d2b75bf`)**. Финальный merged SHA v7/v8 ещё
-не опубликован; после merge требуется подтверждение на финальном коммите и
-обновление `compat.json`/evidence (см. «Остаётся»).
+Дата: 2026-12-22. Статус: **PASS (финальный merged main `c4fcb04`; повторено на
+`work/platform-release` merge `8d1116c`)**. Ранее ранняя репетиция на
+кандидате `origin/feat/admin-mutations` @ `d2b75bf` также прошла PASS.
 
-## Кандидат и окружение
+## Финальный код и окружение
 
-- Кандидат кода: `origin/feat/admin-mutations` @
-  `d2b75bf` (merge `origin/main` в `feat/admin-mutations`; содержит полный
-  v6+v7+v8, `node_storage_schema: 10`, `billing_payments` в Node storage).
-  Billing-фикс OpenAPI схему БД не меняет.
+- Финальный merged код: `origin/main` `c4fcb04` (merge PR #150: v6 `5546c64`,
+  v7 `34c23c2`, v8 `c4fcb04`, Nodes reliability #149, release-tooling #153;
+  теги `contracts/e06-v6/v7/v8` — предки main). Прогон выполнен на
+  `work/platform-release` merge `8d1116c` (код идентичен `c4fcb04`, отличие
+  только в `vm-upgrade-schema10-2026-12-22.md`).
 - Baseline для rc0: `1b1a71c` (`0.1.0-rc.0`: Node/runtime/backup/membership;
   отсутствующие в baseline collector/probe/auth взяты из текущей сборки rc1,
   как в предыдущем E08-S04 отчёте).
 - Образ VM: `lab-awg-verified.qcow2`, SHA-512
   `4322dbe8231716ab749915f7791196498d1f405e4b130e135347a5cc26014b142b20c334a27e632428e572d193d45cec2743eaace52e46b3599ceb92e57b97a0`
   (Debian 13 ARM64, QEMU/HVF, одноразовая VM).
-- Сборка и запуск выполнялись из отдельного detached worktree кандидата
-  `/private/tmp/avari-vm-candidate`, чтобы использовать именно его
-  `scripts/release/*`, `scripts/lab/upgrade.sh` (schema 10), systemd units и
-  `compat.json` (`node_storage_schema: 10`).
+- Сборка и запуск — из `work/platform-release` (main-ветка с v6/v7/v8,
+  Nodes reliability и release-tooling); `compat.json` — schema 10.
 
 ## Команды
 
 ```sh
-git worktree add --detach /private/tmp/avari-vm-candidate d2b75bf
-cd /private/tmp/avari-vm-candidate
+git fetch origin && git merge --no-edit origin/main
+# HEAD = 8d1116c (merge c4fcb04 + локальный commit 080a3a9)
 
 TMPDIR=/private/tmp GOCACHE=/private/tmp/avari-gocache \
-  bash backend/scripts/lab/build-bundles.sh 1b1a71c /private/tmp/avari-bundles-schema10
+  bash backend/scripts/lab/build-bundles.sh 1b1a71c /private/tmp/avari-bundles-final
 
 python3 -B backend/scripts/lab/run.py \
   /Users/ostkost/avari-b0.rm0aTNMe/images/lab-awg-verified.qcow2 \
   --sha512 4322dbe8231716ab749915f7791196498d1f405e4b130e135347a5cc26014b142b20c334a27e632428e572d193d45cec2743eaace52e46b3599ceb92e57b97a0 \
-  --release-bundle /private/tmp/avari-bundles-schema10/rc1 \
-  --previous-bundle /private/tmp/avari-bundles-schema10/rc0 \
+  --release-bundle /private/tmp/avari-bundles-final/rc1 \
+  --previous-bundle /private/tmp/avari-bundles-final/rc0 \
   --timeout 360
 ```
 
 Результат: `Release upgrade/rollback VM OK` (exit 0).
 
-## SHA-256 бинарников
+## SHA-256 бинарников (финальная сборка)
 
-`rc1` (`0.1.0-rc.1` кандидат, `d2b75bf`):
+`rc1` (`0.1.0-rc.1`, main `c4fcb04` / merge `8d1116c`):
 
 ```
-3089e1c1b193c16a57ad00a6372550fcd8ae983e1975bdacec6cbaaac08da6fd  avari-node
-7a6717970404f5a20f701c27b2e93fe629037c4a5575f892034ee0cd0ff9748d  avari-runtime
-66bbe891692c979fbd16524eacbe4d45af746244c849facc4678080911629288  avari-collector
-7c9ca4f5f9a2cb8922a8df46fb614b028483007fa88cbb4ea69e740d468ee4eb  avari-probe
-5a48253148c873d3c544f53ed50cdb9e2ee44b6a4ee3e57cf5badd76f15e7d4a  avari-auth
-445ac5c9efb311fc153118cf902bf7ed3db4f6dec98202ca99e943c9708e082e  avari-backup
-2e47dcba1c465f88b9612295cd7d1e781b0c06df3719c97b3b5f491c7eff55a1  avari-membership
+2c7afdf2392c00001a5d9644b182728e461778a322789e8fcd3452964bf101f2  avari-node
+6ee8e8c45e827f6fd9afbce9c4274d9a6f7dde0785c3c66c40c4a5cde47ca67d  avari-runtime
+e8b0bcafd1a5e7656b1967519124e9f42742dffe0a128e01dc8ebb5eb054552f  avari-collector
+8e6f6e391f9964580621c920689387ff78824bb785d581dfc452f1e37b3cf120  avari-probe
+beef21252f28cdae8392f1fce009208b11dea368b7cf97420f792713c14c4cf5  avari-auth
+58b0077d84123677957a57b6343628339d58e903c19a0baf62df20125c242f09  avari-backup
+803982366997057d8fc8a38bbd18f87a77799eefef62e665972e39200156f83b  avari-membership
 ```
 
 `rc0` (`0.1.0-rc.0`, baseline `1b1a71c`; collector/probe/auth — из rc1):
 
 ```
-c32efa327640e4e9fc66e2313ced100d2b1c6ee4c7962f2f50bda1dbd0744860  avari-node
-9b4d3c8213373f01d9c91add472ad259f6117d0c9473eecbc2aa3701d234c371  avari-runtime
-66bbe891692c979fbd16524eacbe4d45af746244c849facc4678080911629288  avari-collector
-7c9ca4f5f9a2cb8922a8df46fb614b028483007fa88cbb4ea69e740d468ee4eb  avari-probe
-5a48253148c873d3c544f53ed50cdb9e2ee44b6a4ee3e57cf5badd76f15e7d4a  avari-auth
-a4adf4bd02cccf2d7d9eb4b3722f37238c227228fb3877423e4799bd98d4d24b  avari-backup
-868eaad99819a21cdd16f2bf45ef01e75d29ce61471604c3ad2f9d757c51f032  avari-membership
+3d90f421de928e77f3daf0dd4898a1332f4f22b503ee0c63c6000956578b3dab  avari-node
+1bcfe572db6b3845fec3e93687af2e4eddb9c3814049048e7ba2de80298e471a  avari-runtime
+e8b0bcafd1a5e7656b1967519124e9f42742dffe0a128e01dc8ebb5eb054552f  avari-collector
+8e6f6e391f9964580621c920689387ff78824bb785d581dfc452f1e37b3cf120  avari-probe
+beef21252f28cdae8392f1fce009208b11dea368b7cf97420f792713c14c4cf5  avari-auth
+2006083b112df164925296d2264581f917b5138de5298c89e5cc822c1eadc5af  avari-backup
+d033adde068a3c647ea0e72f39435aa9b4c709ba55ea72edd5bd2dd7ad8a94de  avari-membership
 ```
 
 ## Фактический вывод VM (serial.log)
@@ -98,17 +96,13 @@ AVARI_DIRECT UPGRADE
   `op` доступна (`{"operation_id":"op","status":"Applied"}`), baseline smoke
   PASS → `ROLLBACK_RESTORED`.
 
-## Остаётся для финального merged SHA
+## Свидетельства и compat
 
-- Повторить/подтвердить сценарий на финальном коммите `main` после merge
-  v7/v8 (кандидат `d2b75bf` может отличаться от финального merge SHA).
-- Обновить `backend/packaging/release/compat.json` в финальном `main`:
-  убрать в note «Linux VM upgrade rerun for schema 10 is pending RC»,
-  сослаться на этот отчёт/финальный прогон, подтвердить
-  `node_storage_schema: 10` и пары `rc.0→rc.1` / `rc.1→rc.0`.
-- После merge v7/v8 и релизного tooling (preflight/release.yml/updater)
-  обновить `evidence.md`/`go-no-go-e08-s07.md` и выполнить финальный
-  preflight с `--require-signing-key`.
-- Кандидат `d2b75bf` и бинарники в `/private/tmp/avari-bundles-schema10`
-  не коммитились; raw serial log остаётся в
-  `/private/tmp/vm-upgrade-schema10-work/serial.log`.
+- `backend/packaging/release/compat.json` обновлён: `node_storage_schema: 10`,
+  пары `0.1.0-rc.0→0.1.0-rc.1` (upgrade/rollback verified) и
+  `0.1.0-rc.1→0.1.0-rc.0` (rollback verified) со ссылкой на этот отчёт;
+  same-artifact synthetic оставлен.
+- Бинарники: `/private/tmp/avari-bundles-final/{rc0,rc1}`; raw serial log:
+  `/private/tmp/vm-upgrade-schema10-final-work/serial.log`.
+- Ранняя репетиция на `d2b75bf` (до финального merge): `rc1 avari-node`
+  `3089e1c1…da6fd`, тот же PASS; финальные SHA выше относятся к `c4fcb04`.
