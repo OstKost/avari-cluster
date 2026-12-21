@@ -19,9 +19,11 @@ billing-маршруты/действия и расширяет baseline grants 
 
 Решением владельца от 22.12.2026 биллинг/оплата выведены из post-RC и
 реализуются в первом релизе отдельным слоем Node. Остальные admin-мутации
-первого релиза не меняются: `membership:write`, `trust:checkpoint`,
-`grant:issue`, `grant:revoke`, `role:assign`, `node:write`, `cascade:write`,
-`request:decide`, `limit:write` по-прежнему возвращают `400 unsupported_action`.
+(`membership:write`, `trust:checkpoint`, `grant:issue`, `grant:revoke`,
+`node:write`, `cascade:write`, `limit:write`) выделены отдельному потоку
+`Admin` и будут реализованы в `contracts/e06-v8` поверх v7; в v7 они
+по-прежнему возвращают `400 unsupported_action`. `request:decide` и
+`role:assign` уже реализованы в v6 и в billing-срез v7 не смешиваются.
 
 ## Что добавлено в v7
 
@@ -259,7 +261,9 @@ RFC3339 или `null`.
   заявок, подтверждение/отклонение с причиной, ручная запись платежа,
   настройка реквизитов/суммы/периода, история и аудит; действия требуют
   соответствующих grant и свежего trust. В `Настройках` обновлена панель
-  ограничений (биллинг v7 реализован; остальные admin-мутации post-RC).
+  ограничений (биллинг v7 реализован; остальные admin-мутации относятся к
+  потоку Admin / `contracts/e06-v8` в рамках первого релиза; post-RC —
+  только `expires_at`/POC-006/Telegram QA/E08-S09).
 
 ## Что нужно потоку B после мержа v6/v7
 

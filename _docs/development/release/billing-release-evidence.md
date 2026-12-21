@@ -42,7 +42,10 @@ session-команда `self:billing:pay` → `200 Applied`, заявка вид
 - Grants: `self:balance:read`, `self:billing:pay`, `self:billing:snooze`
   (только `user`); `billing:read`, `billing:review`, `billing:adjust`,
   `billing:configure` (только admin; review/adjust/configure критические с
-  fresh trust). Остальные admin-мутации остались `400 unsupported_action`.
+  fresh trust). Остальные admin-мутации (`membership:write`,
+  `trust:checkpoint`, `grant:issue/revoke`, `node:write`, `cascade:write`,
+  `limit:write`) в billing-срез не входят и остаются `400 unsupported_action`
+  до отдельного потока Admin / `contracts/e06-v8`.
 - Endpoints: `GET /api/v1/self/billing`, `GET /api/v1/billing`,
   `GET /api/v1/billing/payments/{id}`, `GET /api/v1/billing/audit`;
   мутации через `POST /api/v1/session/commands` (`200 Applied`) с session
