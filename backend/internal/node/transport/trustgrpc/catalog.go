@@ -2,6 +2,7 @@ package trustgrpc
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 
 	clusterv1 "github.com/OstKost/avari-cluster/backend/gen/cluster/v1"
@@ -19,10 +20,11 @@ type catalogServer struct {
 	clusterv1.UnimplementedCatalogReplicationServer
 	auth   *server
 	source *catalog.Catalog
+	key    ed25519.PrivateKey
 }
 
-func RegisterCatalogReplication(rpc *grpc.Server, authorizer PeerAuthorizer, source *catalog.Catalog) {
-	clusterv1.RegisterCatalogReplicationServer(rpc, &catalogServer{auth: &server{authorizer: authorizer}, source: source})
+func RegisterCatalogReplication(rpc *grpc.Server, authorizer PeerAuthorizer, source *catalog.Catalog, key ed25519.PrivateKey) {
+	clusterv1.RegisterCatalogReplicationServer(rpc, &catalogServer{auth: &server{authorizer: authorizer}, source: source, key: key})
 }
 
 func (s *catalogServer) ListIntents(ctx context.Context, req *clusterv1.ListCatalogIntentsRequest) (*clusterv1.ListCatalogIntentsResponse, error) {
@@ -72,4 +74,38 @@ func (c *Client) ListCatalogIntents(ctx context.Context, after string, through i
 		return nil, 0, errors.New("invalid catalog scan bound")
 	}
 	return items, page.GetThrough(), nil
+}
+
+func (s *catalogServer) GetReceipt(ctx context.Context, req *clusterv1.GetOwnerResultRequest) (*clusterv1.GetOwnerResultResponse, error) {
+	if _, err := s.auth.authorizedPeer(ctx); err != nil {
+		return nil, err
+	}
+	if id := req.GetOperationId(); id == "" || len(id) > 128 {
+		return nil, status.Error(codes.InvalidArgument, "invalid operation")
+	}
+	token, err := s.source.PublishReceipt(ctx, req.GetOperationId(), s.key)
+	switch {
+	case errors.Is(err, catalog.ErrNotFound):
+		return nil, status.Error(codes.NotFound, "receipt unavailable")
+	case errors.Is(err, catalog.ErrEpoch) || errors.Is(err, trust.ErrUnauthorized):
+		return nil, status.Error(codes.PermissionDenied, "catalog owner unavailable")
+	case err != nil:
+		return nil, status.Error(codes.Unavailable, "receipt unavailable")
+	}
+	return &clusterv1.GetOwnerResultResponse{SignedResult: token}, nil
+}
+
+func (c *Client) CatalogReceipt(ctx context.Context, op string) (string, error) {
+	var remote peer.Peer
+	response, err := clusterv1.NewCatalogReplicationClient(c.conn).GetReceipt(ctx, &clusterv1.GetOwnerResultRequest{OperationId: op}, grpc.Peer(&remote))
+	if status.Code(err) == codes.NotFound {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := c.checkPeer(ctx, &remote); err != nil {
+		return "", err
+	}
+	return response.GetSignedResult(), nil
 }

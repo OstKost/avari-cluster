@@ -170,7 +170,7 @@ func TestSignedCatalogQueue(t *testing.T) {
 	replica, err := trust.OpenRegistry(filepath.Join(t.TempDir(), "replica.db"), "lab", root.Public().(ed25519.PublicKey))
 	check(err)
 	defer replica.Close()
-	history, err := reg.TrustHistory(ctx)
+	history, err = reg.TrustHistory(ctx)
 	check(err)
 	for _, event := range history {
 		check(replica.ApplySigned(ctx, event))

@@ -603,7 +603,7 @@ func TestDistributedReplay(t *testing.T) {
 	post(1, "/admin/v1/grants", "application/jose", []byte(createGrant.Event), 204)
 	post(1, usersPath, "application/json", command, 202)
 	const operationPath = "/api/v1/operations/" + createOperation
-	request(1, operationPath+"?kind=catalog", 200, `"status":"AcceptedLocally"`)
+	request(1, operationPath+"?kind=catalog", 200, `"user_result":`)
 	request(2, operationPath+"?kind=catalog", 200, `"user_result":`)
 	request(2, operationPath, 404, "")
 	post(2, usersPath, "application/json", command, 202)
