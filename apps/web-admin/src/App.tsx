@@ -68,7 +68,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'nodes', label: 'Узлы', icon: 'nodes', grants: ['node:read', 'node:write'] },
   { id: 'cascades', label: 'Каскады', icon: 'route', grants: ['cascade:read', 'cascade:write'] },
   { id: 'limits', label: 'Лимиты', icon: 'sliders', grants: ['limit:read', 'limit:write'] },
-  { id: 'billing', label: 'Биллинг', icon: 'wallet', grants: ['billing:read', 'billing:adjust'] },
+  { id: 'billing', label: 'Биллинг', icon: 'wallet', grants: ['billing:read', 'billing:review', 'billing:adjust', 'billing:configure'] },
   { id: 'operations', label: 'Операции и аудит', icon: 'archive', grants: ['operation:read', 'audit:read'] },
   { id: 'settings', label: 'Настройки', icon: 'sliders' },
 ];

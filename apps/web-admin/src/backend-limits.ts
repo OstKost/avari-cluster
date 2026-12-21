@@ -1,4 +1,4 @@
-export type OutOfReleaseSectionId = 'cascades' | 'requests' | 'billing' | 'roles' | 'limits' | 'nodes' | 'trust';
+export type OutOfReleaseSectionId = 'cascades' | 'requests' | 'billing';
 
 export interface OutOfReleaseSection {
   id: OutOfReleaseSectionId;
@@ -7,18 +7,12 @@ export interface OutOfReleaseSection {
 }
 
 /**
- * Sections whose session mutations depend on adjacent contracts not present in
- * this slice: requests/roles (contracts/e06-v6, stream A) and billing
- * (contracts/e06-v7, Billing stream). They are marked as pending the merged
- * contract instead of showing an empty form as working data.
+ * Full v6/v7/v8 are merged in this branch: registration/request:decide/
+ * role:assign (backend v6), billing v7 and all admin mutations v8 are
+ * implemented. No section is hidden as out-of-release; remaining legacy
+ * matrix UI for roles stays read-only pending stream B UI update.
  */
-export const OUT_OF_RELEASE_SECTIONS: OutOfReleaseSection[] = [
-  {
-    id: 'billing',
-    title: 'Биллинг',
-    detail: 'Корректировка биллинга (billing:adjust) входит в contracts/e06-v7 (поток Billing); до merge v7 read /api/v1/billing остаётся пустой сводкой.',
-  },
-];
+export const OUT_OF_RELEASE_SECTIONS: OutOfReleaseSection[] = [];
 
 export const OUT_OF_RELEASE_SECTION_BY_ID: Partial<Record<string, OutOfReleaseSection>> = Object.fromEntries(
   OUT_OF_RELEASE_SECTIONS.map((item) => [item.id, item]),
@@ -34,6 +28,16 @@ export const READ_ONLY_SECTIONS = [
 
 export const READ_ONLY_REASON = 'Доступен только просмотр: backend v6 role:assign смержен, UI назначения ролей обновляется потоком B. Старый матричный редактор не отправляется как role:assign.';
 
-export const OWNER_SCOPE_DECISION = 'Решение владельца: остальные admin-мутации входят в первый релиз (contracts/e06-v8 поверх v6/v7). membership, trust checkpoint, grants, узлы, каскады и лимиты реализованы в этом срезе; request:decide/регистрация/role:assign (полный v6) смержены; billing (v7) подключается merge-ом смежного потока. UI заявок обновлён, UI назначения ролей обновляет поток B.';
+export const OWNER_SCOPE_DECISION = 'Решение владельца: admin-мутации входят в первый релиз. Полный contracts/e06-v6 (регистрация, request:decide, role:assign) и contracts/e06-v7 (биллинг) смержены; contracts/e06-v8 (поток Admin: membership, trust checkpoint, grants, узлы, каскады, лимиты) реализован этим срезом и публикуется поверх v7.';
 
-export const OUT_OF_RELEASE_MUTATIONS = ['billing:adjust'];
+export const OUT_OF_RELEASE_MUTATIONS: string[] = [];
+
+export const BILLING_ACTIONS_V7 = [
+  'billing:read',
+  'billing:review',
+  'billing:adjust',
+  'billing:configure',
+  'self:balance:read',
+  'self:billing:pay',
+  'self:billing:snooze',
+];

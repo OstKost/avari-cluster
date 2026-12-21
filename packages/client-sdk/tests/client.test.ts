@@ -200,6 +200,54 @@ describe('AuthSession + Api (POC-010 P10-09/10/11/16)', () => {
     expect(session.role).toBe('user');
     expect(session.actorId).toBe('user-alexey');
   });
+
+  it('runs the billing slice in fixtures: user status/pay/snooze, admin review/configure/manual', async () => {
+    const { client, fixture } = makeClient();
+    await client.connect();
+    await client.loginPassword('user@avari', 'user-pass');
+    const before = await client.api.getOwnBilling();
+    expect(before.owner_id).toBe('node-a');
+    expect(before.status).toBe('due');
+    expect(before.recommended_amount_kopecks).toBe(20000);
+    expect(before.requisites.sbp_phone).toContain('900');
+    expect(before.history.every((payment) => payment.actor_id === 'user-alexey')).toBe(true);
+
+    const snoozed = await client.api.snoozeOwnReminder({ days: 3 });
+    expect(snoozed.status).toBe('Applied');
+    expect((await client.api.getOwnBilling()).status).toBe('snoozed');
+
+    const paid = await client.api.submitOwnPayment({ amountKopecks: 20050, note: '<script>alert(1)</script>' });
+    expect(paid.status).toBe('Applied');
+    const pending = await client.api.getOwnBilling();
+    expect(pending.status).toBe('pending');
+    expect(pending.history[0]?.note).toBe('<script>alert(1)</script>');
+    const pendingId = pending.history[0]!.id;
+
+    await client.logout();
+    await client.loginPassword('admin@avari', 'admin-pass');
+    const overview = await client.api.getBilling();
+    expect(overview.owner_id).toBe('node-a');
+    expect(overview.summary.pending_count).toBeGreaterThanOrEqual(1);
+    expect(overview.settings.recommended_amount_kopecks).toBe(20000);
+
+    const configured = await client.api.updateBillingSettings({
+      currency: 'RUB',
+      recommendedAmountKopecks: 25000,
+      periodDays: 30,
+      sbpPhone: '+7 (901) 111-22-33',
+      sbpBank: 'Сбербанк',
+      paymentNote: 'Комментарий',
+    });
+    expect(configured.status).toBe('Applied');
+    const manual = await client.api.recordBillingPayment({ actorId: 'user-alexey', amountKopecks: 25000, note: 'наличные' });
+    expect(manual.status).toBe('Applied');
+    const approved = await client.api.reviewBillingPayment({ id: pendingId }, 'confirm');
+    expect(approved.status).toBe('Applied');
+    const audit = await client.api.getBillingAudit();
+    expect(audit.some((entry) => entry.action === 'billing:configure')).toBe(true);
+    expect(audit.some((entry) => entry.action === 'billing:review')).toBe(true);
+    expect(fixture.controller.calls.some((call) => call.url.endsWith('/api/v1/billing') && call.status === 200)).toBe(true);
+  });
 });
 
 describe('Owner export (POC-010 P10-12/13)', () => {

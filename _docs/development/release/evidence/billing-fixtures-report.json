@@ -1,0 +1,624 @@
+{
+  "suite": "fixtures",
+  "started_at": "2026-12-21T21:34:46.342Z",
+  "finished_at": "2026-12-21T21:35:20.948Z",
+  "results": [
+    {
+      "scenario_id": "P10-S02-01",
+      "poc": "POC-010",
+      "description": "Web Admin: вход по логину/паролю, состояния ошибок и passkey-заглушка",
+      "result": "pass",
+      "started_at": "2026-12-21T21:34:46.839Z",
+      "duration_ms": 2531,
+      "evidence": [
+        {
+          "label": "web-admin",
+          "consoleErrors": []
+        },
+        {
+          "accessibilityAudit": {
+            "label": "web-admin-login",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Web Admin",
+            "h1": "Вход в Web Admin",
+            "keyboard": {
+              "focused": false,
+              "outline": ""
+            }
+          }
+        },
+        {
+          "screenshot": "tests/e2e/artifacts/web-admin-login.png"
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-S02-02",
+      "poc": "POC-010",
+      "description": "Web Admin: профили — создание, Pending → Applied, Conflict/Forbidden видны, критические подтверждения и аудит",
+      "result": "pass",
+      "started_at": "2026-12-21T21:34:49.370Z",
+      "duration_ms": 1813,
+      "evidence": [
+        {
+          "accessibilityAudit": {
+            "label": "web-admin-profiles",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Web Admin",
+            "h1": "Ключи и профили",
+            "keyboard": {
+              "focused": true,
+              "tag": "A",
+              "label": "Узлы",
+              "outline": "solid 2px"
+            }
+          }
+        },
+        {
+          "operationId": "13e99f11-4ec3-4f3e-bb34-6e16e56b53c5",
+          "result": "pending→applied verified in UI"
+        },
+        {
+          "screenshot": "tests/e2e/artifacts/web-admin-operations.png"
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-S02-03",
+      "poc": "POC-010",
+      "description": "Web Admin: каталог пользователей — создание/переименование/удаление с подтверждением и Pending",
+      "result": "pass",
+      "started_at": "2026-12-21T21:34:51.183Z",
+      "duration_ms": 2512,
+      "evidence": [
+        {
+          "accessibilityAudit": {
+            "label": "web-admin-users",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Web Admin",
+            "h1": "Пользователи",
+            "keyboard": {
+              "focused": true,
+              "tag": "A",
+              "label": "Доступ и доверие",
+              "outline": "solid 2px"
+            }
+          }
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-S02-04",
+      "poc": "POC-010",
+      "description": "Web Admin: membership/trust — stale trust, критический checkpoint, отказ 403 без автоповтора",
+      "result": "pass",
+      "started_at": "2026-12-21T21:34:53.695Z",
+      "duration_ms": 1233,
+      "evidence": [
+        {
+          "accessibilityAudit": {
+            "label": "web-admin-trust",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Web Admin",
+            "h1": "Membership и доверие",
+            "keyboard": {
+              "focused": true,
+              "tag": "A",
+              "label": "Роли",
+              "outline": "solid 2px"
+            }
+          }
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-S02-05",
+      "poc": "POC-010",
+      "description": "Web Admin: заявки, роли, узлы, каскады, биллинг — критические действия с подтверждением",
+      "result": "pass",
+      "started_at": "2026-12-21T21:34:54.928Z",
+      "duration_ms": 3572,
+      "evidence": [
+        {
+          "accessibilityAudit": {
+            "label": "web-admin-requests",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Web Admin",
+            "h1": "Заявки на доступ",
+            "keyboard": {
+              "focused": true,
+              "tag": "A",
+              "label": "Пользователи",
+              "outline": "solid 2px"
+            }
+          }
+        },
+        {
+          "accessibilityAudit": {
+            "label": "web-admin-billing",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Web Admin",
+            "h1": "Биллинг и оплата",
+            "keyboard": {
+              "focused": true,
+              "tag": "A",
+              "label": "Операции и аудит",
+              "outline": "solid 2px"
+            }
+          }
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-S02-07",
+      "poc": "POC-010",
+      "description": "Web Admin: биллинг — отклонение с причиной, ручная запись и настройка реквизитов",
+      "result": "pass",
+      "started_at": "2026-12-21T21:34:58.501Z",
+      "duration_ms": 1820,
+      "evidence": [
+        {
+          "accessibilityAudit": {
+            "label": "web-admin-billing-actions",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Web Admin",
+            "h1": "Биллинг и оплата",
+            "keyboard": {
+              "focused": true,
+              "tag": "BUTTON",
+              "label": "Скрыть",
+              "outline": "solid 2px"
+            }
+          }
+        },
+        {
+          "screenshot": "tests/e2e/artifacts/web-admin-billing.png"
+        },
+        {
+          "rejectedPayment": 4,
+          "manualPayment": true,
+          "settingsUpdated": true
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-S02-06",
+      "poc": "POC-010",
+      "description": "Web Admin: мониторинг E07-S05, Collector недоступен, детальная проверка",
+      "result": "pass",
+      "started_at": "2026-12-21T21:35:00.321Z",
+      "duration_ms": 1341,
+      "evidence": [
+        {
+          "accessibilityAudit": {
+            "label": "web-admin-monitoring",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Web Admin",
+            "h1": "Мониторинг кластера",
+            "keyboard": {
+              "focused": true,
+              "tag": "BUTTON",
+              "label": "Детальная проверка",
+              "outline": "solid 2px"
+            }
+          }
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-05/P10-09/P10-16",
+      "poc": "POC-010",
+      "description": "Web Admin: потеря API Node → подтверждаемое переключение → 401 reauth → продолжение того же OperationID",
+      "result": "pass",
+      "started_at": "2026-12-21T21:35:01.663Z",
+      "duration_ms": 3146,
+      "evidence": [],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-A11Y",
+      "poc": "POC-010",
+      "description": "Web Admin: клавиатура, контраст, фокус, отсутствие горизонтальной прокрутки",
+      "result": "pass",
+      "started_at": "2026-12-21T21:35:04.809Z",
+      "duration_ms": 102,
+      "evidence": [
+        {
+          "accessibilityAudit": {
+            "label": "web-admin-final",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Web Admin",
+            "h1": "Операции и аудит",
+            "keyboard": {
+              "focused": true,
+              "tag": "BUTTON",
+              "label": "Аудит",
+              "outline": "solid 2px"
+            }
+          }
+        },
+        {
+          "accessibilityAudit": {
+            "label": "web-admin-settings-mobile",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Web Admin",
+            "h1": "Настройки Web Admin",
+            "keyboard": {
+              "focused": true,
+              "tag": "BUTTON",
+              "label": "Открыть меню",
+              "outline": "solid 2px"
+            }
+          }
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-S02-LK-01",
+      "poc": "POC-010",
+      "description": "Web ЛК: вход пользователем, только собственные профили, чужие недоступны",
+      "result": "pass",
+      "started_at": "2026-12-21T21:35:05.084Z",
+      "duration_ms": 2363,
+      "evidence": [
+        {
+          "label": "web-lk",
+          "consoleErrors": []
+        },
+        {
+          "accessibilityAudit": {
+            "label": "web-lk-login",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Личный кабинет",
+            "h1": "Вход в личный кабинет",
+            "keyboard": {
+              "focused": true,
+              "tag": "INPUT",
+              "label": "",
+              "outline": "none 3px"
+            }
+          }
+        },
+        {
+          "accessibilityAudit": {
+            "label": "web-lk-keys",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Личный кабинет",
+            "h1": "Мои ключи",
+            "keyboard": {
+              "focused": true,
+              "tag": "A",
+              "label": "Оплата",
+              "outline": "solid 2px"
+            }
+          }
+        },
+        {
+          "screenshot": "tests/e2e/artifacts/web-lk-keys.png"
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-S02-LK-02",
+      "poc": "POC-010",
+      "description": "Web ЛК: экспорт напрямую с Owner; Owner unavailable показан явно",
+      "result": "pass",
+      "started_at": "2026-12-21T21:35:07.447Z",
+      "duration_ms": 235,
+      "evidence": [],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-S02-LK-03",
+      "poc": "POC-010",
+      "description": "Web ЛК: биллинг — статус, реквизиты, snooze, отправка pending и история",
+      "result": "pass",
+      "started_at": "2026-12-21T21:35:07.682Z",
+      "duration_ms": 1543,
+      "evidence": [
+        {
+          "accessibilityAudit": {
+            "label": "web-lk-billing",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Личный кабинет",
+            "h1": "Биллинг и оплата",
+            "keyboard": {
+              "focused": false,
+              "outline": ""
+            }
+          }
+        },
+        {
+          "screenshot": "tests/e2e/artifacts/web-lk-billing.png"
+        },
+        {
+          "snooze": true,
+          "submittedPending": true,
+          "xssRenderedAsText": true
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-09/P10-10",
+      "poc": "POC-010",
+      "description": "Web ЛК: черновик и OperationID переживают reload, смену Node и повторный вход",
+      "result": "pass",
+      "started_at": "2026-12-21T21:35:09.226Z",
+      "duration_ms": 4786,
+      "evidence": [
+        {
+          "operationId": "ff7fa9f4-e9dd-4d34-8f5d-1ee23f372cf7",
+          "draftRestored": true,
+          "reauth": true
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-LK-A11Y",
+      "poc": "POC-010",
+      "description": "Web ЛК: доступность, контраст и мобильная ширина",
+      "result": "pass",
+      "started_at": "2026-12-21T21:35:14.012Z",
+      "duration_ms": 57,
+      "evidence": [
+        {
+          "accessibilityAudit": {
+            "label": "web-lk-final",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Личный кабинет",
+            "h1": "Мои ключи",
+            "keyboard": {
+              "focused": true,
+              "tag": "A",
+              "label": "Оплата",
+              "outline": "solid 2px"
+            }
+          }
+        },
+        {
+          "accessibilityAudit": {
+            "label": "web-lk-mobile",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Личный кабинет",
+            "h1": "Личный кабинет",
+            "keyboard": {
+              "focused": true,
+              "tag": "A",
+              "label": "Мои ключи",
+              "outline": "solid 2px"
+            }
+          }
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-S04-01",
+      "poc": "POC-010",
+      "description": "TMA: синтетический initData, только собственные профили, мобильный контур",
+      "result": "pass",
+      "started_at": "2026-12-21T21:35:14.180Z",
+      "duration_ms": 2303,
+      "evidence": [
+        {
+          "label": "tma",
+          "consoleErrors": []
+        },
+        {
+          "accessibilityAudit": {
+            "label": "tma-home",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Telegram Mini App",
+            "h1": "Собственные ключи",
+            "keyboard": {
+              "focused": true,
+              "tag": "A",
+              "label": "Avari Keys v2.0, личный кабинет в Telegram",
+              "outline": "solid 2px"
+            }
+          }
+        },
+        {
+          "screenshot": "tests/e2e/artifacts/tma-home.png"
+        },
+        {
+          "accessibilityAudit": {
+            "label": "tma-keys",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Telegram Mini App",
+            "h1": "Мои ключи",
+            "keyboard": {
+              "focused": true,
+              "tag": "A",
+              "label": "Мониторинг",
+              "outline": "solid 2px"
+            }
+          }
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-12/P10-15",
+      "poc": "POC-010",
+      "description": "TMA: получение конфигурации с Owner, восстановление стартового URL",
+      "result": "pass",
+      "started_at": "2026-12-21T21:35:16.483Z",
+      "duration_ms": 581,
+      "evidence": [
+        {
+          "accessibilityAudit": {
+            "label": "tma-recovery-sheet",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Telegram Mini App",
+            "h1": "Мои ключи",
+            "keyboard": {
+              "focused": true,
+              "tag": "BUTTON",
+              "label": "Закрыть",
+              "outline": "solid 2px"
+            }
+          }
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-05/P10-09/P10-14",
+      "poc": "POC-010",
+      "description": "TMA: потеря API Node, подтверждение смены, повторная Telegram-сессия, сохранение OperationID и черновика",
+      "result": "pass",
+      "started_at": "2026-12-21T21:35:17.064Z",
+      "duration_ms": 3111,
+      "evidence": [
+        {
+          "operationId": "30a691c7-85be-484a-89b7-82e1023b00ec",
+          "node": "node-b",
+          "draftRestored": true
+        },
+        {
+          "accessibilityAudit": {
+            "label": "tma-after-switch",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Telegram Mini App",
+            "h1": "Собственные ключи",
+            "keyboard": {
+              "focused": true,
+              "tag": "BUTTON",
+              "label": "Проверить",
+              "outline": "solid 2px"
+            }
+          }
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-07/P10-15",
+      "poc": "POC-010",
+      "description": "TMA: все узлы недоступны → recovery-экран с документированным стартовым URL",
+      "result": "pass",
+      "started_at": "2026-12-21T21:35:20.175Z",
+      "duration_ms": 572,
+      "evidence": [
+        {
+          "label": "tma-recovery",
+          "consoleErrors": []
+        },
+        {
+          "accessibilityAudit": {
+            "label": "tma-recovery-screen",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Telegram Mini App",
+            "h1": "Нужно подтвердить вход в Telegram",
+            "keyboard": {
+              "focused": true,
+              "tag": "BUTTON",
+              "label": "Проверить Telegram-сессию",
+              "outline": "solid 2px"
+            }
+          }
+        },
+        {
+          "screenshot": "tests/e2e/artifacts/tma-recovery.png"
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-TMA-A11Y",
+      "poc": "POC-010",
+      "description": "TMA: доступность, контраст, фокус, отсутствие горизонтальной прокрутки",
+      "result": "pass",
+      "started_at": "2026-12-21T21:35:20.747Z",
+      "duration_ms": 41,
+      "evidence": [
+        {
+          "accessibilityAudit": {
+            "label": "tma-final-mobile",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Telegram Mini App",
+            "h1": "Собственные ключи",
+            "keyboard": {
+              "focused": true,
+              "tag": "A",
+              "label": "Ключи",
+              "outline": "solid 2px"
+            }
+          }
+        }
+      ],
+      "error": null
+    }
+  ],
+  "summary": {
+    "pass": 19,
+    "fail": 0,
+    "blocked": 0
+  },
+  "build": {
+    "commit": "3d1d8d1ceef1a7315fabcc6896b6106802529a11",
+    "environment": "macOS local isolated preview servers + fixtures; synthetic data only",
+    "chrome": "auto-detected Google Chrome"
+  },
+  "app_builds": {
+    "web-admin": "dist (Vite production build)",
+    "web-lk": "dist (Vite production build)",
+    "tma": "dist (Vite production build)",
+    "sdk": "0.1.0"
+  },
+  "note": "Fixtures suite verifies UI/state/accessibility with synthetic data. It is not E2E evidence against a real API Node; see real-api report and blockers."
+}

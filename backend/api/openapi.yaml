@@ -331,20 +331,33 @@ paths:
             schema:
               $ref: '#/components/schemas/SessionCommandRequest'
       responses:
+        '200':
+          description: >-
+            Локальная billing-операция выполнена синхронно (billing:review,
+            billing:adjust, billing:configure, self:billing:pay,
+            self:billing:snooze). Возвращается Applied без опроса операции.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingMutationApplied'
         '202':
           $ref: '#/components/responses/Accepted'
         '400':
-          $ref: '#/components/responses/Invalid'
+          $ref: '#/components/responses/AuthInvalid'
         '401':
           $ref: '#/components/responses/AuthUnauthorized'
         '403':
           $ref: '#/components/responses/AuthForbidden'
         '404':
-          $ref: '#/components/responses/NotFound'
+          $ref: '#/components/responses/AuthNotFound'
         '409':
-          $ref: '#/components/responses/Conflict'
+          $ref: '#/components/responses/AuthConflict'
         '415':
-          $ref: '#/components/responses/UnsupportedMedia'
+          $ref: '#/components/responses/AuthUnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/AuthUnavailable'
         '503':
           description: Registration grant issuer unavailable
           content:
@@ -686,17 +699,107 @@ paths:
   /api/v1/billing:
     get:
       operationId: getBilling
-      summary: Заглушка биллинга v0.8 вне первого релиза
+      summary: Биллинг-сводка Node для Web Admin (v7)
+      description: >-
+        Возвращает Node-локальный журнал платежей, счётчики и настройки
+        (реквизиты/стоимость/период). Требует роль web-admin/desktop-admin и
+        grant billing:read. Поля summary.balance/currency/breakdown и topups
+        сохранены для обратной совместимости с v5; фактические платежи — в
+        payments, настройки — в settings.
       security:
         - SessionCookie: []
       responses:
         '200':
-          description: Пустая сводка
+          description: Биллинг-сводка и платежи текущего Node
           content:
             application/json:
-              schema: {type: object, additionalProperties: true}
+              schema:
+                $ref: '#/components/schemas/BillingAdminOverview'
         '401':
           $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '500':
+          $ref: '#/components/responses/AuthUnavailable'
+  /api/v1/self/billing:
+    get:
+      operationId: getOwnBilling
+      summary: Собственный статус взноса, реквизиты и история (Web ЛК)
+      description: >-
+        Только собственные данные actor из Node-сессии (роль user, grant
+        self:balance:read). Суммы — целые копейки (amount_kopecks,
+        recommended_amount_kopecks); валюта задаётся настройками Node.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Статус взноса и история платежей
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingStatus'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '500':
+          $ref: '#/components/responses/AuthUnavailable'
+  /api/v1/billing/payments/{id}:
+    get:
+      operationId: getBillingPayment
+      summary: Карточка платежа (своя для user, любая для admin)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Платёж
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingPayment'
+        '400':
+          $ref: '#/components/responses/AuthInvalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '404':
+          $ref: '#/components/responses/AuthNotFound'
+        '500':
+          $ref: '#/components/responses/AuthUnavailable'
+  /api/v1/billing/audit:
+    get:
+      operationId: listBillingAudit
+      summary: Аудит billing-событий Node (Web Admin)
+      description: >-
+        Требует роль web-admin/desktop-admin и grant billing:read. События не
+        содержат секретов, session/CSRF/grant токенов и текста заметок.
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: after
+          in: query
+          schema: {type: integer, format: int64, minimum: 0}
+      responses:
+        '200':
+          description: События аудита
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingAuditList'
+        '400':
+          $ref: '#/components/responses/AuthInvalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '500':
+          $ref: '#/components/responses/AuthUnavailable'
   /api/v1/monitoring/overview:
     get:
       operationId: getMonitoringOverview
@@ -1595,7 +1698,7 @@ components:
         profile_id: {$ref: '#/components/schemas/Identifier'}
         action:
           type: string
-          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, critical:revoke, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, billing:read, billing:adjust, limit:read, limit:write, self:profile:read, self:profile:create, self:profile:export, self:balance:read, self:limit:read, self:request:create, self:request:read]
+          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, critical:revoke, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, billing:read, billing:adjust, billing:review, billing:configure, limit:read, limit:write, self:profile:read, self:profile:create, self:profile:export, self:balance:read, self:billing:pay, self:billing:snooze, self:limit:read, self:request:create, self:request:read]
         role: {type: string, enum: [web-admin, desktop-admin, user]}
         not_before: {type: integer, minimum: 1}
         not_after: {type: integer, minimum: 1}
@@ -1611,7 +1714,7 @@ components:
         grant_id: {$ref: '#/components/schemas/Identifier'}
         action:
           type: string
-          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, critical:revoke, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, billing:read, billing:adjust, limit:read, limit:write, self:profile:read, self:profile:create, self:profile:export, self:balance:read, self:limit:read, self:request:create, self:request:read]
+          enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, critical:revoke, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, billing:read, billing:adjust, billing:review, billing:configure, limit:read, limit:write, self:profile:read, self:profile:create, self:profile:export, self:balance:read, self:billing:pay, self:billing:snooze, self:limit:read, self:request:create, self:request:read]
         owner_id: {$ref: '#/components/schemas/Identifier'}
         profile_id: {$ref: '#/components/schemas/Identifier'}
         expected_version: {type: integer, minimum: 0, maximum: 18446744073709551615}
@@ -1626,6 +1729,129 @@ components:
         payload:
           type: object
           description: Канонический JSON payload; SHA-256 его точных байтов равен command.payload_sha256.
+    BillingRequisites:
+      type: object
+      additionalProperties: false
+      required: [sbp_phone, sbp_bank, payment_note]
+      properties:
+        sbp_phone: {type: string, maxLength: 200}
+        sbp_bank: {type: string, maxLength: 200}
+        payment_note: {type: string, maxLength: 500}
+    BillingSettings:
+      type: object
+      additionalProperties: false
+      required: [currency, recommended_amount_kopecks, period_days, requisites, updated_at, updated_by]
+      properties:
+        currency: {type: string, pattern: '^[A-Z]{3}$'}
+        recommended_amount_kopecks: {type: integer, format: int64, minimum: 1, maximum: 100000000}
+        period_days: {type: integer, minimum: 1, maximum: 365}
+        requisites: {$ref: '#/components/schemas/BillingRequisites'}
+        updated_at: {type: string, format: date-time}
+        updated_by: {$ref: '#/components/schemas/Identifier'}
+    BillingPayment:
+      type: object
+      additionalProperties: false
+      required: [id, operation_id, owner_id, actor_id, submitted_by, source, amount_kopecks, currency, period_days, status, note, created_at, reviewed_at, reviewed_by, rejection_reason, period_start, period_end]
+      properties:
+        id: {type: integer, format: int64, minimum: 1}
+        operation_id: {$ref: '#/components/schemas/Identifier'}
+        owner_id: {$ref: '#/components/schemas/Identifier'}
+        actor_id: {$ref: '#/components/schemas/Identifier'}
+        submitted_by: {$ref: '#/components/schemas/Identifier'}
+        source: {type: string, enum: [user, admin]}
+        amount_kopecks: {type: integer, format: int64, minimum: 1, maximum: 100000000}
+        currency: {type: string, pattern: '^[A-Z]{3}$'}
+        period_days: {type: integer, minimum: 1, maximum: 365}
+        status: {type: string, enum: [pending, confirmed, rejected]}
+        note: {type: string, maxLength: 1000}
+        created_at: {type: string, format: date-time}
+        reviewed_at: {type: string, format: date-time, nullable: true}
+        reviewed_by: {type: string, maxLength: 128}
+        rejection_reason: {type: string, maxLength: 500}
+        period_start: {type: string, format: date-time, nullable: true}
+        period_end: {type: string, format: date-time, nullable: true}
+    BillingStatus:
+      type: object
+      additionalProperties: false
+      required: [owner_id, actor_id, status, is_due, currency, recommended_amount_kopecks, period_days, next_due_at, days_remaining, last_paid_at, snoozed_until, requisites, history, checked_at]
+      properties:
+        owner_id: {$ref: '#/components/schemas/Identifier'}
+        actor_id: {$ref: '#/components/schemas/Identifier'}
+        status: {type: string, enum: [due, paid, pending, snoozed]}
+        is_due: {type: boolean}
+        currency: {type: string, pattern: '^[A-Z]{3}$'}
+        recommended_amount_kopecks: {type: integer, format: int64, minimum: 1, maximum: 100000000}
+        period_days: {type: integer, minimum: 1, maximum: 365}
+        next_due_at: {type: string, format: date-time}
+        days_remaining: {type: integer, minimum: 0}
+        last_paid_at: {type: string, format: date-time, nullable: true}
+        snoozed_until: {type: string, format: date-time, nullable: true}
+        requisites: {$ref: '#/components/schemas/BillingRequisites'}
+        history:
+          type: array
+          items: {$ref: '#/components/schemas/BillingPayment'}
+        checked_at: {type: string, format: date-time}
+    BillingAdminSummary:
+      type: object
+      additionalProperties: false
+      required: [balance, currency, breakdown, collected_kopecks, pending_count, confirmed_count, rejected_count, total_payments, users_with_pending, recommended_amount_kopecks, period_days]
+      properties:
+        balance: {type: integer, format: int64}
+        currency: {type: string, pattern: '^[A-Z]{3}$'}
+        breakdown:
+          type: array
+          items: {type: object, additionalProperties: true}
+        collected_kopecks: {type: integer, format: int64, minimum: 0}
+        pending_count: {type: integer, minimum: 0}
+        confirmed_count: {type: integer, minimum: 0}
+        rejected_count: {type: integer, minimum: 0}
+        total_payments: {type: integer, minimum: 0}
+        users_with_pending: {type: integer, minimum: 0}
+        recommended_amount_kopecks: {type: integer, format: int64, minimum: 1, maximum: 100000000}
+        period_days: {type: integer, minimum: 1, maximum: 365}
+    BillingAdminOverview:
+      type: object
+      additionalProperties: false
+      required: [owner_id, summary, topups, payments, settings]
+      properties:
+        owner_id: {$ref: '#/components/schemas/Identifier'}
+        summary: {$ref: '#/components/schemas/BillingAdminSummary'}
+        topups:
+          type: array
+          items: {type: object, additionalProperties: true}
+        payments:
+          type: array
+          items: {$ref: '#/components/schemas/BillingPayment'}
+        settings: {$ref: '#/components/schemas/BillingSettings'}
+    BillingAuditEntry:
+      type: object
+      additionalProperties: false
+      required: [id, at, actor_id, action, payment_id, outcome, detail]
+      properties:
+        id: {type: integer, format: int64, minimum: 1}
+        at: {type: string, format: date-time}
+        actor_id: {type: string}
+        action: {type: string}
+        payment_id: {type: integer, format: int64, minimum: 1, nullable: true}
+        outcome: {type: string}
+        detail: {type: string}
+    BillingAuditList:
+      type: object
+      additionalProperties: false
+      required: [owner_id, entries]
+      properties:
+        owner_id: {$ref: '#/components/schemas/Identifier'}
+        entries:
+          type: array
+          items: {$ref: '#/components/schemas/BillingAuditEntry'}
+    BillingMutationApplied:
+      type: object
+      additionalProperties: false
+      required: [operation_id, status]
+      properties:
+        operation_id: {$ref: '#/components/schemas/Identifier'}
+        status: {type: string, enum: [Applied]}
+        payment_id: {type: integer, format: int64, minimum: 1}
     AuthError:
       type: object
       additionalProperties: false
@@ -1830,6 +2056,36 @@ components:
             $ref: '#/components/schemas/AuthError'
     TooManyRequests:
       description: Превышен лимит попыток входа или запросов
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthInvalid:
+      description: Некорректный запрос или превышен лимит тела
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthConflict:
+      description: Конфликт OperationID, payload или состояния платежа
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthNotFound:
+      description: Ресурс не найден
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthUnsupportedMedia:
+      description: Требуется application/json
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuthError'
+    AuthUnavailable:
+      description: Сервис временно недоступен
       content:
         application/json:
           schema:

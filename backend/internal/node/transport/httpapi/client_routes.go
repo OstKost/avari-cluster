@@ -662,19 +662,6 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 		}
 		writeClientJSON(w, http.StatusOK, map[string]any{"roles": roles, "servers": servers, "accounts": accounts, "stale": false})
 	})
-	mux.HandleFunc("GET /api/v1/billing", func(w http.ResponseWriter, r *http.Request) {
-		s, ok := c.session(w, r)
-		if !ok {
-			return
-		}
-		if !c.requireGrant(w, r, s, "billing:read") {
-			return
-		}
-		writeClientJSON(w, http.StatusOK, map[string]any{
-			"summary": map[string]any{"balance": 0, "currency": "RUB", "breakdown": []any{}},
-			"topups":  []any{},
-		})
-	})
 	mux.HandleFunc("GET /api/v1/monitoring/overview", func(w http.ResponseWriter, r *http.Request) {
 		s, ok := c.session(w, r)
 		if !ok {
@@ -685,6 +672,7 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 		}
 		writeClientJSON(w, http.StatusOK, c.monitoringOverview(r.Context()))
 	})
+	c.registerBillingRoutes(mux)
 	return nil
 }
 

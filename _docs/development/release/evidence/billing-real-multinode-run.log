@@ -1,0 +1,16 @@
+
+> avari-cluster-clients@0.1.0 e2e:real:multinode
+> npm run e2e:real:multinode -w @avari/e2e
+
+
+> @avari/e2e@0.1.0 e2e:real:multinode
+> node run-real-multinode.mjs
+
+[PASS] P10-MULTI-REAL-01 — Два реальных avari-node: подписанный discovery/registry на два узла, Peers, выбор API Node по RTT
+[PASS] P10-MULTI-REAL-02 — Web Admin на node-a: межузловая команда owner node-b автоматически доставлена через Peers → Applied; профиль node-a и Owner export
+[PASS] P10-MULTI-REAL-03 — Web ЛК на node-a: профиль → Applied, Owner export и сохранённый черновик формы
+[PASS] P10-MULTI-REAL-04 — Failover Web Admin: остановка node-a → подтверждаемое переключение на node-b → 401/повторный вход → OperationID/статус, Owner export и VPN-профиль
+[PASS] P10-MULTI-REAL-05 — Failover Web ЛК: 401/повторный вход с сохранением OperationID, черновика и статуса; новый профиль node-b и Owner export
+fatal: ambiguous argument 'contracts/e06-v7': unknown revision or path not in the working tree.
+Use '--' to separate paths from revisions, like this:
+'git <command> [<revision>...] -- [<file>...]'

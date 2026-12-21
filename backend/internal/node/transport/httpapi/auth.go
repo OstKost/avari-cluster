@@ -39,7 +39,13 @@ type AuthService struct {
 	Now         func() time.Time
 	limiter     *loginLimiter
 	limiterMu   sync.Mutex
+	billingMu   sync.Mutex
+	billingHits map[string]billingAttempt
+	// BillingRateLimit/BillingRateWindow tune the payment submission limiter.
+	BillingRateLimit  int
+	BillingRateWindow time.Duration
 	// Optional composition used by session commands and client read routes.
+	Store       *storage.Store
 	Catalog     *catalog.Catalog
 	Registry    *trust.SignedRegistry
 	Freshness   *trust.Freshness
