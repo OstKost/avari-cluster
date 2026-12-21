@@ -1,35 +1,67 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
 import {
   TestRunner,
   artifactsDir,
+  attachPageDiagnostics,
+  auditPage,
   ensureArtifacts,
+  launchBrowser,
   repoRoot,
+  screenshot,
 } from './helpers.mjs';
 
 const tmpRoot = path.join(repoRoot, 'tests/e2e/.tmp/real-node');
+const CLUSTER = 'lab';
+const NODE_ID = 'node-a';
+const NODE_PORT = 28443;
+const GRPC_PORT = 28444;
+const PROXY_PORT = 29443;
+const PROXY_ORIGIN = `https://127.0.0.1:${PROXY_PORT}`;
+const BOT_ID = 424242;
+const ADMIN = { actorId: 'admin-main', login: 'admin@lab.invalid', password: 'admin-synthetic-pass', role: 'web-admin' };
+const USER = { actorId: 'user-main', login: 'user@lab.invalid', password: 'user-synthetic-pass', role: 'user', telegramId: 424242 };
+
+const ADMIN_ACTIONS = [
+  'profile:read', 'create', 'revoke', 'rotate',
+  'user:read', 'user:write',
+  'membership:read', 'trust:read', 'grant:read',
+  'node:read', 'cascade:read', 'request:read',
+  'audit:read', 'operation:read',
+];
+const USER_ACTIONS = ['self:profile:read', 'self:profile:create', 'self:profile:export', 'self:limit:read'];
 
 function run(cmd, args, options = {}) {
   return execFileSync(cmd, args, { encoding: 'utf8', ...options }).trim();
 }
 
-function httpsRequest({ port, path: requestPath, method = 'GET', certDir, body, headers = {}, contentType }) {
+function sha256Hex(text) {
+  return crypto.createHash('sha256').update(text).digest('hex');
+}
+
+function httpsRequest({ port, path: requestPath, method = 'GET', certDir, body, headers = {}, contentType, withClientCert = true }) {
   return new Promise((resolve, reject) => {
     const options = {
       host: '127.0.0.1',
       port,
       path: requestPath,
       method,
-      ca: execFileSync('cat', [path.join(certDir, 'ca.crt')]),
-      cert: execFileSync('cat', [path.join(certDir, 'operator.crt')]),
-      key: execFileSync('cat', [path.join(certDir, 'operator.key')]),
-      servername: 'localhost',
-      timeout: 5000,
+      rejectUnauthorized: false,
+      timeout: 8000,
       headers: { ...(contentType ? { 'Content-Type': contentType } : {}), ...headers },
     };
+    if (withClientCert) {
+      options.ca = execFileSync('cat', [path.join(certDir, 'ca.crt')]);
+      options.cert = execFileSync('cat', [path.join(certDir, 'operator.crt')]);
+      options.key = execFileSync('cat', [path.join(certDir, 'operator.key')]);
+      options.servername = 'localhost';
+    }
     const req = https.request(options, (res) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
@@ -42,50 +74,208 @@ function httpsRequest({ port, path: requestPath, method = 'GET', certDir, body, 
   });
 }
 
-async function waitForNode(port, certDir) {
+async function waitForNode(port, check) {
   const started = Date.now();
   while (Date.now() - started < 15000) {
     try {
-      const res = await httpsRequest({ port, path: '/live', certDir });
-      if (res.status === 204) return;
+      const result = await check();
+      if (result) return;
     } catch {
       // still starting
     }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  throw new Error('avari-node did not become ready on /live');
+  throw new Error('avari-node did not become ready');
 }
 
-async function startRealNode() {
+function startFakeRuntime(socketPath) {
+  const profiles = new Map();
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      let body = {};
+      try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}; } catch { body = {}; }
+      const respond = (status, value) => {
+        res.statusCode = status;
+        res.setHeader('Cache-Control', 'no-store');
+        if (value !== undefined) {
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify(value));
+        } else {
+          res.end();
+        }
+      };
+      switch (req.url) {
+        case '/runtime/v1/capabilities':
+          respond(200, { version: 1, protocols: ['awg', 'hy2', 'mieru', 'vless+reality'], export: true });
+          return;
+        case '/runtime/v1/profile-count':
+          respond(200, profiles.size);
+          return;
+        case '/runtime/v1/ensure': {
+          if (!body.profile || !body.profile.ID || !body.operation_id) { respond(400); return; }
+          profiles.set(body.profile.ID, body.profile);
+          respond(204);
+          return;
+        }
+        case '/runtime/v1/observe': {
+          if (!body.profile_id) { respond(400); return; }
+          respond(200, profiles.get(body.profile_id) ?? null);
+          return;
+        }
+        case '/runtime/v1/export': {
+          if (!body.ID || !profiles.has(body.ID)) { respond(503); return; }
+          const payload = Buffer.from(JSON.stringify({ synthetic: true, profile_id: body.ID, protocol: body.Protocol, version: body.Version, config: 'avari://synthetic/real-e2e' })).toString('base64');
+          respond(200, payload);
+          return;
+        }
+        default:
+          respond(404);
+      }
+    });
+  });
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(socketPath, () => resolve({ server, profiles }));
+  });
+}
+
+function makeTmaInitData(privateKey, fields) {
+  const pairs = Object.keys(fields).sort().map((key) => `${key}=${fields[key]}`).join('\n');
+  const check = `${BOT_ID}:WebAppData\n${pairs}`;
+  const signature = crypto.sign(null, Buffer.from(check), privateKey).toString('base64url');
+  const params = new URLSearchParams(fields);
+  params.set('hash', 'unauthenticated');
+  params.set('signature', signature);
+  return params.toString();
+}
+
+async function startProxyServer({ certDir, tmaPrivateKey, pinnedKeyHex }) {
+  const appDirs = [
+    ['/admin/', path.join(repoRoot, 'apps/web-admin/dist')],
+    ['/lk/', path.join(repoRoot, 'apps/web-lk/dist')],
+    ['/tma/', path.join(repoRoot, 'apps/tma/dist')],
+  ];
+  const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+  const key = await readFile(path.join(certDir, 'proxy.key'));
+  const cert = await readFile(path.join(certDir, 'proxy.crt'));
+  const server = https.createServer({ key, cert }, async (req, res) => {
+      try {
+        const url = new URL(req.url ?? '/', PROXY_ORIGIN);
+        if (url.pathname === '/avari-config.json') {
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({ cluster: CLUSTER, pinnedRegistryKeyHex: pinnedKeyHex, seedUrls: [PROXY_ORIGIN] }));
+          return;
+        }
+        for (const [prefix, dir] of appDirs) {
+          if (url.pathname === prefix.slice(0, -1)) {
+            res.writeHead(302, { Location: prefix });
+            res.end();
+            return;
+          }
+          if (url.pathname.startsWith(prefix)) {
+            const relative = url.pathname.slice(prefix.length) || 'index.html';
+            if (relative.includes('..')) { res.writeHead(403); res.end(); return; }
+            const file = path.join(dir, relative);
+            if (!existsSync(file)) { res.writeHead(404); res.end('not found'); return; }
+            const data = await readFile(file);
+            res.writeHead(200, { 'Content-Type': mime[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
+            res.end(data);
+            return;
+          }
+        }
+        // Same-origin proxy to avari-node: browser sends Origin PROXY_ORIGIN,
+        // which is listed in Auth.TrustedOrigins; __Host-avari_session cookie
+        // is scoped to this trusted frontend origin.
+        const headers = { ...req.headers, host: `127.0.0.1:${NODE_PORT}` };
+        const upstream = https.request({
+          host: '127.0.0.1',
+          port: NODE_PORT,
+          path: req.url,
+          method: req.method,
+          headers,
+          rejectUnauthorized: false,
+          servername: 'localhost',
+        }, (up) => {
+          res.writeHead(up.statusCode ?? 502, up.headers);
+          up.pipe(res);
+        });
+        upstream.on('error', (error) => {
+          res.writeHead(502, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: `proxy: ${error.message}` }));
+        });
+        req.pipe(upstream);
+      } catch (error) {
+        res.writeHead(500, { 'Content-Type': 'text/plain' });
+        res.end(String(error));
+      }
+    });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(PROXY_PORT, '127.0.0.1', resolve);
+  });
+  return { server, tmaPrivateKey };
+}
+
+async function startRealStack() {
   await mkdir(path.join(repoRoot, 'tests/e2e/.tmp'), { recursive: true });
   await rm(tmpRoot, { recursive: true, force: true });
   await mkdir(tmpRoot, { recursive: true });
   const certDir = path.join(tmpRoot, 'pki');
   const dataDir = path.join(tmpRoot, 'data');
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
-  const nodePort = 28443;
-  const grpcPort = 28444;
+  const backendDir = process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend');
   const nodeBin = path.join(tmpRoot, 'avari-node');
   const membershipBin = path.join(tmpRoot, 'avari-membership');
-
-  const backendDir = process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend');
+  const authBin = path.join(tmpRoot, 'avari-auth');
   run('go', ['build', '-o', nodeBin, './cmd/avari-node'], { cwd: backendDir });
   run('go', ['build', '-o', membershipBin, './cmd/avari-membership'], { cwd: backendDir });
-  run('go', ['run', '.', certDir, 'node-a'], { cwd: path.join(repoRoot, 'tests/e2e/fixturegen') });
+  run('go', ['build', '-o', authBin, './cmd/avari-auth'], { cwd: backendDir });
+  run('go', ['run', '.', certDir, NODE_ID], { cwd: path.join(repoRoot, 'tests/e2e/fixturegen') });
 
-  const membershipArgs = ['-cluster', 'lab', '-db', path.join(tmpRoot, 'offline.db'), '-authority', path.join(certDir, 'root.key')];
+  const membershipArgs = ['-cluster', CLUSTER, '-db', path.join(tmpRoot, 'offline.db'), '-authority', path.join(certDir, 'root.key')];
   run(membershipBin, ['init', ...membershipArgs]);
-  const enroll = run(membershipBin, ['enroll', ...membershipArgs, '-node', 'node-a', '-version', '1', '-cert', path.join(certDir, 'node.crt'), '-result', path.join(certDir, 'result.pub')]);
-  const catalogEpoch = run(membershipBin, ['assign-catalog', ...membershipArgs, '-node', 'node-a', '-version', '1']);
+  const enroll = run(membershipBin, ['enroll', ...membershipArgs, '-node', NODE_ID, '-version', '1', '-cert', path.join(certDir, 'node.crt'), '-result', path.join(certDir, 'result.pub')]);
+  const catalogEpoch = run(membershipBin, ['assign-catalog', ...membershipArgs, '-node', NODE_ID, '-version', '1']);
+
+  const hashPassword = (password) => spawnSync(authBin, ['-hash-password'], { input: `${password}\n`, encoding: 'utf8' }).stdout.trim();
+  const adminHash = hashPassword(ADMIN.password);
+  const userHash = hashPassword(USER.password);
+  assert.ok(adminHash.startsWith('$argon2id$') && userHash.startsWith('$argon2id$'));
+
+  const tma = crypto.generateKeyPairSync('ed25519');
+  const tmaPublicRaw = tma.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32);
+  const tmaPublicHex = tmaPublicRaw.toString('hex');
+
+  const grantEvents = [];
+  const issueGrant = (id, actorId, role, action) => {
+    const output = run(membershipBin, ['issue-session-grant', ...membershipArgs, '-grant', id, '-actor', actorId, '-role', role, '-node', NODE_ID, '-profile', '*', '-scope', action, '-ttl', '1h']);
+    const parsed = JSON.parse(output);
+    grantEvents.push(parsed.event);
+  };
+  for (const action of ADMIN_ACTIONS) issueGrant(`g-admin-${action.replaceAll(':', '-')}`, ADMIN.actorId, ADMIN.role, action);
+  for (const action of USER_ACTIONS) issueGrant(`g-user-${action.replaceAll(':', '-')}`, USER.actorId, USER.role, action);
+
   const rootRaw = (await readFile(path.join(certDir, 'root_raw.b64'), 'utf8')).trim();
+  const pinnedKeyHex = Buffer.from(rootRaw, 'base64').toString('hex');
+  const rootKey = crypto.createPrivateKey(await readFile(path.join(certDir, 'root.key')));
+  const discoveryPayload = Buffer.from(JSON.stringify({
+    cluster: CLUSTER,
+    version: 1,
+    expires: Math.floor(Date.now() / 1000) + 86400,
+    nodes: [{ id: NODE_ID, url: PROXY_ORIGIN }],
+  }));
+  const discoverySignature = crypto.sign(null, Buffer.concat([Buffer.from('avari.discovery.v1\0'), discoveryPayload]), rootKey);
+
   const config = {
     TrustMaxAge: '5m',
-    Cluster: 'lab',
-    Node: 'node-a',
+    Cluster: CLUSTER,
+    Node: NODE_ID,
     Root: rootRaw,
     DataDir: dataDir,
-    HTTPS: `127.0.0.1:${nodePort}`,
-    GRPC: `127.0.0.1:${grpcPort}`,
+    HTTPS: `127.0.0.1:${NODE_PORT}`,
+    GRPC: `127.0.0.1:${GRPC_PORT}`,
     Socket: path.join(tmpRoot, 'runtime.sock'),
     PeerCA: path.join(certDir, 'ca.crt'),
     OperatorCA: path.join(certDir, 'ca.crt'),
@@ -94,130 +284,484 @@ async function startRealNode() {
     TLSKey: path.join(certDir, 'node.key'),
     SigningKey: path.join(certDir, 'result.key'),
     Membership: [enroll],
-    Grants: [],
+    Grants: grantEvents,
     Peers: [],
+    Discovery: {
+      Payload: discoveryPayload.toString('base64'),
+      Signature: discoverySignature.toString('base64'),
+    },
+    Auth: {
+      Accounts: [
+        { ActorID: ADMIN.actorId, Login: ADMIN.login, PasswordHash: adminHash, Role: ADMIN.role },
+        { ActorID: USER.actorId, Login: USER.login, PasswordHash: userHash, Role: USER.role, TelegramUserID: USER.telegramId },
+      ],
+      TrustedOrigins: [PROXY_ORIGIN],
+      TMA: { BotID: BOT_ID, PublicKey: tmaPublicHex, MaxAge: '5m' },
+    },
   };
   const configPath = path.join(tmpRoot, 'node.json');
   await writeFile(configPath, JSON.stringify(config, null, 2));
-  const logPath = path.join(artifactsDir, 'real-node.log');
+
+  const fakeRuntime = await startFakeRuntime(path.join(tmpRoot, 'runtime.sock'));
   const logStream = [];
   const child = spawn(nodeBin, ['-config', configPath], { cwd: tmpRoot, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.on('data', (chunk) => logStream.push(chunk.toString()));
   child.stderr.on('data', (chunk) => logStream.push(chunk.toString()));
-  await waitForNode(nodePort, certDir);
-  // Deliver catalog epoch through real mTLS admin endpoint.
-  const epoch = await httpsRequest({ port: nodePort, path: '/admin/v1/catalog/epoch', method: 'POST', certDir, body: catalogEpoch, contentType: 'application/jose' });
+  await waitForNode(NODE_PORT, async () => (await httpsRequest({ port: NODE_PORT, path: '/live', certDir })).status === 204);
+  const epoch = await httpsRequest({ port: NODE_PORT, path: '/admin/v1/catalog/epoch', method: 'POST', certDir, body: catalogEpoch, contentType: 'application/jose' });
+  const proxy = await startProxyServer({ certDir, tmaPrivateKey: tma.privateKey, pinnedKeyHex });
+  const logPath = path.join(artifactsDir, 'real-node.log');
   await writeFile(logPath, logStream.join(''));
-  return { child, port: nodePort, certDir, nodePort, logPath, epoch };
+  return {
+    child,
+    fakeRuntime,
+    proxy,
+    certDir,
+    port: NODE_PORT,
+    pinnedKeyHex,
+    discoveryPayload,
+    discoverySignature,
+    tmaPrivateKey: tma.privateKey,
+    epoch,
+    logPath,
+    stop: async () => {
+      try { proxy.server.close(); } catch { /* ignore */ }
+      try { fakeRuntime.server.close(); } catch { /* ignore */ }
+      try { child.kill('SIGTERM'); } catch { /* ignore */ }
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    },
+  };
+}
+
+async function pollOperationUi(page, locator, timeoutMs = 20000) {
+  const terminal = new Set(['Applied', 'Conflict', 'Rejected', 'Failed', 'Forbidden', 'StaleTrust']);
+  const started = Date.now();
+  let last = null;
+  while (Date.now() - started < timeoutMs) {
+    last = await locator.getAttribute('data-status').catch(() => null);
+    if (last && terminal.has(last)) return last;
+    const button = locator.locator('[data-testid="poll-operation"]');
+    if (await button.count()) await button.first().click().catch(() => undefined);
+    await page.waitForTimeout(500);
+  }
+  throw new Error(`operation did not reach terminal status in UI; last=${last}`);
+}
+
+async function waitForProfileRow(page, selector, timeoutMs = 15000) {
+  await page.waitForSelector(selector, { timeout: timeoutMs });
+}
+
+async function readBrowserSessionInfo(page, cluster = CLUSTER) {
+  return page.evaluate((clusterId) => {
+    const raw = sessionStorage.getItem(`avari-session.auth.v1.${clusterId}`);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return { csrf: parsed?.csrfToken ?? null, actorId: parsed?.actorId ?? null };
+  }, cluster);
 }
 
 async function main() {
   await ensureArtifacts();
   const runner = new TestRunner('real-api');
-  let node;
+  let stack;
+
   try {
-    // External real API mode for stream A readiness runs:
-    // AVARI_REAL_API_URL=https://host:port plus optional config. Here we always
-    // start the real avari-node from this checkout so evidence is reproducible.
-    await runner.run('P10-REAL-01', 'Реальный avari-node запущен; операторский mTLS и /live,/ready доступны', async (entry) => {
-      node = await startRealNode();
-      assert.equal(node.epoch.status, 204, `catalog epoch delivery status ${node.epoch.status}`);
-      const live = await httpsRequest({ port: node.port, path: '/live', certDir: node.certDir });
+    await runner.run('P10-REAL-01', 'Реальный avari-node + discovery + auth-маршруты + session-probe', async (entry) => {
+      stack = await startRealStack();
+      assert.equal(stack.epoch.status, 204, `catalog epoch delivery status ${stack.epoch.status}`);
+      const nodeIdentity = await httpsRequest({ port: stack.port, path: '/api/v1/node', certDir: stack.certDir, withClientCert: false });
+      assert.equal(nodeIdentity.status, 200);
+      assert.match(nodeIdentity.body, /"node_id":"node-a"/);
+      const discovery = await httpsRequest({ port: stack.port, path: '/api/v1/discovery', certDir: stack.certDir, withClientCert: false });
+      assert.equal(discovery.status, 200);
+      const discoveryBody = JSON.parse(discovery.body);
+      const payloadBytes = Buffer.from(discoveryBody.payload, 'base64');
+      const signatureBytes = Buffer.from(discoveryBody.signature, 'base64');
+      assert.equal(payloadBytes.toString(), stack.discoveryPayload.toString());
+      const rootKey = crypto.createPublicKey(crypto.createPrivateKey(await readFile(path.join(stack.certDir, 'root.key'))));
+      assert.equal(crypto.verify(null, Buffer.concat([Buffer.from('avari.discovery.v1\0'), payloadBytes]), rootKey, signatureBytes), true);
+      const live = await httpsRequest({ port: stack.port, path: '/live', certDir: stack.certDir, withClientCert: false });
       assert.equal(live.status, 204);
-      const ready = await httpsRequest({ port: node.port, path: '/ready', certDir: node.certDir });
-      assert.equal(ready.status, 204);
-      const probe = await httpsRequest({ port: node.port, path: '/api/v1/operations/session-probe', certDir: node.certDir });
-      assert.equal(probe.status, 404, 'authorized operations probe must return 404 for real backend operator auth');
-      entry.evidence.push({ nodeLog: path.relative(repoRoot, node.logPath), live: live.status, ready: ready.status, sessionProbe: probe.status });
+      const probe = await httpsRequest({ port: stack.port, path: '/api/v1/operations/session-probe', certDir: stack.certDir });
+      assert.equal(probe.status, 404);
+      const unauthOperator = await httpsRequest({ port: stack.port, path: '/api/v1/session', certDir: stack.certDir });
+      assert.equal(unauthOperator.status, 401);
+      const unauthPublic = await httpsRequest({ port: stack.port, path: '/api/v1/session', certDir: stack.certDir, withClientCert: false });
+      assert.equal(unauthPublic.status, 403);
+      entry.evidence.push({ nodeLog: path.relative(repoRoot, stack.logPath), nodeIdentity: nodeIdentity.status, discovery: discovery.status, discoverySignatureVerified: true, sessionProbe: probe.status, unauthenticatedSession: unauthOperator.status, noCredentialsSession: unauthPublic.status });
     });
 
-    await runner.run('P10-REAL-02', 'SDK bootstrap на реальном API: /api/v1/node и /api/v1/discovery', async (entry) => {
-      assert.ok(node, 'real node must be running');
-      const nodeIdentity = await httpsRequest({ port: node.port, path: '/api/v1/node', certDir: node.certDir });
-      const discovery = await httpsRequest({ port: node.port, path: '/api/v1/discovery', certDir: node.certDir });
-      entry.evidence.push({ nodeIdentityStatus: nodeIdentity.status, discoveryStatus: discovery.status, body: { nodeIdentity: nodeIdentity.body.slice(0, 120), discovery: discovery.body.slice(0, 120) } });
-      // Blocked by stream A: routes exist in unit tests but are not mounted in avari-node main.
-      if (nodeIdentity.status !== 200 || discovery.status !== 200) {
-        entry.result = 'blocked';
-        entry.error = `real avari-node /api/v1/node=${nodeIdentity.status}, /api/v1/discovery=${discovery.status}; client discovery cannot run until stream A mounts them`;
-        return;
-      }
-      assert.match(nodeIdentity.body, /node-a/);
-    }, { blocked: true });
-
-    await runner.run('P10-REAL-03', 'Web Admin E2E через реальный API: login → profiles → pending/conflict/forbidden → audit', async (entry) => {
-      assert.ok(node);
-      const login = await httpsRequest({ port: node.port, path: '/api/v1/auth/password/login', method: 'POST', certDir: node.certDir, body: JSON.stringify({ login: 'admin@lab.invalid', password: 'synthetic' }), contentType: 'application/json' });
-      const session = await httpsRequest({ port: node.port, path: '/api/v1/session', certDir: node.certDir });
-      const listProfiles = await httpsRequest({ port: node.port, path: '/api/v1/profiles', certDir: node.certDir });
-      entry.evidence.push({ loginStatus: login.status, sessionStatus: session.status, listProfilesStatus: listProfiles.status });
-      if (login.status !== 200 || session.status !== 200 || listProfiles.status !== 200) {
-        entry.result = 'blocked';
-        entry.error = `real API auth/admin session routes are not wired: POST /api/v1/auth/password/login=${login.status}, GET /api/v1/session=${session.status}, GET /api/v1/profiles=${listProfiles.status}`;
-        return;
-      }
-    }, { blocked: true });
-
-    await runner.run('P10-REAL-04', 'Web ЛК E2E через реальный API: login → own profiles → Owner export', async (entry) => {
-      assert.ok(node);
-      const login = await httpsRequest({ port: node.port, path: '/api/v1/auth/password/login', method: 'POST', certDir: node.certDir, body: JSON.stringify({ login: 'user@lab.invalid', password: 'synthetic' }), contentType: 'application/json' });
-      const own = await httpsRequest({ port: node.port, path: '/api/v1/self/profiles', certDir: node.certDir });
-      const challenge = await httpsRequest({ port: node.port, path: '/api/v1/profiles/p-laptop/config/challenge', method: 'POST', certDir: node.certDir, headers: { 'X-Avari-Owner': nodeIDForOwner() } });
-      entry.evidence.push({ loginStatus: login.status, selfProfilesStatus: own.status, ownerChallengeStatus: challenge.status });
-      if (login.status !== 200 || own.status !== 200) {
-        entry.result = 'blocked';
-        entry.error = `real API user session/self routes are not wired: login=${login.status}, /api/v1/self/profiles=${own.status}, owner challenge=${challenge.status}`;
-        return;
-      }
-    }, { blocked: true });
-
-    await runner.run('P10-REAL-05', 'TMA E2E через реальный API: Telegram initData → own profiles → Owner export', async (entry) => {
-      assert.ok(node);
-      const tma = await httpsRequest({ port: node.port, path: '/api/v1/auth/tma', method: 'POST', certDir: node.certDir, body: JSON.stringify({ init_data: 'synthetic-invalid' }), contentType: 'application/json' });
-      entry.evidence.push({ tmaLoginStatus: tma.status });
-      if (tma.status !== 400 && tma.status !== 401 && tma.status !== 200) {
-        entry.result = 'blocked';
-        entry.error = `real API Telegram login route is not wired: POST /api/v1/auth/tma=${tma.status}`;
-        return;
-      }
-    }, { blocked: true });
-
-    await runner.run('P10-REAL-06', 'Клиентские сборки против реального API: загрузка конфигурации registry/auth', async (entry) => {
-      assert.ok(node);
-      const discovery = await httpsRequest({ port: node.port, path: '/api/v1/discovery', certDir: node.certDir });
-      entry.evidence.push({
-        discoveryStatus: discovery.status,
-        note: 'Browser cannot present operator mTLS certificate and avari-node main is not yet composed with client session routes; real browser E2E journeys remain blocked until E02-S03/E06-S01 contract implementation is merged.',
+    const browser = await launchBrowser();
+    try {
+      // ============================== WEB ADMIN ==============================
+      const adminContext = await browser.newContext({ viewport: { width: 1440, height: 960 }, ignoreHTTPSErrors: true });
+      const adminPage = await adminContext.newPage();
+      const adminNetwork = [];
+      adminPage.on('response', (response) => {
+        if (response.url().includes('/api/')) adminNetwork.push({ method: response.request().method(), url: response.url().replace(PROXY_ORIGIN, ''), status: response.status() });
       });
-      entry.result = 'blocked';
-      entry.error = 'Real client E2E blocked by stream A: discovery/public client API and session auth routes are not mounted in avari-node (origin/main); fixtures suite covers UI state/accessibility only.';
-    }, { blocked: true });
-  } finally {
-    if (node?.child) {
-      try { node.child.kill('SIGTERM'); } catch { /* ignore */ }
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      let adminErrors = [];
+
+      await runner.run('P10-REAL-02', 'Web Admin через реальный API: вход, профиль Pending → Applied, Owner export, аудит', async (entry) => {
+        adminErrors = attachPageDiagnostics(adminPage, entry, 'web-admin');
+        await adminPage.goto(`${PROXY_ORIGIN}/admin/`);
+        await adminPage.waitForSelector('[data-testid="login-screen"]');
+        await adminPage.fill('#login-name', ADMIN.login);
+        await adminPage.fill('#login-password', ADMIN.password);
+        await adminPage.click('[data-testid="login-submit"]');
+        await adminPage.waitForSelector('.ad-shell', { timeout: 15000 });
+        await adminPage.waitForSelector('.ad-api');
+        assert.match(await adminPage.locator('.ad-api').innerText(), /node-a/);
+        await adminPage.locator('.ad-nav a[href="#profiles"]').click();
+        await adminPage.waitForSelector('#profiles-title');
+        await adminPage.getByRole('button', { name: 'Создать профиль' }).click();
+        const dialog = adminPage.getByRole('dialog');
+        await dialog.locator('#profile-name').fill('Real Admin Profile');
+        await dialog.getByRole('button', { name: 'Создать', exact: true }).click();
+        await adminPage.waitForSelector('.operation-card');
+        const opCard = adminPage.locator('.operation-card').first();
+        const operationId = (await opCard.getAttribute('data-testid'))?.replace('operation-', '') ?? '';
+        assert.ok(operationId.length > 8, 'operation id');
+        const initialStatus = await opCard.getAttribute('data-status');
+        assert.ok(['AcceptedLocally', 'Applying', 'Applied'].includes(initialStatus ?? ''), `initial status ${initialStatus}`);
+        const finalStatus = await pollOperationUi(adminPage, opCard);
+        assert.equal(finalStatus, 'Applied', `create operation final status ${finalStatus}`);
+        await waitForProfileRow(adminPage, '[data-testid^="profile-row-"]');
+        await adminPage.waitForTimeout(300);
+        const rowsText = await adminPage.locator('table.ad-table').innerText();
+        assert.match(rowsText, /Real Admin Profile/);
+        assert.match(rowsText, /Применено/);
+        const row = adminPage.locator('tr', { hasText: 'Real Admin Profile' });
+        const profileId = (await row.getAttribute('data-testid'))?.replace('profile-row-', '') ?? '';
+        assert.ok(profileId.length > 0);
+        await row.getByRole('button', { name: 'Экспорт' }).click();
+        await adminPage.waitForSelector('[data-testid="export-ready"]', { timeout: 10000 });
+        const exportText = await adminPage.locator('[data-testid="config-export-sheet"]').innerText();
+        assert.match(exportText, /node-a/);
+        assert.match(exportText, /Конфигурация готова/);
+        await adminPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
+        await adminPage.locator('.ad-nav a[href="#operations"]').click();
+        await adminPage.waitForSelector(`[data-testid="operation-${operationId}"]`);
+        const opOnPage = adminPage.locator(`[data-testid="operation-${operationId}"]`);
+        await opOnPage.getByRole('button', { name: 'Аудит' }).click();
+        await opOnPage.locator('.operation-audit').waitFor();
+        const auditText = await opOnPage.locator('.operation-audit').innerText();
+        assert.match(auditText, /create|session_command|admission/i);
+        await screenshot(adminPage, entry, 'real-web-admin');
+        entry.evidence.push({ operationId, profileId, initialStatus, finalStatus, exportOwner: 'node-a', auditEntries: auditText.split('\n').length });
+      });
+
+      await runner.run('P10-REAL-03', 'Web Admin через реальный API: Conflict и отказ 403 без автоповтора', async (entry) => {
+        const session = await readBrowserSessionInfo(adminPage);
+        assert.ok(session.csrf, 'csrf token in sessionStorage');
+        // Load the UI row first so it keeps version 2 while an external rotate bumps backend to 3.
+        await adminPage.locator('.ad-nav a[href="#profiles"]').click();
+        await adminPage.waitForSelector('#profiles-title');
+        await adminPage.waitForSelector('tr', { hasText: 'Real Admin Profile' });
+        const serverState = await adminPage.evaluate(async () => {
+          const [profilesRes, sessionRes] = await Promise.all([
+            fetch('/api/v1/profiles', { credentials: 'include' }),
+            fetch('/api/v1/session', { credentials: 'include' }),
+          ]);
+          return { profiles: await profilesRes.json(), session: await sessionRes.json() };
+        });
+        const profile = serverState.profiles.profiles.find((item) => item.name === 'Real Admin Profile');
+        assert.ok(profile, 'created profile visible via real GET /api/v1/profiles');
+        const rotateGrant = serverState.session.grants.find((grant) => grant.action === 'rotate');
+        assert.ok(rotateGrant?.token, 'rotate grant token returned by GET /api/v1/session');
+        const csrf = session.csrf;
+        const payload = {};
+        const payloadText = JSON.stringify(payload);
+        const externalOp = `real-external-rotate-${Date.now()}`;
+        const command = {
+          v: 'avari-session-command-v1',
+          cluster: CLUSTER,
+          operation_id: externalOp,
+          actor_id: ADMIN.actorId,
+          grant_id: rotateGrant.grant_id,
+          action: 'rotate',
+          owner_id: NODE_ID,
+          profile_id: profile.id,
+          expected_version: profile.version,
+          payload_sha256: sha256Hex(payloadText),
+        };
+        const externalResult = await adminPage.evaluate(async ({ commandBody }) => {
+          const response = await fetch('/api/v1/session/commands', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json', 'X-Avari-CSRF': commandBody.csrf },
+            body: JSON.stringify(commandBody.body),
+          });
+          return { status: response.status, body: await response.text() };
+        }, { commandBody: { csrf, body: { grant: rotateGrant.token, command, payload } } });
+        assert.equal(externalResult.status, 202, `external rotate status ${externalResult.status} ${externalResult.body}`);
+
+        // Wait until the external rotate is Applied so the UI still holds the stale version 1 row.
+        const started = Date.now();
+        let applied = false;
+        while (Date.now() - started < 15000) {
+          const statusRes = await adminPage.evaluate(async (id) => {
+            const response = await fetch(`/api/v1/operations/${id}`, { credentials: 'include' });
+            return { status: response.status, body: await response.json() };
+          }, externalOp);
+          if (statusRes.body.status === 'Applied') { applied = true; break; }
+          await adminPage.waitForTimeout(300);
+        }
+        assert.equal(applied, true, 'external rotate applied');
+
+        // UI still has stale version from before the external rotate: backend Owner decision must yield Conflict.
+        const staleRow = adminPage.locator(`[data-testid="profile-row-${profile.id}"]`);
+        await staleRow.getByRole('button', { name: 'Ротация' }).click();
+        await adminPage.locator('[data-testid="confirm-action"]').click();
+        await adminPage.waitForSelector('.operation-card:has-text("Ротация credentials")');
+        const conflictCard = adminPage.locator('.operation-card', { hasText: 'Ротация credentials' }).first();
+        const conflictStatus = await pollOperationUi(adminPage, conflictCard, 20000);
+        assert.equal(conflictStatus, 'Conflict', `expected Conflict, got ${conflictStatus}`);
+        await adminPage.waitForTimeout(200);
+        assert.match(await conflictCard.innerText(), /Конфликт версии/);
+
+        // 403: mismatched grant/action must be rejected by the server without retry.
+        const createGrant = serverState.session.grants.find((grant) => grant.action === 'create');
+        const forbiddenOp = `real-forbidden-${Date.now()}`;
+        const forbiddenCommand = { ...command, operation_id: forbiddenOp, grant_id: createGrant.grant_id, action: 'rotate', expected_version: profile.version };
+        const forbidden = await adminPage.evaluate(async ({ csrfToken, body }) => {
+          const response = await fetch('/api/v1/session/commands', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json', 'X-Avari-CSRF': csrfToken },
+            body: JSON.stringify(body),
+          });
+          return { status: response.status, body: await response.json().catch(() => null) };
+        }, { csrfToken: csrf, body: { grant: createGrant.token, command: forbiddenCommand, payload } });
+        assert.equal(forbidden.status, 403, `forbidden status ${forbidden.status}`);
+        assert.equal(forbidden.body?.error?.code, 'forbidden');
+        entry.evidence.push({ conflictOperation: externalOp, conflictStatus, forbiddenStatus: forbidden.status, forbiddenBody: forbidden.body });
+      });
+
+      await runner.run('P10-REAL-04', 'Web Admin через реальный API: каталог пользователей session-командой', async (entry) => {
+        await adminPage.locator('.ad-nav a[href="#users"]').click();
+        await adminPage.waitForSelector('#users-title');
+        await adminPage.getByRole('button', { name: 'Создать пользователя' }).click();
+        await adminPage.getByRole('dialog').locator('#create-user-name').fill('Real Catalog User');
+        await adminPage.getByRole('dialog').getByRole('button', { name: 'Создать', exact: true }).click();
+        await adminPage.waitForSelector('.operation-card:has-text("Real Catalog User")');
+        const opCard = adminPage.locator('.operation-card', { hasText: 'Real Catalog User' }).first();
+        const operationId = (await opCard.getAttribute('data-testid'))?.replace('operation-', '') ?? '';
+        const status = await pollOperationUi(adminPage, opCard);
+        assert.ok(['Applied', 'Applying', 'AcceptedLocally'].includes(status), `catalog op status ${status}`);
+        // Catalog operation is visible via ?kind=catalog endpoint.
+        const catalogStatus = await adminPage.evaluate(async (id) => {
+          const response = await fetch(`/api/v1/operations/${id}?kind=catalog`, { credentials: 'include' });
+          return { status: response.status, body: await response.json().catch(() => null) };
+        }, operationId);
+        assert.ok([200, 202].includes(catalogStatus.status), `catalog operation status HTTP ${catalogStatus.status}`);
+        assert.ok(['AcceptedLocally', 'Applying', 'Applied'].includes(catalogStatus.body?.status), `catalog status ${JSON.stringify(catalogStatus.body)}`);
+        await adminPage.waitForTimeout(600);
+        await adminPage.locator('.ad-nav a[href="#users"]').click();
+        await adminPage.waitForTimeout(600);
+        const usersText = await adminPage.locator('.ad-content').innerText();
+        assert.match(usersText, /Real Catalog User/);
+        await screenshot(adminPage, entry, 'real-web-admin-users');
+        entry.evidence.push({ operationId, catalogStatus });
+      });
+
+      await runner.run('P10-A11Y-REAL-ADMIN', 'Web Admin реальный API: доступность/консоль', async (entry) => {
+        assert.equal(adminErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web Admin console errors: ${adminErrors.join('; ')}`);
+        await adminPage.locator('.ad-nav a[href="#profiles"]').click();
+        await adminPage.waitForSelector('#profiles-title');
+        await auditPage(adminPage, entry, 'real-web-admin-profiles');
+        entry.evidence.push({ apiResponses: adminNetwork.slice(-30) });
+      });
+      await adminContext.close();
+
+      // ============================== WEB LK ==============================
+      const lkContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, ignoreHTTPSErrors: true });
+      const lkPage = await lkContext.newPage();
+      let lkErrors = [];
+      let lkProfileId = '';
+
+      await runner.run('P10-REAL-05', 'Web ЛК через реальный API: вход, только свои профили, создание → Applied, Owner export, чужой профиль 403', async (entry) => {
+        lkErrors = attachPageDiagnostics(lkPage, entry, 'web-lk');
+        await lkPage.goto(`${PROXY_ORIGIN}/lk/`);
+        await lkPage.waitForSelector('[data-testid="login-screen"]');
+        await lkPage.fill('#login-name', USER.login);
+        await lkPage.fill('#login-password', USER.password);
+        await lkPage.click('[data-testid="login-submit"]');
+        await lkPage.waitForSelector('[data-lk-shell]', { timeout: 15000 });
+        await lkPage.waitForSelector('.lk-api');
+        assert.match(await lkPage.locator('.lk-api').innerText(), /node-a/);
+        // user page: keys list must not include admin profile
+        await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+        await lkPage.waitForSelector('#lk-keys-title');
+        await lkPage.getByRole('button', { name: 'Создать ключ' }).first().click();
+        const dialog = lkPage.getByRole('dialog');
+        await dialog.locator('#lk-create-name').fill('Real LK Key');
+        await dialog.getByRole('button', { name: 'Создать ключ' }).click();
+        await lkPage.waitForTimeout(300);
+        await lkPage.locator('.lk-sidebar a[href="#operations"]').click();
+        await lkPage.waitForSelector('[data-testid="lk-operation-list"] .operation-card');
+        const opCard = lkPage.locator('[data-testid="lk-operation-list"] .operation-card').first();
+        const operationId = (await opCard.getAttribute('data-testid'))?.replace('operation-', '') ?? '';
+        const finalStatus = await pollOperationUi(lkPage, opCard);
+        assert.equal(finalStatus, 'Applied', `LK create status ${finalStatus}`);
+        await lkPage.waitForTimeout(600);
+        await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+        await lkPage.waitForSelector('#lk-keys-title');
+        const article = lkPage.locator('article.av-key-card', { hasText: 'Real LK Key' });
+        await article.waitFor({ timeout: 10000 });
+        lkProfileId = (await article.getAttribute('data-testid'))?.replace('lk-profile-', '') ?? '';
+        assert.ok(lkProfileId.length > 0);
+        await lkPage.waitForTimeout(300);
+        const keysText = await lkPage.locator('.lk-feed').innerText();
+        assert.match(keysText, /Real LK Key/);
+        assert.doesNotMatch(keysText, /Real Admin Profile/);
+        await article.getByRole('button', { name: 'Получить конфигурацию' }).click();
+        await lkPage.waitForSelector('[data-testid="export-ready"]', { timeout: 10000 });
+        const exportText = await lkPage.locator('[data-testid="config-export-sheet"]').innerText();
+        assert.match(exportText, /node-a/);
+        await lkPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
+
+        // Foreign profile (admin-owned, user_id empty) must be forbidden by the real server.
+        const foreign = await lkPage.evaluate(async () => {
+          const profiles = await (await fetch('/api/v1/profiles', { credentials: 'include' })).json().catch(() => null);
+          const session = await (await fetch('/api/v1/session', { credentials: 'include' })).json();
+          const list = await (await fetch('/api/v1/self/profiles', { credentials: 'include' })).json();
+          return { profiles, session, selfProfiles: list };
+        });
+        assert.ok(Array.isArray(foreign.selfProfiles.profiles));
+        assert.equal(foreign.selfProfiles.profiles.some((item) => item.name === 'Real Admin Profile'), false);
+        // /api/v1/profiles requires admin role -> 403 for user.
+        const adminListResponse = await lkPage.evaluate(async () => {
+          const response = await fetch('/api/v1/profiles', { credentials: 'include' });
+          return { status: response.status, body: await response.json().catch(() => null) };
+        });
+        assert.equal(adminListResponse.status, 403);
+        entry.evidence.push({ operationId, lkProfileId, foreignAdminListStatus: adminListResponse.status });
+        await screenshot(lkPage, entry, 'real-web-lk');
+      });
+
+      await runner.run('P10-A11Y-REAL-LK', 'Web ЛК реальный API: доступность/консоль', async (entry) => {
+        assert.equal(lkErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web LK console errors: ${lkErrors.join('; ')}`);
+        await lkPage.locator('.lk-sidebar .av-nav a[href="#overview"]').click();
+        await auditPage(lkPage, entry, 'real-web-lk-overview');
+        await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+        await lkPage.waitForSelector('#lk-keys-title');
+        await auditPage(lkPage, entry, 'real-web-lk-keys');
+      });
+      await lkContext.close();
+
+      // ============================== TMA ==============================
+      const tmaContext = await browser.newContext({ viewport: { width: 390, height: 844 }, ignoreHTTPSErrors: true });
+      await tmaContext.route('https://telegram.org/**', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '/* isolated test stub */' }));
+      const tmaPage = await tmaContext.newPage();
+      let tmaErrors = [];
+
+      await runner.run('P10-REAL-06', 'TMA через реальный API: Telegram initData (Ed25519), свои профили, создание → Applied, Owner export', async (entry) => {
+        tmaErrors = attachPageDiagnostics(tmaPage, entry, 'tma');
+        const initData = makeTmaInitData(stack.tmaPrivateKey, {
+          auth_date: String(Math.floor(Date.now() / 1000)),
+          query_id: `real-tma-${Date.now()}`,
+          user: JSON.stringify({ id: USER.telegramId, username: 'tma-user' }),
+        });
+        await tmaPage.addInitScript((rawInitData) => {
+          Object.defineProperty(window, 'Telegram', {
+            configurable: true,
+            value: { WebApp: { initData: rawInitData, colorScheme: 'dark', ready() {}, expand() {}, disableVerticalSwipes() {} } },
+          });
+        }, initData);
+        await tmaPage.goto(`${PROXY_ORIGIN}/tma/`);
+        await tmaPage.waitForSelector('[data-testid="tma-home"]', { timeout: 15000 });
+        await tmaPage.waitForSelector('.tma-api');
+        assert.match(await tmaPage.locator('.tma-api').innerText(), /node-a/);
+        await tmaPage.waitForFunction(() => document.body.innerText.includes('Real LK Key'), null, { timeout: 10000 });
+        const homeText = await tmaPage.locator('.tma-shell').innerText();
+        assert.match(homeText, /Real LK Key/);
+        assert.doesNotMatch(homeText, /Real Admin Profile/);
+        await tmaPage.locator('.tma-tabbar a[href="#keys"]').click();
+        await tmaPage.waitForSelector('#tma-keys-title');
+        await tmaPage.getByRole('button', { name: 'Создать ключ' }).first().click();
+        const dialog = tmaPage.getByRole('dialog');
+        await dialog.locator('#tma-create-name').fill('Real TMA Key');
+        await dialog.getByRole('button', { name: 'Создать ключ' }).click();
+        await tmaPage.waitForTimeout(300);
+        await tmaPage.locator('.tma-tabbar a[href="#home"]').click();
+        await tmaPage.waitForSelector('[data-testid="tma-home"] .operation-card');
+        const opCard = tmaPage.locator('[data-testid="tma-home"] .operation-card').first();
+        const operationId = (await opCard.getAttribute('data-testid'))?.replace('operation-', '') ?? '';
+        const finalStatus = await pollOperationUi(tmaPage, opCard);
+        assert.equal(finalStatus, 'Applied', `TMA create status ${finalStatus}`);
+        await tmaPage.waitForTimeout(600);
+        await tmaPage.locator('.tma-tabbar a[href="#keys"]').click();
+        await tmaPage.waitForSelector('#tma-keys-title');
+        const article = tmaPage.locator('article.av-key-card', { hasText: 'Real TMA Key' });
+        await article.waitFor({ timeout: 10000 });
+        const tmaProfileId = (await article.getAttribute('data-testid'))?.replace('tma-profile-', '') ?? '';
+        assert.ok(tmaProfileId.length > 0);
+        const keysText = await tmaPage.locator('.tma-main').innerText();
+        assert.match(keysText, /Real TMA Key/);
+        assert.match(keysText, /Real LK Key/);
+        assert.doesNotMatch(keysText, /Real Admin Profile/);
+        await article.getByRole('button', { name: 'Конфигурация' }).click();
+        await tmaPage.waitForSelector('[data-testid="export-ready"]', { timeout: 10000 });
+        const exportText = await tmaPage.locator('[data-testid="config-export-sheet"]').innerText();
+        assert.match(exportText, /node-a/);
+        await tmaPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
+        await screenshot(tmaPage, entry, 'real-tma');
+        entry.evidence.push({ operationId, tmaProfileId, auth: 'Ed25519 Telegram initData verified on Node', exportOwner: 'node-a' });
+      });
+
+      await runner.run('P10-REAL-07', 'TMA через реальный API: неверная подпись initData → 403 без downgrade, recovery-экран', async (entry) => {
+        const badPage = await tmaContext.newPage();
+        attachPageDiagnostics(badPage, entry, 'tma-invalid-initdata');
+        const invalidInitData = makeTmaInitData(stack.tmaPrivateKey, {
+          auth_date: String(Math.floor(Date.now() / 1000)),
+          query_id: `real-tma-bad-${Date.now()}`,
+          user: JSON.stringify({ id: USER.telegramId, username: 'tma-user' }),
+        }).replace(/signature=[^&]+/, 'signature=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+        await badPage.addInitScript((rawInitData) => {
+          Object.defineProperty(window, 'Telegram', {
+            configurable: true,
+            value: { WebApp: { initData: rawInitData, colorScheme: 'dark', ready() {}, expand() {}, disableVerticalSwipes() {} } },
+          });
+        }, invalidInitData);
+        const tmaResponses = [];
+        badPage.on('response', (response) => {
+          if (response.url().includes('/api/v1/auth/tma')) tmaResponses.push(response.status());
+        });
+        await badPage.goto(`${PROXY_ORIGIN}/tma/`);
+        await badPage.waitForSelector('[data-testid="tma-recovery"]', { timeout: 10000 });
+        const text = await badPage.locator('[data-testid="tma-recovery"]').innerText();
+        assert.match(text, /Telegram initData отклонён|Нужно подтвердить вход/);
+        assert.equal(tmaResponses.includes(403), true, `expected 403 from /api/v1/auth/tma, got ${tmaResponses}`);
+        entry.evidence.push({ authTmaStatuses: tmaResponses });
+        await badPage.close();
+      });
+
+      await runner.run('P10-A11Y-REAL-TMA', 'TMA реальный API: доступность/консоль/ширина', async (entry) => {
+        assert.equal(tmaErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `TMA console errors: ${tmaErrors.join('; ')}`);
+        const overflow = await tmaPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(overflow <= 1, `TMA horizontal overflow ${overflow}px`);
+        await tmaPage.locator('.tma-tabbar a[href="#home"]').click();
+        await auditPage(tmaPage, entry, 'real-tma-home');
+      });
+      await tmaContext.close();
+    } finally {
+      await browser.close();
     }
+  } finally {
+    if (stack) await stack.stop();
   }
 
   const report = await runner.writeReport({
     build: {
       commit: (() => { try { return run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
-      environment: 'local macOS isolated avari-node with synthetic PKI/trust data; operator mTLS only for admin probes; no real profiles/credentials/infrastructure',
+      contract_tag: 'contracts/e06-v2',
+      contract_merge_sha: (() => { try { return run('git', ['rev-parse', '261d624'], { cwd: repoRoot }); } catch { return '261d624'; } })(),
+      environment: 'local macOS isolated avari-node + fake Unix runtime + same-origin HTTPS trusted-origin proxy; synthetic Auth.Accounts, TMA test key, grant v3, signed discovery, synthetic profiles/config only',
+      backend_dir: process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend'),
     },
-    blockers: [
-      'Stream A (Release): mount /api/v1/node and /api/v1/discovery in avari-node and serve signed registry from pinned root (в work/platform-release 34fcce4 publicPath добавлен, но PublicDirectory.Register ещё не вызван; SDK выровнен по SessionCommandRequest).',
-      'Stream A (Release): auth/password/login, auth/tma, auth/logout и passkey уже реализованы в work/platform-release 34fcce4; не хватает GET /api/v1/session (выдачи grant JWS для UI) и merge в общий baseline. Проверить AVARI_BACKEND_DIR=../avari-cluster-platform/backend после merge.',
-      'Stream A (Release): POST /api/v1/session/commands с {grant, command, payload} реализован для profile create/revoke/rotate; нужны списки/каталог/admin/self/audit/self-export, расширение payload профиля (name/route/user_id) и проверка свежести (403 fresh trust).',
-      'Stream A (Release): expose direct Owner config challenge/config over session/Owner proof for Web/TMA; current route requires operator mTLS/ExportProof.',
-      'Real browser E2E suites for Web Admin, Web ЛК and TMA are marked blocked until the above routes are merged; fixtures suite passes independently.',
-    ],
-    note: 'Blocked entries are explicit acceptance blockers, not passed items. Re-run node tests/e2e/run-real.mjs after stream A merges routes.',
+    note: 'Real avari-node E2E: password login, cookie+CSRF, grant v3 session commands, discovery, Owner export (session), audit, Conflict/403, TMA Ed25519 initData. Remaining backend gaps: block/unblock, session mutations for admin domains, Collector proxy, real Telegram clients.',
   });
   if (report.summary.fail > 0) process.exitCode = 1;
-}
-
-function nodeIDForOwner() {
-  return 'node-a';
 }
 
 main().catch((error) => {

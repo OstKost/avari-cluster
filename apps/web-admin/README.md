@@ -52,4 +52,4 @@ npm run dev -w @avari/web-admin         # http://127.0.0.1:5173/
 
 - `npm run typecheck`, `npm run build -w @avari/web-admin`
 - Fixtures E2E (Playwright/Chrome): `node tests/e2e/run-fixtures.mjs` — сценарии `P10-S02-01..06`, `P10-05/P10-09/P10-16`, `P10-A11Y`.
-- Реальный API: `node tests/e2e/run-real.mjs` — запускает настоящий `avari-node`; текущий статус среза — **blocked** до подключения auth/session/discovery/admin маршрутов потоком A.
+- Реальный API: `node tests/e2e/run-real.mjs` — **10/10 pass** против настоящего `avari-node` (`contracts/e06-v2`): вход, профиль Pending→Applied, Owner export, аудит, Conflict, 403, каталог. Backend-пробелы вне v2: `block/unblock` и session-мутации membership/trust/grants/roles/nodes/cascades/requests/billing; `monitoring/overview` без Collector proxy.

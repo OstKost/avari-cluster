@@ -1,21 +1,24 @@
 {
   "suite": "real-api",
-  "started_at": "2026-12-21T14:54:06.002Z",
-  "finished_at": "2026-12-21T14:54:12.295Z",
+  "started_at": "2026-12-21T15:33:43.824Z",
+  "finished_at": "2026-12-21T15:34:07.744Z",
   "results": [
     {
       "scenario_id": "P10-REAL-01",
       "poc": "POC-010",
-      "description": "Реальный avari-node запущен; операторский mTLS и /live,/ready доступны",
+      "description": "Реальный avari-node + discovery + auth-маршруты + session-probe",
       "result": "pass",
-      "started_at": "2026-12-21T14:54:06.002Z",
-      "duration_ms": 5883,
+      "started_at": "2026-12-21T15:33:43.824Z",
+      "duration_ms": 3893,
       "evidence": [
         {
           "nodeLog": "tests/e2e/artifacts/real-node.log",
-          "live": 204,
-          "ready": 204,
-          "sessionProbe": 404
+          "nodeIdentity": 200,
+          "discovery": 200,
+          "discoverySignatureVerified": true,
+          "sessionProbe": 404,
+          "unauthenticatedSession": 401,
+          "noCredentialsSession": 403
         }
       ],
       "error": null
@@ -23,99 +26,409 @@
     {
       "scenario_id": "P10-REAL-02",
       "poc": "POC-010",
-      "description": "SDK bootstrap на реальном API: /api/v1/node и /api/v1/discovery",
-      "result": "blocked",
-      "started_at": "2026-12-21T14:54:11.885Z",
-      "duration_ms": 17,
+      "description": "Web Admin через реальный API: вход, профиль Pending → Applied, Owner export, аудит",
+      "result": "pass",
+      "started_at": "2026-12-21T15:33:48.242Z",
+      "duration_ms": 4717,
       "evidence": [
         {
-          "nodeIdentityStatus": 404,
-          "discoveryStatus": 404,
-          "body": {
-            "nodeIdentity": "404 page not found\n",
-            "discovery": "404 page not found\n"
-          }
+          "label": "web-admin",
+          "consoleErrors": []
+        },
+        {
+          "screenshot": "tests/e2e/artifacts/real-web-admin.png"
+        },
+        {
+          "operationId": "e4511c44-6042-4d3e-85c5-4f46018dc960",
+          "profileId": "profile-78218c69-8f86-4624-a838-b3f07e8bde89",
+          "initialStatus": "AcceptedLocally",
+          "finalStatus": "Applied",
+          "exportOwner": "node-a",
+          "auditEntries": 3
         }
       ],
-      "error": "real avari-node /api/v1/node=404, /api/v1/discovery=404; client discovery cannot run until stream A mounts them"
+      "error": null
     },
     {
       "scenario_id": "P10-REAL-03",
       "poc": "POC-010",
-      "description": "Web Admin E2E через реальный API: login → profiles → pending/conflict/forbidden → audit",
-      "result": "blocked",
-      "started_at": "2026-12-21T14:54:11.902Z",
-      "duration_ms": 26,
+      "description": "Web Admin через реальный API: Conflict и отказ 403 без автоповтора",
+      "result": "pass",
+      "started_at": "2026-12-21T15:33:52.959Z",
+      "duration_ms": 2590,
       "evidence": [
         {
-          "loginStatus": 404,
-          "sessionStatus": 404,
-          "listProfilesStatus": 405
+          "conflictOperation": "real-external-rotate-1797867233028",
+          "conflictStatus": "Conflict",
+          "forbiddenStatus": 403,
+          "forbiddenBody": {
+            "error": {
+              "code": "forbidden",
+              "message": "forbidden"
+            }
+          }
         }
       ],
-      "error": "real API auth/admin session routes are not wired: POST /api/v1/auth/password/login=404, GET /api/v1/session=404, GET /api/v1/profiles=405"
+      "error": null
     },
     {
       "scenario_id": "P10-REAL-04",
       "poc": "POC-010",
-      "description": "Web ЛК E2E через реальный API: login → own profiles → Owner export",
-      "result": "blocked",
-      "started_at": "2026-12-21T14:54:11.928Z",
-      "duration_ms": 28,
+      "description": "Web Admin через реальный API: каталог пользователей session-командой",
+      "result": "pass",
+      "started_at": "2026-12-21T15:33:55.549Z",
+      "duration_ms": 2326,
       "evidence": [
         {
-          "loginStatus": 404,
-          "selfProfilesStatus": 404,
-          "ownerChallengeStatus": 404
+          "screenshot": "tests/e2e/artifacts/real-web-admin-users.png"
+        },
+        {
+          "operationId": "1750fb5d-5478-4580-b0d7-b530080162d4",
+          "catalogStatus": {
+            "status": 200,
+            "body": {
+              "operation_id": "1750fb5d-5478-4580-b0d7-b530080162d4",
+              "status": "Applied",
+              "user_result": {
+                "user_id": "bf2f2f91-7090-428a-a1b9-57054e690f5b",
+                "version": 1
+              }
+            }
+          }
         }
       ],
-      "error": "real API user session/self routes are not wired: login=404, /api/v1/self/profiles=404, owner challenge=404"
+      "error": null
+    },
+    {
+      "scenario_id": "P10-A11Y-REAL-ADMIN",
+      "poc": "POC-010",
+      "description": "Web Admin реальный API: доступность/консоль",
+      "result": "pass",
+      "started_at": "2026-12-21T15:33:57.875Z",
+      "duration_ms": 72,
+      "evidence": [
+        {
+          "accessibilityAudit": {
+            "label": "real-web-admin-profiles",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Web Admin",
+            "h1": "Ключи и профили",
+            "keyboard": {
+              "focused": true,
+              "tag": "A",
+              "label": "Узлы",
+              "outline": "solid 2px"
+            }
+          }
+        },
+        {
+          "apiResponses": [
+            {
+              "method": "GET",
+              "url": "/api/v1/profiles",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "url": "/api/v1/profiles/profile-78218c69-8f86-4624-a838-b3f07e8bde89/config/challenge",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/profiles/profile-78218c69-8f86-4624-a838-b3f07e8bde89/config",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/audit?operation_id=e4511c44-6042-4d3e-85c5-4f46018dc960",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/profiles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/profiles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/session",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "url": "/api/v1/session/commands",
+              "status": 202
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/operations/real-external-rotate-1797867233028",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/operations/real-external-rotate-1797867233028",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/operations/real-external-rotate-1797867233028",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/operations/real-external-rotate-1797867233028",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "url": "/api/v1/session/commands",
+              "status": 202
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/profiles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/profiles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/operations/00da00ab-9007-44c2-9d01-63281f347616",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/profiles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/operations/00da00ab-9007-44c2-9d01-63281f347616",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/profiles",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/profiles",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "url": "/api/v1/session/commands",
+              "status": 403
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/users?limit=100",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/users?limit=100",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "url": "/api/v1/session/commands",
+              "status": 202
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/users?limit=100",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/operations/1750fb5d-5478-4580-b0d7-b530080162d4?kind=catalog",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/users?limit=100",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/users?limit=100",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/operations/1750fb5d-5478-4580-b0d7-b530080162d4?kind=catalog",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "url": "/api/v1/profiles",
+              "status": 200
+            }
+          ]
+        }
+      ],
+      "error": null
     },
     {
       "scenario_id": "P10-REAL-05",
       "poc": "POC-010",
-      "description": "TMA E2E через реальный API: Telegram initData → own profiles → Owner export",
-      "result": "blocked",
-      "started_at": "2026-12-21T14:54:11.956Z",
-      "duration_ms": 9,
+      "description": "Web ЛК через реальный API: вход, только свои профили, создание → Applied, Owner export, чужой профиль 403",
+      "result": "pass",
+      "started_at": "2026-12-21T15:33:58.057Z",
+      "duration_ms": 4588,
       "evidence": [
         {
-          "tmaLoginStatus": 404
+          "label": "web-lk",
+          "consoleErrors": []
+        },
+        {
+          "operationId": "b1a9a85a-532c-44de-a1c4-3c065d62b233",
+          "lkProfileId": "profile-d4946296-02c5-4b65-9ced-7f100dc0005c",
+          "foreignAdminListStatus": 403
+        },
+        {
+          "screenshot": "tests/e2e/artifacts/real-web-lk.png"
         }
       ],
-      "error": "real API Telegram login route is not wired: POST /api/v1/auth/tma=404"
+      "error": null
+    },
+    {
+      "scenario_id": "P10-A11Y-REAL-LK",
+      "poc": "POC-010",
+      "description": "Web ЛК реальный API: доступность/консоль",
+      "result": "pass",
+      "started_at": "2026-12-21T15:34:02.645Z",
+      "duration_ms": 76,
+      "evidence": [
+        {
+          "accessibilityAudit": {
+            "label": "real-web-lk-overview",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Личный кабинет",
+            "h1": "Личный кабинет",
+            "keyboard": {
+              "focused": true,
+              "tag": "A",
+              "label": "Мои ключи1",
+              "outline": "solid 2px"
+            }
+          }
+        },
+        {
+          "accessibilityAudit": {
+            "label": "real-web-lk-keys",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Личный кабинет",
+            "h1": "Мои ключи",
+            "keyboard": {
+              "focused": true,
+              "tag": "A",
+              "label": "Доступность",
+              "outline": "solid 2px"
+            }
+          }
+        }
+      ],
+      "error": null
     },
     {
       "scenario_id": "P10-REAL-06",
       "poc": "POC-010",
-      "description": "Клиентские сборки против реального API: загрузка конфигурации registry/auth",
-      "result": "blocked",
-      "started_at": "2026-12-21T14:54:11.965Z",
-      "duration_ms": 8,
+      "description": "TMA через реальный API: Telegram initData (Ed25519), свои профили, создание → Applied, Owner export",
+      "result": "pass",
+      "started_at": "2026-12-21T15:34:02.816Z",
+      "duration_ms": 4090,
       "evidence": [
         {
-          "discoveryStatus": 404,
-          "note": "Browser cannot present operator mTLS certificate and avari-node main is not yet composed with client session routes; real browser E2E journeys remain blocked until E02-S03/E06-S01 contract implementation is merged."
+          "label": "tma",
+          "consoleErrors": []
+        },
+        {
+          "screenshot": "tests/e2e/artifacts/real-tma.png"
+        },
+        {
+          "operationId": "2f067ba4-9a9e-4b17-8948-98e0e99c753d",
+          "tmaProfileId": "profile-e1632cf7-5df3-40cb-b683-fdb32dbbcffb",
+          "auth": "Ed25519 Telegram initData verified on Node",
+          "exportOwner": "node-a"
         }
       ],
-      "error": "Real client E2E blocked by stream A: discovery/public client API and session auth routes are not mounted in avari-node (origin/main); fixtures suite covers UI state/accessibility only."
+      "error": null
+    },
+    {
+      "scenario_id": "P10-REAL-07",
+      "poc": "POC-010",
+      "description": "TMA через реальный API: неверная подпись initData → 403 без downgrade, recovery-экран",
+      "result": "pass",
+      "started_at": "2026-12-21T15:34:06.906Z",
+      "duration_ms": 288,
+      "evidence": [
+        {
+          "label": "tma-invalid-initdata",
+          "consoleErrors": []
+        },
+        {
+          "authTmaStatuses": [
+            403
+          ]
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario_id": "P10-A11Y-REAL-TMA",
+      "poc": "POC-010",
+      "description": "TMA реальный API: доступность/консоль/ширина",
+      "result": "pass",
+      "started_at": "2026-12-21T15:34:07.194Z",
+      "duration_ms": 45,
+      "evidence": [
+        {
+          "accessibilityAudit": {
+            "label": "real-tma-home",
+            "problems": [],
+            "contrastFailures": [],
+            "overflow": 0,
+            "title": "Avari Cluster — Telegram Mini App",
+            "h1": "Собственные ключи",
+            "keyboard": {
+              "focused": true,
+              "tag": "A",
+              "label": "Ключи",
+              "outline": "solid 2px"
+            }
+          }
+        }
+      ],
+      "error": null
     }
   ],
   "summary": {
-    "pass": 1,
+    "pass": 10,
     "fail": 0,
-    "blocked": 5
+    "blocked": 0
   },
   "build": {
-    "commit": "1b1a71ccc008a799a327af829d60d06e6a01158a",
-    "environment": "local macOS isolated avari-node with synthetic PKI/trust data; operator mTLS only for admin probes; no real profiles/credentials/infrastructure"
+    "commit": "4d4dd47be713154e8fee66487220f5e6d193115b",
+    "contract_tag": "contracts/e06-v2",
+    "contract_merge_sha": "261d6241315d215165195adde7f8ba01975e37ec",
+    "environment": "local macOS isolated avari-node + fake Unix runtime + same-origin HTTPS trusted-origin proxy; synthetic Auth.Accounts, TMA test key, grant v3, signed discovery, synthetic profiles/config only",
+    "backend_dir": "/Volumes/KingstonM2/Projects/avari-cluster/backend"
   },
-  "blockers": [
-    "Stream A (Release): mount /api/v1/node and /api/v1/discovery in avari-node and serve signed registry from pinned root (в work/platform-release 34fcce4 publicPath добавлен, но PublicDirectory.Register ещё не вызван; SDK выровнен по SessionCommandRequest).",
-    "Stream A (Release): auth/password/login, auth/tma, auth/logout и passkey уже реализованы в work/platform-release 34fcce4; не хватает GET /api/v1/session (выдачи grant JWS для UI) и merge в общий baseline. Проверить AVARI_BACKEND_DIR=../avari-cluster-platform/backend после merge.",
-    "Stream A (Release): POST /api/v1/session/commands с {grant, command, payload} реализован для profile create/revoke/rotate; нужны списки/каталог/admin/self/audit/self-export, расширение payload профиля (name/route/user_id) и проверка свежести (403 fresh trust).",
-    "Stream A (Release): expose direct Owner config challenge/config over session/Owner proof for Web/TMA; current route requires operator mTLS/ExportProof.",
-    "Real browser E2E suites for Web Admin, Web ЛК and TMA are marked blocked until the above routes are merged; fixtures suite passes independently."
-  ],
-  "note": "Blocked entries are explicit acceptance blockers, not passed items. Re-run node tests/e2e/run-real.mjs after stream A merges routes."
+  "note": "Real avari-node E2E: password login, cookie+CSRF, grant v3 session commands, discovery, Owner export (session), audit, Conflict/403, TMA Ed25519 initData. Remaining backend gaps: block/unblock, session mutations for admin domains, Collector proxy, real Telegram clients."
 }

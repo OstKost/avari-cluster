@@ -34,10 +34,10 @@
 
 | Артефакт | Реализовано | Проверки | Статус приёмки против реального API |
 |---|---|---|---|
-| E06-S05 SDK | `packages/client-sdk`: registry/RTT/pin/switch, session/CSRF, grant v3/`avari-session-command-v1`, Operation Tracker, черновики без секретов, Owner export, fixtures POC-010 | 24 unit-теста; demo на fixtures | **blocked** потоком A: `/api/v1/node`, `/api/v1/discovery`, `/api/v1/auth/*` отсутствуют в `avari-node` |
-| E06-S02 Web Admin | `apps/web-admin`: полный админ-контур, критические подтверждения/аудит, Pending/Conflict/Forbidden/StaleTrust, мониторинг E07-S05, смена Node | fixtures E2E + A11Y; production build | **blocked** реальным API: нет session/auth/admin/self маршрутов; fixtures не свидетельство готовности |
-| E06-S04 TMA User | `apps/tma`: initData login/fallback-контур, только свои профили, Owner export, подтверждаемое переключение, восстановление стартового URL | fixtures E2E + A11Y 390 px | **blocked** реальным API и проверкой на реальном Telegram-окружении |
-| Web ЛК | `apps/web-lk`: только собственные профили, Owner export, черновик/OperationID при reload и смене Node | fixtures E2E + A11Y 375/1280 px | **blocked** реальным API |
+| E06-S05 SDK | `packages/client-sdk`: registry/RTT/pin/switch, session/CSRF, grant v3/`avari-session-command-v1`, Operation Tracker, черновики без секретов, Owner export, fixtures POC-010 | 24 unit-теста; fixtures E2E; реальный E2E | **pass** на `contracts/e06-v2` (discovery, login, session, commands, Owner export); реальный multi-node failover — unit/fixtures |
+| E06-S02 Web Admin | `apps/web-admin`: полный админ-контур, критические подтверждения/аудит, Pending/Conflict/Forbidden/StaleTrust, мониторинг E07-S05, смена Node | fixtures E2E + A11Y; production build; реальный E2E | **pass** реальный E2E: вход, Pending→Applied, Conflict, 403, каталог, Owner export, аудит; admin-мутации вне v2 (`block/unblock`, membership и др.) — backend-пробел |
+| E06-S04 TMA User | `apps/tma`: initData login/fallback-контур, только свои профили, Owner export, подтверждаемое переключение, восстановление стартового URL | fixtures E2E + A11Y 390 px; реальный E2E | **pass** реальный Node: Ed25519 initData, свои профили, создание→Applied, Owner export, отказ 403 при неверной подписи; реальные Telegram-клиенты — не проверены |
+| Web ЛК | `apps/web-lk`: только собственные профили, Owner export, черновик/OperationID при reload и смене Node | fixtures E2E + A11Y 375/1280 px; реальный E2E | **pass** реальный API: вход, свои профили, создание→Applied, Owner export, 403 на чужие/админские ресурсы |
 | E06-S03/S06 Desktop Admin, E06-S07 Mobile | не реализуются в первом релизе | — | вынесены за релиз/бэклог |
 
-Детали: [POC-010 отчёт](../poc-010-report.md), [заморозка контрактов](../client-contract-freeze.md), [свидетельства](client-release-evidence.md).
+Детали: [POC-010 отчёт](../poc-010-report.md), [контракт v2](e06-contract-freeze.md), [свидетельства](client-release-evidence.md).

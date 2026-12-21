@@ -25,10 +25,10 @@ npm run preview -w @avari/tma-user   # http://127.0.0.1:4175/
 
 ## Проверка на реальном Telegram-окружении
 
-В изолированном стенде fixture/E2E проверены: synthetic initData, отсутствие утечки `initData` в DOM/логи/хранилище, recovery-экран, смена Node и повторная сессия. Проверка на целевых клиентах Telegram (iOS/Android/Desktop/WebView) с реальным тестовым ботом и матрицей `signature`/fallback **остаётся блокером потока A/QA**: требуется подключённый `POST /api/v1/auth/tma` на реальном Node и тестовый бот в изолированном окружении (POC-010 P10-14/15). Приложение выводит только факт наличия поля `signature`, не показывая `initData`. Bot Token не используется в клиенте и репозитории.
+В изолированном стенде fixture/E2E проверены: synthetic initData, отсутствие утечки `initData` в DOM/логи/хранилище, recovery-экран, смена Node и повторная сессия. На реальном `avari-node` (`contracts/e06-v2`) пройдены: вход по Ed25519-подписанному синтетическому `initData` через `POST /api/v1/auth/tma`, только свои профили, создание→Applied, Owner export по session и отказ 403 при неверной подписи без downgrade. Проверка на целевых клиентах Telegram (iOS/Android/Desktop/WebView) с реальным тестовым ботом и матрицей `signature`/fallback **остаётся блокером потока A/QA**: нужен реальный Telegram-стенд/бот. Приложение выводит только факт наличия поля `signature`, не показывая `initData`. Bot Token не используется в клиенте и репозитории.
 
 ## Проверки
 
 - `npm run typecheck`, `npm run build -w @avari/tma-user`
 - Fixtures E2E: `P10-S04-01`, `P10-12/P10-15`, `P10-05/P10-09/P10-14`, `P10-07/P10-15`, `P10-TMA-A11Y` (`node tests/e2e/run-fixtures.mjs`).
-- Реальный API: `P10-REAL-05` — **blocked** до подключения `auth/tma` и self/export маршрутов потоком A; реальное Telegram-окружение — отдельный блокер QA/потока A.
+- Реальный API: `P10-REAL-06`, `P10-REAL-07`, `P10-A11Y-REAL-TMA` — **pass**; реальное Telegram-окружение — отдельный блокер QA/потока A.

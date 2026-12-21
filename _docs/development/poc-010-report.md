@@ -1,84 +1,80 @@
 # POC-010 · Отчёт по Web Admin, Web ЛК и TMA (E06-S05/S02/S04)
 
-[План POC-010](poc-010.md) · [ADR-037](client-connection-adr.md) · [Security ADR](security-adr.md) · [Заморозка контрактов](client-contract-freeze.md) · [Пакет свидетельств E08-S07/S08](release/client-release-evidence.md)
+[План POC-010](poc-010.md) · [ADR-037](client-connection-adr.md) · [Security ADR](security-adr.md) · [Контракт потока A v2](release/e06-contract-freeze.md#ревизия-v2-после-запроса-потока-b) · [Пакет свидетельств E08-S07/S08](release/client-release-evidence.md)
 
-**Статус на 21.12.2026:** клиентский SDK, Web Admin, Web ЛК и TMA реализованы; fixtures/unit/E2E и проверки доступности пройдены. **Реальный API E2E и реальное Telegram-окружение остаются заблокированы потоком A** — в `avari-node` (`origin/main` `1b1a71c`) не подключены публичные discovery/node маршруты, auth/session, self/admin и session-команды (см. `tests/e2e/artifacts/real-api-report.json` / `_docs/development/release/evidence/real-api-report.json`). Fixtures не считаются свидетельством готовности.
+**Статус на 21.12.2026:** SDK, Web Admin, Web ЛК и TMA реализованы; контракт потока A `contracts/e06-v2` (`work/platform-release` `261d624`) смержен; unit/fixtures E2E и **реальный E2E против `avari-node` (`10/10 pass`)** пройдены. Остаются ограничения: реальные Telegram-клиенты, реальный passkey-credential, реальный multi-node failover и backend-срезы вне v2 (см. ниже).
 
 ## Сборка и окружение
 
 | Параметр | Значение |
 |---|---|
-| Ветка | `feat/client-release` от `origin/main` `1b1a71c` (рабочее дерево потока B) |
+| Ветка | `feat/client-release` |
+| Контракт | тег `contracts/e06-v2`, `work/platform-release` `261d624`, merge `4d4dd47` |
 | SDK | `@avari/client-sdk 0.1.0` |
 | Приложения | `@avari/web-admin 0.1.0`, `@avari/web-lk 0.1.0`, `@avari/tma-user 0.1.0` (Vite production build) |
-| UI | `@avari/ui` 1.0.0 (`design-system/package/*`), `@avari/ui-react 0.1.0` |
-| Среда fixtures | macOS, Node 26, headless Google Chrome (Playwright-core), изолированные preview-серверы `127.0.0.1:4173/4174/4175`, синтетические данные, никаких реальных профилей/credentials/инфраструктуры |
-| Среда real API | macOS, собранный из `backend/` `avari-node` и `avari-membership`, синтетические PKI/trust, операторский mTLS, loopback `127.0.0.1:28443` |
+| UI | `@avari/ui 1.0.0` (`design-system/package/*`), `@avari/ui-react 0.1.0` |
+| Fixtures | macOS, Node 26, Chrome headless (Playwright-core), preview `127.0.0.1:4173/4174/4175`, синтетические данные |
+| Реальный API | `avari-node`, `avari-membership`, `avari-auth` из `backend/`; синтетические PKI, `Auth.Accounts`, `TrustedOrigins`, `avari-grant-v3` (`issue-session-grant`), подписанный `Discovery`, fake Unix runtime, same-origin HTTPS proxy; loopback `127.0.0.1:28443/29443` |
 
 ## Матрица сценариев
 
-| ID | Сценарий | Ожидаемый результат | Результат | Свидетельство |
-|---|---|---|---|---|
-| P10-01 | Discovery/RTT | RTT только среди доверенных Node после проверки identity; минимальный RTT не подменяет подлинность | **pass** (unit + fixture UI); real — **blocked** | `packages/client-sdk/tests/registry.test.ts`, `node-selector.test.ts`; `fixtures-report.json` P10-S02-01; `real-api-report.json` P10-REAL-02 |
-| P10-02 | Registry errors (unsigned/expired/rollback/fork) | Не расширяют доверенные адреса | **pass** | `tests/registry.test.ts` (POC fixtures `registry-expired/rollback/revoked-node/valid`) |
-| P10-03 | Identity mismatch | Узел с несовпавшим `GET /api/v1/node` исключается | **pass** | `tests/registry.test.ts` |
-| P10-04 | Ротация/отзыв registry | Delegated key chain принимается; отозванный Node исключается | **pass** | `tests/registry.test.ts` |
-| P10-05 | Потеря API Node (Web/TMA) | Уведомление; скрытой смены нет; переключение только после подтверждения; данные помечены устаревшими | **pass** (fixtures E2E Web Admin/ЛК/TMA); real — **blocked** | `fixtures-report.json` P10-05/P10-09/P10-16 (Admin), P10-09/P10-10 (ЛК), P10-05/P10-09/P10-14 (TMA); скриншоты `web-admin-*.png`, `tma-*.png` |
-| P10-06 | Закреплённый узел | Автопереключение не уводит с закреплённого; подтверждённое переключение переносит закрепление | **pass** | `tests/node-selector.test.ts` |
-| P10-07 | Все узлы недоступны | Offline; данные устаревшие со временем; критические действия заблокированы; TMA recovery-экран | **pass** (unit + fixtures E2E TMA recovery); real — **blocked** | `tests/node-selector.test.ts`; P10-07/P10-15 (`tma-recovery.png`) |
-| P10-08 | Устаревшее доверие | Критическое действие отклоняется независимо от режима | **pass** | P10-S02-04 Admin (banner + 403 stale-trust); `tests/client.test.ts` |
-| P10-09 | OperationID | Черновик и операция переживают смену Node/reload; повтор с тем же ID не создаёт дубль | **pass** (fixtures E2E все три приложения); real — **blocked** | `fixtures-report.json` P10-05/P10-09/P10-16, P10-09/P10-10 (ЛК), P10-05/P10-09/P10-14 (TMA); `tests/client.test.ts` |
-| P10-10 | 401 | Требуется повторный вход; черновик/операция сохранены; продолжение с тем же ID | **pass** (fixtures E2E Admin/ЛК; TMA повторная initData-сессия); real — **blocked** | те же сценарии |
-| P10-11 | 403 | Отказ без автоматического повтора; причина видна | **pass** | `tests/client.test.ts` (StaleTrust/Forbidden no auto-retry); P10-S02-04 |
-| P10-12 | Owner export | Конфигурация только напрямую с Owner; не-Owner не проксирует; Owner unavailable явно | **pass** (unit + fixtures E2E ЛК/TMA/Admin); real — **blocked** | `tests/client.test.ts` (URL только `node-b`), P10-S02-LK-02, P10-12/P10-15 |
-| P10-13 | Локальное хранилище | Черновик/OperationID без секретов; session token не в JS/localStorage; пароль/initData не логируются | **pass** (unit: `stripSecrets`, storage dump; E2E: UI/логи без секретов) | `tests/client.test.ts`, `fixtures-report.json` evidence `consoleErrors` |
-| P10-14 | TMA Ed25519 | На целевых Telegram-клиентах `signature` присутствует/декодируется/проверяется | **partial/blocked** | Fixture E2E проверяет synthetic initData-вход и индикатор наличия `signature`; реальные Telegram iOS/Android/Desktop/WebView не проверены — нет подключённого `POST /api/v1/auth/tma` и тестового бота |
-| P10-15 | TMA fallback | Fallback auth-сервис без downgrade при неверной подписи | **partial/blocked** | Unit: invalid/expired synthetic initData отклоняются (`tests/client.test.ts`), UI recovery-инструкция; реальный fallback auth-сервис не подключён |
-| P10-16 | Web login/passkey | Пароль создаёт Node-локальную сессию; passkey дополнительно; после смены Node старый токен даёт 401 | **pass** (пароль/Node-local/401) + **blocked** (passkey) | P10-S02-01, P10-05/P10-09/P10-16; passkey-клиент реализован в SDK/UI, но серверные passkey-маршруты отсутствуют |
-| P10-A11Y | Доступность | Клавиатура/фокус, подписи, семантика, контраст, без горизонтальной прокрутки | **pass** | `fixtures-report.json` `accessibilityAudit` для Web Admin/ЛК/TMA (1440/390/375 px) |
-| P10-REAL-01 | Реальный `avari-node` | Процесс запущен, mTLS `/live`/`/ready` 204 | **pass** | `real-api-report.json`, `real-node.log` |
-| P10-REAL-02..06 | Клиентские срезы через реальный API | Вход → подтверждённая операция через реальный API | **blocked** | `real-api-summary.log`: `/api/v1/node=404`, `/api/v1/discovery=404`, `/api/v1/auth/password/login=404`, `/api/v1/auth/tma=404`, `/api/v1/session=404`, `/api/v1/self/profiles=404`, `/api/v1/profiles=405` |
+| ID | Сценарий | Результат | Свидетельство |
+|---|---|---|---|
+| P10-01 | Discovery/RTT | **pass**: unit; fixtures UI; реальный `/api/v1/node` + подписанный `/api/v1/discovery`; RTT только после identity | `tests/registry.test.ts`, `node-selector.test.ts`; `real-api-report.json` P10-REAL-01/02 |
+| P10-02 | Registry errors (unsigned/expired/rollback/fork) | **pass** (unit + POC fixtures) | `tests/registry.test.ts` |
+| P10-03 | Identity mismatch | **pass** (unit) | `tests/registry.test.ts` |
+| P10-04 | Ротация/отзыв registry | **pass** (unit: delegated key, revoked) | `tests/registry.test.ts` |
+| P10-05 | Потеря API Node, подтверждаемое переключение | **pass** (fixtures E2E Web Admin/ЛК/TMA, unit); реальный multi-node не запускался | `fixtures-report.json` P10-05/P10-09/P10-16, P10-09/P10-10, P10-05/P10-09/P10-14 |
+| P10-06 | Закреплённый узел | **pass** (unit) | `tests/node-selector.test.ts` |
+| P10-07 | Все узлы недоступны | **pass** (unit + fixtures E2E TMA recovery-экран) | `tests/node-selector.test.ts`; `tma-recovery.png` |
+| P10-08 | Устаревшее доверие | **pass** (fixtures Admin stale-trust 403; unit) | P10-S02-04; `tests/client.test.ts` |
+| P10-09 | OperationID | **pass**: unit; fixtures reload/switch; реальный create → poll → Applied с тем же ID; черновик без секретов | `fixtures-report.json`; `real-api-report.json` P10-REAL-02/05/06; `tests/client.test.ts` |
+| P10-10 | 401 | **pass**: реальный `/api/v1/session` без cookie = 401; fixtures switch/reauth сохраняют OperationID; TMA повторная initData-сессия | `real-api-report.json` P10-REAL-01; fixtures P10-05/P10-09/P10-16, P10-09/P10-10 |
+| P10-11 | 403 | **pass**: реальный 403 на несовпадающий grant/action без автоповтора; fixtures stale-trust/forbidden | `real-api-report.json` P10-REAL-03; `tests/client.test.ts` |
+| P10-12 | Owner export | **pass**: реальный Owner export по session для Web Admin, Web ЛК и TMA (`no-store`, challenge 30 с, отказ чужому); unit direct Owner origin; fixtures multi-node Owner unavailable | `real-api-report.json` P10-REAL-02/05/06; `tests/client.test.ts`; P10-S02-LK-02 |
+| P10-13 | Локальное хранилище | **pass**: `stripSecrets`, storage dump, отсутствие пароля/initData/session token в JS-хранилище; E2E без console errors | `tests/client.test.ts`; `fixtures-report.json`/`real-api-report.json` evidence |
+| P10-14 | TMA Ed25519 | **partial**: реальный Node принимает Ed25519-подписанный синтетический initData и отклоняет неверную подпись (403); матрица реальных Telegram-клиентов iOS/Android/Desktop/WebView не выполнена | `real-api-report.json` P10-REAL-06/07; `tests/client.test.ts` |
+| P10-15 | TMA fallback | **partial**: неверная подпись → 403 без downgrade проверено на реальном Node; выделенный `avari-auth` fallback-сервис в E2E не запускался | `real-api-report.json` P10-REAL-07; `cmd/avari-auth` |
+| P10-16 | Web login/passkey | **pass** (логин/пароль, Node-локальная cookie, CSRF, 401/403); passkey: клиент и серверные маршруты v2 выровнены, реальный WebAuthn-credential E2E не выполнялся | `real-api-report.json`; `tests/client.test.ts` |
+| P10-A11Y | Доступность | **pass**: клавиатура, фокус, подписи, семантика, контраст, без горизонтальной прокрутки — fixtures (1440/375/390) и реальные страницы Web Admin/ЛК/TMA | `fixtures-report.json`, `real-api-report.json` |
+| P10-REAL-01..07 | Реальные срезы Web Admin/Web ЛК/TMA | **pass 10/10**: вход, Pending→Applied, Conflict, 403, каталог, Owner export, аудит, TMA Ed25519/отказ | `real-api-summary.log`, `real-api-report.json`, скриншоты `real-*.png` |
 
-## Матрица ошибок (проверена)
+## Матрица ошибок (проверена на клиенте и реальном API)
 
 | Ответ/условие | `AvariError.kind` | UI-состояние | Автоповтор |
 |---|---|---|---|
-| 401 | `unauthorized` | экран повторного входа с сохранённым контекстом; операция `AuthRequired` | нет без входа; после входа повтор с тем же ID |
-| 403 | `forbidden` | «Отказ прав»; операция `Forbidden` | нет |
-| 403 `fresh trust required` | `stale-trust` | баннер «Требуется актуальное доверие»; операция `StaleTrust` | нет до обновления checkpoint |
-| 409 | `conflict` | «Конфликт версии», предложение обновить | нет |
-| 422 | `rejected` | «Операция отклонена» | нет |
-| 503 Owner/config | `owner-unavailable` | «Конфигурация временно недоступна» / Owner недоступен | только явное «Повторить» |
-| network/timeout | `network` | счётчик 2 отказов → предложение смены Node; offline | только с тем же OperationID после подтверждения/входа |
-| registry/startup | `no-trusted-nodes` | offline/recovery с инструкцией стартового URL (TMA) | ручная повторная проверка |
+| 401 | `unauthorized` | повторный вход с сохранённым контекстом; операция `AuthRequired` | нет без входа; после входа тот же OperationID |
+| 403 (`forbidden`) | `forbidden` | «Отказ прав»; операция `Forbidden` | нет |
+| 403 `stale_trust` / `fresh trust required` | `stale-trust` | баннер «Требуется актуальное доверие» | нет до checkpoint |
+| 409 | `conflict` | «Конфликт версии», обновить объект | нет |
+| 422 `Rejected` | `rejected` | «Операция отклонена» | нет |
+| 503 Owner/config | `owner-unavailable` | «Узел-владелец временно недоступен» | только явное «Повторить» |
+| network/timeout | `network` | 2 отказа → предложение смены Node; offline | с тем же ID после подтверждения/входа |
+| registry/startup | `no-trusted-nodes` | offline/recovery (TMA — инструкция стартового URL) | ручная проверка |
 
 ## Логи и артефакты
 
-Копии для ревью/приёмки лежат в [_docs/development/release/evidence/](release/evidence/):
+Копии: [_docs/development/release/evidence/](release/evidence/).
 
 - `fixtures-report.json`, `fixtures-summary.log`, `fixtures-commands.log`, `preview-servers.log`
 - `real-api-report.json`, `real-api-summary.log`, `real-node.log`
-- скриншоты: `web-admin-login.png`, `web-admin-operations.png`, `web-lk-keys.png`, `tma-home.png`, `tma-recovery.png`
-- `build-info.json` — версии, ОС, команды проверок и результаты
+- `check-lint.log`, `check-typecheck.log`, `check-test.log`, `check-build.log`
+- `build-info.json`
+- скриншоты: `web-admin-login.png`, `web-admin-operations.png`, `web-lk-keys.png`, `tma-home.png`, `tma-recovery.png`, `real-web-admin.png`, `real-web-admin-users.png`, `real-web-lk.png`, `real-tma.png`
 
 Воспроизведение:
 
 ```sh
 npm install
-npm run verify
+npm run lint && npm run typecheck && npm run test && npm run build:apps
 npm run e2e:fixtures
 npm run e2e:real
 ```
 
-## Блокеры потока A (Release)
+## Оставшиеся ограничения и backend-пробелы (не скрыты)
 
-1. `avari-node` не монтирует `GET /api/v1/node`, `GET /api/v1/discovery` (реальный ответ 404).
-2. Не подключены `POST /api/v1/auth/password/login`, `POST /api/v1/auth/tma`, `POST /api/v1/auth/logout`, `GET /api/v1/session` (404).
-3. Не подключены session-мутации `avari-session-command-v1` для профилей/каталога/admin/self и списки `/api/v1/profiles`, `/api/v1/self/profiles`, admin/monitoring/audit маршруты; текущие `/api/v1/profiles` и `/api/v1/users` требуют operator mTLS/подписанный конверт.
-4. Прямой Owner export для Web/TMA требует session/Owner-proof контракта; текущий маршрут — operator mTLS/ExportProof.
-5. Passkey-маршруты (дополнительный вход/step-up) не определены в OpenAPI.
-6. Реальное Telegram-окружение (iOS/Android/Desktop/WebView, тестовый бот, `signature`/fallback auth-сервис) не проверено.
-
-Примечание: в ветке потока A `work/platform-release` (`34fcce4`) уже есть реализация password/TMA/passkey auth и `POST /api/v1/session/commands` (`{grant, command, payload}`, grant v3). Клиентский SDK выровнен по этому формату (см. [client-contract-freeze.md](client-contract-freeze.md)); в baseline `origin/main` маршруты ещё не смержены, поэтому реальные E2E остаются blocked до интеграции.
-
-После merge PR потока A достаточно повторить `node tests/e2e/run-real.mjs` и заменить fixtures-прогон на реальный E2E без изменения экранов; детали ожидаемых путей и формата тела — в [client-contract-freeze.md](client-contract-freeze.md).
+1. **Реальные Telegram-клиенты** (iOS/Android/Desktop/WebView, тестовый бот, `signature`/fallback) — не проверялись; E2E использует синтетический Ed25519 initData и подменённый `window.Telegram.WebApp` в изолированном тесте. Нужен отдельный стенд QA/потока A.
+2. **Реальный passkey login/step-up** — маршруты v2 (`/auth/passkey/login/challenge`, `/login`) и клиент готовы, но реальный/виртуальный authenticator и зарегистрированный passkey не проверялись.
+3. **Реальный multi-node API failover** — P10-05/P10-06 проверены unit и fixtures E2E; стенд с двумя `avari-node` и подтверждаемым переключением/401 reauth не запускался.
+4. **Backend-срезы вне v2:** `block`/`unblock` профиля возвращают `400 unsupported_action`; session-мутации membership/trust/grants/roles/nodes/cascades/requests/billing не реализованы (read-маршруты возвращают пустую/неполную сводку); `monitoring/overview` сообщает `collector_available:false` («Collector API is separate»). UI показывает эти состояния/ограничения явно.
+5. E06-S02/S04/S05 клиентски приняты по проверкам выше; полная приёмка E08-S07/S08 остаётся зависимой от перечисленных пунктов и других потоков E01–E08.

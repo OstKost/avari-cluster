@@ -1,8 +1,10 @@
 {
   "date": "2026-12-21",
   "branch": "feat/client-release",
-  "base_commit": "1b1a71ccc008a799a327af829d60d06e6a01158a",
-  "working_tree": "client implementation over origin/main baseline",
+  "contract_branch": "work/platform-release",
+  "contract_tag": "contracts/e06-v2",
+  "contract_sha": "261d6241315d215165195adde7f8ba01975e37ec",
+  "merged_contract_commit": "4d4dd47be713154e8fee66487220f5e6d193115b",
   "os": "macOS-27.3-arm64-arm-64bit-Mach-O",
   "node": "v26.8.2",
   "npm": "11.19.1",
@@ -22,23 +24,28 @@
   "checks": {
     "lint": {
       "command": "npm run lint",
-      "result": "pass (0 errors, 7 warnings fast-refresh/exhaustive-deps)"
+      "result": "pass (0 errors, 7 warnings react-refresh/exhaustive-deps)",
+      "log": "evidence/check-lint.log"
     },
     "typecheck": {
       "command": "npm run typecheck",
-      "result": "pass"
+      "result": "pass",
+      "log": "evidence/check-typecheck.log"
     },
     "unit_sdk": {
       "command": "npm run test:sdk",
-      "result": "pass 24/24"
+      "result": "pass 24/24",
+      "log": "evidence/check-test.log"
     },
     "unit_ui": {
       "command": "npm run test:ui",
-      "result": "pass 5/5"
+      "result": "pass 5/5",
+      "log": "evidence/check-test.log"
     },
     "build": {
-      "command": "npm run build:apps && npm run build -w @avari/client-sdk",
-      "result": "pass"
+      "command": "npm run build:apps",
+      "result": "pass",
+      "log": "evidence/check-build.log"
     },
     "e2e_fixtures": {
       "command": "npm run e2e:fixtures",
@@ -47,7 +54,7 @@
     },
     "e2e_real_api": {
       "command": "npm run e2e:real",
-      "result": "1 pass, 5 blocked (origin/main routes not wired; stream A auth exists in work/platform-release 34fcce4)",
+      "result": "pass 10/10 against real avari-node (contracts/e06-v2)",
       "report": "evidence/real-api-report.json"
     }
   },
@@ -58,5 +65,7 @@
     "sdk": "packages/client-sdk/dist",
     "sdk-demo": "packages/client-sdk/dist-demo"
   },
-  "secrets": "Synthetic fixtures/PKI only. No real profiles, credentials, Bot Token, initData or infrastructure data."
+  "secrets": "Synthetic fixtures/PKI/accounts only. No real profiles, credentials, Bot Token, initData or infrastructure data.",
+  "base_merge_commit": "4d4dd47be713154e8fee66487220f5e6d193115b",
+  "tested_working_tree": "client fixes and real E2E harness over merge 4d4dd47 (committed in feat/client-release)"
 }

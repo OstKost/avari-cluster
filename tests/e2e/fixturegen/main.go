@@ -5,6 +5,7 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
@@ -93,6 +94,34 @@ func main() {
 	}
 	leaf("node", 2, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth})
 	leaf("operator", 3, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth})
+
+	// RSA TLS leaf for the test-only same-origin browser proxy (Chrome rejects
+	// Ed25519 server certificates on some platforms).
+	proxyKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		panic(err)
+	}
+	proxyTpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(4),
+		Subject:               pkix.Name{CommonName: "proxy"},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		DNSNames:              []string{"localhost"},
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	proxyDER, err := x509.CreateCertificate(rand.Reader, proxyTpl, caCert, &proxyKey.PublicKey, caKey)
+	if err != nil {
+		panic(err)
+	}
+	write(filepath.Join(dir, "proxy.crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: proxyDER}), 0644)
+	proxyDERKey, err := x509.MarshalPKCS8PrivateKey(proxyKey)
+	if err != nil {
+		panic(err)
+	}
+	write(filepath.Join(dir, "proxy.key"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: proxyDERKey}), 0600)
 
 	root := genKey(dir, "root")
 	genKey(dir, "result")

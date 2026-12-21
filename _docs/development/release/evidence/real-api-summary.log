@@ -1,6 +1,10 @@
-PASS P10-REAL-01 Реальный avari-node запущен; операторский mTLS и /live,/ready доступны
-BLOCKED P10-REAL-02 SDK bootstrap на реальном API: /api/v1/node и /api/v1/discovery :: real avari-node /api/v1/node=404, /api/v1/discovery=404; client discovery cannot run until stream A mounts them
-BLOCKED P10-REAL-03 Web Admin E2E через реальный API: login → profiles → pending/conflict/forbidden → audit :: real API auth/admin session routes are not wired: POST /api/v1/auth/password/login=404, GET /api/v1/session=404, GET /api/v1/profiles=405
-BLOCKED P10-REAL-04 Web ЛК E2E через реальный API: login → own profiles → Owner export :: real API user session/self routes are not wired: login=404, /api/v1/self/profiles=404, owner challenge=404
-BLOCKED P10-REAL-05 TMA E2E через реальный API: Telegram initData → own profiles → Owner export :: real API Telegram login route is not wired: POST /api/v1/auth/tma=404
-BLOCKED P10-REAL-06 Клиентские сборки против реального API: загрузка конфигурации registry/auth :: Real client E2E blocked by stream A: discovery/public client API and session auth routes are not mounted in avari-node (origin/main); fixtures suite covers UI state/accessibility only.
+PASS P10-REAL-01 Реальный avari-node + discovery + auth-маршруты + session-probe
+PASS P10-REAL-02 Web Admin через реальный API: вход, профиль Pending → Applied, Owner export, аудит
+PASS P10-REAL-03 Web Admin через реальный API: Conflict и отказ 403 без автоповтора
+PASS P10-REAL-04 Web Admin через реальный API: каталог пользователей session-командой
+PASS P10-A11Y-REAL-ADMIN Web Admin реальный API: доступность/консоль
+PASS P10-REAL-05 Web ЛК через реальный API: вход, только свои профили, создание → Applied, Owner export, чужой профиль 403
+PASS P10-A11Y-REAL-LK Web ЛК реальный API: доступность/консоль
+PASS P10-REAL-06 TMA через реальный API: Telegram initData (Ed25519), свои профили, создание → Applied, Owner export
+PASS P10-REAL-07 TMA через реальный API: неверная подпись initData → 403 без downgrade, recovery-экран
+PASS P10-A11Y-REAL-TMA TMA реальный API: доступность/консоль/ширина

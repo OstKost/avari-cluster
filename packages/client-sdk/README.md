@@ -97,4 +97,4 @@ npm run build:sdk
 
 ## Реальные API-зависимости (поток A)
 
-SDK полностью реализует клиентскую часть контракта в [_docs/development/client-contract-freeze.md](../../_docs/development/client-contract-freeze.md). На `origin/main` HTTP-маршруты `/api/v1/node`, `/api/v1/discovery`, `/api/v1/auth/*`, `/api/v1/session` и session-мутации в `avari-node` ещё не подключены; реальный E2E-прогон `tests/e2e/run-real.mjs` фиксирует это как явный блокер, а не как готовность.
+SDK выровнен по контракту `contracts/e06-v2` (`work/platform-release` `261d624`; см. [_docs/development/release/e06-contract-freeze.md](../../_docs/development/release/e06-contract-freeze.md) и [_docs/development/client-contract-freeze.md](../../_docs/development/client-contract-freeze.md)). Реальный E2E `tests/e2e/run-real.mjs` против `avari-node` проходит 10/10 (discovery/RTT, password login/cookie/CSRF, `GET /api/v1/session`, grant v3 `POST /api/v1/session/commands`, Pending→Applied, Conflict, 403, каталог, Owner export, TMA Ed25519). Остаются реальные Telegram-клиенты, реальный passkey, реальный multi-node failover и backend-пробелы `block/unblock`/admin-мутаций.
