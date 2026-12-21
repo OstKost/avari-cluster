@@ -1,0 +1,116 @@
+{
+  "fixture": "registration",
+  "contract": "contracts/e06-v6",
+  "synthetic_only": true,
+  "flow": [
+    {
+      "id": "register-request",
+      "method": "POST",
+      "path": "/api/v1/auth/register",
+      "request": {
+        "login": "new.user@lab.invalid",
+        "password": "synthetic strong pass 2026",
+        "name": "New User"
+      },
+      "response": {"status": 202, "body": {"status": "Pending"}},
+      "notes": "No session cookie; Argon2id hash only; generic Pending also for duplicate login."
+    },
+    {
+      "id": "pending-login-denied",
+      "method": "POST",
+      "path": "/api/v1/auth/password/login",
+      "request": {"login": "new.user@lab.invalid", "password": "synthetic strong pass 2026"},
+      "response": {"status": 403, "body": {"error": {"code": "registration_pending", "message": "account registration is pending approval"}}},
+      "notes": "No session cookie, grants or profiles are issued before approval."
+    },
+    {
+      "id": "requests-list",
+      "method": "GET",
+      "path": "/api/v1/requests",
+      "requires_grant": "request:read",
+      "response": {
+        "status": 200,
+        "body": {
+          "requests": [
+            {
+              "id": "reg-SYNTHETICREQUESTID",
+              "subject": "New User",
+              "username": "new.user@lab.invalid",
+              "name": "New User",
+              "kind": "registration",
+              "status": "New",
+              "created_at": "2026-12-21T00:00:00Z",
+              "requested_role": "user"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "approve-registration",
+      "method": "POST",
+      "path": "/api/v1/session/commands",
+      "requires_grant": "request:decide (critical, fresh trust; grant owner cluster or wildcard)",
+      "request": {
+        "command": {
+          "v": "avari-session-command-v1",
+          "cluster": "lab",
+          "operation_id": "op-approve-1",
+          "actor_id": "admin-main",
+          "grant_id": "g-request-decide",
+          "action": "request:decide",
+          "owner_id": "cluster",
+          "profile_id": "reg-SYNTHETICREQUESTID",
+          "expected_version": 0,
+          "payload_sha256": "<sha256 of exact payload bytes>"
+        },
+        "payload": {"decision": "approve"}
+      },
+      "response": {"status": 202, "body": {"operation_id": "op-approve-1", "status": "Applied"}},
+      "notes": "Account becomes Active with role user; baseline grants self:profile:read/create/export and self:limit:read are issued automatically."
+    },
+    {
+      "id": "approved-login",
+      "method": "POST",
+      "path": "/api/v1/auth/password/login",
+      "request": {"login": "new.user@lab.invalid", "password": "synthetic strong pass 2026"},
+      "response": {"status": 200, "body": {"actor_id": "reg-SYNTHETICREQUESTID", "role": "user", "csrf_token": "<csrf>"}},
+      "notes": "Session grants contain the four baseline actions; self availability/create/export work."
+    },
+    {
+      "id": "reject-registration",
+      "method": "POST",
+      "path": "/api/v1/session/commands",
+      "request": {
+        "command": {
+          "v": "avari-session-command-v1",
+          "cluster": "lab",
+          "operation_id": "op-reject-1",
+          "actor_id": "admin-main",
+          "grant_id": "g-request-decide",
+          "action": "request:decide",
+          "owner_id": "cluster",
+          "profile_id": "reg-SYNTHETICREJECTID",
+          "expected_version": 0,
+          "payload_sha256": "<sha256 of exact payload bytes>"
+        },
+        "payload": {"decision": "reject", "reason": "synthetic reject"}
+      },
+      "response": {"status": 202, "body": {"operation_id": "op-reject-1", "status": "Applied"}},
+      "notes": "Rejected login returns 403 registration_rejected; reason is stored in the request and audit has no secrets."
+    }
+  ],
+  "errors": [
+    {"id": "weak-password", "status": 400, "body": {"error": {"code": "weak_password", "message": "password does not meet policy: 12-256 characters, letters and at least one non-letter character"}}},
+    {"id": "invalid-login-or-name", "status": 400, "body": {"error": {"code": "invalid_request", "message": "invalid registration request"}}},
+    {"id": "duplicate-login-generic", "status": 202, "body": {"status": "Pending"}, "notes": "Anti-enumeration: duplicate valid attempt returns the same generic Pending response and does not create a second account."},
+    {"id": "rate-limited", "status": 429, "body": {"error": {"code": "rate_limited", "message": "too many registration attempts"}}},
+    {"id": "rejected-login", "status": 403, "body": {"error": {"code": "registration_rejected", "message": "account registration was rejected"}}},
+    {"id": "stale-trust-decision", "status": 403, "body": {"error": {"code": "stale_trust", "message": "fresh trust required"}}},
+    {"id": "non-user-role-approve", "status": 400, "body": {"error": {"code": "invalid_request", "message": "invalid registration decision payload"}}},
+    {"id": "already-decided-conflict", "status": 409, "body": {"error": {"code": "conflict", "message": "registration request already decided"}}},
+    {"id": "issuer-unavailable", "status": 503, "body": {"error": {"code": "registration_unavailable", "message": "registration grant issuer unavailable"}}}
+  ],
+  "baseline_grants": ["self:profile:read", "self:profile:create", "self:profile:export", "self:limit:read"],
+  "out_of_scope_mutations": ["membership:write", "trust:checkpoint", "grant:issue", "grant:revoke", "role:assign", "node:write", "cascade:write", "billing:adjust", "limit:write"]
+}

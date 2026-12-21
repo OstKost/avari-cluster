@@ -138,6 +138,34 @@ func SignGrantV3(key ed25519.PrivateKey, g GrantV3) (string, error) {
 	return signed.CompactSerialize()
 }
 
+// GrantEventType is the authority-signed grant event envelope type used by
+// the trust registry to issue or revoke a grant.
+const GrantEventType = "avari-grant-event-v1"
+
+// SignGrantEvent creates a compact JWS authority event for an issued or
+// revoked grant. Version 1 is issue, version 2 is revoke.
+func SignGrantEvent(key ed25519.PrivateKey, cluster, grantID string, version uint64, action, grant string) (string, error) {
+	if len(key) != ed25519.PrivateKeySize || cluster == "" || len(cluster) > 128 || !grantIdentifier.MatchString(grantID) || grant == "" || len(grant) > 65536 {
+		return "", ErrUnauthorized
+	}
+	if !((action == "issue" && version == 1) || (action == "revoke" && version == 2)) {
+		return "", ErrUnauthorized
+	}
+	payload, err := json.Marshal([]any{GrantEventType, cluster, grantID, version, action, grant})
+	if err != nil {
+		return "", err
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: key}, (&jose.SignerOptions{}).WithType(jose.ContentType(GrantEventType)))
+	if err != nil {
+		return "", err
+	}
+	signed, err := signer.Sign(payload)
+	if err != nil {
+		return "", err
+	}
+	return signed.CompactSerialize()
+}
+
 // ParseGrantV3 verifies the authority signature, type header, cluster and
 // claim shape. Revocation and freshness are checked against the registry by
 // VerifySessionCommand or the HTTP handler.

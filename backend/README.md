@@ -250,6 +250,26 @@ go test -race -v ./internal/importusers
 построению; реальная выгрузка Avari Keys не выполняется — импорт отменён,
 пользователи регистрируются в v2 заново (см. release-документацию).
 
+## Самостоятельная регистрация и одобрение (`contracts/e06-v6`)
+
+- `POST /api/v1/auth/register` (`{login,password,name?}`) создаёт
+  self-registered аккаунт в статусе Pending (`202 {"status":"Pending"}` без
+  cookie); пароль — Argon2id, политика 12–256 (буквы + не-буква), rate limit,
+  generic `202` для дубликата, аудит без секретов.
+- Password/TMA/passkey login для Pending/Rejected отвечает `403
+  registration_pending`/`registration_rejected` без сессии/grants.
+- `GET /api/v1/requests` (`request:read`) отдаёт заявки `New/Approved/Rejected`;
+  `POST /api/v1/session/commands` action `request:decide` (критический grant +
+  свежий trust) выполняет approve/reject (`202 {"status":"Applied"}`).
+  Approve даёт роль `user` и автоматические baseline grants
+  `self:profile:read`, `self:profile:create`, `self:profile:export`,
+  `self:limit:read`; для выдачи нужна конфигурация
+  `Auth.Registration.AuthorityKeyFile` (Ed25519 PKCS#8, 0600, совпадает с
+  `Root`) и опциональный `GrantTTL`.
+- Тесты: `go test -race ./internal/node/transport/httpapi -run TestRegistration`.
+  Контракт: `contracts/e06-v6`, уведомление B —
+  `_docs/development/release/e06-contract-v6-notice.md`.
+
 ## Клиентские session/admin/self маршруты (ревизия v2)
 
 Подключено в `cmd/avari-node/main.go`:

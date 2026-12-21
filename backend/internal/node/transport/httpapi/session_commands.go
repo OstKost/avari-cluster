@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strings"
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts"
 	"github.com/OstKost/avari-cluster/backend/internal/node/catalog"
@@ -108,6 +109,10 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 			handleCatalogSessionCommand(w, r, auth, s.ActorID, input)
 			return
 		}
+		if input.Command.Action == "request:decide" {
+			handleRegistrationDecision(w, r, auth, s.ActorID, input)
+			return
+		}
 		cmd := profiles.Command{OperationID: input.Command.OperationID, ProfileID: input.Command.ProfileID, OwnerID: input.Command.OwnerID, ExpectedVersion: input.Command.ExpectedVersion}
 		switch input.Command.Action {
 		case "create", "critical:create", "self:profile:create":
@@ -154,7 +159,7 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 		default:
 			switch input.Command.Action {
 			case "membership:write", "trust:checkpoint", "grant:issue", "grant:revoke", "role:assign",
-				"node:write", "cascade:write", "request:decide", "billing:adjust", "limit:write":
+				"node:write", "cascade:write", "billing:adjust", "limit:write":
 				writeAuthError(w, http.StatusBadRequest, "unsupported_action", "domain mutation is not available in this release backend")
 			default:
 				writeAuthError(w, http.StatusBadRequest, "invalid_request", "unsupported session action")
@@ -237,4 +242,46 @@ func handleCatalogSessionCommand(w http.ResponseWriter, r *http.Request, auth *A
 	_ = auth.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{ActorID: actorID, Action: "catalog_" + action, Outcome: "AcceptedLocally"})
 	w.Header().Set("Location", "/api/v1/operations/"+input.Command.OperationID+"?kind=catalog")
 	writeAuthJSON(w, http.StatusAccepted, map[string]any{"operation_id": input.Command.OperationID, "status": "AcceptedLocally", "user_result": map[string]any{"user_id": user.ID, "version": user.Version}})
+}
+
+type registrationDecisionPayload struct {
+	Decision string `json:"decision"`
+	Reason   string `json:"reason"`
+	Role     string `json:"role"`
+}
+
+func handleRegistrationDecision(w http.ResponseWriter, r *http.Request, auth *AuthService, adminActor string, input sessionCommandRequest) {
+	var payload registrationDecisionPayload
+	if !decodeStrict(input.Payload, &payload) {
+		writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid registration decision payload")
+		return
+	}
+	payload.Reason = strings.TrimSpace(payload.Reason)
+	if len(payload.Reason) > 512 || (payload.Decision != "approve" && payload.Decision != "reject") || (payload.Decision == "reject" && payload.Reason == "") {
+		writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid registration decision payload")
+		return
+	}
+	requestID := input.Command.ProfileID
+	if requestID == "" || requestID == "-" {
+		writeAuthError(w, http.StatusBadRequest, "invalid_request", "registration request id required")
+		return
+	}
+	_, err := auth.decideRegistration(r.Context(), adminActor, requestID, payload.Decision, payload.Reason, payload.Role)
+	if err != nil {
+		switch {
+		case errors.Is(err, accounts.ErrInvalid):
+			writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid registration decision payload")
+		case errors.Is(err, accounts.ErrNotFound):
+			writeAuthError(w, http.StatusNotFound, "not_found", "registration request not found")
+		case errors.Is(err, errRegistrationConflict):
+			writeAuthError(w, http.StatusConflict, "conflict", "registration request already decided")
+		case errors.Is(err, errRegistrationIssuer):
+			writeAuthError(w, http.StatusServiceUnavailable, "registration_unavailable", "registration grant issuer unavailable")
+		default:
+			writeAuthError(w, http.StatusInternalServerError, "unavailable", "registration decision unavailable")
+		}
+		return
+	}
+	w.Header().Set("Location", "/api/v1/requests")
+	writeAuthJSON(w, http.StatusAccepted, map[string]string{"operation_id": input.Command.OperationID, "status": "Applied"})
 }

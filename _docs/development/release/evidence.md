@@ -24,6 +24,15 @@
    `internal/importusers` не подключается к production; старые пользователи
    Avari Keys регистрируются в v2 заново, старые профили/ключи/пароли не
    переносятся. E08-S09 и импорт пользователей — вне scope первого релиза.
+4. **Самостоятельная регистрация Web ЛК и одобрение заявки в Web Admin**
+   возвращены в scope первого релиза (решение владельца 22.12.2026):
+   `POST /api/v1/auth/register` → Pending; вход до одобрения запрещён
+   (`403 registration_pending`/`registration_rejected`); `GET /api/v1/requests`
+   (`request:read`) и `request:decide` (критический grant + свежий trust)
+   возвращены в backend; approve даёт роль `user` и автоматические baseline
+   grants `self:profile:read/create/export`, `self:limit:read`. Остальные
+   admin-мутации остаются post-RC. Контракт **`contracts/e06-v6`**
+   ([notice](e06-contract-v6-notice.md)).
 
 ## Свидетельства по областям go/no-go
 
@@ -38,6 +47,7 @@
 | Доверие и UX | E02-S01–S05, POC-009 | macOS, Go 1.27.5, SQLite/mTLS/FakeGate | `go test -race ./internal/node/trust ./internal/node/commands ./internal/node/storage ./cmd/avari-node ./internal/node/transport/trustgrpc` | Grant v2/v3, freshness 300 с, отзыв, аудит без секретов, POC-009 на двух процессах — PASS. **Решение владельца 2026-12-21:** `expires_at` профиля и предельный срок длительной изоляции отложены в post-RC; в первом релизе не реализуются, известное ограничение/вне scope, не RC-блокер | **PASS (реализованный срез)** / post-RC ограничение | Security + QA |
 | Доверие и UX | E06 backend (auth/session/CSRF/grant v3/TMA/passkey/export) | macOS, Go 1.27.5, SQLite | `go test -race ./internal/node/auth/... ./internal/node/transport/httpapi ./internal/node/trust`; `TestAuthOpenAPIContract` | Login/logout cookie+CSRF+Origin, TMA Ed25519/fallback/replay, passkey, grant v3/session command, отказ без изменения состояния, аудит без секретов — PASS | PASS (synthetic/local) | Platform stream A |
 | Доверие и UX | E06-S02/S04/S05, POC-010 клиенты | macOS, Node 26, Chrome headless + real `avari-node` (1 и 2 узла, `contracts/e06-v5`) | `npm run lint/typecheck/test/build:apps`; `npm run e2e:fixtures`; `npm run e2e:real`; [client-release-evidence.md](client-release-evidence.md) | Fixtures 17/17; реальный E2E на v5: 1 узел **14/14** (CORS trusted/untrusted без proxy, grant-проверки read, read-формы, block/unblock, Collector proxy, passkey CDP, rotate metadata/self-export, UI-скрытие admin-мутаций вне релиза) и 2 узла **5/5** (реальные origin + Node CORS, автодоставка `create` через Peers → Owner Applied, failover, 401 reauth, OperationID/статус/черновик, Owner export/VPN). Реальные Telegram-клиенты/тестовый бот не проверены — [release-time QA TMA](tma-real-telegram-qa.md) после выкладки (решение владельца 22.12.2026, не RC-блокер); admin-мутации и `expires_at`/длительная изоляция — post-RC (решение владельца 21.12.2026), UI скрывает/помечает их как недоступные в первом релизе | **PASS (client B, v5 real Node)**; реальный Telegram — release-time QA (не RC-блокер); admin-мутации и `expires_at`/длительная изоляция — post-RC (решение владельца 21.12.2026); SLO 99.5%/30д утверждены (измерения post-RC) | Client (поток B) + QA + поток A |
+| Доверие и UX | E06-S02 registration/approval (v6) | macOS, Go 1.27.5, SQLite/FakeGate, синтетические аккаунты | `go test -race ./internal/node/transport/httpapi -run TestRegistration`; `go test ./internal/node/auth/... ./internal/node/trust`; `sh scripts/check-proto.sh` | **Реализовано в `contracts/e06-v6`:** публичная регистрация (`login/password/name?`) → Pending без сессии; Argon2id + политика пароля, rate limit, generic `202` для дубликата (анти-перечисление), аудит без секретов; password/TMA/passkey login Pending/Rejected → `403 registration_pending`/`registration_rejected` без cookie/grants; `GET /api/v1/requests` (`request:read`) отдаёт заявки `New/Approved/Rejected`; `request:decide` (критический grant + свежий trust) approve → Active/role `user` + baseline grants `self:profile:read/create/export` + `self:limit:read`, reject с причиной → вход запрещён; далее login → session grants → self availability → self profile create → Owner export; роль `user` обязательна (admin-роль в approve отклоняется); конфигурация `Auth.Registration.AuthorityKeyFile`/`GrantTTL`; Proto не менялся | **PASS (backend, synthetic/local, v6)**; B UI/E2E v6 — поток B | Platform A (backend) + Client B (UI/E2E) |
 | Доверие и UX | E06-S02/S04/S05, backend v3–v5 | macOS, Go 1.27.5, SQLite/gRPC; `work/platform-release` @ `contracts/e06-v5` | `go test ./...`; `go test -race` изменённых пакетов; `sh scripts/check-proto.sh` | Реализованы: `block/unblock` профиля (critical grant + fresh trust, status Blocked, export 403, runtime снятие/восстановление доступа, owner result replication), metadata после rotate, `PendingCommand` metadata, CORS/Origin, `validGrantActions`/критические действия, grant-проверки read-маршрутов, read-формы membership/trust/grants/roles/nodes, Collector proxy для `monitoring/overview`, подтверждён Owner export на origin владельца. **Решение владельца 2026-12-21:** session-мутации membership/trust:checkpoint/grants/roles/nodes/cascades/requests/billing/limits вынесены post-RC (400 `unsupported_action`), UI скрывает разделы ([admin-scope-first-release.md](admin-scope-first-release.md)); это не RC-блокер | **PASS (реализованный срез)** / post-RC scope утверждён | Platform A (backend) |
 | Доверие и UX | E07-S05 UI-диагностика | Web Admin потока B (fixtures E2E `P10-S02-06`), backend Node | `client-release-evidence.md`, `TestMonitoringOverviewProxiesCollector`, запрос B v3 §4 | UI-экран и баннер Collector down проверены на fixtures; Node `GET /api/v1/monitoring/overview` проксирует Collector server-side при `Monitoring: {CollectorURL, CollectorToken}` (sources/zones, Collector down → `200 collector_available:false`, токен не отдаётся); реальный Collector proxy проверен B в E2E v5 | **PASS (backend proxy + B real E2E)** | Client (поток B) + Monitoring + Platform A |
 | Эксплуатация | E08-S01 | Linux VM Debian 13 ARM64 (QEMU 11.2.0), release bundle `0.1.0-rc.1`, синтетические конфиги | [vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md), `scripts/lab/release.sh --release-bundle`; `scripts/release/test_release.py` | `Release deploy OK`: deploy.sh → systemd Node/runtime/Collector/Probe, check-config, smoke, diagnose, Probe→Collector observation; локальные тесты скриптов PASS | **PASS (VM)** | Ops + Integration |
@@ -64,7 +74,7 @@
 | E08-S09 импорт (отменён) | `go test -race -v ./internal/importusers` | PASS `TestSyntheticImportRehearsal` (исторический пакет; E08-S09 отменён решением владельца 22.12.2026, к production не подключён) |
 | VM POC-011/E08-S01/S03 | `python3 -B scripts/lab/run.py <image> --sha512 …` с `--runtime/--hy2-test/--mieru-test/--xray/--cluster/--combined/--mieru-cluster/--vless-cluster/--reboot/--release-bundle` | PASS: `AWG Direct OK`, `Hy2 Direct OK`, `Mieru Direct OK`, `VLESS RuntimePort OK`, `AWG Direct CLUSTER`, `AWG Direct COMBINED`, `AWG Direct MIERU_CLUSTER`, `VLESS cluster OK`, `AWG Direct SAVED/RESTORED`, `Release deploy OK` (см. [vm-runs-2026-12-21.md](evidence/vm-runs-2026-12-21.md)) |
 | POC-011/Proto | `sh scripts/check-proto.sh` (pinned `protoc 29.3`, `protoc-gen-go v1.36.5`, `protoc-gen-go-grpc 1.5.1`) | PASS после добавления metadata-полей в `PendingCommand`; `trust.pb.go` перегенерирован, proto-изменение аддитивно |
-| CI/PR ревью | PR [#147](https://github.com/OstKost/avari-cluster/pull/147) → `main` (`ca689e7`); PR #145 смержен (`3a62fbc`), клиентский PR #146 смержен (`74cf155`); CI run [50897197648](https://github.com/OstKost/avari-cluster/actions/runs/50897197648) | Backend CI PASS (pinned tools, gitleaks, check-proto, compare contracts/oasdiff+buf, lab/release harness, Node imports, `go test -race ./...`, vet, integration scenario) и GitGuardian PASS на `ca689e7`; локально `go test ./...`, race затронутых пакетов, `go vet ./...`, `test_lab.py` 15/15, `test_release.py` 5/5, boundaries/proto PASS | **PASS (CI) / готов к ревью и merge владельцем** |
+| CI/PR ревью | PR [#148](https://github.com/OstKost/avari-cluster/pull/148) → `main` (docs scope + registration v6); PR #147 смержен (`460b205`), клиентский PR #146 смержен (`74cf155`) | PR #148 CI/GitGuardian обновляются после push v6; локально `go test ./...`, `go test -race` затронутых пакетов, `go vet ./...`, `check-proto.sh`, boundaries, lab/release harness | **PASS (локально) / CI после push** |
 
 ## Локальные свидетельства по разделам
 
@@ -242,16 +252,20 @@ UUID/REALITY, ротация/отзыв, закрытие активных се�
 
 **Текущий вывод:** инженерных **BLOCKER RC** не осталось. E05/POC-001–005
 (Hy2/Mieru Double Hop, AWG) и DNS-aware domain-suffix split закрыты реальными
-VM-прогонами AWG/Hy2/Mieru; E08-S04 закрыт VM-прогоном. Перепроверка B на
+VM-прогонами AWG/Hy2/Mieru; E08-S04 закрыт VM-прогоном; перепроверка B на
 `contracts/e06-v5` выполнена (`e2e:real` **14/14** + **5/5** без CORS proxy).
-Решениями владельца от 2026-12-22: E08-S02/POC-006 (30-дневные измерения)
-вынесен post-RC (SLO/методика сохранены), реальный Telegram QA TMA перенесён на
-этап выпуска/эксплуатации (release-time QA, чек-лист/фикстуры сохранены),
-E08-S09 (импорт/экспорт Avari Keys) отменён полностью — пользователи
-регистрируются в v2 заново, старые профили/ключи/пароли не переносятся.
-Решениями владельца от 2026-12-21 admin-мутации и `expires_at`/предел
-длительной изоляции также вынесены в post-RC. go/no-go и merge PR #147
-ожидают решения владельца/оркестратора.
+**Новое решение владельца 22.12.2026:** самостоятельная регистрация Web ЛК и
+одобрение заявки в Web Admin возвращены в scope первого релиза; backend
+реализован и проверен, контракт **`contracts/e06-v6`** и notice готовы для
+потока B (B обновляет Web ЛК/Web Admin UI и E2E по v6). Решениями владельца
+от 2026-12-22: E08-S02/POC-006 (30-дневные измерения) вынесен post-RC
+(SLO/методика сохранены), реальный Telegram QA TMA перенесён на этап
+выпуска/эксплуатации (release-time QA, чек-лист/фикстуры сохранены), E08-S09
+(импорт/экспорт Avari Keys) отменён полностью — пользователи регистрируются в
+v2 заново, старые профили/ключи/пароли не переносятся. Решениями владельца от
+2026-12-21 `expires_at`/предел длительной изоляции и остальные admin-мутации
+(кроме `request:read`/`request:decide`) также вынесены в post-RC. go/no-go и
+merge PR #148 ожидают решения владельца/оркестратора.
 
 
 ## Дополнительные артефакты VM (2026-12-21)
