@@ -102,6 +102,12 @@ type Driver interface {
 	Close() error
 }
 
+// DatapathVerifier is implemented by drivers that can confirm the installed
+// kernel state instead of trusting the last persisted state alone.
+type DatapathVerifier interface {
+	Verify(ctx context.Context, activeExit string, exit ExitConfig, policy cascade.Policy) error
+}
+
 type ProbeFunc func(ctx context.Context, exit ExitConfig, timeout time.Duration) error
 
 // UDPConn is the destination-addressed datagram contract used by protocol
@@ -441,6 +447,24 @@ func (g *Gate) ApplyCascade(ctx context.Context, operationID string, cfg cascade
 	return g.store.SaveIntent(ctx, intent)
 }
 
+func (g *Gate) verifyDatapathLocked(ctx context.Context, st cascade.State) error {
+	verifier, ok := g.driver.(DatapathVerifier)
+	if !ok {
+		return nil
+	}
+	if st.Status == "active" && st.ActiveExit != "" {
+		mapping, ok := g.exitsByID()[st.ActiveExit]
+		if !ok {
+			return ErrInvalidConfig
+		}
+		return verifier.Verify(ctx, st.ActiveExit, mapping, g.cfg.Policy)
+	}
+	if st.Status == "unavailable" || st.Status == "" {
+		return verifier.Verify(ctx, "", ExitConfig{}, g.cfg.Policy)
+	}
+	return nil
+}
+
 // ObserveCascade returns the last confirmed runtime state without secrets.
 func (g *Gate) ObserveCascade(ctx context.Context, cascadeID string) (*cascade.Observation, error) {
 	if cascadeID == "" {
@@ -454,6 +478,18 @@ func (g *Gate) ObserveCascade(ctx context.Context, cascadeID string) (*cascade.O
 	}
 	if err != nil {
 		return nil, err
+	}
+	if err := g.verifyDatapathLocked(ctx, st); err != nil {
+		failErr := g.driver.FailClosed(ctx, g.cfg.Policy)
+		stateErr := g.markUnavailableLocked(ctx, cascadeID, "datapath_drift")
+		g.needsReapply = true
+		if updated, loadErr := g.store.LoadState(ctx, cascadeID); loadErr == nil {
+			st = updated
+			g.state = &st
+		}
+		if failErr != nil || stateErr != nil {
+			return nil, errors.Join(err, failErr, stateErr)
+		}
 	}
 	obs := observationFromState(st)
 	obs.ObservedAt = g.now()
@@ -546,6 +582,21 @@ func (g *Gate) tick(ctx context.Context) error {
 	prev := cascade.State{}
 	if g.state != nil {
 		prev = *g.state
+	}
+	if err := g.verifyDatapathLocked(ctx, prev); err != nil {
+		failErr := g.driver.FailClosed(ctx, g.cfg.Policy)
+		stateErr := g.markUnavailableLocked(ctx, cfg.CascadeID, "datapath_drift")
+		g.needsReapply = true
+		if updated, loadErr := g.store.LoadState(ctx, cfg.CascadeID); loadErr == nil {
+			prev = updated
+			g.state = &updated
+		} else {
+			prev.Status = "unavailable"
+			prev.ActiveExit = ""
+		}
+		if failErr != nil || stateErr != nil {
+			return errors.Join(err, failErr, stateErr)
+		}
 	}
 	results := g.probeAll(ctx, cfg)
 	next, err := cascade.Evaluate(cfg, prev, results, g.now())

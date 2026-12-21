@@ -430,3 +430,48 @@ func TestApplyFailureFailsClosedAndObservationDoesNotReportActive(t *testing.T) 
 		t.Fatalf("pending recovery after apply failure: %+v %v", obs, err)
 	}
 }
+
+type verifyingDriver struct {
+	*fakeDriver
+	failVerify bool
+}
+
+func (d *verifyingDriver) Verify(context.Context, string, ExitConfig, cascade.Policy) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.failVerify {
+		return errors.New("kernel datapath drifted")
+	}
+	return nil
+}
+
+func TestDatapathDriftFailsClosedAndRecovers(t *testing.T) {
+	ctx := context.Background()
+	driver := &verifyingDriver{fakeDriver: &fakeDriver{}}
+	g, _ := openTestGate(t, driver.fakeDriver, func(context.Context, ExitConfig, time.Duration) error { return nil })
+	// Replace the injected driver with the verifying wrapper.
+	g.driver = driver
+	if err := g.ApplyCascade(ctx, "op-1", testCascadeConfig("op-1", 1)); err != nil {
+		t.Fatal(err)
+	}
+	driver.mu.Lock()
+	driver.failVerify = true
+	driver.mu.Unlock()
+	obs, err := g.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.Status != "unavailable" || obs.ActiveExit != "" {
+		t.Fatalf("drift observation: %+v %v", obs, err)
+	}
+	if active, _, _ := driver.state(); active != "" {
+		t.Fatalf("drift did not fail closed: active=%q", active)
+	}
+	driver.mu.Lock()
+	driver.failVerify = false
+	driver.mu.Unlock()
+	if err := g.tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	obs, err = g.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.Status != "active" || obs.ActiveExit != "exit-1" {
+		t.Fatalf("drift recovery: %+v %v", obs, err)
+	}
+}
