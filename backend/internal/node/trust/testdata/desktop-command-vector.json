@@ -1,0 +1,19 @@
+{
+  "actor_public_key": "6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=",
+  "authority_public_key": "7UkoxijRwsbq6QM4kFmVYSlZJzpcY/k2NsFGFKyHN9E=",
+  "command": {
+    "cluster": "cluster-a",
+    "expected_version": 0,
+    "grant_id": "grant-desktop-1",
+    "kind": "create",
+    "operation_id": "op-desktop-1",
+    "owner_id": "node-b",
+    "profile_id": "p",
+    "protocol": "awg"
+  },
+  "command_jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImF2YXJpLWNvbW1hbmQtdjEifQ.WyJhdmFyaS1jb21tYW5kLXYxIiwiY2x1c3Rlci1hIiwiZ3JhbnQtZGVza3RvcC0xIiwib3AtZGVza3RvcC0xIiwicCIsIm5vZGUtYiIsImF3ZyIsMCwiY3JlYXRlIl0.zrxiYjRftnXG7Mk636jmdk4nmJXD6Nf075yk7Cz48GEPmYZGQgFMECM0EX6dzY24z9EhfTXLDlOckNCCDCpoDQ",
+  "envelope": "[\"eyJhbGciOiJFZERTQSIsInR5cCI6ImF2YXJpLWdyYW50LXYyIn0.WyJhdmFyaS1ncmFudC12MiIsImNsdXN0ZXItYSIsImdyYW50LWRlc2t0b3AtMSIsIjZrcHNZK0tjVWdxKzlWQjdFeTdGK1pWSGRxNit2bnVTUWg3cWFSUkcwaXc9Iiwibm9kZS1iIiwicCIsImNyaXRpY2FsOmNyZWF0ZSIsMTcwMDAwMDAwMCwxNzAwMDAwNjAwLCJkZXNrdG9wLWFkbWluIl0.PZsPeT4Eg21pAugCT9GUJUv3XTt_kdOrh3ez_gzhjqHFAQwVfu-0zZX1O2BT6wS_rYpvPFTVhkwQUUZhP5GrAg\",\"eyJhbGciOiJFZERTQSIsInR5cCI6ImF2YXJpLWNvbW1hbmQtdjEifQ.WyJhdmFyaS1jb21tYW5kLXYxIiwiY2x1c3Rlci1hIiwiZ3JhbnQtZGVza3RvcC0xIiwib3AtZGVza3RvcC0xIiwicCIsIm5vZGUtYiIsImF3ZyIsMCwiY3JlYXRlIl0.zrxiYjRftnXG7Mk636jmdk4nmJXD6Nf075yk7Cz48GEPmYZGQgFMECM0EX6dzY24z9EhfTXLDlOckNCCDCpoDQ\"]",
+  "grant_jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImF2YXJpLWdyYW50LXYyIn0.WyJhdmFyaS1ncmFudC12MiIsImNsdXN0ZXItYSIsImdyYW50LWRlc2t0b3AtMSIsIjZrcHNZK0tjVWdxKzlWQjdFeTdGK1pWSGRxNit2bnVTUWg3cWFSUkcwaXc9Iiwibm9kZS1iIiwicCIsImNyaXRpY2FsOmNyZWF0ZSIsMTcwMDAwMDAwMCwxNzAwMDAwNjAwLCJkZXNrdG9wLWFkbWluIl0.PZsPeT4Eg21pAugCT9GUJUv3XTt_kdOrh3ez_gzhjqHFAQwVfu-0zZX1O2BT6wS_rYpvPFTVhkwQUUZhP5GrAg",
+  "not_after": 1700000600,
+  "not_before": 1700000000
+}

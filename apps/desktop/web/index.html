@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Avari Desktop Admin · Tauri spike</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">A</span>
+      <div>
+        <strong>Avari.Keys</strong>
+        <small>Desktop Admin · Tauri v2 / Rust spike</small>
+      </div>
+    </div>
+    <div class="topbar__api">
+      <span class="dot" id="conn-dot" aria-hidden="true"></span>
+      <span id="api-label">Загрузка…</span>
+      <span class="pill" id="mode-label">—</span>
+      <span class="pill pill--muted" id="adapter">—</span>
+    </div>
+  </header>
+
+  <main class="page">
+    <div id="bridge-warning" class="banner banner--danger" hidden>
+      <div><strong>Нет Tauri IPC</strong><p>Откройте приложение через <code>cargo run --manifest-path apps/desktop/src-tauri/Cargo.toml</code>. В обычном браузере Rust-команды недоступны.</p></div>
+    </div>
+
+    <section id="banner" class="banner" hidden aria-live="polite">
+      <div><strong id="banner-title"></strong><p id="banner-text"></p></div>
+      <div class="banner__actions" id="banner-actions"></div>
+    </section>
+
+    <section class="grid">
+      <div class="col">
+        <article class="card">
+          <p class="eyebrow">Критическое действие</p>
+          <h1>Переключить Exit</h1>
+          <p class="muted">Entry A → Exit B → Exit C · 14 профилей. Профиль Entry не меняется; активные TCP-сессии могут прерваться.</p>
+          <dl class="kv" id="preflight"></dl>
+          <button class="primary" id="sign-btn" type="button">Подписать команду</button>
+          <p class="error" id="sign-error" hidden role="alert"></p>
+          <div class="signed" id="signed" hidden></div>
+        </article>
+
+        <article class="card">
+          <div class="card__head">
+            <div>
+              <p class="eyebrow">FR-12</p>
+              <h2>Связь с API-узлом</h2>
+            </div>
+            <div class="modes" role="group" aria-label="Режим переключения API-узла">
+              <button type="button" data-mode="auto">Автоматически</button>
+              <button type="button" data-mode="confirm">С подтверждением</button>
+            </div>
+          </div>
+          <div class="nodes" id="nodes"></div>
+          <div class="actions">
+            <button type="button" id="choose-auto">Авто по минимальному RTT</button>
+            <button type="button" id="clear-pin">Снять закрепление</button>
+          </div>
+          <p class="hint">RTT — до API-узла, не до VPN-трафика. Автопереключение не возвращает клиент на прежний узел и не меняет VPN-маршруты.</p>
+        </article>
+
+        <article class="card" id="pending-card">
+          <p class="eyebrow">Операция</p>
+          <h2>Ожидающая операция</h2>
+          <div id="pending"></div>
+        </article>
+      </div>
+
+      <div class="col">
+        <article class="card">
+          <p class="eyebrow">Доверие и ключ</p>
+          <h2>OS keychain · Ed25519</h2>
+          <dl class="kv" id="trust"></dl>
+        </article>
+
+        <article class="card card--demo">
+          <p class="eyebrow">Только для спайка</p>
+          <h2>Демо-сценарии</h2>
+          <div class="actions actions--wrap">
+            <button type="button" data-demo="fail-all">Все API-узлы недоступны</button>
+            <button type="button" data-demo="restore-all">Вернуть все узлы</button>
+            <button type="button" data-demo="toggle-trust">Устаревшее доверие / вернуть</button>
+            <button type="button" data-demo="clear-pending">Очистить операцию</button>
+            <button type="button" data-demo="reset">Сбросить демо</button>
+          </div>
+          <p class="hint">Сеть, узлы, grant и подтверждения синтетические. Приватный ключ создаётся в OS keychain и в webview не передаётся. Authority в спайке тоже синтетический.</p>
+        </article>
+
+        <article class="card">
+          <p class="eyebrow">Журнал</p>
+          <h2>API и операции</h2>
+          <p class="last-event" id="last-event">—</p>
+          <ol class="log" id="log"></ol>
+        </article>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,28 @@
+[package]
+name = "avari-desktop-core"
+version = "0.1.0"
+edition = "2021"
+description = "Desktop Admin security and FR-12 core for the Avari Cluster Tauri spike"
+publish = false
+
+[features]
+default = []
+os-keychain = ["dep:keyring"]
+
+[dependencies]
+base64 = "0.22"
+ed25519-dalek = { version = "2.2", features = ["rand_core"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6.3", features = ["apple-native"], optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6.3", features = ["windows-native"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", features = ["sync-secret-service"], optional = true }

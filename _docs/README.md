@@ -10,6 +10,7 @@
 - [Backlog Server Gate](../../avari-server-gate/docs/cluster-release/README.md) — задачи, требующие изменений в соседнем репозитории.
 - [Предлагаемый стартовый backlog](development/bootstrap-backlog.md) — последовательность подготовки и первый сценарий.
 - [Дизайн Client](development/client-design.md) — строгий fantasy tech на основе Avari Keys.
+- [Client Connection ADR (проект)](development/client-connection-adr.md) — bootstrap, доверенный registry, выбор API Node, FR-12 и спайк Tauri v2 / Rust.
 - [Дизайн-система v0.1](avari-v2-design-system-v0.1.md) — подробные сценарии, сетка, компоненты и приёмка. В §4 описана отдельная светлая палитра для обсуждения.
 
 ## Расширение PRD v0.8
