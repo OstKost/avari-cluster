@@ -350,9 +350,37 @@ func TestCatalogProjectionUpdateDuringScan(t *testing.T) {
 	if seen[ana.ID] != ana {
 		t.Fatal(seen)
 	}
-	pullProjectionPass(t, ctx, owner, replica, ownerKey, 1)
+	dora, err := owner.Create(ctx, 1, "create-dora", "Dora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, head, err = replica.pageCursor(ctx, "a", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after != 2 || head != 0 {
+		t.Fatalf("expected completed incremental cursor, got %d %d", after, head)
+	}
+	next, err := owner.PublishPage(ctx, after, head, 1, ownerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := replica.ImportPage(ctx, next, 1); err != nil {
+		t.Fatal(err)
+	}
+	partial, err := replica.List(ctx, scope, "", 10)
+	if err != nil || !partial.Stale {
+		t.Fatalf("partial incremental scan reported fresh: %+v %v", partial, err)
+	}
+	pages, _ = pullProjectionPass(t, ctx, owner, replica, ownerKey, 1)
+	if pages != 2 {
+		t.Fatalf("unexpected incremental completion pages: %d", pages)
+	}
 	detail, err := replica.Get(ctx, scope, ana.ID)
 	if err != nil || detail.User != updated || detail.Stale {
 		t.Fatal(detail, err)
+	}
+	if got, err := replica.Get(ctx, scope, dora.ID); err != nil || got.User != dora || got.Stale {
+		t.Fatal(got, err)
 	}
 }

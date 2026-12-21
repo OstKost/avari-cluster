@@ -266,7 +266,7 @@ func (c *Catalog) ImportPage(ctx context.Context, token string, limit int) error
 	if len(page.Rows) < limit {
 		cursor, scanHead, synced = page.Head, 0, 1
 	} else {
-		cursor = page.Rows[len(page.Rows)-1].Sequence
+		cursor, synced = page.Rows[len(page.Rows)-1].Sequence, 0
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_replica_state(owner,epoch,cursor,scan_head,synced)
  VALUES(?,?,?,?,?) ON CONFLICT(owner,epoch) DO UPDATE SET
