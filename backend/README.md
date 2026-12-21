@@ -277,6 +277,24 @@ go test -race -v ./internal/importusers
   Контракт: `contracts/e06-v6`, уведомление B —
   `_docs/development/release/e06-contract-v6-notice.md`.
 
+## Pull-обновление
+
+`cmd/avari-cluster-updater` проверяет подписанный `release-manifest.json`, сверяет
+пару версий с `packaging/release/compat.json`, скачивает и проверяет bundle, затем
+запускает `scripts/release/upgrade.sh` с настроенными хуками backup/maintenance.
+Workflow `.github/workflows/release.yml` собирает архивы для `linux/amd64` и
+`linux/arm64`, подписывает manifest и публикует GitHub Release без адресов
+серверов. Установка, ключи и конфигурация — в
+[runbook E08](../_docs/development/release/e08-deployment-runbook.md#автоматическое-pull-обновление-avari-cluster-updater),
+порядок действий перед тегом — в
+[чеклисте релиза](../_docs/development/release/release-checklist.md).
+
+Проверки updater:
+
+```sh
+go test -race ./internal/updater ./cmd/avari-cluster-updater
+```
+
 ## Клиентские session/admin/self маршруты (ревизия v2)
 
 Подключено в `cmd/avari-node/main.go`:

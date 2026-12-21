@@ -5,6 +5,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -48,7 +49,7 @@ class ReleaseScriptsTest(unittest.TestCase):
         self.bundle = self.tmp / "bundle"
         self.bundle.mkdir()
         self.version = "0.1.0-rc.1"
-        for name in ("avari-node", "avari-runtime", "avari-collector", "avari-probe", "avari-auth"):
+        for name in ("avari-node", "avari-runtime", "avari-collector", "avari-probe", "avari-auth", "avari-cluster-updater"):
             (self.bundle / name).write_bytes(("synthetic-" + name).encode())
         sums = "".join(f"{sha256(self.bundle / n)}  {n}\n" for n in sorted(p.name for p in self.bundle.iterdir()))
         (self.bundle / "SHA256SUMS").write_text(sums)
@@ -80,9 +81,11 @@ class ReleaseScriptsTest(unittest.TestCase):
         current = root / "usr/local/libexec/avari/current"
         self.assertTrue(current.is_symlink())
         self.assertEqual(os.readlink(current), "releases/" + self.version)
-        for name in ("avari-node", "avari-runtime", "avari-collector", "avari-probe"):
+        for name in ("avari-node", "avari-runtime", "avari-collector", "avari-probe", "avari-cluster-updater"):
             self.assertTrue((root / "usr/local/libexec/avari/releases" / self.version / name).is_file())
-            self.assertTrue((root / "etc/systemd/system" / (name + ".service")).is_file())
+        for unit in ("avari-node.service", "avari-runtime.service", "avari-collector.service", "avari-probe.service", "avari-cluster-updater.service", "avari-cluster-updater.timer"):
+            self.assertTrue((root / "etc/systemd/system" / unit).is_file())
+        self.assertTrue((root / "usr/local/libexec/avari/avari-cluster-updater").is_symlink())
         # Dry-run plan must not mutate anything.
         out = self.run_script(
             "deploy.sh", "--version", "0.1.0-rc.2", "--bundle", str(self.bundle),
@@ -107,6 +110,64 @@ class ReleaseScriptsTest(unittest.TestCase):
         # Unknown pair is rejected.
         bad = self.run_script("rollback.sh", "--from", "0.1.0-rc.1", "--to", "9.9.9", "--root", str(root), check=False)
         self.assertNotEqual(bad.returncode, 0)
+
+    def test_release_preflight_checks_compat_and_prints_owner_actions(self):
+        script = SCRIPTS / "release_preflight.py"
+        summary = self.tmp / "summary.md"
+        res = subprocess.run(
+            [sys.executable, "-B", str(script), "--version", self.version, "--channel", "rc",
+             "--summary", str(summary)],
+            text=True, capture_output=True,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("PREFLIGHT OK", res.stdout)
+        text = summary.read_text()
+        self.assertIn("Owner actions", text)
+        self.assertIn("AVARI_RELEASE_SIGNING_KEY", text)
+        self.assertIn("public key", text.lower())
+
+        bad = subprocess.run(
+            [sys.executable, "-B", str(script), "--version", "9.9.9", "--channel", "stable"],
+            text=True, capture_output=True,
+        )
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("compat.json", bad.stderr)
+
+        wrong_channel = subprocess.run(
+            [sys.executable, "-B", str(script), "--version", self.version, "--channel", "stable"],
+            text=True, capture_output=True,
+        )
+        self.assertNotEqual(wrong_channel.returncode, 0)
+
+        missing_secret = subprocess.run(
+            [sys.executable, "-B", str(script), "--version", self.version,
+             "--require-signing-key"],
+            text=True, capture_output=True,
+            env={k: v for k, v in os.environ.items() if k != "AVARI_RELEASE_SIGNING_KEY"},
+        )
+        self.assertNotEqual(missing_secret.returncode, 0)
+        self.assertIn("AVARI_RELEASE_SIGNING_KEY", missing_secret.stderr)
+
+    def test_upgrade_accepts_explicit_compat_matrix(self):
+        compat = self.tmp / "compat.json"
+        compat.write_text(json.dumps({
+            "schema": 1,
+            "node_storage_schema": 9,
+            "accepted_pairs": [
+                {"from": "0.1.0-rc.1", "to": "0.1.0-rc.2", "upgrade": "verified", "rollback": "not-verified"}
+            ],
+        }))
+        root = self.tmp / "root"
+        out = self.run_script(
+            "upgrade.sh", "--from", "0.1.0-rc.1", "--to", "0.1.0-rc.2",
+            "--bundle", str(self.bundle), "--compat", str(compat), "--root", str(root), "--dry-run",
+        )
+        self.assertIn("DRY-RUN", out.stderr)
+        res = self.run_script(
+            "upgrade.sh", "--from", "0.1.0-rc.1", "--to", "0.1.0-rc.2",
+            "--bundle", str(self.bundle), "--root", str(root), "--dry-run", check=False,
+        )
+        self.assertNotEqual(res.returncode, 0)
 
     def test_deploy_rejects_hash_mismatch_and_traversal(self):
         bad = self.tmp / "badbundle"

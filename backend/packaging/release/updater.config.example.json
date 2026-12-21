@@ -1,0 +1,23 @@
+{
+  "manifest_url": "https://github.com/OstKost/avari-cluster/releases/latest/download/release-manifest.json",
+  "public_key_file": "/etc/avari-cluster-updater/release-public-key.pem",
+  "channel": "stable",
+  "state_file": "/var/lib/avari-cluster-updater/state.json",
+  "staging_dir": "/var/cache/avari-cluster-updater",
+  "root": "/",
+  "prefix": "/usr/local/libexec/avari",
+  "compat_file": "/usr/local/libexec/avari/packaging/release/compat.json",
+  "upgrade_script": "/usr/local/libexec/avari/scripts/release/upgrade.sh",
+  "http_timeout": "5m",
+  "command_timeout": "10m",
+  "pre_apply_commands": [
+    ["/usr/local/libexec/avari/maintenance", "pause"],
+    ["/usr/local/libexec/avari/scripts/release/backup-before-update.sh"]
+  ],
+  "post_apply_commands": [
+    ["/usr/local/libexec/avari/maintenance", "release-after-verification"],
+    ["systemctl", "start", "avari-runtime.service"],
+    ["/usr/local/libexec/avari/maintenance", "resume-node"]
+  ],
+  "healthcheck_commands": []
+}
