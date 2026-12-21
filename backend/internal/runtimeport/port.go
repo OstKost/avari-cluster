@@ -172,6 +172,10 @@ func newServer(gate runtime.Gate, allow func(*net.UnixConn) bool, observer bool)
 				case errors.Is(err, cascade.ErrInvalid):
 					w.WriteHeader(http.StatusBadRequest)
 					return
+				case errors.Is(err, cascade.ErrUnhealthyExit):
+					marker = "unhealthy_exit"
+				case errors.Is(err, cascade.ErrUnconfirmed):
+					marker = "unconfirmed"
 				}
 				if marker != "" {
 					w.Header().Set("X-Avari-Error", marker)

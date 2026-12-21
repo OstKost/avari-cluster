@@ -13,6 +13,7 @@ import type {
   BillingStatus,
   CascadeInfo,
   CatalogUser,
+  LimitRecord,
   MembershipRecord,
   MonitoringOverview,
   NodeInfo,
@@ -96,6 +97,7 @@ interface FixtureState {
   memberships: MembershipRecord[];
   requests: AccessRequest[];
   roles: RoleMatrix;
+  limits: LimitRecord[];
   nodes: NodeInfo[];
   cascades: CascadeInfo[];
   billing: {
@@ -228,6 +230,9 @@ function initialState(): FixtureState {
       { id: 'req-100', subject: '@sergey', username: '@sergey', kind: 'Заявка на доступ', status: 'Approved', created_at: iso(-86400000), decided_at: iso(-82000000), decided_by: 'admin-main', requested_role: 'standard' },
     ],
     roles: initialRoles(),
+    limits: [
+      { subject_type: 'role', subject: 'user', role: 'user', limit_key: 'profiles', value: 5, version: 1, updated_at: iso(-86400000) },
+    ],
     nodes: [
       { id: 'node-a', role: 'Entry', address: 'entry-a.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru', 'VLESS + REALITY'], profiles: 14, online: true, api_rtt_ms: 18 },
       { id: 'node-b', role: 'Exit', address: 'exit-b.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru', 'VLESS + REALITY'], profiles: 9, online: true, api_rtt_ms: 26 },
@@ -235,9 +240,9 @@ function initialState(): FixtureState {
       { id: 'node-d', role: 'Exit', address: 'exit-d.synthetic.invalid', access: 'exclusive', protocols: ['AmneziaWG'], profiles: 1, online: true, api_rtt_ms: 41 },
     ],
     cascades: [
-      { id: 'cascade-a-b-awg', name: 'Entry A → Exit B', entry_id: 'node-a', exit_id: 'node-b', protocol: 'AmneziaWG', mode: 'Double Hop', status: 'Active', profiles_count: 14, last_switch_at: iso(-86400000), exits: [{ id: 'node-b', name: 'Exit B · Финляндия', status: 'Active' }, { id: 'node-d', name: 'Exit D · Эксклюзив', status: 'Reserve' }, { id: 'node-c', name: 'Exit C · Германия', status: 'Unavailable' }] },
-      { id: 'cascade-a-c-awg', name: 'Entry A → Exit C', entry_id: 'node-a', exit_id: 'node-c', protocol: 'AmneziaWG', mode: 'Double Hop', status: 'Unavailable', profiles_count: 4, exits: [{ id: 'node-c', name: 'Exit C · Германия', status: 'Unavailable' }, { id: 'node-d', name: 'Exit D · Эксклюзив', status: 'Reserve' }] },
-      { id: 'cascade-a-b-hy2', name: 'Entry A → Exit B · Hysteria 2', entry_id: 'node-a', exit_id: 'node-b', protocol: 'Hysteria 2', mode: 'Double Hop', status: 'Active', profiles_count: 6, exits: [{ id: 'node-b', name: 'Exit B · Финляндия', status: 'Active' }] },
+      { id: 'cascade-a-b-awg', name: 'Entry A → Exit B', entry_id: 'node-a', exit_id: 'node-b', protocol: 'AmneziaWG', mode: 'Double Hop', status: 'Active', profiles_count: 14, version: 1, policy_version: 1, last_switch_at: iso(-86400000), exits: [{ id: 'node-b', name: 'Exit B · Финляндия', status: 'Active' }, { id: 'node-d', name: 'Exit D · Эксклюзив', status: 'Reserve' }, { id: 'node-c', name: 'Exit C · Германия', status: 'Unavailable' }] },
+      { id: 'cascade-a-c-awg', name: 'Entry A → Exit C', entry_id: 'node-a', exit_id: 'node-c', protocol: 'AmneziaWG', mode: 'Double Hop', status: 'Unavailable', profiles_count: 4, version: 1, policy_version: 1, exits: [{ id: 'node-c', name: 'Exit C · Германия', status: 'Unavailable' }, { id: 'node-d', name: 'Exit D · Эксклюзив', status: 'Reserve' }] },
+      { id: 'cascade-a-b-hy2', name: 'Entry A → Exit B · Hysteria 2', entry_id: 'node-a', exit_id: 'node-b', protocol: 'Hysteria 2', mode: 'Double Hop', status: 'Active', profiles_count: 6, version: 1, policy_version: 1, exits: [{ id: 'node-b', name: 'Exit B · Финляндия', status: 'Active' }] },
     ],
     billing: {
       settings: {
@@ -921,9 +926,9 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
         const index = state.memberships.findIndex((item) => (item.actor_id ?? item.node_id) === payload.subject);
         if (index >= 0) {
           const current = state.memberships[index]!;
-          state.memberships[index] = { ...current, status: payload.status ?? current.status, role: payload.role ?? current.role, updated_at: iso() };
+          state.memberships[index] = { ...current, status: payload.status ?? current.status, role: payload.role || current.role, note: payload.note ?? current.note, updated_at: iso(), version: (current.version ?? 1) + 1 };
         } else {
-          state.memberships.push({ actor_id: payload.subject, subject: payload.subject, role: payload.role ?? 'web-admin', status: payload.status ?? 'Pending', updated_at: iso() });
+          state.memberships.push({ actor_id: payload.subject, subject: payload.subject, role: payload.role || 'web-admin', status: payload.status ?? 'Pending', note: payload.note, updated_at: iso(), version: 1 });
         }
         operation.targetId = payload.subject;
         break;
@@ -942,7 +947,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
         break;
       }
       case 'grant:revoke': {
-        const grant = state.grants.find((item) => item.grant_id === command.profile_id);
+        const grant = state.grants.find((item) => item.grant_id === (payload.grant_id ?? command.profile_id));
         if (grant) grant.revoked = true;
         break;
       }
@@ -961,25 +966,83 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
         break;
       }
       case 'node:write': {
-        state.nodes.push({
-          id: payload.id, role: payload.role, address: payload.address, access: payload.access,
-          protocols: payload.protocols ?? [], profiles: 0, online: false, api_rtt_ms: null, error: 'ожидает проверки',
-        });
+        const existing = state.nodes.find((node) => node.id === payload.id);
+        if (existing) {
+          Object.assign(existing, {
+            role: payload.role, address: payload.address, access: payload.access,
+            protocols: payload.protocols ?? [], version: (existing.version ?? 1) + 1, status: 'Applied', error: undefined,
+          });
+        } else {
+          state.nodes.push({
+            id: payload.id, role: payload.role, address: payload.address, access: payload.access,
+            protocols: payload.protocols ?? [], profiles: 0, online: false, api_rtt_ms: null,
+            version: 1, status: 'Applied', error: 'ожидает проверки identity',
+          });
+        }
         break;
       }
       case 'cascade:write': {
         const cascade = state.cascades.find((item) => item.id === command.profile_id);
-        if (cascade) {
+        if (cascade && (payload.name || payload.protocol || payload.policy || payload.exits)) {
+          Object.assign(cascade, {
+            name: payload.name ?? cascade.name,
+            entry_id: payload.entry_id ?? cascade.entry_id,
+            exit_id: payload.exit_id ?? cascade.exit_id,
+            protocol: payload.protocol ?? cascade.protocol,
+            mode: payload.mode === 'Direct' ? 'Direct' : 'Double Hop',
+            version: (cascade.version ?? 1) + 1,
+            policy_version: payload.policy?.version ?? cascade.policy_version ?? 1,
+            policy: payload.policy ?? cascade.policy,
+            last_switch_at: iso(),
+          });
+          if (Array.isArray(payload.exits)) {
+            cascade.exits = payload.exits.map((exit: any) => ({
+              id: exit.id, name: exit.id, priority: exit.priority,
+              enabled: exit.enabled !== false,
+              status: exit.id === cascade.exit_id ? 'Active' : 'Reserve',
+            }));
+          }
+        } else if (!cascade && payload.name && payload.entry_id && payload.exit_id) {
+          const id = command.profile_id && command.profile_id !== '-' ? command.profile_id : randomId('cascade');
+          state.cascades.push({
+            id, name: payload.name, entry_id: payload.entry_id, exit_id: payload.exit_id,
+            protocol: payload.protocol ?? 'AmneziaWG', mode: payload.mode === 'Direct' ? 'Direct' : 'Double Hop',
+            status: 'Active', profiles_count: 0, version: 1, policy_version: payload.policy?.version ?? 1,
+            policy: payload.policy, last_switch_at: iso(),
+            exits: (payload.exits ?? [{ id: payload.exit_id, priority: 1, enabled: true }]).map((exit: any) => ({
+              id: exit.id, name: exit.id, priority: exit.priority,
+              enabled: exit.enabled !== false,
+              status: exit.id === payload.exit_id ? 'Active' : 'Reserve',
+            })),
+          });
+        } else if (cascade) {
           cascade.exit_id = payload.exit_id;
           cascade.last_switch_at = iso();
           cascade.status = 'Active';
+          cascade.version = (cascade.version ?? 1) + 1;
           const exit = state.nodes.find((node) => node.id === payload.exit_id);
-          cascade.exit_id = payload.exit_id;
           cascade.name = `Entry A → ${exit ? exit.address : payload.exit_id}`;
           cascade.exits = cascade.exits?.map((item) => ({
             ...item,
             status: item.id === payload.exit_id ? 'Active' : item.status === 'Active' ? 'Reserve' : item.status,
           }));
+        }
+        break;
+      }
+      case 'limit:write': {
+        const userSpecific = typeof payload.user_id === 'string' && payload.user_id.length > 0;
+        const subjectType: 'role' | 'user' = userSpecific ? 'user' : 'role';
+        const subject = String(userSpecific ? payload.user_id : payload.role);
+        const existing = state.limits.find((item) => item.subject_type === subjectType && item.subject === subject && item.limit_key === payload.limit_key);
+        if (existing) {
+          existing.value = payload.value;
+          existing.version += 1;
+          existing.updated_at = iso();
+        } else {
+          state.limits.push({
+            subject_type: subjectType, subject, ...(userSpecific ? { user_id: subject } : { role: subject }),
+            limit_key: payload.limit_key, value: payload.value, version: 1, updated_at: iso(),
+          });
         }
         break;
       }
@@ -1016,6 +1079,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       audit_id: operation.auditId,
     };
     if (operation.result?.user_id) body.user_result = { user_id: operation.result.user_id, version: operation.result.version ?? 1 };
+    if (operation.result) body.result = operation.result;
     if (operation.status === 'Rejected') return jsonResponse(body, 422);
     return jsonResponse(body, 200);
   }
@@ -1270,11 +1334,17 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       return jsonResponse(state.roles);
     }
     if (method === 'PUT' && path === '/api/v1/roles/matrix') return handleMutation(req, nodeId, path, 'admin');
+    if (method === 'GET' && path === '/api/v1/limits') {
+      if (!session) return errorResponse(401, 'reauthentication required');
+      return jsonResponse({ limits: state.limits, stale: false });
+    }
+    if (method === 'PUT' && path === '/api/v1/limits') return handleMutation(req, nodeId, path, 'admin');
     if (method === 'GET' && path === '/api/v1/nodes') {
       const nodes = state.nodes.map((node) => {
-        if (node.id === 'node-a') return { ...node, online: !failedNodes.has('node-a'), api_rtt_ms: failedNodes.has('node-a') ? null : 18 };
-        if (node.id === 'node-b') return { ...node, online: !failedNodes.has('node-b'), api_rtt_ms: failedNodes.has('node-b') ? null : 26 };
-        return node;
+        const base = { status: 'Applied', version: 1, ...node };
+        if (node.id === 'node-a') return { ...base, online: !failedNodes.has('node-a'), api_rtt_ms: failedNodes.has('node-a') ? null : 18 };
+        if (node.id === 'node-b') return { ...base, online: !failedNodes.has('node-b'), api_rtt_ms: failedNodes.has('node-b') ? null : 26 };
+        return base;
       });
       return jsonResponse({ nodes });
     }
@@ -1282,6 +1352,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     if (method === 'GET' && path === '/api/v1/cascades') {
       return jsonResponse({ cascades: state.cascades });
     }
+    if ((method === 'POST' || method === 'PUT') && path === '/api/v1/cascades') return handleMutation(req, nodeId, path, 'admin');
     if (method === 'POST' && /^\/api\/v1\/cascades\/[^/]+\/switch$/.test(path)) return handleMutation(req, nodeId, path, 'admin');
     if (method === 'GET' && path === '/api/v1/billing') {
       if (!session) return errorResponse(401, 'reauthentication required');
@@ -1353,6 +1424,13 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       if (!profile) return errorResponse(404, 'not found');
       if (profile.user_id !== session.actorId) return errorResponse(403, 'forbidden');
       return jsonResponse(profile);
+    }
+    if (method === 'GET' && path === '/api/v1/self/limits') {
+      if (!session) return errorResponse(401, 'reauthentication required');
+      const limits = state.limits
+        .filter((item) => (item.subject_type === 'user' && item.subject === session.actorId) || (item.subject_type === 'role' && item.subject === session.role))
+        .map((item) => ({ ...item, ...(item.limit_key === 'profiles' || item.limit_key === 'keys' ? { used: ownProfiles(session.actorId).filter((profile) => profile.status !== 'Revoked').length } : {}) }));
+      return jsonResponse({ limits, stale: false });
     }
     if (method === 'GET' && path === '/api/v1/self/availability') {
       if (!session) return errorResponse(401, 'reauthentication required');

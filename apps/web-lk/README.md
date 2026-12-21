@@ -25,7 +25,7 @@ npm run preview -w @avari/web-lk     # http://127.0.0.1:4174/
 ## Границы
 
 - Биллинг/оплата первого релиза реализован в v7-срезе (см. [v7 notice](../../_docs/development/release/e06-contract-v7-notice.md), [billing evidence](../../_docs/development/release/billing-release-evidence.md)); v0.8 M19–M23 (usage/self-service/support/AI) в первый релиз не добавлены.
-- Создание собственного профиля ограничено grant `self:profile:create` и серверными проверками (включая лимиты/черновик сверх лимита).
+- Создание собственного профиля ограничено grant `self:profile:create` и серверными проверками; лимиты `profiles`/`keys` реально применяются Node (персональный сужает ролевой) с `409 limit_exceeded`; в «Профиле» доступно чтение своих лимитов через `GET /api/v1/self/limits` при grant `self:limit:read`.
 - Реальные self-маршруты и session auth зависят от потока A (см. [_docs/development/client-contract-freeze.md](../../_docs/development/client-contract-freeze.md)).
 
 ## Проверки

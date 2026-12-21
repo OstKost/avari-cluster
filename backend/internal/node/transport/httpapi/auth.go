@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/admin"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/passkey"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/session"
@@ -51,6 +52,12 @@ type AuthService struct {
 	NodeID      string
 	ClusterID   string
 	VerifyGrant func(context.Context, string, trust.SessionCommand, string) error
+	// Admin domain store and profile reader used by session mutations and
+	// profile-limit enforcement. Production composition always sets both.
+	Admin    *admin.Store
+	Profiles interface {
+		ListProfileViewsForUser(context.Context, string) ([]storage.ProfileView, error)
+	}
 	// IssueBaselineGrants is configured by the Node composition with an
 	// authority key and signs the baseline self-service grants on approval.
 	IssueBaselineGrants func(context.Context, string, time.Time) error

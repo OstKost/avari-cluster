@@ -93,7 +93,7 @@ npm run typecheck
 npm run build:sdk
 ```
 
-Биллинг v7 (черновик контракта, ожидает v6 для тега `contracts/e06-v7`):
+Биллинг v7 (`contracts/e06-v7`, поверх полного v6):
 `getOwnBilling` → `GET /api/v1/self/billing`; `submitOwnPayment` /
 `snoozeOwnReminder` → session-команды `self:billing:pay` / `self:billing:snooze`
 (`200 Applied`); `getBilling` / `getBillingAudit` / `getBillingPayment` /
@@ -106,4 +106,4 @@ admin-срез (`billing:review`/`billing:adjust`/`billing:configure` крити
 
 ## Реальные API-зависимости (поток A)
 
-SDK выровнен по контракту **`contracts/e06-v5`** (`work/platform-release` `a2113db`) и billing-срезу-кандидату **`contracts/e06-v7`** (поверх будущего v6; см. [v7 notice](../../_docs/development/release/e06-contract-v7-notice.md), [v5 notice](../../_docs/development/release/e06-contract-v5-notice.md), [billing evidence](../../_docs/development/release/billing-release-evidence.md)). Реальный E2E `npm run e2e:real` проходит **15/15** одноузловой (включая `P10-REAL-12` биллинг: реквизиты→pending→confirm/reject→история/аудит/повтор/чужой 403/XSS; также CORS без proxy, discovery/RTT, password login/cookie/CSRF, Pending→Applied, Conflict, 403, каталог, Owner export, rotate metadata/self-export, grant-проверки read, Collector proxy, block/unblock, TMA Ed25519, passkey CDP) и **5/5** двухузловой (`run-real-multinode.mjs`: реальные origin + Node CORS, RTT, автоматическая доставка `create` через Peers, подтверждаемое переключение, 401 reauth, сохранение OperationID/статуса/черновика, Owner export/VPN). Остаются реальный Telegram (внешний QA-блокер, чеклист/фикстуры готовы), ожидание `contracts/e06-v6` для публикации тега v7 и связки register→approve→login→billing; остальные admin-мутации вне первого релиза (кроме billing v7) — `400 unsupported_action`.
+SDK выровнен по полному контракту **`contracts/e06-v7`** (billing поверх полного v6: регистрация/одобрение/`role:assign`) и **`contracts/e06-v8`** (admin-мутации поверх v7; см. [v8 notice](../../_docs/development/release/e06-contract-v8-notice.md), [v7 notice](../../_docs/development/release/e06-contract-v7-notice.md), [v5 notice](../../_docs/development/release/e06-contract-v5-notice.md)). SDK поддерживает `GET/PUT /api/v1/limits`, `GET /api/v1/self/limits`, создание/редактирование узлов и каскадов, `expected_version` для membership/node/cascade, биллинг v7 (`self/billing`, `billing:review/adjust/configure`, `self:billing:pay/snooze`) и отображение `result.pending_authority` handoff в OperationCard. Fixtures/unit-тесты обновлены (25 SDK + 5 UI); реальный E2E биллинга v7 — 15/15 + 5/5 по [billing evidence](../../_docs/development/release/billing-release-evidence.md); реальный Telegram остаётся release-time QA.

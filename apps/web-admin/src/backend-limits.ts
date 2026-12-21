@@ -1,4 +1,4 @@
-export type OutOfReleaseSectionId = 'cascades' | 'requests';
+export type OutOfReleaseSectionId = 'cascades' | 'requests' | 'billing';
 
 export interface OutOfReleaseSection {
   id: OutOfReleaseSectionId;
@@ -7,23 +7,12 @@ export interface OutOfReleaseSection {
 }
 
 /**
- * Sections hidden/disabled on real backend contracts/e06-v5/v6: session
- * mutations are intentionally out of the first release (400 unsupported_action)
- * and read endpoints for these domains return empty forms without data source.
- * Billing is implemented since contracts/e06-v7 and is no longer hidden.
+ * Full v6/v7/v8 are merged in this branch: registration/request:decide/
+ * role:assign (backend v6), billing v7 and all admin mutations v8 are
+ * implemented. No section is hidden as out-of-release; remaining legacy
+ * matrix UI for roles stays read-only pending stream B UI update.
  */
-export const OUT_OF_RELEASE_SECTIONS: OutOfReleaseSection[] = [
-  {
-    id: 'requests',
-    title: 'Заявки',
-    detail: 'Session-мутация request:decide вынесена за первый релиз (post-RC, решение владельца, 400 unsupported_action); read /api/v1/requests возвращает пустую форму.',
-  },
-  {
-    id: 'cascades',
-    title: 'Каскады',
-    detail: 'Session-мутация cascade:write вынесена за первый релиз (post-RC, решение владельца, 400 unsupported_action); read /api/v1/cascades возвращает пустую форму.',
-  },
-];
+export const OUT_OF_RELEASE_SECTIONS: OutOfReleaseSection[] = [];
 
 export const OUT_OF_RELEASE_SECTION_BY_ID: Partial<Record<string, OutOfReleaseSection>> = Object.fromEntries(
   OUT_OF_RELEASE_SECTIONS.map((item) => [item.id, item]),
@@ -31,37 +20,17 @@ export const OUT_OF_RELEASE_SECTION_BY_ID: Partial<Record<string, OutOfReleaseSe
 
 export const READ_ONLY_SECTIONS = [
   {
-    id: 'trust',
-    title: 'Доступ и доверие',
-    detail: 'Чтение membership/trust/grants по grant v5 доступно; изменения membership:write, trust:checkpoint, grant:issue/revoke вынесены за первый релиз (post-RC, решение владельца, 400 unsupported_action).',
-  },
-  {
     id: 'roles',
     title: 'Роли',
-    detail: 'Матрица ролей и серверов доступна только для чтения; role:assign вынесена за первый релиз (post-RC, решение владельца, 400 unsupported_action).',
-  },
-  {
-    id: 'nodes',
-    title: 'Узлы',
-    detail: 'Список узлов реестра доступен только для чтения; node:write вынесена за первый релиз (post-RC, решение владельца, 400 unsupported_action).',
+    detail: 'Backend полного contracts/e06-v6 уже поддерживает role:assign (назначение роли аккаунту через accounts[] с версией); UI назначения ролей обновляется потоком B. До этого старый матричный редактор остаётся read-only и не отправляет role:assign.',
   },
 ];
 
-export const READ_ONLY_REASON = 'Недоступно в первом релизе (post-RC, решение владельца): admin-мутация вне scope и возвращает 400 unsupported_action; раздел доступен только для чтения.';
+export const READ_ONLY_REASON = 'Доступен только просмотр: backend v6 role:assign смержен, UI назначения ролей обновляется потоком B. Старый матричный редактор не отправляется как role:assign.';
 
-export const OWNER_SCOPE_DECISION = 'Решением владельца 21.12.2026 session-мутации админ-доменов и expires_at/предел длительной изоляции вынесены за первый релиз (post-RC).';
+export const OWNER_SCOPE_DECISION = 'Решение владельца: admin-мутации входят в первый релиз. Полный contracts/e06-v6 (регистрация, request:decide, role:assign) и contracts/e06-v7 (биллинг) смержены; contracts/e06-v8 (поток Admin: membership, trust checkpoint, grants, узлы, каскады, лимиты) реализован этим срезом и публикуется поверх v7.';
 
-export const OUT_OF_RELEASE_MUTATIONS = [
-  'membership:write',
-  'trust:checkpoint',
-  'grant:issue',
-  'grant:revoke',
-  'role:assign',
-  'node:write',
-  'cascade:write',
-  'request:decide',
-  'limit:write',
-];
+export const OUT_OF_RELEASE_MUTATIONS: string[] = [];
 
 export const BILLING_ACTIONS_V7 = [
   'billing:read',

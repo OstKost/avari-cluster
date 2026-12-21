@@ -191,7 +191,7 @@ async function main() {
       await requestCard.getByRole('button', { name: 'Одобрить' }).click();
       const dialog = adminPage.locator('[data-testid="confirm-dialog"]');
       await dialog.waitFor();
-      await dialog.locator('#approve-role').selectOption('premium');
+      assert.match(await dialog.innerText(), /Роль при одобрении[\s\S]*user/);
       await dialog.locator('[data-testid="confirm-action"]').click();
       await adminPage.waitForSelector('[data-testid="result-notice"]');
       await adminPage.waitForTimeout(200);
@@ -296,6 +296,41 @@ async function main() {
       await auditPage(adminPage, entry, 'web-admin-billing-actions');
       await screenshot(adminPage, entry, 'web-admin-billing');
       entry.evidence.push({ rejectedPayment: 4, manualPayment: true, settingsUpdated: true });
+    });
+
+    await runner.run('P10-S02-08', 'Web Admin: лимиты и создание каскада — подтверждение, версия и результат', async (entry) => {
+      await adminPage.locator('.ad-nav a[href="#limits"]').click();
+      await adminPage.waitForSelector('#limits-title');
+      await auditPage(adminPage, entry, 'web-admin-limits');
+      await adminPage.getByRole('button', { name: 'Добавить лимит' }).click();
+      const limitDialog = adminPage.getByRole('dialog');
+      await limitDialog.locator('#limit-subject').fill('operator');
+      await limitDialog.locator('#limit-value').fill('3');
+      await limitDialog.getByRole('button', { name: 'Продолжить' }).click();
+      await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
+      assert.match(await adminPage.locator('[data-testid="confirm-dialog"]').innerText(), /operator · profiles = 3/);
+      await adminPage.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForTimeout(250);
+      assert.match(await adminPage.locator('table.ad-table').innerText(), /operator[\s\S]*profiles[\s\S]*3/);
+
+      await adminPage.locator('.ad-nav a[href="#cascades"]').click();
+      await adminPage.waitForSelector('#cascades-title');
+      await adminPage.getByRole('button', { name: 'Создать каскад' }).click();
+      const cascadeDialog = adminPage.getByRole('dialog');
+      await cascadeDialog.locator('#cascade-id').fill('cascade-e2e');
+      await cascadeDialog.locator('#cascade-name').fill('E2E каскад');
+      await cascadeDialog.locator('#cascade-entry').fill('node-a');
+      await cascadeDialog.locator('#cascade-exit').fill('node-b');
+      await cascadeDialog.locator('#cascade-exits').fill('node-b:1, node-d:2');
+      await cascadeDialog.locator('#cascade-policy').fill('{"version":1,"rules":[{"kind":"domain-suffix","value":"example.invalid","action":"Direct"}]}');
+      await cascadeDialog.getByRole('button', { name: 'Продолжить' }).click();
+      await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
+      await adminPage.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="result-notice"]');
+      await adminPage.waitForTimeout(250);
+      assert.match(await adminPage.locator('.ad-content').innerText(), /E2E каскад/);
+      entry.evidence.push({ limits: 'role operator profiles=3', cascade: 'cascade-e2e created with policy and exit pool' });
     });
 
     await runner.run('P10-S02-06', 'Web Admin: мониторинг E07-S05, Collector недоступен, детальная проверка', async (entry) => {
