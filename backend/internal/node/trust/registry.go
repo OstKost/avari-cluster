@@ -267,6 +267,11 @@ func (r *SignedRegistry) ApplyGrantEvent(ctx context.Context, event string) erro
 		return ErrUnauthorized
 	}
 	claims, err := parseGrant(grant, r.root, true)
+	var catalog catalogGrant
+	if err != nil {
+		catalog, err = parseCatalogGrant(grant, r.root)
+		claims = catalog.grantClaims
+	}
 	if err != nil || claims.cluster != cluster || claims.id != grantID {
 		return ErrUnauthorized
 	}
@@ -292,6 +297,11 @@ func (r *SignedRegistry) ApplyGrantEvent(ctx context.Context, event string) erro
 	}
 	if version == 1 {
 		if r.issuer {
+			if catalog.epoch != 0 {
+				if err := r.checkCatalogIssuer(ctx, conn, catalog); err != nil {
+					return err
+				}
+			}
 			spki, err := x509.MarshalPKIXPublicKey(claims.subject)
 			if err != nil {
 				return err

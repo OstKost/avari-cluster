@@ -316,4 +316,43 @@ func TestOfflineMembership(t *testing.T) {
 	if grant, _, revoked, err := restored.GrantRecord(ctx, "new"); err != nil || revoked || grant != replacement.Grant {
 		t.Fatal("lost replacement grant", err)
 	}
+
+	commonGrant := []string{"-node", "b", "-catalog-epoch", "2", "-subject", filepath.Join(dir, "subject"), "-ttl", "1h"}
+	const uid = "de305d54-75b4-431b-adb2-eb6b9e546014"
+	for _, role := range []string{"desktop-admin", "web-admin"} {
+		for _, scope := range []string{"list", "get", "create", "rename", "delete"} {
+			id := role + "-" + scope
+			flags := append(commonGrant, "-role", role, "-scope", scope, "-grant", id)
+			if scope != "create" && scope != "list" {
+				reject("issue-catalog-grant", flags...)
+				flags = append(flags, "-user", uid)
+			} else {
+				reject("issue-catalog-grant", append(flags, "-user", uid)...)
+			}
+			for _, bad := range [][]string{{"-role", "tma-user"}, {"-role", "mobile-user"}, {"-scope", "critical:export"}, {"-profile", "p"}, {"-catalog-epoch", "1"}, {"-node", "a"}} {
+				reject("issue-catalog-grant", append(flags, bad...)...)
+			}
+			var grant grantOutput
+			if err := json.Unmarshal(invoke("issue-catalog-grant", flags...), &grant); err != nil {
+				t.Fatal(err)
+			}
+			if err := restored.ApplySigned(ctx, grant.Event); err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := restored.GrantActive(ctx, "test", id, grant.Grant); err != nil || !ok {
+				t.Fatal(err)
+			}
+			var revoke grantOutput
+			if err := json.Unmarshal(invoke("revoke-grant", "-grant", id), &revoke); err != nil {
+				t.Fatal(err)
+			}
+			if err := restored.ApplySigned(ctx, revoke.Event); err != nil {
+				t.Fatal(err)
+			}
+			reject("issue-catalog-grant", flags...)
+			if ok, err := restored.GrantActive(ctx, "test", id, grant.Grant); err != nil || ok {
+				t.Fatal(err)
+			}
+		}
+	}
 }
