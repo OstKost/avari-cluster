@@ -209,7 +209,15 @@ func (s *engine) exact(next map[string]string) bool {
 	}
 	return true
 }
-func (g *Gate) matches(r record) bool { return g.tr != nil && g.tr.matches(r.Profile.ID, r.Token) }
+func (g *Gate) matches(r record) bool {
+	if g.tr == nil {
+		return false
+	}
+	if r.Profile.Revoked || r.Profile.Blocked {
+		return g.tr.matches(r.Profile.ID, "")
+	}
+	return g.tr.matches(r.Profile.ID, r.Token)
+}
 func (g *Gate) Ensure(ctx context.Context, id string, p profiles.Profile) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -290,7 +298,11 @@ func (g *Gate) Ensure(ctx context.Context, id string, p profiles.Profile) error 
 	return g.apply(r)
 }
 func (g *Gate) apply(r record) error {
-	if e := g.tr.replace(r.Profile.ID, r.Token); e != nil {
+	token := r.Token
+	if r.Profile.Revoked || r.Profile.Blocked {
+		token = ""
+	}
+	if e := g.tr.replace(r.Profile.ID, token); e != nil {
 		_ = g.stop()
 		return ErrState
 	}
@@ -315,7 +327,7 @@ func (g *Gate) Export(ctx context.Context, p profiles.Profile) ([]byte, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	r, e := g.load(ctx, p.ID)
-	if e != nil || g.tr == nil || p != r.Profile || p.Revoked || !g.matches(r) {
+	if e != nil || g.tr == nil || p != r.Profile || p.Revoked || p.Blocked || !g.matches(r) {
 		return nil, ErrState
 	}
 	uri, e := g.cfg.Reality.URI(p.ID, r.Token)

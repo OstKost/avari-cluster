@@ -312,3 +312,59 @@ CI `oasdiff` отклонил добавление `Failed` в существу�
   `/api/v1/monitoring/overview`, контракт Owner export при смене API Node.
   Это блокеры RC/следующих PR, перечисленные в запросе B; для UI разделы
   должны скрываться/помечаться, если не входят в scope релиза.
+
+
+## Ревизия v5 (block/unblock, trust/read-срезы, Collector proxy)
+
+Тег: `contracts/e06-v5`. Уведомление потоку B:
+[e06-contract-v5-notice.md](e06-contract-v5-notice.md).
+
+- **`block`/`unblock` профиля реализованы.** `POST /api/v1/session/commands`
+  принимает `action:"block"|"unblock"` с payload `{profile_id?, access:
+  "blocked"|"active"}`; оба действия критические (grant `block`/`unblock` +
+  свежий trust checkpoint, иначе `403 stale_trust`), `expected_version`
+  обязателен, версия увеличивается на 1. После `Applied` профиль в
+  `GET /api/v1/profiles` имеет `status:"Blocked"`; после `unblock` —
+  `status:"Applied"` (или `Pending` до runtime). `Blocked`-профиль не отдаёт
+  Owner export (`403` на challenge/config), после `unblock` экспорт снова
+  доступен. Runtime-адаптеры снимают доступ (AWG peer удаляется, Hy2/Mieru/
+  VLESS credential деактивируется) и восстанавливают его при `unblock`;
+  подписанный Owner result реплицирует флаг `blocked` (11 полей).
+- **Read-маршруты проверяют grant action:** без сессии `401`, без активного
+  grant `403 {"error":{"code":"forbidden"}}`. Маппинг: `/profiles` —
+  `profile:read`; `/self/profiles*`, `/self/availability` —
+  `self:profile:read` (или `profile:read`); `/audit` — `audit:read`;
+  `/membership` — `membership:read`; `/trust` — `trust:read`; `/grants` —
+  `grant:read`; `/nodes` — `node:read`; `/cascades` — `cascade:read`;
+  `/requests` — `request:read`; `/roles` — `user:read`/`role:assign`;
+  `/billing` — `billing:read`; `/monitoring/overview` — `node:read`/`audit:read`.
+- **Read-формы:** `/membership` отдаёт узлы реестра с `node_id`, `subject`,
+  `role:"node"`, `status`, `key_fingerprint` (SHA-256 SPKI); `/trust` —
+  `fresh`, `valid_until`, `checkpoint_version`, `authority`; `/grants` —
+  полный список для `web-admin`/`desktop-admin` и только свои grants для
+  `user`; `/roles` — встроенная матрица ролей (`web-admin`, `desktop-admin`,
+  `user`) и серверы из реестра; `/nodes` — узлы реестра и фактическое число
+  профилей текущего узла.
+- **`GET /api/v1/monitoring/overview` — Collector proxy.** При конфигурации
+  `Monitoring: {CollectorURL, CollectorToken}` Node server-side запрашивает
+  `status`/`connectivity` Collector с Bearer-токеном (браузеру токен не
+  выдаётся) и возвращает `sources`/`zones` с `collector_available:true`; при
+  недоступности Collector — `200`, `collector_available:false`,
+  `collector_error`, локальные/пустые данные не маскируются под pass.
+- **CORS/Origin:** credentialed CORS и preflight для `Auth.TrustedOrigins`
+  (см. v4); тестовый CORS proxy больше не нужен.
+- **Owner export при смене API Node:** подтверждён контракт Node-локальной
+  сессии — экспорт выполняется на origin владельца после входа/переключения;
+  delegation proof в первом релизе не вводится. Клиент показывает
+  `owner-unavailable/401` и сохраняет данные/профили на узле.
+- **Явно вне первого релиза backend (не pass):** session-мутации
+  `membership:write`, `trust:checkpoint`, `grant:issue`, `grant:revoke`,
+  `role:assign`, `node:write`, `cascade:write`, `request:decide`,
+  `billing:adjust`, `limit:write` возвращают `400 unsupported_action`
+  (нет доменных модулей/хранилищ; `trust:checkpoint` требует подписи
+  офлайн-authority и остаётся operator mTLS потоком
+  `/admin/v1/trust/challenge` + `/admin/v1/trust/checkpoint`). Чтение
+  `/cascades`, `/requests`, `/billing` остаётся пустой формой с проверкой
+  grant; `/limits` маршрутов нет; матрица ролей только для чтения; роли/адреса
+  узлов в trust-реестре не хранятся. Эти пункты должны быть скрыты/помечены в
+  UI или закрыты следующими PR до полного admin-среза v3.

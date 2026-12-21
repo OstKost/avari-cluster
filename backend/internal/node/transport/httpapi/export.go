@@ -49,7 +49,7 @@ func RegisterExport(mux *http.ServeMux, owner string, store exportStore, auth ex
 	pending := map[string]challenge{}
 	active := func(ctx context.Context, p profiles.Profile) bool {
 		desired, e := store.Profile(ctx, p.ID)
-		if e != nil || desired != p || p.OwnerID != owner || p.Revoked {
+		if e != nil || desired != p || p.OwnerID != owner || p.Revoked || p.Blocked {
 			return false
 		}
 		observed, e := store.Confirmed(ctx, owner, p.ID)
@@ -115,7 +115,7 @@ func RegisterExport(mux *http.ServeMux, owner string, store exportStore, auth ex
 					w.WriteHeader(421)
 					return
 				}
-				if !p.ValidConfirmed() || p.Revoked {
+				if !p.ValidConfirmed() || p.Revoked || p.Blocked {
 					w.WriteHeader(403)
 					return
 				}

@@ -31,7 +31,7 @@ func MaintenanceSnapshot(ctx context.Context, path, owner string) ([]profiles.Pr
 	}
 	defer tx.Rollback()
 	var version int
-	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil || version != 8 {
+	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil || version != 9 {
 		return nil, errUnsafeSnapshot
 	}
 	// A queued local command may already be a revocation. Never report a

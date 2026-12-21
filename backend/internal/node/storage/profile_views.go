@@ -30,6 +30,9 @@ func mapProfileStatus(p profiles.Profile, opStatus string) string {
 	if p.Revoked {
 		return "Revoked"
 	}
+	if p.Blocked {
+		return "Blocked"
+	}
 	switch opStatus {
 	case string(AcceptedLocally), string(Applying), "":
 		return "Pending"

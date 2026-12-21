@@ -85,7 +85,7 @@ func Open(path string) (*Store, error) {
 	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return failTransaction(err)
 	}
-	if version > 8 {
+	if version > 9 {
 		return failTransaction(fmt.Errorf("unsupported database version %d", version))
 	}
 	if version == 0 {
@@ -184,6 +184,12 @@ func Open(path string) (*Store, error) {
 			return failTransaction(fmt.Errorf("migrate profile metadata: %w", err))
 		}
 		version = 8
+	}
+	if version < 9 {
+		if _, err := tx.Exec(auditAccessSchema); err != nil {
+			return failTransaction(fmt.Errorf("migrate access audit: %w", err))
+		}
+		version = 9
 	}
 	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS discovery_head(
  cluster TEXT PRIMARY KEY NOT NULL,

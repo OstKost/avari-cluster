@@ -86,7 +86,9 @@ func (p *Publisher) Get(ctx context.Context, operationID string) (string, error)
 	} else if result.Decision.RejectionDigest != "" {
 		return "", ErrInvalidResult
 	}
-	if profile := result.Decision.Profile; profile != nil && profile.RotatedAt != 0 {
+	if profile := result.Decision.Profile; profile != nil && profile.Blocked {
+		fields = append(fields, profile.RotatedAt, true)
+	} else if profile := result.Decision.Profile; profile != nil && profile.RotatedAt != 0 {
 		fields = append(fields, profile.RotatedAt)
 	}
 	payload, err := json.Marshal(fields)
@@ -143,7 +145,7 @@ func (v *Verifier) Verify(ctx context.Context, owner, operationID, token string)
 		return profiles.OwnerResult{}, ErrInvalidResult
 	}
 	var fields []json.RawMessage
-	if json.Unmarshal(payload, &fields) != nil || (len(fields) != 9 && len(fields) != 10) {
+	if json.Unmarshal(payload, &fields) != nil || (len(fields) != 9 && len(fields) != 10 && len(fields) != 11) {
 		return profiles.OwnerResult{}, ErrInvalidResult
 	}
 	var typ, cluster, signer, op, state, profileID, protocol string
@@ -176,8 +178,17 @@ func (v *Verifier) Verify(ctx context.Context, owner, operationID, token string)
 			return profiles.OwnerResult{}, ErrInvalidResult
 		}
 		profile := profiles.Profile{ID: profileID, OwnerID: owner, Protocol: protocol, Version: version, Revoked: revoked}
-		if len(fields) == 10 && (json.Unmarshal(fields[9], &profile.RotatedAt) != nil || profile.RotatedAt == 0 || !profile.ValidRotation()) {
-			return profiles.OwnerResult{}, ErrInvalidResult
+		if len(fields) == 10 {
+			if json.Unmarshal(fields[9], &profile.RotatedAt) != nil || profile.RotatedAt == 0 || !profile.ValidRotation() {
+				return profiles.OwnerResult{}, ErrInvalidResult
+			}
+		}
+		if len(fields) == 11 {
+			var blocked bool
+			if json.Unmarshal(fields[9], &profile.RotatedAt) != nil || json.Unmarshal(fields[10], &blocked) != nil || !blocked || !profile.ValidRotation() {
+				return profiles.OwnerResult{}, ErrInvalidResult
+			}
+			profile.Blocked = blocked
 		}
 		return profiles.OwnerResult{Decision: profiles.Decision{Status: profiles.DecisionAccepted, Profile: &profile}, Applied: state == "Applied"}, nil
 	default:

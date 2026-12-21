@@ -148,27 +148,38 @@ func (g *Gate) Ensure(ctx context.Context, id string, p profiles.Profile) error 
 		return err
 	}
 	var prev *profiles.Profile
+	var oldSecret []byte
 	if !create {
 		prev = &r.Profile
+		oldSecret, err = g.vault.Open(nil, nil, r.Secret, aad(r))
+		if err != nil {
+			return ErrState
+		}
+		defer clear(oldSecret)
 	}
 	cmd := profiles.Command{OwnerID: p.OwnerID, OperationID: id, ProfileID: p.ID, Protocol: p.Protocol, Kind: profiles.Create}
 	if !create {
-		cmd.Kind = profiles.Revoke
 		cmd.ExpectedVersion = r.Profile.Version
-		secret, e := g.vault.Open(nil, nil, r.Secret, aad(r))
-		clear(secret)
-		if e != nil {
+		switch {
+		case p.Revoked:
+			cmd.Kind = profiles.Revoke
+		case p.Blocked && !r.Profile.Blocked:
+			cmd.Kind = profiles.Block
+		case !p.Blocked && r.Profile.Blocked:
+			cmd.Kind = profiles.Unblock
+		case p.RotatedAt == p.Version:
+			cmd.Kind = profiles.Rotate
+		default:
 			return ErrState
 		}
 	}
-	if !create && !p.Revoked {
-		next, e := prev.Rotate()
-		if e != nil || next != p {
-			return ErrState
-		}
-		r.Retired = append(r.Retired, r.Public)
-	} else if next, e := profiles.Decide(g.cfg.Owner, prev, cmd); e != nil || next != p {
+	next, e := profiles.Decide(g.cfg.Owner, prev, cmd)
+	if e != nil || next != p {
 		return ErrState
+	}
+	rotated := !create && cmd.Kind == profiles.Rotate
+	if rotated {
+		r.Retired = append(r.Retired, r.Public)
 	}
 	var slot int
 	if create {
@@ -183,8 +194,10 @@ func (g *Gate) Ensure(ctx context.Context, id string, p profiles.Profile) error 
 		r.Addr = netip.AddrFrom4(ip).String() + "/32"
 	}
 	var secret []byte
-	if !p.Revoked {
-
+	switch {
+	case p.Revoked:
+		secret = nil
+	case create || rotated:
 		k, e := ecdh.X25519().GenerateKey(rand.Reader)
 		if e != nil {
 			return e
@@ -194,6 +207,9 @@ func (g *Gate) Ensure(ctx context.Context, id string, p profiles.Profile) error 
 		secret[31] &= 127
 		secret[31] |= 64
 		r.Public = base64.StdEncoding.EncodeToString(k.PublicKey().Bytes())
+		defer clear(secret)
+	default:
+		secret = append([]byte(nil), oldSecret...)
 		defer clear(secret)
 	}
 	r.Profile = p
@@ -260,7 +276,7 @@ func (g *Gate) sync(ctx context.Context, repair bool) error {
 			}
 			managed[key] = true
 		}
-		if !r.Profile.Revoked {
+		if !r.Profile.Revoked && !r.Profile.Blocked {
 			wanted[r.Public] = r.Addr
 		}
 	}
@@ -330,7 +346,7 @@ func (g *Gate) Export(ctx context.Context, p profiles.Profile) ([]byte, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	r, e := g.load(ctx, p.ID)
-	if e != nil || r.Profile != p || p.Revoked || g.sync(ctx, false) != nil {
+	if e != nil || r.Profile != p || p.Revoked || p.Blocked || g.sync(ctx, false) != nil {
 		return nil, ErrState
 	}
 	secret, e := g.vault.Open(nil, nil, r.Secret, aad(r))

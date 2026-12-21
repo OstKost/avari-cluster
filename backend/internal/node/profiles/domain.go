@@ -18,9 +18,11 @@ var (
 type Kind string
 
 const (
-	Create Kind = "create"
-	Revoke Kind = "revoke"
-	Rotate Kind = "rotate"
+	Create  Kind = "create"
+	Revoke  Kind = "revoke"
+	Rotate  Kind = "rotate"
+	Block   Kind = "block"
+	Unblock Kind = "unblock"
 )
 
 // Profile is desired state. Revoked does not indicate that the runtime has
@@ -31,6 +33,7 @@ type Profile struct {
 	Protocol  string
 	Version   uint64
 	Revoked   bool
+	Blocked   bool   `json:",omitempty"`
 	RotatedAt uint64 `json:",omitempty"`
 }
 
@@ -91,7 +94,7 @@ func (cmd Command) Validate() error {
 		if cmd.Protocol == "" || cmd.ExpectedVersion != 0 {
 			return ErrInvalid
 		}
-	case Revoke, Rotate:
+	case Revoke, Rotate, Block, Unblock:
 		if cmd.ExpectedVersion == 0 {
 			return ErrInvalid
 		}
@@ -124,20 +127,41 @@ func Decide(nodeID string, current *Profile, cmd Command) (Profile, error) {
 			return Profile{}, ErrConflict
 		}
 		return Profile{ID: cmd.ProfileID, OwnerID: cmd.OwnerID, Protocol: cmd.Protocol, Version: 1}, nil
-	case Revoke, Rotate:
+	case Revoke, Rotate, Block, Unblock:
 		if current == nil || current.Version != cmd.ExpectedVersion || current.Revoked {
 			return Profile{}, ErrConflict
-		}
-		if cmd.Kind == Rotate {
-			return current.Rotate()
 		}
 		if current.Version == ^uint64(0) {
 			return Profile{}, fmt.Errorf("%w: profile version exhausted", ErrConflict)
 		}
-		next := *current
-		next.Version++
-		next.Revoked = true
-		return next, nil
+		switch cmd.Kind {
+		case Rotate:
+			if current.Blocked {
+				return Profile{}, ErrConflict
+			}
+			return current.Rotate()
+		case Block:
+			if current.Blocked {
+				return Profile{}, ErrConflict
+			}
+			next := *current
+			next.Version++
+			next.Blocked = true
+			return next, nil
+		case Unblock:
+			if !current.Blocked {
+				return Profile{}, ErrConflict
+			}
+			next := *current
+			next.Version++
+			next.Blocked = false
+			return next, nil
+		default:
+			next := *current
+			next.Version++
+			next.Revoked = true
+			return next, nil
+		}
 	default:
 		return Profile{}, ErrInvalid
 	}
@@ -153,8 +177,13 @@ func ValidateTransition(id string, previous *Profile, next Profile) error {
 	} else {
 		cmd.ExpectedVersion = previous.Version
 		cmd.Kind = Rotate
-		if next.Revoked {
+		switch {
+		case next.Revoked:
 			cmd.Kind = Revoke
+		case next.Blocked && !previous.Blocked:
+			cmd.Kind = Block
+		case !next.Blocked && previous.Blocked:
+			cmd.Kind = Unblock
 		}
 	}
 	expected, err := Decide(next.OwnerID, previous, cmd)

@@ -24,11 +24,12 @@ type exportFixture struct {
 	denyAfterRead bool
 	calls         atomic.Int32
 	revoked       atomic.Bool
+	blocked       atomic.Bool
 	revokeOnRead  bool
 }
 
 func (f *exportFixture) Profile(context.Context, string) (profiles.Profile, error) {
-	return profiles.Profile{ID: "p", OwnerID: "b", Version: 1, Protocol: "awg", Revoked: f.revoked.Load()}, nil
+	return profiles.Profile{ID: "p", OwnerID: "b", Version: 1, Protocol: "awg", Revoked: f.revoked.Load(), Blocked: f.blocked.Load()}, nil
 }
 func (f *exportFixture) Confirmed(ctx context.Context, owner, id string) (profiles.Profile, error) {
 	return f.Profile(ctx, id)
@@ -162,5 +163,21 @@ func TestExportMutualTLSAndGrantRecheck(t *testing.T) {
 	}
 	if f.calls.Load() != 1 {
 		t.Fatal("expected exactly one runtime read")
+	}
+}
+
+func TestExportBlockedProfileChallengeRejected(t *testing.T) {
+	f := &exportFixture{}
+	f.blocked.Store(true)
+	mux := http.NewServeMux()
+	httpapi.RegisterExport(mux, "b", f, f, f)
+	r := httptest.NewRequest(http.MethodPost, "https://localhost/api/v1/profiles/p/config/challenge", nil)
+	leaf := &x509.Certificate{Raw: []byte("client")}
+	r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}, VerifiedChains: [][]*x509.Certificate{{leaf}}}
+	r.Header.Set("X-Avari-Owner", "b")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden || f.calls.Load() != 0 {
+		t.Fatalf("blocked profile export challenge: %d %d", w.Code, f.calls.Load())
 	}
 }

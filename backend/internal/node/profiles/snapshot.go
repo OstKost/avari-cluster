@@ -27,21 +27,21 @@ func (p Snapshot) Valid(limit int) bool {
 	return cursor == p.Head || len(p.Rows) == limit
 }
 
-// ValidConfirmed covers create, consecutive rotations and terminal revocation.
+// ValidConfirmed covers create, rotations, block/unblock and terminal
+// revocation. Block/unblock advance the generation without rotating the key.
 func (v Profile) ValidConfirmed() bool {
 	if v.ID == "" || v.OwnerID == "" || v.Protocol == "" || v.Version == 0 || !v.ValidRotation() {
 		return false
 	}
-	active := v.Version
-	if v.Revoked {
-		active--
+	if v.Version == 1 {
+		return !v.Revoked && !v.Blocked && v.RotatedAt == 0
 	}
-	return active == 1 && v.RotatedAt == 0 || active >= 2 && v.RotatedAt == active
+	return !(v.Revoked && v.RotatedAt == v.Version)
 }
 
 // Rotate computes one credential change without admitting a network command.
 func (v Profile) Rotate() (Profile, error) {
-	if !v.ValidConfirmed() || v.Revoked || v.Version == ^uint64(0) {
+	if !v.ValidConfirmed() || v.Revoked || v.Blocked || v.Version == ^uint64(0) {
 		return Profile{}, ErrConflict
 	}
 	v.Version++

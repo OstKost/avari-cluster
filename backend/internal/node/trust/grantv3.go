@@ -281,13 +281,16 @@ func (r *SignedRegistry) ListGrantV3(ctx context.Context, actorID, role string) 
 
 // NodeRecord is a non-secret membership projection for session read APIs.
 type NodeRecord struct {
-	NodeID  string `json:"node_id"`
-	Subject string `json:"subject"`
-	Status  string `json:"status"`
+	NodeID         string `json:"node_id,omitempty"`
+	ActorID        string `json:"actor_id,omitempty"`
+	Subject        string `json:"subject"`
+	Role           string `json:"role,omitempty"`
+	Status         string `json:"status"`
+	KeyFingerprint string `json:"key_fingerprint,omitempty"`
 }
 
 func (r *SignedRegistry) ListNodes(ctx context.Context) ([]NodeRecord, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT node_id, revoked FROM nodes ORDER BY node_id")
+	rows, err := r.db.QueryContext(ctx, "SELECT node_id, tls_spki, revoked FROM nodes ORDER BY node_id")
 	if err != nil {
 		return nil, err
 	}
@@ -295,15 +298,48 @@ func (r *SignedRegistry) ListNodes(ctx context.Context) ([]NodeRecord, error) {
 	var out []NodeRecord
 	for rows.Next() {
 		var id string
+		var spki []byte
 		var revoked int
-		if err := rows.Scan(&id, &revoked); err != nil {
+		if err := rows.Scan(&id, &spki, &revoked); err != nil {
 			return nil, err
 		}
 		status := "Active"
 		if revoked != 0 {
 			status = "Revoked"
 		}
-		out = append(out, NodeRecord{NodeID: id, Subject: id, Status: status})
+		fingerprint := ""
+		if len(spki) > 0 {
+			sum := sha256.Sum256(spki)
+			fingerprint = "SHA256:" + hex.EncodeToString(sum[:])
+		}
+		out = append(out, NodeRecord{NodeID: id, Subject: id, Role: "node", Status: status, KeyFingerprint: fingerprint})
 	}
 	return out, rows.Err()
+}
+
+// HasActiveGrant reports whether actorID currently holds a non-revoked,
+// unexpired avari-grant-v3 for action. It is used by session read routes.
+func (r *SignedRegistry) HasActiveGrant(ctx context.Context, actorID, action string, now time.Time) (bool, error) {
+	if actorID == "" || action == "" {
+		return false, nil
+	}
+	rows, err := r.db.QueryContext(ctx, "SELECT grant_jws FROM grants WHERE revoked=0 ORDER BY grant_id")
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var token string
+		if err := rows.Scan(&token); err != nil {
+			return false, err
+		}
+		g, err := ParseGrantV3(token, r.root, r.cluster)
+		if err != nil {
+			continue
+		}
+		if g.ActorID == actorID && g.Action == action && now.Unix() >= g.NotBefore && now.Unix() < g.NotAfter {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }

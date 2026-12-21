@@ -179,3 +179,78 @@ func TestSignedRotation(t *testing.T) {
 		t.Fatalf("invalid rotation: %v", err)
 	}
 }
+
+func TestSignedBlockedProfileRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	a, err := storage.Open(filepath.Join(dir, "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	b, err := storage.Open(filepath.Join(dir, "b.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	create := profiles.Command{OperationID: "create", ProfileID: "p", OwnerID: "node-b", Protocol: "awg", Kind: profiles.Create}
+	for _, store := range []*storage.Store{a, b} {
+		if _, err := store.Accept(ctx, create); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := b.Decide(ctx, "node-b", "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ConfirmRuntime(ctx, "create", *first.Profile); err != nil {
+		t.Fatal(err)
+	}
+	block := profiles.Command{OperationID: "block", ProfileID: "p", OwnerID: "node-b", Kind: profiles.Block, ExpectedVersion: 1}
+	for _, store := range []*storage.Store{a, b} {
+		if _, err := store.Accept(ctx, block); err != nil {
+			t.Fatal(err)
+		}
+	}
+	decision, err := b.Decide(ctx, "node-b", "block")
+	if err != nil || decision.Profile == nil || !decision.Profile.Blocked {
+		t.Fatalf("block decision: %+v %v", decision, err)
+	}
+	if err := b.ConfirmRuntime(ctx, "block", *decision.Profile); err != nil {
+		t.Fatal(err)
+	}
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publisher, err := ownerresult.NewPublisher("cluster-a", "node-b", priv, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiver, err := ownerresult.NewReceiver("cluster-a", &ownerKeys{id: "node-b", key: pub, active: true}, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	createToken, err := publisher.Get(ctx, "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := receiver.Import(ctx, "node-b", "create", createToken); err != nil {
+		t.Fatal(err)
+	}
+	token, err := publisher.Get(ctx, "block")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := receiver.Import(ctx, "node-b", "block", token); err != nil {
+		t.Fatal(err)
+	}
+	op, err := a.Get(ctx, "block")
+	if err != nil || op.Status != storage.Applied {
+		t.Fatalf("replica block: %+v %v", op, err)
+	}
+	got, err := a.Profile(ctx, "p")
+	if err != nil || !got.Blocked || got.Version != 2 {
+		t.Fatalf("replica profile: %+v %v", got, err)
+	}
+}
