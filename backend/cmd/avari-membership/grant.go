@@ -12,7 +12,10 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 )
 
-type grantOptions struct{ id, role, profile, scope, subject string }
+type grantOptions struct {
+	id, role, profile, scope, subject, user string
+	epoch                                   int64
+}
 type grantOutput struct {
 	Grant   string `json:"grant"`
 	Event   string `json:"event"`
@@ -27,9 +30,16 @@ func (g grantOptions) run(ctx context.Context, reg *trust.SignedRegistry, key ed
 	const eventType = "avari-grant-event-v1"
 	var record grantOutput
 	var err error
-	if action == "issue-grant" {
-		if g.profile == "" || g.role == "" || g.scope == "" || ttl < time.Second || ttl%time.Second != 0 {
-			return errors.New("expected profile, role, scope and positive whole-second TTL")
+	catalog := action == "issue-catalog-grant"
+	if !catalog && (g.epoch != 0 || g.user != "") {
+		return errors.New("catalog options require issue-catalog-grant")
+	}
+	if action == "issue-grant" || catalog {
+		if catalog && (g.profile != "" || g.epoch < 1) {
+			return errors.New("expected catalog epoch without profile")
+		}
+		if (!catalog && g.profile == "") || g.role == "" || g.scope == "" || ttl < time.Second || ttl%time.Second != 0 {
+			return errors.New("expected resource, role, scope and positive whole-second TTL")
 		}
 		if _, err := reg.ResolveOwner(ctx, owner); err != nil {
 			return err
@@ -47,7 +57,12 @@ func (g grantOptions) run(ctx context.Context, reg *trust.SignedRegistry, key ed
 			return errors.New("expected independent Ed25519 subject key")
 		}
 
-		record.Grant, err = sign(key, grantType, []any{grantType, cluster, g.id, subject, owner, g.profile, g.scope, now.Unix(), now.Add(ttl).Unix(), g.role})
+		if catalog {
+			const typ = trust.CatalogGrantType
+			record.Grant, err = sign(key, typ, []any{typ, cluster, g.id, subject, owner, g.epoch, g.user, g.scope, now.Unix(), now.Add(ttl).Unix(), g.role})
+		} else {
+			record.Grant, err = sign(key, grantType, []any{grantType, cluster, g.id, subject, owner, g.profile, g.scope, now.Unix(), now.Add(ttl).Unix(), g.role})
+		}
 		if err != nil {
 			return err
 		}

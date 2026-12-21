@@ -55,7 +55,7 @@ func read(path, kind string) ([]byte, error) {
 
 func run(args []string, out io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("expected assign-catalog, init, enroll, rotate, revoke, export, export-trust, issue-grant, show-grant, revoke-grant, record-grant or checkpoint")
+		return errors.New("expected issue-catalog-grant, assign-catalog, init, enroll, rotate, revoke, export, export-trust, issue-grant, show-grant, revoke-grant, record-grant or checkpoint")
 	}
 	return runAt(args, out, time.Now())
 }
@@ -75,10 +75,12 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 	fenced := f.String("fenced-owner", "", "previous catalog owner confirmed fenced")
 	reconciled := f.Bool("reconciled", false, "confirm catalog state reconciliation")
 	var grant grantOptions
+	f.StringVar(&grant.user, "user", "", "catalog user UUID for get, rename or delete")
+	f.Int64Var(&grant.epoch, "catalog-epoch", 0, "current catalog epoch")
 	f.StringVar(&grant.id, "grant", "", "grant ID")
 	f.StringVar(&grant.role, "role", "", "authority-assigned role")
 	f.StringVar(&grant.profile, "profile", "", "profile ID")
-	f.StringVar(&grant.scope, "scope", "", "create, critical:create, revoke, block, unblock, critical:rotate or critical:export")
+	f.StringVar(&grant.scope, "scope", "", "catalog list/get/create/rename/delete or profile create, critical:create, revoke, block, unblock, critical:rotate or critical:export")
 	f.StringVar(&grant.subject, "subject", "", "subject Ed25519 public key PEM")
 	if err := f.Parse(args[1:]); err != nil {
 		return err
@@ -91,7 +93,7 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 		if *node == "" || *version == 0 {
 			return errors.New("expected node and version")
 		}
-	case "init", "export", "export-trust", "issue-grant", "show-grant", "revoke-grant", "record-grant", "checkpoint":
+	case "init", "export", "export-trust", "issue-catalog-grant", "issue-grant", "show-grant", "revoke-grant", "record-grant", "checkpoint":
 	default:
 		return errors.New("unknown action")
 	}
@@ -132,7 +134,7 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 		}
 		_, err = fmt.Fprintln(out, token)
 		return err
-	case "issue-grant", "show-grant", "revoke-grant":
+	case "issue-catalog-grant", "issue-grant", "show-grant", "revoke-grant":
 		return grant.run(ctx, reg, key, action, *cluster, *node, *ttl, now, out)
 	case "export-trust":
 		history, err := reg.TrustHistory(ctx)
