@@ -1,0 +1,5 @@
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/storage	3.278s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/transport/httpapi	5.288s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/transport/trustgrpc	3.248s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/trust	3.275s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/auth/session	3.485s

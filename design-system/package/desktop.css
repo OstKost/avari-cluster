@@ -1,0 +1,4 @@
+/* Avari Cluster UI package — Desktop Admin pattern entry.
+   Base (tokens + brand + core) + desktop shell, density and inspector patterns. */
+@import url("index.css");
+@import url("../components/desktop.css");

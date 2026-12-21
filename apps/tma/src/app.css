@@ -1,0 +1,18 @@
+.tma-loading { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+.tma-main { padding: 0 16px 24px; display: grid; gap: 16px; }
+.tma-view { display: grid; gap: 16px; }
+.tma-view-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.tma-view-head h1 { font-size: clamp(26px, 7vw, 34px); }
+.tma-card-list { display: grid; gap: 12px; }
+.tma-recovery { min-height: 100dvh; display: grid; place-items: center; padding: 16px; }
+.tma-recovery-card { width: min(480px, 100%); padding: 20px; display: grid; gap: 14px; }
+.tma-recovery-card h1 { font-size: clamp(24px, 7vw, 32px); }
+.tma-api.is-offline .lk-api__dot { background: var(--color-status-danger); }
+.tma-hero-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.tma-hero-nav button { min-width: 44px; min-height: 44px; }
+.tma-filter-tabs { overflow-x: auto; }
+.tma-key-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tma-meta-row { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.tma-banner-slot .av-notice { margin: 0 16px 8px; }
+.tma-recovery-actions { display: grid; gap: 8px; }
+.tma-topbar__spacer { flex: 1 1 auto; }

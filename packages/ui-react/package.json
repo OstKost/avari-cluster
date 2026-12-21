@@ -1,0 +1,30 @@
+{
+  "name": "@avari/ui-react",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared React components for Avari Cluster Web Admin, Web ЛК and TMA built on @avari/ui design system.",
+  "types": "./src/index.ts",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./style.css": "./src/ui-react.css"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@avari/client-sdk": "0.1.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.1",
+    "jsdom": "^27.2.0",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  }
+}

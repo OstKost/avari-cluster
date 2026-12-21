@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">Траффик (₮)</title>
+  <desc id="desc">Символ внутренней валюты: стилизованная буква T с восходящим росчерком.</desc>
+  <path fill="currentColor" d="M10 10h44l-4 9H38v37H26V19H14z"/>
+  <path fill="currentColor" fill-opacity=".55" d="M10 52C20 34 36 24 56 16 44 27 30 39 20 55c-3-3-6-4-10-3z"/>
+</svg>

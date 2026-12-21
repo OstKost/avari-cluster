@@ -1,0 +1,239 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AvariClient,
+  AvariError,
+  ERROR_MATRIX,
+  MemoryStorage,
+  classifyHttpError,
+  toBase64,
+  utf8,
+} from '../src';
+import { FIXTURE_CONFIG, FIXTURE_PINNED_KEY_HEX, createFixtureFetch } from '../src/fixtures';
+
+function makeClient(scenario: Parameters<typeof createFixtureFetch>[0] = {}) {
+  const fixture = createFixtureFetch({ persist: false, ...scenario });
+  const client = new AvariClient({
+    cluster: FIXTURE_CONFIG.cluster,
+    pinnedRegistryKeyHex: FIXTURE_CONFIG.pinnedRegistryKeyHex,
+    seedUrls: FIXTURE_CONFIG.seedUrls,
+    fetch: fixture.fetch,
+    storage: new MemoryStorage(),
+    sessionStorage: new MemoryStorage(),
+  });
+  return { client, fixture };
+}
+
+describe('error matrix', () => {
+  it('classifies 401/403/stale trust/owner unavailable/no trusted nodes', () => {
+    for (const item of ERROR_MATRIX) {
+      const error = classifyHttpError(item.status, item.body);
+      if (item.id === 'http-401') expect(error.kind).toBe('unauthorized');
+      if (item.id === 'http-403') expect(error.kind).toBe('forbidden');
+      if (item.id === 'stale-trust') expect(error.kind).toBe('stale-trust');
+      if (item.id === 'owner-unavailable') expect(error.kind).toBe('owner-unavailable');
+      if (item.id === 'no-trusted-nodes') expect(error.kind).toBe('no-trusted-nodes');
+    }
+    expect(classifyHttpError(409, { error: 'operation ID conflict' }).kind).toBe('conflict');
+    expect(classifyHttpError(422, { error: 'rejected' }).kind).toBe('rejected');
+    expect(classifyHttpError(429, { error: 'rate' }).kind).toBe('rate-limited');
+  });
+});
+
+describe('AuthSession + Api (POC-010 P10-09/10/11/16)', () => {
+  it('logs in by password, loads grants, sends CSRF on mutations and logs out', async () => {
+    const { client, fixture } = makeClient();
+    const snapshot = await client.connect();
+    expect(snapshot.selected?.id).toBe('node-a');
+    expect(client.isSessionAccepted()).toBe(false);
+
+    // 401 surfaces as an error without leaking password/initData
+    try {
+      await client.loginPassword('admin@avari', 'wrong');
+      throw new Error('expected failure');
+    } catch (error) {
+      expect(error).toBeInstanceOf(AvariError);
+      expect((error as AvariError).kind).toBe('unauthorized');
+      expect((error as AvariError).message).not.toContain('wrong');
+    }
+    await client.loginPassword('admin@avari', 'admin-pass');
+    expect(client.isSessionAccepted()).toBe(true);
+    expect(client.auth.session?.role).toBe('web-admin');
+    expect(client.auth.csrfToken?.length).toBeGreaterThanOrEqual(32);
+
+    const profiles = await client.api.listProfiles();
+    expect(profiles.profiles.length).toBeGreaterThanOrEqual(5);
+    const operation = await client.api.createProfile({
+      name: 'Синтетический профиль',
+      ownerId: 'node-a',
+      protocol: 'AmneziaWG',
+      route: 'Direct',
+      userId: 'user-alexey',
+    });
+    expect(operation.status).toBe('AcceptedLocally');
+    expect(fixture.controller.calls.some((call) => call.method === 'POST' && call.url.endsWith('/api/v1/session/commands') && call.status === 202)).toBe(true);
+    await client.logout();
+    expect(client.isSessionAccepted()).toBe(false);
+    await expect(client.api.listProfiles()).rejects.toMatchObject({ kind: 'unauthorized' });
+  });
+
+  it('saves draft without secrets and resumes operation with the same OperationID after node switch and reauth', async () => {
+    const { client, fixture } = makeClient();
+    await client.connect();
+    await client.loginPassword('admin@avari', 'admin-pass');
+    client.tracker.saveDraft({
+      id: 'draft-profile',
+      kind: 'profile',
+      action: 'create',
+      payload: { name: 'Черновик', protocol: 'AmneziaWG', password: 'must-not-persist', init_data: 'secret', nested: { token: 'x', ok: 1 } },
+    });
+    const draft = client.tracker.getDraft('draft-profile');
+    expect(draft?.payload).toEqual({ name: 'Черновик', protocol: 'AmneziaWG', nested: { ok: 1 } });
+
+    const beforeCount = fixture.controller.state().profiles.length;
+    const operation = await client.api.createProfile({
+      name: 'Операция через смену Node',
+      ownerId: 'node-a',
+      protocol: 'AmneziaWG',
+      route: 'Direct',
+    });
+    const operationId = operation.operationId;
+    const polled = await client.tracker.poll(operationId);
+    expect(polled.status).toBe('Applying');
+
+    // Confirmed API Node failure; switch is offered only after user confirmation.
+    fixture.controller.failNode('node-a', true);
+    await client.reportFailure(new AvariError('network', 'lost'));
+    await client.reportFailure(new AvariError('network', 'lost'));
+    expect(client.snapshot.state).toBe('switch-offered');
+    expect(client.snapshot.selected?.id).toBe('node-a');
+    const switched = await client.confirmSwitch('node-b');
+    expect(switched.ok).toBe(true);
+    expect(switched.session).toBe('reauth-required');
+    expect(client.isSessionAccepted()).toBe(false);
+
+    // Draft and operation are still available in local storage.
+    expect(client.tracker.getDraft('draft-profile')?.payload.name).toBe('Черновик');
+    expect(client.tracker.get(operationId)?.status).toBe('Applying');
+
+    // Reauthenticate on the new Node and continue the same operation ID.
+    await client.loginPassword('admin@avari', 'admin-pass');
+    expect(client.auth.session?.nodeId).toBe('node-b');
+    const resumed = await client.resumePendingOperations();
+    expect(resumed.some((item) => item.operationId === operationId)).toBe(true);
+    expect(client.tracker.get(operationId)?.operationId).toBe(operationId);
+    // Re-sending with the same stable OperationID stays idempotent.
+    const resent = await client.tracker.resend(operationId);
+    expect(resent.operationId).toBe(operationId);
+    // No duplicate profile was created.
+    expect(fixture.controller.state().profiles.length).toBe(beforeCount + 1);
+    const final = await client.tracker.pollUntilTerminal(operationId, { intervalMs: 1, timeoutMs: 20 });
+    expect(['Applying', 'Applied']).toContain(final.status);
+    expect(client.tracker.list().every((item) => !JSON.stringify(item).includes('password'))).toBe(true);
+    expect(fixture.controller.calls.some((call) => call.url.startsWith('https://node-b'))).toBe(true);
+  });
+
+  it('shows forbidden and stale trust without automatic retry (403)', async () => {
+    const { client, fixture } = makeClient({ scenario: 'stale-trust' });
+    await client.connect();
+    await client.loginPassword('admin@avari', 'admin-pass');
+    const target = fixture.controller.state().profiles.find((profile) => profile.id === 'p-laptop')!;
+    const operation = await client.api.rotateProfile({ ...target });
+    expect(operation.status).toBe('StaleTrust');
+    const callsBefore = fixture.controller.calls.length;
+    await client.tracker.poll(operation.operationId);
+    // Poll is allowed, but the failed mutation was not automatically retried.
+    expect(fixture.controller.calls.slice(callsBefore).every((call) => call.method === 'GET')).toBe(true);
+  });
+
+  it('bounds conflict_version errors visibly', async () => {
+    const { client, fixture } = makeClient();
+    await client.connect();
+    await client.loginPassword('admin@avari', 'admin-pass');
+    const target = fixture.controller.state().profiles.find((profile) => profile.id === 'p-laptop')!;
+    const stale = { ...target, version: target.version - 1 };
+    const operation = await client.api.rotateProfile(stale);
+    expect(operation.status).toBe('Conflict');
+    expect(operation.httpStatus).toBe(409);
+  });
+
+  it('enforces own profiles and returns forbidden for another user resource', async () => {
+    const { client } = makeClient();
+    await client.connect();
+    await client.loginPassword('user@avari', 'user-pass');
+    const own = await client.api.listOwnProfiles();
+    expect(own.profiles.length).toBeGreaterThan(0);
+    expect(own.profiles.every((profile) => profile.user_id === 'user-alexey')).toBe(true);
+    await expect(client.api.getOwnProfile('p-work')).rejects.toMatchObject({ kind: 'forbidden' });
+    await expect(client.api.listProfiles()).rejects.toMatchObject({ kind: 'forbidden' });
+  });
+
+  it('logs in TMA with synthetic initData and rejects invalid/expired without logging it', async () => {
+    const { client } = makeClient();
+    await client.connect();
+    await expect(client.loginTma('expired-synthetic')).rejects.toMatchObject({ kind: 'unauthorized' });
+    await expect(client.loginTma('invalid-synthetic')).rejects.toMatchObject({ kind: 'forbidden' });
+    const session = await client.loginTma('query_id=synthetic-valid');
+    expect(session.role).toBe('user');
+    expect(session.actorId).toBe('user-alexey');
+  });
+});
+
+describe('Owner export (POC-010 P10-12/13)', () => {
+  it('requests configuration directly from the Owner origin, never from non-Owner proxy', async () => {
+    const { client, fixture } = makeClient();
+    await client.connect();
+    await client.loginPassword('admin@avari', 'admin-pass');
+    // Active API Node is node-a, profile p-phone is owned by node-b.
+    const target = fixture.controller.state().profiles.find((profile) => profile.id === 'p-phone')!;
+    expect(client.snapshot.selected?.id).toBe('node-a');
+    expect(target.owner_id).toBe('node-b');
+    const beforeCalls = fixture.controller.calls.length;
+    const exported = await client.exportProfileConfig(target);
+    const newCalls = fixture.controller.calls.slice(beforeCalls);
+    expect(newCalls.length).toBe(2);
+    expect(newCalls.every((call) => call.url.startsWith('https://node-b.synthetic.invalid'))).toBe(true);
+    expect(exported.owner.id).toBe('node-b');
+    expect(exported.bytes.length).toBeGreaterThan(0);
+    expect(new TextDecoder().decode(exported.bytes)).toContain('"synthetic":true');
+  });
+
+  it('surfaces Owner unavailable explicitly', async () => {
+    const { client, fixture } = makeClient({ scenario: 'owner-unavailable' });
+    await client.connect();
+    await client.loginPassword('user@avari', 'user-pass');
+    const target = fixture.controller.state().profiles.find((profile) => profile.id === 'p-laptop')!;
+    await expect(client.exportProfileConfig(target)).rejects.toMatchObject({ kind: 'owner-unavailable' });
+  });
+
+  it('does not store exported bytes in local storage or operations', async () => {
+    const { fixture } = makeClient();
+    const storage = new MemoryStorage();
+    const fixture2 = createFixtureFetch({ persist: false });
+    const client2 = new AvariClient({
+      cluster: FIXTURE_CONFIG.cluster,
+      pinnedRegistryKeyHex: FIXTURE_PINNED_KEY_HEX,
+      seedUrls: FIXTURE_CONFIG.seedUrls,
+      fetch: fixture2.fetch,
+      storage,
+      sessionStorage: new MemoryStorage(),
+    });
+    await client2.connect();
+    await client2.loginPassword('user@avari', 'user-pass');
+    const target = fixture2.controller.state().profiles.find((profile) => profile.id === 'p-laptop')!;
+    await client2.exportProfileConfig(target);
+    const dump = JSON.stringify({
+      clientState: storage.getItem('state.v1.cluster-synthetic'),
+      operations: storage.getItem('operations.v1.cluster-synthetic'),
+      drafts: storage.getItem('drafts.v1.cluster-synthetic'),
+    });
+    expect(dump).not.toContain('10.66.0.2');
+    expect(fixture.controller.state()).toBeDefined();
+  });
+});
+
+describe('encoding helper', () => {
+  it('round-trips base64', () => {
+    const text = '{"a":1}';
+    expect(new TextDecoder().decode(new Uint8Array(Array.from(atob(toBase64(utf8(text))), (c) => c.charCodeAt(0))))).toBe(text);
+  });
+});

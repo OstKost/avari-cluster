@@ -1,0 +1,215 @@
+/* Avari Cluster — design tokens entry point.
+   Import this file once at the app root. Dark is the default; set data-theme="light" or "fantasy" on <html>. */
+
+@import url("../themes/dark.css");
+@import url("../themes/light.css");
+@import url("../themes/fantasy.css");
+
+:root {
+  /* Primitive color ramps */
+  --av-color-ink-950: #07090F;
+  --av-color-ink-900: #0A0C12;
+  --av-color-ink-850: #0E1118;
+  --av-color-ink-800: #11151E;
+  --av-color-ink-750: #151A24;
+  --av-color-ink-700: #1B202B;
+  --av-color-ink-600: #252C38;
+  --av-color-ink-500: #3A4352;
+  --av-color-ink-400: #5E6A7A;
+  --av-color-ink-300: #76828E;
+  --av-color-ink-200: #9EABB8;
+  --av-color-ink-100: #C7D0DA;
+  --av-color-ink-50: #E8EDF2;
+  --av-color-ink-0: #F7F9FB;
+
+  --av-color-ember-700: #B9431F;
+  --av-color-ember-600: #DB5227;
+  --av-color-ember-500: #FC5315;
+  --av-color-ember-400: #FF7A3D;
+
+  --av-color-amber-700: #8A5600;
+  --av-color-amber-600: #C56C00;
+  --av-color-amber-500: #FF9300;
+  --av-color-amber-400: #FFB020;
+
+  --av-color-cyan-700: #066B8A;
+  --av-color-cyan-600: #0A8FB8;
+  --av-color-cyan-500: #0DC6FF;
+  --av-color-cyan-400: #33CFFF;
+  --av-color-cyan-300: #6FD9FF;
+
+  --av-color-navy-900: #061B33;
+  --av-color-navy-800: #04294A;
+  --av-color-navy-700: #023661;
+  --av-color-navy-600: #0B4B7E;
+
+  --av-color-green-700: #116B43;
+  --av-color-green-600: #178C57;
+  --av-color-green-500: #22B573;
+  --av-color-green-400: #3FD99A;
+
+  --av-color-red-700: #8F2229;
+  --av-color-red-600: #B42F35;
+  --av-color-red-500: #F24C4C;
+  --av-color-red-400: #FF6B6B;
+
+  --av-color-violet-900: #0D0916;
+  --av-color-violet-800: #181123;
+  --av-color-violet-700: #261D33;
+  --av-color-violet-600: #342845;
+  --av-color-violet-500: #4B3A61;
+  --av-color-violet-400: #8B6CFF;
+
+  --av-color-gold-600: #B98B38;
+  --av-color-gold-500: #D6A44A;
+  --av-color-gold-400: #E6B866;
+  --av-color-teal-500: #5FD0C4;
+  --av-color-teal-400: #8FE4DA;
+
+  /* Brand mark — Avari Keys v2.0 (passes through dark, light and fantasy) */
+  --color-brand-mark-tile-from: #0A3E68;
+  --color-brand-mark-tile-mid: #023661;
+  --color-brand-mark-tile-to: #04294A;
+  --color-brand-mark-cyan-hi: #8FE4FF;
+  --color-brand-mark-cyan: #0DC6FF;
+  --color-brand-mark-cyan-lo: #0A8FB8;
+  --color-brand-mark-blade-hi: #FFE0A6;
+  --color-brand-mark-blade: #FFB020;
+  --color-brand-mark-blade-lo: #FF9300;
+  --color-brand-mark-stroke: rgba(13, 198, 255, 0.46);
+  --color-brand-water-deep: #0054AD;
+  --color-brand-water-crest: #D9FAFF;
+
+  /* Typography */
+  --font-display: "Manrope", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-md: 18px;
+  --text-lg: 22px;
+  --text-xl: 28px;
+  --text-2xl: 34px;
+  --text-3xl: 44px;
+  --text-4xl: 56px;
+  --text-5xl: 72px;
+
+  --leading-tight: 1.05;
+  --leading-snug: 1.2;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.65;
+  --leading-loose: 1.8;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --tracking-tight: -0.03em;
+  --tracking-heading: -0.02em;
+  --tracking-normal: 0;
+  --tracking-wide: 0.06em;
+
+  /* Spacing */
+  --space-0: 0px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+  --space-9: 48px;
+  --space-10: 64px;
+  --space-11: 80px;
+  --space-12: 96px;
+  --space-13: 128px;
+
+  /* Radius */
+  --radius-none: 0px;
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-2xl: 36px;
+  --radius-full: 9999px;
+
+  /* Breakpoint values for JS/CSS docs; media queries use literal values. */
+  --bp-xs: 375px;
+  --bp-md: 768px;
+  --bp-lg: 1024px;
+  --bp-xl: 1280px;
+  --bp-2xl: 1440px;
+  --bp-3xl: 1536px;
+
+  /* Motion */
+  --duration-instant: 50ms;
+  --duration-fast: 120ms;
+  --duration-normal: 200ms;
+  --duration-slow: 320ms;
+  --duration-slower: 480ms;
+  --duration-ambient: 12000ms;
+  --duration-spin: 4s;
+  --duration-brand: 7200ms;
+
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* z-index */
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-dropdown: 20;
+  --z-overlay: 30;
+  --z-modal: 40;
+  --z-toast: 50;
+
+  /* Component dimensions */
+  --control-height-sm: 32px;
+  --control-height-md: 44px;
+  --control-height-lg: 48px;
+  --control-padding-x-sm: 12px;
+  --control-padding-x-md: 16px;
+  --control-padding-x-lg: 20px;
+  --touch-target-min: 44px;
+
+  --badge-height: 28px;
+  --badge-padding-x: 12px;
+  --table-header-height: 44px;
+  --table-row-height: 52px;
+
+  --shell-sidebar-width: 240px;
+  --shell-sidebar-collapsed-width: 72px;
+  --shell-topbar-height: 64px;
+  --lk-sidebar-width: 248px;
+  --lk-feed-width: 640px;
+  --lk-rail-width: 320px;
+  --bottom-tab-height: 60px;
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+
+  --modal-width-sm: 480px;
+  --modal-width-md: 560px;
+  --modal-width-lg: 720px;
+  --modal-padding: 24px;
+  --sheet-radius-top: 28px;
+  --sheet-padding: 20px;
+  --sheet-max-height: 88dvh;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-instant: 1ms;
+    --duration-fast: 1ms;
+    --duration-normal: 1ms;
+    --duration-slow: 1ms;
+    --duration-slower: 1ms;
+    --duration-ambient: 1ms;
+    --duration-spin: 1ms;
+    --duration-brand: 1ms;
+  }
+}

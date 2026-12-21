@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23023661'/%3E%3Cpath d='M9 38 19 14l6 11-5 13z' fill='%230DC6FF'/%3E%3Cpath d='M22 12 38 38h-8l-8-14z' fill='%23FFB020'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#0A0C12">
+  <title>Профили — Avari Keys v2.0 · Mobile (черновик)</title>
+  <link rel="stylesheet" href="package/mobile.css">
+  <script defer src="package/core.js"></script>
+  <script defer src="components/mobile.js"></script>
+</head>
+<body class="mb-body" data-mb-auth="in">
+  <svg xmlns="http://www.w3.org/2000/svg" class="av-sr-only" aria-hidden="true" focusable="false">
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M8 3h8v18H8zM11 18h2"/></symbol>
+    <symbol id="i-tablet" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM10 18h4"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M5 5h14v10H5zM3 19h18l-2-4H5z"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><path d="M5 4h14v6H5zM5 14h14v6H5zM8 7h.01M8 17h.01M16 7h.01M16 17h.01"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 7.5 7 10 4-2.5 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3 20h18zM12 9v5M12 17h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M5 20h14"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM5 15V4h10"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><path d="M4 7h16v4H4zM6 11v9h12v-9M9 15h6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="14" cy="10" r="4"/><path d="M10.5 13.5 4 20v2h3v-2h2v-2h2l1-1"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M18 14v5H5V6h5"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></symbol>
+  </svg>
+
+  <div class="mb-shell" data-mb-shell>
+    <div class="mb-top-stack">
+      <header class="mb-topbar">
+        <a class="av-brand mb-brand" href="#profiles" data-mb-go="profiles" aria-label="Avari Keys v2.0, мобильный клиент">
+          <span class="av-brand__mark" aria-hidden="true"><span class="av-brand__water"></span></span>
+          <span class="av-brand__text">
+            <span class="av-brand__name" data-text="Avari.Keys">Avari<span class="av-brand__accent">.Keys</span></span>
+            <small>v2.0 · Mobile</small>
+          </span>
+        </a>
+        <div class="mb-topbar__spacer"></div>
+        <div class="mb-topbar__auth">
+          <span class="mb-api" data-mb-api title="Выбранный API-узел: Узел A. Связь стабильна.">
+            <span class="mb-api__dot" data-mb-api-dot aria-hidden="true"></span>
+            <span data-mb-api-label>API · Узел A</span>
+          </span>
+          <button class="mb-avatar-btn" type="button" data-mb-go="profile" aria-label="Профиль и настройки">
+            <span class="av-avatar" aria-hidden="true">А</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="mb-banner-slot">
+        <div class="mb-banner" data-mb-offline role="alert" hidden>
+          <svg class="av-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+          <div>
+            <strong>Соединение с API-узлом потеряно</strong>
+            <span data-mb-offline-text>Узел A не отвечает. Показаны сохранённые данные на 14:30 — они могут быть устаревшими. VPN-подключение при этом не прерывается.</span>
+          </div>
+          <div class="mb-banner__actions">
+            <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="mb-api-sheet" data-mb-open-switch>Переключить на Узел B</button>
+            <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-mb-retry>Повторить проверку</button>
+          </div>
+        </div>
+        <div class="mb-banner mb-banner--success" data-mb-sync role="status" hidden>
+          <svg class="av-icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+          <div>
+            <strong data-mb-sync-title>Связь восстановлена</strong>
+            <span data-mb-sync-text>Данные синхронизированы только что. VPN-подключение и маршрут Entry → Exit не изменились.</span>
+          </div>
+          <div class="mb-banner__actions">
+            <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-mb-dismiss-sync>Скрыть</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <main class="mb-main" id="mb-main">
+      <!-- ============================== ПРОФИЛИ ============================== -->
+      <section class="mb-view" id="mb-view-profiles" data-mb-view="profiles" aria-labelledby="mb-profiles-title">
+        <div class="mb-view-head">
+          <div>
+            <p class="av-eyebrow">Профили</p>
+            <h1 id="mb-profiles-title">Мои профили</h1>
+            <p>Собственные профили и получение конфигурации напрямую с узла-владельца. Создание и изменение профилей остаются в веб-кабинете и TMA.</p>
+          </div>
+          <span class="av-badge av-badge--success" style="margin-top:4px;"><span class="av-badge__dot"></span>Вход выполнен</span>
+        </div>
+
+        <section class="av-card mb-card mb-summary" aria-labelledby="mb-summary-title">
+          <div class="mb-summary__row">
+            <div>
+              <h2 class="av-card__title" id="mb-summary-title">Роль «Стандарт»</h2>
+              <p class="av-card__sub">Лимит роли · активные и ожидающие профили</p>
+            </div>
+            <strong class="mb-summary__limit">6 из 6</strong>
+          </div>
+          <div class="mb-meter" role="progressbar" aria-label="Использовано профилей из лимита роли" aria-valuemin="0" aria-valuemax="6" aria-valuenow="6"><span style="width:100%"></span></div>
+          <p class="mb-summary__note">Здесь только просмотр и экспорт. Новый профиль сверх лимита создаётся черновиком в веб-кабинете или TMA и ждёт одобрения администратора.</p>
+        </section>
+
+        <div class="av-tabs mb-tabs" role="tablist" aria-label="Фильтр профилей" data-key-tabs>
+          <button class="av-tab" type="button" role="tab" id="mb-tab-all" aria-selected="true" aria-controls="mb-profiles-list" data-key-filter="all">Все <span class="av-tab__count">4</span></button>
+          <button class="av-tab" type="button" role="tab" id="mb-tab-active" aria-selected="false" aria-controls="mb-profiles-list" data-key-filter="active" tabindex="-1">Активные <span class="av-tab__count">2</span></button>
+          <button class="av-tab" type="button" role="tab" id="mb-tab-pending" aria-selected="false" aria-controls="mb-profiles-list" data-key-filter="pending" tabindex="-1">Ожидают <span class="av-tab__count">1</span></button>
+          <button class="av-tab" type="button" role="tab" id="mb-tab-archived" aria-selected="false" aria-controls="mb-profiles-list" data-key-filter="archived" tabindex="-1">Архив <span class="av-tab__count">1</span></button>
+          <span class="av-tabs__indicator" aria-hidden="true"></span>
+        </div>
+
+        <div class="mb-profiles" id="mb-profiles-list" role="tabpanel" aria-labelledby="mb-tab-all">
+          <article class="av-key-card mb-profile-card" data-key-state="active" data-key-name="Телефон" data-key-protocol="AmneziaWG · Direct" data-key-server="Exit B · Финляндия" data-key-owner="Owner · Exit B" data-key-traffic="2,4 ГБ" data-key-activity="сегодня, 14:05" data-key-status="Применено" data-key-version="v4">
+            <div class="av-key-card__head">
+              <div class="av-key-card__device">
+                <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-phone"></use></svg></span>
+                <div><h3>Телефон</h3><p>AmneziaWG · Direct · это устройство</p></div>
+              </div>
+              <span class="av-badge av-badge--success"><span class="av-badge__dot"></span>Применено</span>
+            </div>
+            <div class="av-key-card__meta">
+              <div><span>Сервер</span><strong>Exit B · Финляндия</strong></div>
+              <div><span>Трафик за месяц</span><strong>2,4 ГБ</strong></div>
+              <div><span>Активность</span><strong>сегодня, 14:05</strong></div>
+            </div>
+            <div class="av-key-card__actions">
+              <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="mb-export-sheet" data-mb-export-trigger><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-download"></use></svg>Получить конфигурацию</button>
+              <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-sheet-open="mb-details-sheet" data-mb-details-trigger>Детали</button>
+            </div>
+          </article>
+
+          <article class="av-key-card mb-profile-card" data-key-state="active" data-key-name="Планшет" data-key-protocol="AmneziaWG · Double Hop" data-key-server="Entry A → Exit B" data-key-owner="Owner · Entry A" data-key-traffic="6,8 ГБ" data-key-activity="вчера, 22:10" data-key-status="Применено" data-key-version="v4">
+            <div class="av-key-card__head">
+              <div class="av-key-card__device">
+                <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-tablet"></use></svg></span>
+                <div><h3>Планшет</h3><p>AmneziaWG · Double Hop</p></div>
+              </div>
+              <span class="av-badge av-badge--success"><span class="av-badge__dot"></span>Применено</span>
+            </div>
+            <div class="av-key-card__meta">
+              <div><span>Маршрут</span><strong>Entry A → Exit B</strong></div>
+              <div><span>Трафик за месяц</span><strong>6,8 ГБ</strong></div>
+              <div><span>Активность</span><strong>вчера, 22:10</strong></div>
+            </div>
+            <div class="av-key-card__actions">
+              <button class="av-btn av-btn--primary av-btn--sm" type="button" data-sheet-open="mb-export-sheet" data-mb-export-trigger><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-download"></use></svg>Получить конфигурацию</button>
+              <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-sheet-open="mb-details-sheet" data-mb-details-trigger>Детали</button>
+            </div>
+          </article>
+
+          <article class="av-key-card mb-profile-card" data-key-state="pending" data-key-name="Новый телефон" data-key-protocol="AmneziaWG · Direct" data-key-server="Exit B · Финляндия" data-key-owner="Owner · Exit B" data-key-traffic="0 ГБ" data-key-activity="создан сегодня, 14:20" data-key-status="Ожидает узел-владелец" data-key-version="—">
+            <div class="av-key-card__head">
+              <div class="av-key-card__device">
+                <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-phone"></use></svg></span>
+                <div><h3>Новый телефон</h3><p>AmneziaWG · Direct</p></div>
+              </div>
+              <span class="av-badge av-badge--warning"><span class="av-badge__dot"></span>Ожидает узел-владелец</span>
+            </div>
+            <div class="av-key-card__meta">
+              <div><span>Сервер</span><strong>Exit B · Финляндия</strong></div>
+              <div><span>Создан</span><strong>сегодня, 14:20</strong></div>
+              <div><span>Статус</span><strong>Команда принята локально</strong></div>
+            </div>
+            <div class="av-key-card__note">
+              <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-clock"></use></svg>
+              <span>Конфигурация станет доступна после подтверждения узла-владельца.</span>
+            </div>
+            <div class="av-key-card__actions">
+              <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-sheet-open="mb-pending-sheet" data-mb-pending-trigger>Проверить статус</button>
+            </div>
+          </article>
+
+          <article class="av-key-card mb-profile-card" data-key-state="archived" data-key-name="Старый телефон" data-key-protocol="AmneziaWG · Direct" data-key-server="Exit A · Нидерланды" data-key-owner="Owner · Exit A" data-key-traffic="—" data-key-activity="отключён 18 дек, 09:12" data-key-status="Архив" data-key-version="v3">
+            <div class="av-key-card__head">
+              <div class="av-key-card__device">
+                <span class="av-key-card__icon" aria-hidden="true"><svg class="av-icon"><use href="#i-phone"></use></svg></span>
+                <div><h3>Старый телефон</h3><p>AmneziaWG · Direct</p></div>
+              </div>
+              <span class="av-badge av-badge--neutral"><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-archive"></use></svg>Архив</span>
+            </div>
+            <div class="av-key-card__meta">
+              <div><span>Сервер</span><strong>Exit A · Нидерланды</strong></div>
+              <div><span>Отключён</span><strong>18 дек, 09:12</strong></div>
+              <div><span>Причина</span><strong>Смена роли</strong></div>
+            </div>
+            <div class="av-key-card__note">
+              <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-info"></use></svg>
+              <span>Отключён после смены роли. Восстановление недоступно — запись оставлена для истории.</span>
+            </div>
+            <div class="av-key-card__actions">
+              <button class="av-btn av-btn--ghost av-btn--sm" type="button" data-sheet-open="mb-details-sheet" data-mb-details-trigger>Детали</button>
+            </div>
+          </article>
+        </div>
+
+        <div class="lk-empty mb-empty" data-key-empty hidden>
+          <strong data-empty-title>В этом разделе пока нет профилей</strong>
+          <span data-empty-text>Создайте профиль в веб-кабинете или TMA.</span>
+          <div><button class="av-btn av-btn--secondary av-btn--sm" type="button" data-key-reset hidden>Показать все</button></div>
+        </div>
+      </section>
+
+      <!-- ============================== ДОСТУПНОСТЬ ============================== -->
+      <section class="mb-view" id="mb-view-availability" data-mb-view="availability" hidden aria-labelledby="mb-availability-title">
+        <div class="mb-view-head">
+          <div>
+            <p class="av-eyebrow">Доступность</p>
+            <h1 id="mb-availability-title">Доступность серверов</h1>
+            <p>Базовый статус ваших серверов и время последней проверки.</p>
+          </div>
+          <button class="av-btn av-btn--secondary av-btn--sm" type="button" data-mb-refresh>
+            <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg><span>Обновить</span>
+          </button>
+        </div>
+
+        <section class="av-card mb-card" aria-labelledby="mb-server-list-title">
+          <div class="av-card__head">
+            <div>
+              <h2 class="av-card__title" id="mb-server-list-title">Ваши серверы</h2>
+              <p class="av-card__sub">Доступность по последним проверкам</p>
+            </div>
+            <span class="av-badge av-badge--success">2 из 3</span>
+          </div>
+          <div class="mb-server-list">
+            <div class="lk-server-row"><span><span class="lk-dot lk-dot--healthy" aria-hidden="true"></span>Финляндия · Exit B</span><strong>Доступен</strong></div>
+            <div class="lk-server-row"><span><span class="lk-dot lk-dot--healthy" aria-hidden="true"></span>Нидерланды · Exit A</span><strong>Доступен</strong></div>
+            <div class="lk-server-row"><span><span class="lk-dot lk-dot--warning" aria-hidden="true"></span>Германия · Exit C</span><strong>Проверка</strong></div>
+          </div>
+          <p class="mb-freshness" data-mb-freshness>Обновлено 2 мин назад · проверки узлов</p>
+        </section>
+
+        <div class="av-notice mb-note">
+          <svg class="av-icon" aria-hidden="true"><use href="#i-info"></use></svg>
+          <div><strong>Только базовый статус</strong>Полная диагностика, проверка портов и переключение узлов выполняются в веб-админке. Здесь видно, доступны ли серверы вашей роли.</div>
+        </div>
+      </section>
+
+      <!-- ============================== ПРОФИЛЬ ============================== -->
+      <section class="mb-view" id="mb-view-profile" data-mb-view="profile" hidden aria-labelledby="mb-profile-title">
+        <div class="mb-view-head">
+          <div>
+            <p class="av-eyebrow">Аккаунт</p>
+            <h1 id="mb-profile-title">Профиль</h1>
+            <p>Аккаунт, оформление и связь с API. VPN-подключение и маршрут Entry → Exit от этих настроек не зависят.</p>
+          </div>
+        </div>
+
+        <section class="av-card mb-card mb-account" aria-labelledby="mb-account-title">
+          <div class="mb-account__row">
+            <span class="av-avatar av-avatar--lg" aria-hidden="true">А</span>
+            <div class="mb-account__info">
+              <h2 id="mb-account-title">Алексей</h2>
+              <p>@alexey</p>
+              <span class="av-badge av-badge--info">Стандарт</span>
+            </div>
+          </div>
+          <div class="av-detail-grid">
+            <div><span>Лимит роли</span><strong>6 из 6</strong></div>
+            <div><span>Устройство</span><strong>Android · это устройство</strong></div>
+          </div>
+          <p class="mb-help">Роль «Стандарт»: серверы из списка и 6 активных или ожидающих профилей. Сверх лимита профиль создаётся черновиком в веб-кабинете или TMA.</p>
+        </section>
+
+        <section class="av-card mb-card" aria-labelledby="mb-connection-title">
+          <div class="av-card__head">
+            <div>
+              <h2 class="av-card__title" id="mb-connection-title">Связь с API</h2>
+              <p class="av-card__sub">Управляющий узел для списка профилей и статусов</p>
+            </div>
+          </div>
+          <div class="mb-connection" data-mb-profile-conn>
+            <div class="mb-connection__info">
+              <strong data-mb-profile-api>Узел A (API)</strong>
+              <span><span class="mb-api__dot" aria-hidden="true"></span><span data-mb-profile-status>Связь стабильна</span></span>
+            </div>
+          </div>
+          <p class="mb-help">При обрыве связи появится баннер с предложением переключиться на резервный API-узел. Переключение выполняется только после подтверждения и не меняет VPN-подключение и маршрут Entry → Exit.</p>
+        </section>
+
+        <section class="av-card mb-card" aria-labelledby="mb-theme-title">
+          <h2 class="av-card__title" id="mb-theme-title">Оформление</h2>
+          <div class="av-field" style="margin-top:12px;">
+            <span class="av-field__label">Тема оформления</span>
+            <div class="av-theme-switch mb-theme-switch" role="group" aria-label="Тема оформления">
+              <button type="button" data-set-theme="dark" aria-pressed="true">Dark</button>
+              <button type="button" data-set-theme="light" aria-pressed="false">Light</button>
+              <button type="button" data-set-theme="fantasy" aria-pressed="false">Fantasy</button>
+            </div>
+            <span class="av-help">По умолчанию используется системная тема, ручной выбор сохраняется на устройстве. Доступны dark, light и fantasy.</span>
+          </div>
+        </section>
+
+        <section class="av-card mb-card mb-demo" aria-labelledby="mb-demo-title">
+          <p class="mb-demo__label">Демо прототипа</p>
+          <h2 class="av-card__title" id="mb-demo-title">Сценарии для проверки</h2>
+          <p class="mb-help">Кнопки ниже запускают состояния, которые в рабочем приложении зависят от сети и узла-владельца. В рабочем клиенте блока нет.</p>
+          <div class="mb-demo__actions">
+            <button class="av-btn av-btn--secondary av-btn--full" type="button" data-mb-demo-offline>
+              <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-alert"></use></svg>Смоделировать обрыв связи с API
+            </button>
+            <button class="av-btn av-btn--secondary av-btn--full" type="button" data-mb-demo-owner aria-pressed="false">
+              <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-server"></use></svg><span data-mb-owner-label>Смоделировать недоступность Owner</span>
+            </button>
+          </div>
+          <p class="mb-help" data-mb-owner-state>Узел-владелец доступен: выдача конфигурации с Owner работает.</p>
+        </section>
+
+        <section class="av-card mb-card mb-about" aria-labelledby="mb-about-title">
+          <h2 class="av-card__title" id="mb-about-title">О приложении</h2>
+          <div class="av-detail-grid">
+            <div><span>Версия</span><strong>Avari.Mobile · черновик 0.1</strong></div>
+            <div><span>Платформы</span><strong>iOS и Android</strong></div>
+            <div><span>Выдача конфигурации</span><strong>Напрямую с Owner</strong></div>
+            <div><span>Статус</span><strong>Наработка · в бэклоге</strong></div>
+          </div>
+          <p class="mb-help">Прототип использует синтетические данные. Реальный VPN-туннель приложение не поднимает: оно передаёт конфигурацию в совместимое VPN-приложение на устройстве.</p>
+        </section>
+
+        <button class="av-btn av-btn--secondary av-btn--full" type="button" data-sheet-open="mb-signout-sheet">
+          <svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-logout"></use></svg>Выйти из аккаунта
+        </button>
+      </section>
+
+      <!-- ============================== ВХОД ============================== -->
+      <section class="mb-view mb-auth" id="mb-view-signin" data-mb-view="signin" hidden aria-labelledby="mb-signin-title">
+        <div class="mb-view-head">
+          <div>
+            <p class="av-eyebrow">Вход</p>
+            <h1 id="mb-signin-title">Вход в Avari</h1>
+            <p>Привяжите это устройство к аккаунту Avari Cluster. Понадобится одноразовый код привязки.</p>
+          </div>
+        </div>
+
+        <section class="av-card mb-card mb-auth-card" aria-labelledby="mb-auth-card-title">
+          <h2 class="av-card__title" id="mb-auth-card-title">Код привязки</h2>
+          <p class="av-card__sub">Черновик сценария входа. OQ-08 решён ADR-037; способ привязки устройства и дизайн-состояния bootstrap/повторной аутентификации остаются отдельной задачей.</p>
+          <form class="av-stack" data-mb-signin-form novalidate style="margin-top:16px;">
+            <div class="av-field">
+              <label for="mb-signin-code">Код привязки</label>
+              <input class="av-input" id="mb-signin-code" name="code" type="text" inputmode="text" autocomplete="one-time-code" placeholder="AB12-CD34" aria-describedby="mb-signin-help mb-signin-error" required>
+              <span class="av-help" id="mb-signin-help">Код создаётся в веб-кабинете или Telegram Mini App и действует 10 минут. В демо-прототипе подойдёт любой непустой код.</span>
+              <span class="av-error" id="mb-signin-error" data-mb-signin-error role="alert" hidden>Введите код привязки, чтобы продолжить.</span>
+            </div>
+            <button class="av-btn av-btn--primary av-btn--full" type="submit" data-mb-signin-submit>Войти</button>
+          </form>
+          <div class="av-notice" style="margin-top:16px;">
+            <svg class="av-icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+            <div><strong>Только это устройство</strong>Код привязки не показывается в списке профилей и не сохраняется в демо-прототипе. Данные для входа синтетические.</div>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <nav class="mb-tabbar" aria-label="Основная навигация">
+    <a href="#profiles" data-mb-nav="profiles" aria-current="page"><span class="av-nav-icon" data-nav-icon="key" aria-hidden="true"></span><span>Профили</span></a>
+    <a href="#availability" data-mb-nav="availability"><span class="av-nav-icon" data-nav-icon="monitor" aria-hidden="true"></span><span>Доступность</span></a>
+    <a href="#profile" data-mb-nav="profile"><span class="av-nav-icon" data-nav-icon="users" aria-hidden="true"></span><span>Профиль</span></a>
+  </nav>
+
+  <div class="av-overlay" id="sheet-overlay" aria-hidden="true"></div>
+
+  <!-- ============================== ШТОРКИ ============================== -->
+  <section class="av-sheet mb-sheet mb-sheet--stack" id="mb-export-sheet" role="dialog" aria-modal="true" aria-labelledby="mb-export-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="mb-export-title">Получить конфигурацию</h2>
+        <p class="av-sheet__sub" data-mb-export-target>Телефон · AmneziaWG · Direct · Exit B · Финляндия</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+
+    <div class="mb-export-state" data-mb-export-state="ready">
+      <div class="av-notice">
+        <svg class="av-icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+        <div><strong>Выдача с узла-владельца</strong>Конфигурация запрашивается напрямую у Owner. Это демонстрационный экран без реального секрета — не пересылайте файл посторонним.</div>
+      </div>
+      <div class="av-sheet__actions">
+        <button class="av-btn av-btn--primary" type="button" data-mb-export-request data-autofocus><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-download"></use></svg>Получить с узла-владельца</button>
+        <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Закрыть</button>
+      </div>
+    </div>
+
+    <div class="mb-export-state" data-mb-export-state="loading" hidden>
+      <div class="av-notice mb-loading" role="status">
+        <span class="av-btn__spinner" aria-hidden="true"></span>
+        <div><strong>Запрашиваем конфигурацию…</strong>Обращаемся к узлу-владельцу напрямую. VPN-подключение и текущий API-узел не меняются.</div>
+      </div>
+      <div class="av-sheet__actions">
+        <button class="av-btn av-btn--primary" type="button" disabled>Получаем…</button>
+        <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Закрыть</button>
+      </div>
+    </div>
+
+    <div class="mb-export-state" data-mb-export-state="done" hidden>
+      <div class="av-notice av-notice--success">
+        <svg class="av-icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+        <div><strong>Конфигурация готова</strong>Файл и ссылка содержат секрет. Передайте их только в совместимое VPN-приложение на этом устройстве.</div>
+      </div>
+      <div class="av-sheet__actions">
+        <button class="av-btn av-btn--primary" type="button" data-mb-handoff><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-external"></use></svg>Открыть в VPN-приложении</button>
+        <button class="av-btn av-btn--secondary" type="button" data-mb-share><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-share"></use></svg>Поделиться файлом</button>
+        <button class="av-btn av-btn--ghost" type="button" data-copy="avari://demo/mobile/profile/phone"><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-copy"></use></svg><span data-copy-label>Скопировать ссылку</span></button>
+        <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Закрыть</button>
+      </div>
+      <div class="mb-result" data-mb-handoff-result role="status" tabindex="-1" hidden>
+        <strong>Передано в VPN-приложение</strong>
+        <span>Если VPN-приложение не открылось, используйте «Поделиться файлом» или скопируйте ссылку вручную.</span>
+      </div>
+    </div>
+
+    <div class="mb-export-state" data-mb-export-state="owner-down" hidden>
+      <div class="av-notice av-notice--danger">
+        <svg class="av-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+        <div><strong>Узел-владелец недоступен</strong>Конфигурация запрашивается напрямую с Owner, поэтому сейчас её получить нельзя. Повторите позже — VPN-подключение и маршрут Entry → Exit не меняются.</div>
+      </div>
+      <div class="av-sheet__actions">
+        <button class="av-btn av-btn--secondary" type="button" data-mb-export-retry><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg>Повторить</button>
+        <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Закрыть</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="av-sheet mb-sheet" id="mb-details-sheet" role="dialog" aria-modal="true" aria-labelledby="mb-details-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="mb-details-title" data-mb-details-title>Телефон</h2>
+        <p class="av-sheet__sub" data-mb-details-sub>AmneziaWG · Direct</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="av-detail-grid">
+      <div><span>Сервер</span><strong data-mb-detail="server">Exit B · Финляндия</strong></div>
+      <div><span>Узел-владелец</span><strong data-mb-detail="owner">Owner · Exit B</strong></div>
+      <div><span>Трафик за месяц</span><strong data-mb-detail="traffic">2,4 ГБ</strong></div>
+      <div><span>Активность</span><strong data-mb-detail="activity">сегодня, 14:05</strong></div>
+      <div><span>Статус</span><strong data-mb-detail="status">Применено</strong></div>
+      <div><span>Версия</span><strong data-mb-detail="version">v4</strong></div>
+    </div>
+    <div class="av-notice">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-info"></use></svg>
+      <div><strong>Только метаданные</strong>Секреты не хранятся в списке и выдаются напрямую с узла-владельца при получении конфигурации.</div>
+    </div>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--primary" type="button" data-mb-details-export hidden><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-download"></use></svg>Получить конфигурацию</button>
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Закрыть</button>
+    </div>
+  </section>
+
+  <section class="av-sheet mb-sheet" id="mb-pending-sheet" role="dialog" aria-modal="true" aria-labelledby="mb-pending-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="mb-pending-title">Ожидает узел-владелец</h2>
+        <p class="av-sheet__sub" data-mb-pending-target>Новый телефон · AmneziaWG · Direct</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="av-notice av-notice--warning">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-clock"></use></svg>
+      <div><strong>Команда принята локально</strong>Узел-владелец подтвердит создание профиля, когда восстановит связь. До подтверждения конфигурация недоступна.</div>
+    </div>
+    <div class="mb-result" data-mb-pending-result role="status" tabindex="-1" hidden>
+      <strong>Проверка выполнена</strong>
+      <span>Профиль всё ещё ожидает подтверждения узла-владельца. Попробуйте позже.</span>
+    </div>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--secondary" type="button" data-mb-pending-check><svg class="av-icon av-icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg>Проверить статус</button>
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Закрыть</button>
+    </div>
+  </section>
+
+  <section class="av-sheet mb-sheet" id="mb-api-sheet" role="dialog" aria-modal="true" aria-labelledby="mb-api-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="mb-api-title">Переключить API-узел?</h2>
+        <p class="av-sheet__sub" data-mb-api-target>Узел A не отвечает · доступен резервный Узел B</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="av-notice av-notice--warning" style="margin-bottom:12px;">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+      <div><strong>Соединение с API потеряно</strong>Интерфейс показывает сохранённые данные на 14:30. Без подтверждения переключение не выполняется.</div>
+    </div>
+    <div class="av-notice" style="margin-bottom:12px;">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+      <div><strong>VPN-подключение не изменится</strong>Узел B — резервный управляющий API-узел для списка профилей, статусов и запросов на выдачу. Маршрут Entry → Exit и ваш VPN-трафик остаются прежними. Если узел запросит повторную авторизацию, потребуется подтвердить сессию.</div>
+    </div>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--primary" type="button" data-mb-switch-confirm data-sheet-close data-autofocus>Переключить на Узел B</button>
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close>Остаться на Узле A</button>
+    </div>
+  </section>
+
+  <section class="av-sheet mb-sheet" id="mb-signout-sheet" role="dialog" aria-modal="true" aria-labelledby="mb-signout-title" aria-hidden="true" data-overlay="sheet-overlay">
+    <div class="av-sheet__handle" aria-hidden="true"></div>
+    <div class="av-sheet__head">
+      <div>
+        <h2 class="av-sheet__title" id="mb-signout-title">Выйти из аккаунта?</h2>
+        <p class="av-sheet__sub">Алексей · @alexey</p>
+      </div>
+      <button class="av-btn av-btn--icon" type="button" aria-label="Закрыть" data-sheet-close><svg class="av-icon" aria-hidden="true"><use href="#i-close"></use></svg></button>
+    </div>
+    <div class="av-notice av-notice--warning">
+      <svg class="av-icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+      <div><strong>Только это устройство</strong>Профили, конфигурации и VPN-подключения не изменятся. Для возврата понадобится новый код привязки.</div>
+    </div>
+    <div class="av-sheet__actions">
+      <button class="av-btn av-btn--danger" type="button" data-mb-signout-confirm data-sheet-close>Выйти</button>
+      <button class="av-btn av-btn--ghost" type="button" data-sheet-close data-autofocus>Остаться</button>
+    </div>
+  </section>
+
+  <div class="mb-toast" data-mb-toast role="status" aria-live="polite" hidden></div>
+</body>
+</html>

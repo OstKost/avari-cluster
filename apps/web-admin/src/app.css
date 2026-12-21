@@ -1,0 +1,18 @@
+.admin-loading { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+.admin-topbar-title { min-width: 0; }
+.admin-topbar-user { display: inline-flex; align-items: center; gap: 8px; }
+.ad-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 16px; }
+.ad-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; }
+.ad-grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; }
+.admin-content-narrow { max-width: 920px; display: grid; gap: 18px; }
+.admin-section-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ad-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+.ad-panel { display: grid; gap: 18px; }
+.ad-panel[hidden] { display: none; }
+.ad-toolbar-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; justify-content: space-between; }
+.ad-settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 16px; }
+.ad-api-native { display: flex; align-items: center; gap: 8px; }
+.ad-api-select { appearance: auto; min-width: 150px; }
+.ad-check-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ad-muted { color: var(--color-text-muted); }
+.ad-kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }

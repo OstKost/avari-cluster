@@ -1,0 +1,82 @@
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-bg-canvas: #0A0C12;
+  --color-bg-subtle: #0E1118;
+  --color-bg-inverse: #F7F9FB;
+
+  --color-surface-default: #11151E;
+  --color-surface-raised: #151A24;
+  --color-surface-overlay: #1B202B;
+  --color-surface-input: #121722;
+  --color-surface-hover: #161C27;
+  --color-surface-selected: #1D2431;
+
+  --color-text-primary: #F2F5F8;
+  --color-text-secondary: #C7D0DA;
+  --color-text-muted: #8794A3;
+  --color-text-disabled: #5E6A7A;
+  --color-text-inverse: #0A0C12;
+  --color-text-link: #7AD9FF;
+
+  --color-border-subtle: #1A202B;
+  --color-border-default: #252C38;
+  --color-border-strong: #3A4352;
+  --color-border-focus: #0DC6FF;
+
+  --color-action-primary: #023661;
+  --color-action-primary-hover: #0A4A7A;
+  --color-action-primary-active: #062B4D;
+  --color-action-on-primary: #F2F5F8;
+  --color-action-primary-soft: rgba(2, 54, 97, 0.35);
+  --color-action-secondary: #0DC6FF;
+  --color-action-on-secondary: #04151C;
+  --color-action-secondary-soft: rgba(13, 198, 255, 0.12);
+
+  --color-fx-hover: #0DC6FF;
+  --color-fx-loading: #0DC6FF;
+  --color-fx-attention: #FF9300;
+  --color-on-fx: #0A0C12;
+  --color-priority-navy: #0A4A7A;
+  --color-priority-cyan: #0DC6FF;
+  --color-priority-amber: #FF9300;
+  --color-chart-profile: #2F6D9C;
+  --color-brand-word: var(--color-text-primary);
+  --color-brand-accent: var(--color-fx-hover);
+
+  --color-focus-ring: #0DC6FF;
+
+  --color-status-success: #3FD99A;
+  --color-status-success-soft: rgba(34, 181, 115, 0.15);
+  --color-status-warning: #FFB020;
+  --color-status-warning-soft: rgba(255, 147, 0, 0.15);
+  --color-status-danger: #FF6B6B;
+  --color-status-danger-soft: rgba(242, 76, 76, 0.16);
+  --color-status-info: #6FD9FF;
+  --color-status-info-soft: rgba(13, 198, 255, 0.14);
+  --color-status-neutral: #C7D0DA;
+  --color-status-neutral-soft: rgba(118, 130, 142, 0.18);
+
+  --color-monitoring-critical: #FF6B6B;
+  --color-monitoring-critical-soft: rgba(242, 76, 76, 0.18);
+  --color-monitoring-warning: #FFB020;
+  --color-monitoring-warning-soft: rgba(255, 147, 0, 0.18);
+  --color-monitoring-healthy: #3FD99A;
+  --color-monitoring-healthy-soft: rgba(34, 181, 115, 0.18);
+  --color-monitoring-unknown: #9EABB8;
+  --color-monitoring-unknown-soft: rgba(118, 130, 142, 0.18);
+
+  --color-currency: #F2F5F8;
+  --color-overlay-backdrop: rgba(0, 0, 0, 0.68);
+  --color-glass-bg: rgba(14, 17, 24, 0.78);
+  --color-glass-border: rgba(255, 255, 255, 0.10);
+  --color-ambient-a: rgba(2, 54, 97, 0.62);
+  --color-ambient-b: rgba(13, 198, 255, 0.14);
+  --color-ambient-c: rgba(6, 27, 51, 0.70);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 12px 32px -16px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 28px 80px -32px rgba(0, 0, 0, 0.70);
+  --shadow-focus: 0 0 0 2px #0A0C12, 0 0 0 4px #0DC6FF;
+}

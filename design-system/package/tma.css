@@ -1,0 +1,4 @@
+/* Avari Cluster UI package — Telegram Mini App pattern entry.
+   Base (tokens + brand + core) + TMA shell, safe-area and bottom sheets. */
+@import url("index.css");
+@import url("../components/tma.css");
