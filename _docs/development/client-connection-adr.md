@@ -203,3 +203,42 @@ POC-010 проверяет на изолированном сетевом сте
 - **E06-S03-T01 (после первого релиза):** Desktop-оболочка (выбор Tauri v2 или Wails + Go) на общем Web Admin UI и правах; FR-12, подпись/поставка; перенос `desktop.html` в продуктовый Desktop-клиент.
 - **E06-S04-T01 (первый релиз):** TMA bootstrap-хост и восстановление URL, Telegram-сессия Ed25519/fallback, собственные профили и Owner export.
 - **POC-010:** выполнить сценарии из §4.2 на сетевом стенде и оформить свидетельства в согласованном формате.
+
+
+## 4.5. Самостоятельная регистрация и одобрение (контракт `contracts/e06-v6`, 22.12.2026)
+
+Решением владельца в scope первого релиза возвращены самостоятельная
+регистрация пользователя Web ЛК и одобрение заявки в Web Admin; остальные
+ранее вынесенные admin-мутации остаются post-RC.
+
+- **Web ЛК:** публичная форма `POST /api/v1/auth/register` (`login`,
+  `password`, `name?`) создаёт заявку/аккаунт Pending без сессии, grants и
+  профилей; пароль — только Argon2id, политика 12–256 символов (буквы +
+  не-буква), rate limit, anti-enumeration (generic `202 Pending` для
+  дубликата), Origin/CORS и аудит без секретов. До одобрения вход
+  (password/TMA/passkey) возвращает `403 registration_pending`, после
+  reject — `403 registration_rejected`; UI показывает понятное сообщение и
+  не открывает пустой кабинет.
+- **Web Admin:** `GET /api/v1/requests` (grant `request:read`) показывает
+  заявки `New/Approved/Rejected`; approve/reject выполняется через
+  `POST /api/v1/session/commands` action `request:decide` (критический grant
+  + свежий trust, owner `cluster` или wildcard, payload `{decision, reason?}`)
+  с ответом `202 {status:"Applied"}`. Approve переводит аккаунт в Active с
+  ролью `user` (админские роли заводит только оператор) и автоматически
+  выдаёт baseline grants `self:profile:read/create/export` и
+  `self:limit:read`; reject требует причину и запрещает вход.
+- **Назначение ролей:** `GET /api/v1/roles` (`user:read`/`role:assign`)
+  отдаёт `accounts[]` с `version` и `roles[].assignable`; `role:assign`
+  через `POST /api/v1/session/commands` (критический grant + свежий trust,
+  `command.profile_id=actor_id`, `command.owner_id="cluster"`,
+  `expected_version=account.version`, payload `{role:"user"|"web-admin"}`)
+  меняет роль существующего аккаунта; `desktop-admin` вне релиза. Сервер
+  отзывает сессии цели, запрещает смену собственной роли и снятие последнего
+  активного `web-admin`, пишет аудит без секретов; старые grants другого role
+  не используются, новые admin grants автоматически не выдаются — эскалации
+  нет.
+- **Совместимость:** `contracts/e06-v6` аддитивен к v5; Proto не менялся.
+  Поток B обновляет Web ЛК/Web Admin UI и реальные E2E по
+  [e06-contract-v6-notice.md](release/e06-contract-v6-notice.md) и
+  `registration-cases.json`; TMA остаётся release-time QA (не RC-блокер),
+  POC-006 — post-RC, E08-S09/импорт отменён.

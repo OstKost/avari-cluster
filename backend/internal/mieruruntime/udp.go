@@ -2,11 +2,13 @@ package mieruruntime
 
 import (
 	"encoding/binary"
-	"golang.org/x/sys/unix"
+	"fmt"
 	"net"
 	"net/netip"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	api "github.com/enfein/mieru/v3/apis/common"
 	"github.com/enfein/mieru/v3/apis/model"
@@ -42,57 +44,105 @@ func (tr *transport) allowedUDP(dst netip.AddrPort) bool {
 
 // One socket per authenticated association. Every datagram carries its own
 // destination. Never resolve a name outside the configured routing policy.
-func (tr *transport) serveUDP(c net.Conn, id string) {
-	socket, err := net.ListenUDP("udp", nil)
+type packetSocket interface {
+	ReadFrom([]byte) (int, string, error)
+	WriteTo([]byte, string) (int, error)
+	Close() error
+	LocalAddr() string
+}
+
+type localUDP struct{ *net.UDPConn }
+
+func (u *localUDP) ReadFrom(b []byte) (int, string, error) {
+	n, addr, err := u.UDPConn.ReadFromUDPAddrPort(b)
 	if err != nil {
-		return
+		return 0, "", err
+	}
+	return n, netip.AddrPortFrom(addr.Addr().Unmap(), addr.Port()).String(), nil
+}
+func (u *localUDP) WriteTo(b []byte, addr string) (int, error) {
+	ap, err := netip.ParseAddrPort(addr)
+	if err != nil {
+		return 0, err
+	}
+	return u.UDPConn.WriteToUDPAddrPort(b, ap)
+}
+func (u *localUDP) LocalAddr() string { return u.UDPConn.LocalAddr().String() }
+
+func (tr *transport) serveUDP(c net.Conn, id string) {
+	var socket packetSocket
+	if tr.router != nil {
+		hy, err := newHybridUDP(tr.router)
+		if err != nil {
+			return
+		}
+		socket = hy
+	} else {
+		raw, err := net.ListenUDP("udp", nil)
+		if err != nil {
+			return
+		}
+		// Kernel routes may be more specific than the configured allow list.
+		sys, err := raw.SyscallConn()
+		if err != nil {
+			raw.Close()
+			return
+		}
+		var optionErr error
+		if err = sys.Control(func(fd uintptr) { optionErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_BROADCAST, 0) }); err != nil || optionErr != nil {
+			raw.Close()
+			return
+		}
+		socket = &localUDP{raw}
 	}
 	defer socket.Close()
-	// Kernel routes may be more specific than the configured allow list.
-	raw, err := socket.SyscallConn()
-	if err != nil {
-		return
-	}
-	var optionErr error
-	if err = raw.Control(func(fd uintptr) { optionErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_BROADCAST, 0) }); err != nil || optionErr != nil {
-		return
-	}
 	tr.mu.Lock()
 	_, ok := tr.users[id]
 	if ok {
-		tr.flows[socket] = id
+		tr.flows[c] = id
 	}
 	tr.mu.Unlock()
 	if !ok {
 		return
 	}
-	defer func() { tr.mu.Lock(); delete(tr.flows, socket); tr.mu.Unlock() }()
-	local := socket.LocalAddr().(*net.UDPAddr)
-	reply := model.Response{BindAddr: model.AddrSpec{IP: local.IP, Port: local.Port}}
+	defer func() { tr.mu.Lock(); delete(tr.flows, c); tr.mu.Unlock() }()
+	host, portText, err := net.SplitHostPort(socket.LocalAddr())
+	if err != nil {
+		return
+	}
+	ip := net.ParseIP(host)
+	var port int
+	if _, err := fmt.Sscanf(portText, "%d", &port); err != nil {
+		return
+	}
+	reply := model.Response{BindAddr: model.AddrSpec{IP: ip, Port: port}}
 	if reply.WriteToSocks5(c) != nil {
 		return
 	}
 	tunnel := api.NewUDPAssociateWrapper(api.NewPacketOverStreamTunnel(c))
 	var mu sync.Mutex
-	peers := make(map[netip.AddrPort]time.Time)
+	peers := make(map[string]time.Time)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		defer c.Close()
 		buf := make([]byte, 65535)
 		for {
-			n, src, err := socket.ReadFromUDPAddrPort(buf)
+			n, src, err := socket.ReadFrom(buf)
 			if err != nil {
 				return
 			}
-			src = netip.AddrPortFrom(src.Addr().Unmap(), src.Port())
 			mu.Lock()
 			allowed := time.Now().Before(peers[src])
 			mu.Unlock()
 			if !allowed {
 				continue
 			}
-			if _, err = tunnel.WriteTo(buf[:n], net.UDPAddrFromAddrPort(src)); err != nil {
+			udp, err := net.ResolveUDPAddr("udp", src)
+			if err != nil {
+				continue
+			}
+			if _, err = tunnel.WriteTo(buf[:n], udp); err != nil {
 				return
 			}
 		}
@@ -108,14 +158,13 @@ func (tr *transport) serveUDP(c net.Conn, id string) {
 		if !ok {
 			return
 		}
-		dst := udp.AddrPort()
-		dst = netip.AddrPortFrom(dst.Addr().Unmap(), dst.Port())
-		if !tr.allowedUDP(dst) {
+		dst := netip.AddrPortFrom(udp.AddrPort().Addr().Unmap(), udp.AddrPort().Port())
+		if tr.router == nil && !tr.allowedUDP(dst) {
 			continue
 		}
 		now := time.Now()
 		mu.Lock()
-		if _, known := peers[dst]; !known && len(peers) >= 256 {
+		if _, known := peers[dst.String()]; !known && len(peers) >= 256 {
 			for peer, expiry := range peers {
 				if !now.Before(expiry) {
 					delete(peers, peer)
@@ -126,9 +175,9 @@ func (tr *transport) serveUDP(c net.Conn, id string) {
 				continue
 			}
 		}
-		peers[dst] = now.Add(time.Minute)
+		peers[dst.String()] = now.Add(time.Minute)
 		mu.Unlock()
-		if _, err = socket.WriteToUDPAddrPort(buf[:n], dst); err != nil {
+		if _, err = socket.WriteTo(buf[:n], dst.String()); err != nil {
 			return
 		}
 	}

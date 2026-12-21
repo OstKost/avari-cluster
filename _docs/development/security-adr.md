@@ -97,3 +97,53 @@ E02-S01-T01. Политика по OQ-01–03 и OQ-09 утверждена. О�
 | Challenge экспорта/каталога/trust | 30 с, одноразовый, ёмкость 256 | `export.go`, `catalog_auth.go`, `checkpoint.go` | Реализовано |
 | Срок действия профиля (`expires_at`) | **Не реализован в модели профиля** | — | **Post-RC** (решение владельца 21.12.2026): вынесено за первый релиз; не блокирует RC |
 | SLO доступности | 99.5% за 30 дней | — | **Утверждено владельцем 21.12.2026 (для справки)**; фактические внешние измерения POC-006 не приложены |
+
+
+## Самостоятельная регистрация и одобрение (контракт `contracts/e06-v6`, 22.12.2026)
+
+- **Публичная регистрация:** `POST /api/v1/auth/register` создаёт
+  self-registered аккаунт в статусе Pending; сессия/grants/профили не
+  выдаются. Логин нормализуется/валидируется (3–128), отображаемое имя
+  опционально (до 128). Пароль хранится только как Argon2id-хеш; политика:
+  12–256 символов, буквы и хотя бы один не-буквенный символ, не равен логину.
+- **Защита:** rate limit по логину+IP (5 неудачных/дублирующих попыток → 429
+  на 30 с), Origin/CORS как у auth, аудит `register` без пароля/хеша;
+  дубликат валидного логина возвращает тот же generic `202 Pending` без
+  создания второго аккаунта (анти-перечисление). Ошибка политики — `400
+  weak_password`; неверная форма — `400 invalid_request`.
+- **Статусы:** Pending/Active/Rejected в Node-local `auth.db` (миграция
+  существующих аккаунтов в Active). Password/TMA/passkey login для
+  Pending/Rejected отвечает `403 registration_pending`/`registration_rejected`
+  без cookie, grants и профилей; операторские аккаунты из `Auth.Accounts`
+  остаются Active и в список заявок не попадают.
+- **Одобрение:** `request:read` — обычный read grant; `request:decide` —
+  критический (свежий trust checkpoint, аудит). Approve переводит аккаунт в
+  Active с ролью `user` и автоматически выдаёт baseline grants
+  `self:profile:read`, `self:profile:create`, `self:profile:export`,
+  `self:limit:read` (owner/profile `*`). Reject требует причину, запрещает
+  вход и сохраняет причину/решение в заявке. Внутренняя выдача baseline не
+  является пользовательской мутацией `grant:issue`; остальные admin-мутации
+  остаются post-RC. Approve добавляет grant events в trust registry, поэтому
+  следующее критическое действие требует нового свежего trust checkpoint.
+- **Authority для baseline grants:** Node получает
+  `Auth.Registration.AuthorityKeyFile` (Ed25519 PKCS#8, 0600, публичная часть
+  совпадает с `Root`) и опциональный `GrantTTL` (по умолчанию 30 дней) для
+  подписи grant events; без настроенного issuer approve возвращает `503
+  registration_unavailable` и аккаунт остаётся Pending. Ключ используется
+  только для детерминированных baseline grants одобренных self-registered
+  аккаунтов.
+- **Назначение ролей (`role:assign`):** критический grant + свежий trust;
+  меняет роль существующего активного аккаунта `user ↔ web-admin`
+  (`desktop-admin` вне первого релиза и отклоняется по матрице). Optimistic
+  concurrency по `role_version` (`command.expected_version`/payload), аудит
+  `role_assign` без секретов; запрещены смена собственной роли и снятие
+  последнего активного `web-admin`; после смены роли отзываются все сессии
+  целевого аккаунта. Старые grants другого role не возвращаются и не
+  проходят role-aware проверки read/export; новые admin grants автоматически
+  не выдаются — эскалации нет.
+- **Billing:** домен/маршруты billing в `contracts/e06-v6` не добавлялись;
+  заглушка `/api/v1/billing` сохранена совместимой; следующий контракт
+  `contracts/e06-v7` — поток Billing.
+- **Контракт:** `contracts/e06-v6`; Proto не менялся. Фикстуры:
+  `_docs/development/poc-010/fixtures/registration-cases.json`,
+  `role-assign-cases.json`.

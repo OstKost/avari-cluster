@@ -210,12 +210,18 @@ go test -race ./internal/cascade ./internal/runtimeport
 после потери ответа/рестарта, TCP/UDP/DNS split, sticky failover без failback,
 fail closed, ручное переключение с аудитом и независимость от Collector.
 Реальный Linux VM datapath POC-001–005 (AWG/Hy2/Mieru Double Hop, фактический
-egress, split на маршрутах, Collector down во время failover) остаётся
-обязательным свидетельством RC и не подменяется этими тестами.
+egress, split на маршрутах, Collector down во время failover) подтверждён
+отдельными VM-прогонами: `_docs/development/release/evidence/vm-cascade-2026-12-21.md`.
 
-## Импорт пользователей Avari Keys E08-S09
+## Импорт пользователей Avari Keys E08-S09 — отменён, вне scope
 
-Пакет `internal/importusers` реализует синтетическую репетицию импорта:
+**Решение владельца 22.12.2026: E08-S09 отменён полностью.** Экспорт/миграция
+пользователей Avari Keys не выполняются; production CLI/экспортёр/runbook не
+нужны; пакет `internal/importusers` не подключается к production и сохранён
+только как исторический синтетический артефакт. Старые пользователи Avari Keys
+регистрируются в v2 заново; старые профили, ключи и пароли не переносятся.
+
+Пакет `internal/importusers` (исторический) реализует синтетическую репетицию:
 - `ParseExport` принимает только белый список полей (`source`,
   `legacy_user_id`, `name`, `login`, `telegram_user_id`). Любые лишние поля
   (`profiles`, `credentials`, права/роли/токены и т.п.) помечают строку
@@ -241,8 +247,35 @@ go test -race -v ./internal/importusers
 ```
 
 Профили, credentials и прежние права в переносимых данных отсутствуют по
-построению; реальная выгрузка Avari Keys и переход пользователей выполняются по
-runbook E08-S09 на изолированном стенде (см. release-документацию).
+построению; реальная выгрузка Avari Keys не выполняется — импорт отменён,
+пользователи регистрируются в v2 заново (см. release-документацию).
+
+## Самостоятельная регистрация и одобрение (`contracts/e06-v6`)
+
+- `POST /api/v1/auth/register` (`{login,password,name?}`) создаёт
+  self-registered аккаунт в статусе Pending (`202 {"status":"Pending"}` без
+  cookie); пароль — Argon2id, политика 12–256 (буквы + не-буква), rate limit,
+  generic `202` для дубликата, аудит без секретов.
+- Password/TMA/passkey login для Pending/Rejected отвечает `403
+  registration_pending`/`registration_rejected` без сессии/grants.
+- `GET /api/v1/requests` (`request:read`) отдаёт заявки `New/Approved/Rejected`;
+  `POST /api/v1/session/commands` action `request:decide` (критический grant +
+  свежий trust) выполняет approve/reject (`202 {"status":"Applied"}`).
+  Approve даёт роль `user` и автоматические baseline grants
+  `self:profile:read`, `self:profile:create`, `self:profile:export`,
+  `self:limit:read`; для выдачи нужна конфигурация
+  `Auth.Registration.AuthorityKeyFile` (Ed25519 PKCS#8, 0600, совпадает с
+  `Root`) и опциональный `GrantTTL`.
+- Назначение ролей: `GET /api/v1/roles` отдаёт `accounts[]` (`version`) и
+  `roles[].assignable`; `POST /api/v1/session/commands` action `role:assign`
+  (критический grant + свежий trust, `command.profile_id=actor_id`,
+  `expected_version`, payload `{"role":"user"|"web-admin"}`) меняет роль
+  существующего аккаунта, отзывает сессии цели, запрещает self-change и
+  снятие последнего web-admin, не допускает эскалации/старых grants;
+  `desktop-admin` отклоняется. Billing в v6 не добавлялся.
+- Тесты: `go test -race ./internal/node/transport/httpapi -run 'TestRegistration|TestRoleAssign'`.
+  Контракт: `contracts/e06-v6`, уведомление B —
+  `_docs/development/release/e06-contract-v6-notice.md`.
 
 ## Клиентские session/admin/self маршруты (ревизия v2)
 
