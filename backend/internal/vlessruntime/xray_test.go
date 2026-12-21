@@ -81,23 +81,7 @@ func TestXrayDirect(t *testing.T) {
 	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "direct-ok") }))
 	defer destination.Close()
 	request := func(id string) bool {
-		link, e := c.Reality.URI("alpha", id)
-		if e != nil {
-			t.Fatal(e)
-		}
-		u, e := url.Parse(link)
-		if e != nil {
-			t.Fatal("invalid export")
-		}
-		q := u.Query()
-		socks := loopback(t)
-		type obj = map[string]any
-		out := obj{"protocol": "vless", "settings": obj{"address": u.Hostname(), "port": addr.Port(), "id": u.User.Username(), "encryption": q.Get("encryption"), "flow": q.Get("flow")}, "streamSettings": obj{"network": q.Get("type"), "security": q.Get("security"), "realitySettings": obj{"serverName": q.Get("sni"), "fingerprint": q.Get("fp"), "publicKey": q.Get("pbk"), "shortId": q.Get("sid")}}}
-		client, e := json.Marshal(obj{"inbounds": []obj{{"listen": "127.0.0.1", "port": socks.Port(), "protocol": "socks"}}, "outbounds": []obj{out}})
-		if e != nil {
-			t.Fatal(e)
-		}
-		startXray(t, path, client, socks)
+		socks := clientProxy(t, path, c, id)
 		proxy := url.URL{Scheme: "socks5", Host: socks.String()}
 		transport := &http.Transport{Proxy: http.ProxyURL(&proxy), DisableKeepAlives: true}
 		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
@@ -120,4 +104,26 @@ func TestXrayDirect(t *testing.T) {
 	if !request(id) {
 		t.Fatal("valid profile stopped working")
 	}
+}
+
+func clientProxy(t *testing.T, path string, c Config, id string) netip.AddrPort {
+	t.Helper()
+	link, e := c.Reality.URI("alpha", id)
+	if e != nil {
+		t.Fatal(e)
+	}
+	u, e := url.Parse(link)
+	if e != nil {
+		t.Fatal("invalid export")
+	}
+	q := u.Query()
+	socks := loopback(t)
+	type obj = map[string]any
+	out := obj{"protocol": "vless", "settings": obj{"address": u.Hostname(), "port": c.Reality.Endpoint.Port(), "id": u.User.Username(), "encryption": q.Get("encryption"), "flow": q.Get("flow")}, "streamSettings": obj{"network": q.Get("type"), "security": q.Get("security"), "realitySettings": obj{"serverName": q.Get("sni"), "fingerprint": q.Get("fp"), "publicKey": q.Get("pbk"), "shortId": q.Get("sid")}}}
+	client, e := json.Marshal(obj{"inbounds": []obj{{"listen": "127.0.0.1", "port": socks.Port(), "protocol": "socks"}}, "outbounds": []obj{out}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	startXray(t, path, client, socks)
+	return socks
 }

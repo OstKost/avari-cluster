@@ -6,7 +6,12 @@ umask 077
 exec >/run/avari-xray.log 2>&1
 finish(){
  trap - EXIT
- if [[ $1 != 0 ]]; then printf '\nAVARI_DIRECT FAILED %d\n' "$2" >/dev/ttyAMA0; fi
+ if [[ $1 != 0 ]]; then
+  if [[ -f /run/xray-result ]]; then
+   grep -Eo '(core_test|xray_test)\.go:[0-9]+|^--- FAIL: TestXray(Direct|Sessions)|^panic: runtime error' /run/xray-result | head -6 >/dev/ttyAMA0 || true
+  fi
+  printf '\nAVARI_DIRECT FAILED %d\n' "$2" >/dev/ttyAMA0
+ fi
  systemctl --no-block poweroff
 }
 trap 'finish "$?" "${failed:-$LINENO}"' EXIT
@@ -19,6 +24,7 @@ install -m 755 /run/lab-seed/xray-test "$base/xray-test"
 cd "$base"
 export AVARI_TEST_XRAY="$base/xray"
 setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs \
- ./xray-test -test.run '^TestXrayDirect$' -test.v -test.timeout 60s >/run/xray-result 2>&1
+ ./xray-test -test.run '^TestXray(Direct|Sessions)$' -test.v -test.timeout 60s >/run/xray-result 2>&1
 grep -q '^--- PASS: TestXrayDirect ' /run/xray-result
+grep -q '^--- PASS: TestXraySessions ' /run/xray-result
 printf '\nAVARI_DIRECT XRAY\n' >/dev/ttyAMA0
