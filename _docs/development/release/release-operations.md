@@ -109,8 +109,8 @@ domain-suffix split на реальной Linux VM) — закрыт VM-прог
   (доставка подписанных записей membership/node/grant/checkpoint).
 - **Публикация контракта.** Срез `feat/admin-mutations` подготовлен поверх
   `main`, полный `contracts/e06-v6` (регистрация, `request:decide`,
-  `role:assign`) уже смержен и проверен; тег `contracts/e06-v8` публикуется
-  только после появления `contracts/e06-v7` (Billing), merge/rebase и
-  повторной проверки регрессий. Вне scope v8: billing (v7),
+  `role:assign`) и полный `contracts/e06-v7` (Billing) смержены и проверены
+  (`c1353e8`); тег `contracts/e06-v8` опубликован поверх v7. Вне scope v8: биллинг
+  реализуется в v7 (сохранён),
   `expires_at`/длительная изоляция (post-RC), Desktop/Mobile, импорт Avari
   Keys и реальный TMA QA/POC-006.

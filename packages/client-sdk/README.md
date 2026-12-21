@@ -93,7 +93,7 @@ npm run typecheck
 npm run build:sdk
 ```
 
-Биллинг v7 (черновик контракта, ожидает v6 для тега `contracts/e06-v7`):
+Биллинг v7 (`contracts/e06-v7`, поверх полного v6):
 `getOwnBilling` → `GET /api/v1/self/billing`; `submitOwnPayment` /
 `snoozeOwnReminder` → session-команды `self:billing:pay` / `self:billing:snooze`
 (`200 Applied`); `getBilling` / `getBillingAudit` / `getBillingPayment` /

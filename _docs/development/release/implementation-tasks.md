@@ -111,7 +111,7 @@ runbook не создаются, `internal/importusers` не подключае�
 `/limits`/`/self/limits` с authority handoff, аудитом, runtime-подтверждением
 каскадов и enforcement лимитов профилей. полный `contracts/e06-v6`
 (включая `role:assign`) смержен в ветку; `billing:adjust` — за
-`contracts/e06-v7` (поток Billing). Тег `contracts/e06-v8` публикуется после
-появления v7 и merge-проверки. Детали:
+`contracts/e06-v7` (поток Billing). Тег `contracts/e06-v8` опубликован поверх полного
+`contracts/e06-v7` после merge-проверки регрессий. Детали:
 [e06-contract-v8-notice.md](e06-contract-v8-notice.md),
 [admin-scope-first-release.md](admin-scope-first-release.md).

@@ -298,7 +298,7 @@ async function main() {
       entry.evidence.push({ rejectedPayment: 4, manualPayment: true, settingsUpdated: true });
     });
 
-    await runner.run('P10-S02-07', 'Web Admin: лимиты и создание каскада — подтверждение, версия и результат', async (entry) => {
+    await runner.run('P10-S02-08', 'Web Admin: лимиты и создание каскада — подтверждение, версия и результат', async (entry) => {
       await adminPage.locator('.ad-nav a[href="#limits"]').click();
       await adminPage.waitForSelector('#limits-title');
       await auditPage(adminPage, entry, 'web-admin-limits');

@@ -1,11 +1,15 @@
-# Свидетельства admin-мутаций первого релиза (поток Admin, v8-черновик)
+# Свидетельства admin-мутаций первого релиза (поток Admin, contracts/e06-v8)
 
 Дата: 2026-12-22. Ветка: `feat/admin-mutations` (worktree Admin), база
 `main` `74cf155` + merge E05 `origin/main` `460b205` (`9732b0a`) + merge
-`contracts/e06-v6` (`1613995`, затем полный v6 из `origin/main` `5546c64` с `role:assign`). Тег контракта v8 не опубликован (ожидает v7). Обозначения вердикта: **PASS (synthetic/local)** —
-воспроизводимая локальная проверка на синтетике; **PENDING v7** — тег
-контракта не опубликован до появления смежного контракта; **NOT RUN** —
-проверка не выполнялась в этом окружении.
+полного `contracts/e06-v6` (`1613995`, `origin/main` `5546c64`) + merge
+полного `contracts/e06-v7` (`c1353e8`, тег `0cd8d05`). Тег
+`contracts/e06-v8` опубликован поверх v7 после проверки регрессий;
+`git merge-base --is-ancestor contracts/e06-v7 HEAD` = 0; v6/v7-код на месте
+(`billing.go`, `roles.go`, `registration.go`). Обозначения вердикта: **PASS (synthetic/local)** —
+воспроизводимая локальная проверка на синтетике; **PASS (v6/v7 merge)** —
+регрессии смежных контрактов проверены после merge; **NOT RUN** — проверка
+не выполнялась в этом окружении.
 
 Окружение: macOS arm64, Go 1.27.5, Node v26.8.2, npm 11.19.1, SQLite
 (modernc) / временные тестовые БД, синтетические Ed25519-ключи и сертификаты,
@@ -23,7 +27,7 @@
 | `cascade:write` и read `/cascades` | Доменный store/CRUD/switch; валидация ID/приоритетов/дублей/protocol/mode и правил `domain`/`domain-suffix`/`ip-cidr`/port/transport; default `Cascade`; durable intent; `ApplyCascade`/`ObserveCascade`; `Applied` только по наблюдению; `Applying` + reconciliation при недоступности; `ErrUnhealthyExit`/конфликт версии → `Conflict`; `force` только break-glass; read реальных данных | `TestCascadeDomainRuntimeFencingAndRecovery`, `TestAdminSessionMutationsEndToEnd`, `internal/cascade` policy tests | PASS (synthetic/local, fake runtime gate) |
 | `limit:write` / `/limits` / `/self/limits` | Версионированное хранилище role/user; optimistic concurrency; валидация ключей/значений/субъектов; read admin и self; реальное применение `profiles`/`keys` при `create/critical:create/self:profile:create` (минимум из personal/role), `409 limit_exceeded` + аудит; Web ЛК читает `self/limits` | `TestLimitWriteNormalizationAndEnforcementView`, `TestAdminSessionMutationsEndToEnd` | PASS (synthetic/local) |
 | Безопасность/аудит/контракт | Session cookie + CSRF + доверенный Origin, `401/403/409/400/503`, `stale_trust`, строгий JSON (DisallowUnknownFields), idempotency `operation_id`/payload digest/expected_version, аудит без секретов, OpenAPI validation | `TestAdminSessionMutationsEndToEnd`, `TestOpenAPIContract`, `TestAuthOpenAPIContract` | PASS (synthetic/local) |
-| Web Admin / SDK | Trust (membership/checkpoint/grants), Nodes add/edit, Cascades create/edit/switch, Limits page; OperationCard показывает `pending_authority` handoff; fixtures/SDK обновлены; Web ЛК self-limits | `npm run e2e:fixtures` 18/18 PASS; `npm test` 25 SDK + 5 UI PASS; `npm run typecheck/lint/build:apps` PASS | PASS (fixtures/synthetic) |
+| Web Admin / SDK | Trust (membership/checkpoint/grants), Nodes add/edit, Cascades create/edit/switch, Limits page; OperationCard показывает `pending_authority` handoff; fixtures/SDK обновлены; Web ЛК self-limits | `npm run e2e:fixtures` 20/20 PASS; `npm test` 26 SDK + 5 UI PASS; `npm run typecheck/lint/build:apps` PASS | PASS (fixtures/synthetic) |
 
 ## Выполненные команды и результаты
 
@@ -36,31 +40,31 @@
 | `cd backend && sh scripts/check-proto.sh` | NOT RUN: `protoc: command not found` в окружении; proto-файлы не изменялись |
 | `npm run typecheck` | PASS |
 | `npm run lint` | PASS (0 errors; 7 pre-existing warnings) |
-| `npm test` | PASS: SDK 25/25, UI 5/5 |
+| `npm test` | PASS: SDK 26/26, UI 5/5 |
 | `npm run build:apps` | PASS (web-admin, web-lk, tma-user) |
-| `npm run e2e:fixtures` | PASS: 18/18 сценариев (включая membership/trust, Nodes, Cascades, A11Y; synthetic fixtures) |
+| `npm run e2e:fixtures` | PASS: 20/20 сценариев (включая membership/trust, Nodes, Cascades, Limits, Billing v7, A11Y; synthetic fixtures) |
 | `gitleaks dir --verbose --redact --no-banner .` (после очистки build `dist`) | PASS, `no leaks found` |
 | `python3 -B scripts/release/test_release.py` | PASS, 5 тестов |
 
 ## Ограничения и что не проверено
 
-- **Тег `contracts/e06-v8` не публиковался:** `contracts/e06-v6` (поток A:
-  регистрация/`request:decide`) опубликован и смержен в ветку (`1613995`) с
-  перепроверкой тестов и fixtures; `contracts/e06-v7` (поток Billing) в
-  `origin` ещё отсутствует. После появления v7 требуется merge/rebase на v7,
-  повторный прогон проверок и только затем тег `contracts/e06-v8` и финальное
-  уведомление.
+- **Тег `contracts/e06-v8` опубликован поверх полного `contracts/e06-v7`:**
+  v6/v7 сохранены и проверены после merge (`0cd8d05`). UI назначения ролей
+  (`role:assign`) остаётся read-only до обновления потоком B; backend v6
+  `role:assign` сохранён и проверен тестами v6.
 - **Реальный E2E на `avari-node` и live runtime/VM для каскадов не
   перепрогонялся** в этом раунде: проверки выполнены на HTTP-слое с реальным
   `trust.SignedRegistry`/`trust.Freshness` и fake gate; VM-прогон E05 и
   реальные профили/credentials остаются отдельными свидетельствами.
 - `request:decide`, регистрация/одобрение заявок и `role:assign` приходят из
-  полного `contracts/e06-v6`, смерженного в ветку (`5546c64` поверх
-  `origin/main`); UI заявок приведён к v6 (роль `user`, baseline grants,
-  причина отказа обязательна), backend `role:assign` проверен тестами v6.
-  UI назначения ролей в реальном API остаётся read-only до обновления
-  потоком B (старый матричный редактор не отправляет `role:assign`).
-  `billing:adjust` ожидает `contracts/e06-v7` (UI помечает раздел).
+  полного `contracts/e06-v6`, смерженного в ветку; UI заявок приведён к v6
+  (роль `user`, baseline grants, причина отказа обязательна), backend
+  `role:assign` проверен тестами v6. UI назначения ролей в реальном API
+  остаётся read-only до обновления потоком B (старый матричный редактор не
+  отправляет `role:assign`).
+- Биллинг v7 смержен и сохранён (`/billing`, `/self/billing`, session-команды
+  billing, schema 10, UI Web Admin/Web ЛК «Оплата»); v8-изменения применяются
+  поверх v7 без изменения billing-контракта.
 - `expires_at`/предел длительной изоляции, Desktop Admin/Mobile Client, v0.8
   M19–M23, импорт Avari Keys, реальный TMA QA/POC-006 остаются вне scope.
 - Node identity enrollment/rotate/revoke ключей и discovery-публикация не

@@ -1,14 +1,13 @@
-# Уведомление: контракт `contracts/e06-v8` (черновик; тег ожидает v7)
+# Уведомление: контракт `contracts/e06-v8`
 
-[Admin-scope](admin-scope-first-release.md) · [Контракт v5](e06-contract-v5-notice.md) · [Evidence](evidence.md)
+[Admin-scope](admin-scope-first-release.md) · [Контракт v6](e06-contract-v6-notice.md) · [Контракт v7](e06-contract-v7-notice.md) · [Evidence](evidence.md)
 
-Статус: **дизайн и реализация готовы в `feat/admin-mutations`; тег
-`contracts/e06-v8` ещё не опубликован.** полный `contracts/e06-v6` (поток A: регистрация,
-`request:decide` и `role:assign`) уже опубликован и смержен в ветку с
-перепроверкой тестов; публикация тега и финальная интеграция заблокированы
-ожиданием `contracts/e06-v7` (поток Billing). После появления v7 ветка
-merge/rebase на v7, перепроверка регрессий и только затем тег
-`contracts/e06-v8`.
+Статус: **выпущен `contracts/e06-v8` поверх полного `contracts/e06-v7`**
+(полный v7 включает `contracts/e06-v6` с регистрацией, `request:decide` и
+`role:assign`; `git merge-base --is-ancestor contracts/e06-v7 HEAD` = 0).
+Ветка `feat/admin-mutations` содержит merge полного v7 (`0cd8d05`) и
+реализацию admin-мутаций v8; проверки регрессий v5/v6/v7 и v8 пройдены,
+см. [свидетельства](evidence/admin-mutations-v8.md).
 
 ## Реализованные действия (вместо `400 unsupported_action`)
 
@@ -151,14 +150,18 @@ version,policy_version,policy?,exits[{id,name,priority,enabled,status}]`.
   ломаются; `block/unblock`, profile/Owner export, catalog, auth/session,
   passkey/TMA и CORS сохранены.
 - `request:decide`, регистрация/одобрение заявок и `role:assign` приходят из
-  смерженного полного `contracts/e06-v6`; UI заявок использует роль `user` и
-  baseline grants, раздел «Роли» в реальном API остаётся read-only до
-  обновления UI назначения ролей потоком B. `billing:adjust` ожидает v7 и в
-  этом срезе возвращает `400 unsupported_action`; раздел «Биллинг» помечен
-  ожиданием контракта.
+  полного `contracts/e06-v6`; UI заявок использует роль `user` и baseline
+  grants, раздел «Роли» в реальном API остаётся read-only до обновления UI
+  назначения ролей потоком B.
+- Биллинг v7 (`self:billing:pay/snooze`, `billing:review/adjust/configure`,
+  `/self/billing`, `/billing`, `/billing/payments/{id}`, `/billing/audit`)
+  сохранён без изменений контракта; `billing:adjust` больше не возвращает
+  `unsupported_action`. `GET /api/v1/billing` и UI Web Admin/Web ЛК «Оплата»
+  работают в v7-срезе; v8 добавляет к ним limits/self-limits.
 - Вне scope: `expires_at`/предел длительной изоляции (post-RC), Desktop
   Admin/Mobile Client, v0.8 M19–M23, импорт Avari Keys, реальный TMA QA/POC-006.
 - Реальный двух/одноузловой E2E с authority-подписью и live runtime/VM для
   каскадов в этом окружении не перепрогонялся: используются unit/integration
   тесты с реальным `trust.SignedRegistry`/`trust.Freshness`, HTTP-срезом и
-  fake runtime gate; VM-прогон E05 остаётся отдельным свидетельством.
+  fake runtime gate; fixtures E2E 20/20 и backend/UI тесты пройдены. Биллинг
+  v7 сохраняет собственные свидетельства потока Billing (15/15 + 5/5).

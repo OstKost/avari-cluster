@@ -502,7 +502,7 @@ function OutOfReleaseSection({ limitation }: { limitation: OutOfReleaseSectionIn
         </div>
       </div>
       <Notice variant="warning" title="Ожидает merge смежного контракта" testId="out-of-release-notice">
-        Раздел подключится после merge contracts/e06-v6 (заявки/роли, поток A) или contracts/e06-v7 (биллинг, поток Billing). До этого read-форма не показывается как рабочая; сводка ограничений доступна в «Настройках».
+        Полные contracts/e06-v6 (заявки/роли) и contracts/e06-v7 (биллинг) смержены; скрытых разделов вне релиза нет. Сводка состава релиза доступна в «Настройках».
       </Notice>
     </section>
   );

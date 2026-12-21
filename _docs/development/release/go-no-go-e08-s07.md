@@ -113,7 +113,8 @@ RC-блокеры):**
 `/limits`/`/self/limits` входят в первый релиз через `contracts/e06-v8`
 (поток Admin, поверх v6/v7); `request:decide`/`role:assign` — через v6 (A),
 `billing:adjust` — через v7 (Billing). `expires_at`/предел длительной изоляции
-остаются post-RC. Детали и статус публикации тега v8 (ожидает v7):
+входят в первый релиз через `contracts/e06-v8` поверх полного v7 (`0cd8d05`);
+тег `contracts/e06-v8` опубликован. Детали:
 [admin-scope-first-release.md](admin-scope-first-release.md),
 [e06-contract-v8-notice.md](e06-contract-v8-notice.md). Исторические строки
 выше сохранены как снимок предыдущего решения.
