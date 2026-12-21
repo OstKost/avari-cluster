@@ -1,11 +1,11 @@
 === RUN   TestAuthOpenAPIContract
---- PASS: TestAuthOpenAPIContract (0.42s)
+--- PASS: TestAuthOpenAPIContract (0.71s)
 === RUN   TestBillingVerticalSliceHTTP
---- PASS: TestBillingVerticalSliceHTTP (0.39s)
+--- PASS: TestBillingVerticalSliceHTTP (0.72s)
 === RUN   TestBillingRateLimitHTTP
---- PASS: TestBillingRateLimitHTTP (0.42s)
+--- PASS: TestBillingRateLimitHTTP (0.50s)
 === RUN   TestBillingOpenAPIContract
---- PASS: TestBillingOpenAPIContract (0.36s)
+--- PASS: TestBillingOpenAPIContract (0.52s)
 === RUN   TestOpenAPIContract
 === RUN   TestOpenAPIContract/create
 === RUN   TestOpenAPIContract/operation
@@ -15,7 +15,7 @@
 === RUN   TestOpenAPIContract/missing
 === RUN   TestOpenAPIContract/bad_payload
 === RUN   TestOpenAPIContract/denied_operation
---- PASS: TestOpenAPIContract (0.01s)
+--- PASS: TestOpenAPIContract (0.02s)
     --- PASS: TestOpenAPIContract/create (0.00s)
     --- PASS: TestOpenAPIContract/operation (0.00s)
     --- PASS: TestOpenAPIContract/conflict (0.00s)
@@ -24,5 +24,9 @@
     --- PASS: TestOpenAPIContract/missing (0.00s)
     --- PASS: TestOpenAPIContract/bad_payload (0.00s)
     --- PASS: TestOpenAPIContract/denied_operation (0.00s)
+=== RUN   TestRegistrationApprovalFlowCreatesActiveUserWithBaselineGrants
+--- PASS: TestRegistrationApprovalFlowCreatesActiveUserWithBaselineGrants (0.82s)
+=== RUN   TestRegistrationRejectWeakDuplicateRateLimitAndRoleGuard
+--- PASS: TestRegistrationRejectWeakDuplicateRateLimitAndRoleGuard (0.64s)
 PASS
-ok  	github.com/OstKost/avari-cluster/backend/internal/node/transport/httpapi	2.151s
+ok  	github.com/OstKost/avari-cluster/backend/internal/node/transport/httpapi	4.504s

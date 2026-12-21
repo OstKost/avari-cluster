@@ -11,3 +11,6 @@
 [PASS] P10-MULTI-REAL-03 — Web ЛК на node-a: профиль → Applied, Owner export и сохранённый черновик формы
 [PASS] P10-MULTI-REAL-04 — Failover Web Admin: остановка node-a → подтверждаемое переключение на node-b → 401/повторный вход → OperationID/статус, Owner export и VPN-профиль
 [PASS] P10-MULTI-REAL-05 — Failover Web ЛК: 401/повторный вход с сохранением OperationID, черновика и статуса; новый профиль node-b и Owner export
+fatal: ambiguous argument 'contracts/e06-v7': unknown revision or path not in the working tree.
+Use '--' to separate paths from revisions, like this:
+'git <command> [<revision>...] -- [<file>...]'

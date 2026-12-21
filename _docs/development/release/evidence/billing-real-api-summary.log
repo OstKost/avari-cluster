@@ -12,4 +12,5 @@ PASS P10-REAL-12 Биллинг реальный API: реквизиты admin �
 PASS P10-REAL-06 TMA через реальный API: Telegram initData (Ed25519), свои профили, создание → Applied, Owner export
 PASS P10-REAL-07 TMA через реальный API: неверная подпись initData → 403 без downgrade, recovery-экран
 PASS P10-REAL-08 Passkey WebAdmin/WebЛК: регистрация, вход и step-up критического действия (Chromium CDP virtual authenticator)
+PASS P10-REAL-13 Регистрация v6 → одобрение admin → вход → биллинг v7: baseline grants и pending-заявка
 PASS P10-A11Y-REAL-TMA TMA реальный API: доступность/консоль/ширина
