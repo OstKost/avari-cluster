@@ -17,6 +17,7 @@ type fakeDriver struct {
 	failClose int
 	applies   int
 	closed    bool
+	failApply bool
 }
 
 func (d *fakeDriver) Apply(_ context.Context, active string, exit ExitConfig, _ cascade.Policy) error {
@@ -24,6 +25,9 @@ func (d *fakeDriver) Apply(_ context.Context, active string, exit ExitConfig, _ 
 	defer d.mu.Unlock()
 	if exit.ID != active {
 		return errors.New("exit mismatch")
+	}
+	if d.failApply {
+		return errors.New("apply failed")
 	}
 	d.active = active
 	d.applies++
@@ -243,5 +247,231 @@ func TestManualSwitchAndRestartRecovery(t *testing.T) {
 	obs, err = second.ObserveCascade(ctx, "c1")
 	if err != nil || obs == nil || obs.ActiveExit != "exit-1" {
 		t.Fatalf("recovered observation: %+v %v", obs, err)
+	}
+}
+
+func TestPendingIntentReconciledAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "pending.db")
+	probe := func(context.Context, ExitConfig, time.Duration) error { return nil }
+	first, err := Open(path, testFileConfig(), WithDriver(&fakeDriver{}), WithProbe(probe))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := testCascadeConfig("op-pending", 1)
+	intent := cascade.Intent{OperationID: cfg.OperationID, Digest: cfg.Digest(), Status: "Pending", Config: cfg}
+	if err := first.store.SaveIntent(ctx, intent); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	driver := &fakeDriver{}
+	second, err := Open(path, testFileConfig(), WithDriver(driver), WithProbe(probe))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if err := second.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	obs, err := second.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.Version != 1 || obs.Status != "active" || obs.OperationID != "op-pending" {
+		t.Fatalf("pending recovery observation: %+v %v", obs, err)
+	}
+	if active, _, _ := driver.state(); active != "exit-1" {
+		t.Fatalf("pending recovery datapath=%q", active)
+	}
+	stored, err := second.store.GetIntent(ctx, "op-pending")
+	if err != nil || stored.Status != "Applied" || stored.State == nil {
+		t.Fatalf("pending intent not confirmed: %+v %v", stored, err)
+	}
+}
+
+func TestCrashAfterStateSavedDoesNotRollBackOrMisreport(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "statecrash.db")
+	probe := func(context.Context, ExitConfig, time.Duration) error { return nil }
+	first, err := Open(path, testFileConfig(), WithDriver(&fakeDriver{}), WithProbe(probe))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1 := testCascadeConfig("op-1", 1)
+	if err := first.ApplyCascade(ctx, "op-1", v1); err != nil {
+		t.Fatal(err)
+	}
+	v2 := testCascadeConfig("op-2", 2)
+	v2.ManualExit = "exit-2"
+	if err := first.store.SaveIntent(ctx, cascade.Intent{OperationID: v2.OperationID, Digest: v2.Digest(), Status: "Pending", Config: v2}); err != nil {
+		t.Fatal(err)
+	}
+	// Crash after the datapath was applied and state saved, before the
+	// intent was marked Applied.
+	if err := first.applyConfigLocked(ctx, v2); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	driver := &fakeDriver{}
+	second, err := Open(path, testFileConfig(), WithDriver(driver), WithProbe(probe))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if err := second.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	obs, err := second.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.Version != 2 || obs.Status != "active" || obs.ActiveExit != "exit-2" {
+		t.Fatalf("recovered state: %+v %v", obs, err)
+	}
+	if active, _, _ := driver.state(); active != "exit-2" {
+		t.Fatalf("recovered datapath=%q", active)
+	}
+}
+
+func TestPeriodicRecoverDoesNotFlapConfirmedDatapath(t *testing.T) {
+	ctx := context.Background()
+	driver := &fakeDriver{}
+	g, _ := openTestGate(t, driver, func(context.Context, ExitConfig, time.Duration) error { return nil })
+	if err := g.ApplyCascade(ctx, "op-1", testCascadeConfig("op-1", 1)); err != nil {
+		t.Fatal(err)
+	}
+	_, applies, fails := driver.state()
+	for range 3 {
+		if err := g.Recover(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	active, afterApplies, afterFails := driver.state()
+	if active != "exit-1" || afterApplies != applies || afterFails != fails {
+		t.Fatalf("recover flapped datapath: active=%q applies=%d/%d fails=%d/%d", active, afterApplies, applies, afterFails, fails)
+	}
+}
+
+func TestPendingReplayCannotDowngradeNewerVersion(t *testing.T) {
+	ctx := context.Background()
+	driver := &fakeDriver{}
+	g, _ := openTestGate(t, driver, func(context.Context, ExitConfig, time.Duration) error { return nil })
+	v1 := testCascadeConfig("op-1", 1)
+	if err := g.ApplyCascade(ctx, "op-1", v1); err != nil {
+		t.Fatal(err)
+	}
+	pending := testCascadeConfig("op-2", 2)
+	pending.ManualExit = "exit-2"
+	if err := g.store.SaveIntent(ctx, cascade.Intent{OperationID: pending.OperationID, Digest: pending.Digest(), Status: "Pending", Config: pending}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.ApplyCascade(ctx, "op-3", testCascadeConfig("op-3", 3)); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.ApplyCascade(ctx, "op-2", pending); !errors.Is(err, cascade.ErrStaleVersion) {
+		t.Fatalf("stale pending replay accepted: %v", err)
+	}
+	obs, err := g.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.Version != 3 {
+		t.Fatalf("stale replay changed state: %+v %v", obs, err)
+	}
+}
+
+func TestUnconfirmedSaveFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	driver := &fakeDriver{}
+	g, _ := openTestGate(t, driver, func(context.Context, ExitConfig, time.Duration) error { return nil })
+	cfg := testCascadeConfig("op-1", 1)
+	if err := g.ApplyCascade(ctx, "op-1", cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	next := cascade.State{CascadeID: "c1", Version: 2, PolicyVersion: 1, Protocol: "awg", Status: "active", ActiveExit: "exit-2"}
+	if err := g.applyStateLocked(ctx, cfg, next); err == nil {
+		t.Fatal("save failure reported success")
+	}
+	if active, _, fails := driver.state(); active != "" || fails < 2 {
+		t.Fatalf("datapath not failed closed: active=%q fails=%d", active, fails)
+	}
+	if !g.needsReapply {
+		t.Fatal("failed confirmation not marked for reapply")
+	}
+}
+
+func TestApplyFailureFailsClosedAndObservationDoesNotReportActive(t *testing.T) {
+	ctx := context.Background()
+	driver := &fakeDriver{}
+	g, _ := openTestGate(t, driver, func(context.Context, ExitConfig, time.Duration) error { return nil })
+	v1 := testCascadeConfig("op-1", 1)
+	if err := g.ApplyCascade(ctx, "op-1", v1); err != nil {
+		t.Fatal(err)
+	}
+	driver.mu.Lock()
+	driver.failApply = true
+	driver.mu.Unlock()
+	if err := g.ApplyCascade(ctx, "op-2", testCascadeConfig("op-2", 2)); err == nil {
+		t.Fatal("failed apply reported success")
+	}
+	if active, _, _ := driver.state(); active != "" {
+		t.Fatalf("failed apply left datapath active=%q", active)
+	}
+	obs, err := g.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.Status != "unavailable" || obs.ActiveExit != "" || obs.Version != 1 {
+		t.Fatalf("failed apply observation: %+v %v", obs, err)
+	}
+	driver.mu.Lock()
+	driver.failApply = false
+	driver.mu.Unlock()
+	if err := g.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	obs, err = g.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.Status != "active" || obs.Version != 2 || obs.OperationID != "op-2" {
+		t.Fatalf("pending recovery after apply failure: %+v %v", obs, err)
+	}
+}
+
+type verifyingDriver struct {
+	*fakeDriver
+	failVerify bool
+}
+
+func (d *verifyingDriver) Verify(context.Context, string, ExitConfig, cascade.Policy) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.failVerify {
+		return errors.New("kernel datapath drifted")
+	}
+	return nil
+}
+
+func TestDatapathDriftFailsClosedAndRecovers(t *testing.T) {
+	ctx := context.Background()
+	driver := &verifyingDriver{fakeDriver: &fakeDriver{}}
+	g, _ := openTestGate(t, driver.fakeDriver, func(context.Context, ExitConfig, time.Duration) error { return nil })
+	// Replace the injected driver with the verifying wrapper.
+	g.driver = driver
+	if err := g.ApplyCascade(ctx, "op-1", testCascadeConfig("op-1", 1)); err != nil {
+		t.Fatal(err)
+	}
+	driver.mu.Lock()
+	driver.failVerify = true
+	driver.mu.Unlock()
+	obs, err := g.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.Status != "unavailable" || obs.ActiveExit != "" {
+		t.Fatalf("drift observation: %+v %v", obs, err)
+	}
+	if active, _, _ := driver.state(); active != "" {
+		t.Fatalf("drift did not fail closed: active=%q", active)
+	}
+	driver.mu.Lock()
+	driver.failVerify = false
+	driver.mu.Unlock()
+	if err := g.tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	obs, err = g.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.Status != "active" || obs.ActiveExit != "exit-1" {
+		t.Fatalf("drift recovery: %+v %v", obs, err)
 	}
 }

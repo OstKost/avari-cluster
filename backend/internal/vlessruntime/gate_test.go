@@ -167,3 +167,70 @@ func TestVaultIsolation(t *testing.T) {
 		t.Fatal("unverified export")
 	}
 }
+
+func TestBlockedProfileStaysBlockedAfterRestart(t *testing.T) {
+	ctx := t.Context()
+	check := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	cfg := coreConfig(t)
+	cfg.Owner = "b"
+	key := make([]byte, 32)
+	_, e := rand.Read(key)
+	check(e)
+	path := filepath.Join(t.TempDir(), "vless.db")
+	g, e := Open(path, key, cfg)
+	check(e)
+	p := profiles.Profile{ID: "blocked", OwnerID: "b", Version: 1, Protocol: "vless"}
+	check(g.Ensure(ctx, "create", p))
+	blocked := p
+	blocked.Version, blocked.Blocked = 2, true
+	check(g.Ensure(ctx, "block", blocked))
+	check(g.Close())
+	g, e = Open(path, key, cfg)
+	check(e)
+	defer g.Close()
+	if !g.tr.matches(blocked.ID, "") {
+		t.Fatal("blocked profile reactivated after restart")
+	}
+	if _, e := g.Export(ctx, blocked); e == nil {
+		t.Fatal("blocked profile exported after restart")
+	}
+	got, e := g.Observe(ctx, blocked.ID)
+	if e != nil || got == nil || *got != blocked {
+		t.Fatalf("blocked state lost: %+v %v", got, e)
+	}
+}
+
+func TestReplayAfterStoppedCoreFailsClosed(t *testing.T) {
+	ctx := t.Context()
+	check := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	cfg := coreConfig(t)
+	cfg.Owner = "b"
+	key := make([]byte, 32)
+	_, e := rand.Read(key)
+	check(e)
+	path := filepath.Join(t.TempDir(), "vless.db")
+	g, e := Open(path, key, cfg)
+	check(e)
+	defer g.Close()
+	p := profiles.Profile{ID: "op", OwnerID: "b", Version: 1, Protocol: "vless"}
+	check(g.Ensure(ctx, "create", p))
+	check(g.stop())
+	if err := g.Ensure(ctx, "create", p); err == nil {
+		t.Fatal("replay reported success without a running core")
+	}
+	check(g.Recover(ctx))
+	got, err := g.Observe(ctx, p.ID)
+	if err != nil || got == nil || *got != p {
+		t.Fatalf("recovery failed: %+v %v", got, err)
+	}
+}
