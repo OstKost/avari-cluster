@@ -28,7 +28,7 @@ func TestOfflineRoundTrip(t *testing.T) {
 	}
 	check(os.WriteFile(node+"/node.id", []byte("b"), 0600))
 	check(os.WriteFile(rt+"/key", []byte("excluded-vault-key"), 0600))
-	for _, path := range []string{node + "/operations.db", node + "/trust.db", rt + "/mieru.db"} {
+	for _, path := range []string{node + "/operations.db", node + "/trust.db", node + "/auth.db", rt + "/mieru.db"} {
 		db, e := sql.Open("sqlite", path)
 		check(e)
 		_, e = db.Exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('synthetic-private-record')")
@@ -97,7 +97,7 @@ func TestOfflineRoundTrip(t *testing.T) {
 		}
 		check(f.Close())
 	}
-	for _, name := range []string{"node/trust.db", "runtime/mieru.db", "node/operations.db-wal"} {
+	for _, name := range []string{"node/trust.db", "node/auth.db", "runtime/mieru.db", "node/operations.db-wal"} {
 		path := stage + "/" + name
 		check(os.Rename(path, path+".saved"))
 		if compareCurrent(node, rt, stage, "b") == nil {
