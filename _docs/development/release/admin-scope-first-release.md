@@ -11,7 +11,7 @@
 | Слой | Контракт / поток | Что входит | Статус |
 |---|---|---|---|
 | **v6 (наш поток)** | `contracts/e06-v6` (`6d1d0f2`), `work/platform-release` | Самостоятельная регистрация Web ЛК, одобрение/отклонение заявки Web Admin (`request:read`/`request:decide`), автоматические baseline grants при approve, назначение ролей `role:assign` (`user ↔ web-admin`) | Backend реализован и проверен; B обновляет Web ЛК/Web Admin UI и E2E по [notice](e06-contract-v6-notice.md) |
-| **v7 (Billing)** | `contracts/e06-v7` (`0cd8d05`), поток `Billing` (`feat/billing`) | Billing/оплата в Web ЛК, минимальный billing review в Web Admin, реквизиты/стоимость, ручная запись платежа, аудит; Node-локальный SQLite ledger schema 10 | Реализован в ветке `feat/billing` поверх v6; тег `contracts/e06-v7` выпущен; v8 Admin не затрагивался; детали — [v7 notice](e06-contract-v7-notice.md), [ADR](billing-ownership-adr.md) |
+| **v7 (Billing)** | `contracts/e06-v7` (`50b684f`), поток `Billing` (`feat/billing`) | Billing/оплата в Web ЛК, минимальный billing review в Web Admin, реквизиты/стоимость, ручная запись платежа, аудит; Node-локальный SQLite ledger schema 10 | Реализован в ветке `feat/billing` поверх v6; тег `contracts/e06-v7` выпущен; v8 Admin не затрагивался; детали — [v7 notice](e06-contract-v7-notice.md), [ADR](billing-ownership-adr.md) |
 | **v8 (Admin)** | `contracts/e06-v8`, поток `Admin` (`feat/admin-mutations`) | Остальные admin-мутации: `membership:write`, `trust:checkpoint`, `grant:issue`, `grant:revoke`, `node:write`, `cascade:write`, `limit:write` | Отдельный поток Admin; тег v8 не занят нами; в v6/v7 backend эти действия возвращают `400 unsupported_action` до v8 |
 
 **Важно:** перечисленные в v7/v8 действия **не являются post-RC** — они
