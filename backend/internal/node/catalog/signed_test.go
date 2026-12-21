@@ -43,9 +43,10 @@ func TestSignedCatalogQueue(t *testing.T) {
 		return reg, c
 	}
 	reg, c := open()
+	ownerKey := key()
 	spki, e := x509.MarshalPKIXPublicKey(key().Public())
 	check(e)
-	check(reg.ApplyMembership(ctx, sign(root, "avari-node-event-v1", "a", 1, "enroll", spki, key().Public())))
+	check(reg.ApplyMembership(ctx, sign(root, "avari-node-event-v1", "a", 1, "enroll", spki, ownerKey.Public())))
 	check(c.ApplyEpoch(ctx, decision(t, root, "lab", "a", 1)))
 	const event = "avari-grant-event-v1"
 	issue := func(cmd trust.CatalogCommand) ([]byte, string) {
@@ -165,6 +166,34 @@ func TestSignedCatalogQueue(t *testing.T) {
 	check(err)
 	if result.Status != "Applied" || result.ID == "" || result.Version != 1 {
 		t.Fatal(result)
+	}
+	replica, err := trust.OpenRegistry(filepath.Join(t.TempDir(), "replica.db"), "lab", root.Public().(ed25519.PublicKey))
+	check(err)
+	defer replica.Close()
+	history, err = reg.TrustHistory(ctx)
+	check(err)
+	for _, event := range history {
+		check(replica.ApplySigned(ctx, event))
+	}
+	receiver, err := Open(ctx, replica, "b")
+	check(err)
+	check(receiver.ApplyEpoch(ctx, decision(t, root, "lab", "a", 1)))
+	check(receiver.AcceptSigned(ctx, create, envelope))
+	token, err := c.PublishReceipt(ctx, "create", ownerKey)
+	check(err)
+	if err := receiver.ImportReceipt(ctx, "create", token+"!"); !errors.Is(err, trust.ErrUnauthorized) {
+		t.Fatal(err)
+	}
+	check(receiver.ImportReceipt(ctx, "create", token))
+	check(receiver.ImportReceipt(ctx, "create", token))
+	receipt, err := receiver.Operation(ctx, "create")
+	check(err)
+	if receipt != result {
+		t.Fatal(receipt)
+	}
+	check(receiver.ApplyEpoch(ctx, decision(t, root, "lab", "b", 2)))
+	if err := receiver.ImportReceipt(ctx, "create", token); !errors.Is(err, ErrEpoch) {
+		t.Fatal(err)
 	}
 	again, err := c.Operation(ctx, "create")
 	check(err)

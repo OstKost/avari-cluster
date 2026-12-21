@@ -68,6 +68,7 @@ message SnapshotResponse {
 // Requests are scoped to the current catalog owner from authenticated Membership.
 service CatalogReplication {
   rpc ListIntents(ListCatalogIntentsRequest) returns (ListCatalogIntentsResponse);
+  rpc GetReceipt(GetOwnerResultRequest) returns (GetOwnerResultResponse);
 }
 message ListCatalogIntentsRequest {
   string after = 1;

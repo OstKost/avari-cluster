@@ -304,6 +304,7 @@ var CommandReplication_ServiceDesc = grpc.ServiceDesc{
 
 const (
 	CatalogReplication_ListIntents_FullMethodName = "/avari.cluster.v1.CatalogReplication/ListIntents"
+	CatalogReplication_GetReceipt_FullMethodName  = "/avari.cluster.v1.CatalogReplication/GetReceipt"
 )
 
 // CatalogReplicationClient is the client API for CatalogReplication service.
@@ -313,6 +314,7 @@ const (
 // Requests are scoped to the current catalog owner from authenticated Membership.
 type CatalogReplicationClient interface {
 	ListIntents(ctx context.Context, in *ListCatalogIntentsRequest, opts ...grpc.CallOption) (*ListCatalogIntentsResponse, error)
+	GetReceipt(ctx context.Context, in *GetOwnerResultRequest, opts ...grpc.CallOption) (*GetOwnerResultResponse, error)
 }
 
 type catalogReplicationClient struct {
@@ -333,6 +335,16 @@ func (c *catalogReplicationClient) ListIntents(ctx context.Context, in *ListCata
 	return out, nil
 }
 
+func (c *catalogReplicationClient) GetReceipt(ctx context.Context, in *GetOwnerResultRequest, opts ...grpc.CallOption) (*GetOwnerResultResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetOwnerResultResponse)
+	err := c.cc.Invoke(ctx, CatalogReplication_GetReceipt_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // CatalogReplicationServer is the server API for CatalogReplication service.
 // All implementations must embed UnimplementedCatalogReplicationServer
 // for forward compatibility.
@@ -340,6 +352,7 @@ func (c *catalogReplicationClient) ListIntents(ctx context.Context, in *ListCata
 // Requests are scoped to the current catalog owner from authenticated Membership.
 type CatalogReplicationServer interface {
 	ListIntents(context.Context, *ListCatalogIntentsRequest) (*ListCatalogIntentsResponse, error)
+	GetReceipt(context.Context, *GetOwnerResultRequest) (*GetOwnerResultResponse, error)
 	mustEmbedUnimplementedCatalogReplicationServer()
 }
 
@@ -352,6 +365,9 @@ type UnimplementedCatalogReplicationServer struct{}
 
 func (UnimplementedCatalogReplicationServer) ListIntents(context.Context, *ListCatalogIntentsRequest) (*ListCatalogIntentsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListIntents not implemented")
+}
+func (UnimplementedCatalogReplicationServer) GetReceipt(context.Context, *GetOwnerResultRequest) (*GetOwnerResultResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetReceipt not implemented")
 }
 func (UnimplementedCatalogReplicationServer) mustEmbedUnimplementedCatalogReplicationServer() {}
 func (UnimplementedCatalogReplicationServer) testEmbeddedByValue()                            {}
@@ -392,6 +408,24 @@ func _CatalogReplication_ListIntents_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CatalogReplication_GetReceipt_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetOwnerResultRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CatalogReplicationServer).GetReceipt(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CatalogReplication_GetReceipt_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CatalogReplicationServer).GetReceipt(ctx, req.(*GetOwnerResultRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // CatalogReplication_ServiceDesc is the grpc.ServiceDesc for CatalogReplication service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -402,6 +436,10 @@ var CatalogReplication_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListIntents",
 			Handler:    _CatalogReplication_ListIntents_Handler,
+		},
+		{
+			MethodName: "GetReceipt",
+			Handler:    _CatalogReplication_GetReceipt_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
