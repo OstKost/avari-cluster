@@ -493,9 +493,21 @@ func TestDistributedReplay(t *testing.T) {
 		dial(t, credential, "p", false)
 		checkProxySession(t, dial(t, control, "control", true), true)
 	}
+	verify := func(c config) error {
+		return exec.CommandContext(t.Context(), binary, "-verify-runtime", "-config", write("verify.json", marshal(c))).Run()
+	}
+	if verify(nodes[1]) == nil {
+		t.Fatal("verified running owner")
+	}
 	stopC(true)
 	stopA(true)
 	stopB(true)
+	check(verify(nodes[1]))
+	wrong := nodes[1]
+	wrong.Socket = nodes[0].Socket
+	if verify(wrong) == nil {
+		t.Fatal("verified missing runtime profile")
+	}
 	export(ownerclient.ErrUnavailable)
 	if got := lost.calls.Load(); got != 3 {
 		t.Fatalf("Ensure called %d times", got)
