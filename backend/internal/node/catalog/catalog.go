@@ -47,6 +47,11 @@ func openState(ctx context.Context, db *sql.DB, cluster, node string, operator e
  id TEXT PRIMARY KEY NOT NULL, source TEXT NOT NULL, legacy TEXT NOT NULL,
  imported_name TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL,
  UNIQUE(source,legacy));
+ CREATE TABLE IF NOT EXISTS catalog_tombstones(
+ id TEXT PRIMARY KEY NOT NULL, version INTEGER NOT NULL);
+ CREATE TRIGGER IF NOT EXISTS catalog_preserve_deleted BEFORE UPDATE ON catalog_users
+ WHEN OLD.name='' OR EXISTS(SELECT 1 FROM catalog_tombstones WHERE id=OLD.id)
+ BEGIN SELECT RAISE(ABORT,'deleted catalog user'); END;
  CREATE TABLE IF NOT EXISTS catalog_edits(
  operation TEXT PRIMARY KEY NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL);`)
 	if err != nil {
@@ -76,7 +81,9 @@ func (c *Catalog) Import(ctx context.Context, epoch int64, in Import) (User, err
 	var u User
 	err = tx.QueryRowContext(ctx, `INSERT INTO catalog_users(id,source,legacy,imported_name,name,version)
  VALUES(?,?,?,?,?,1) ON CONFLICT(source,legacy) DO UPDATE SET id=catalog_users.id
- WHERE imported_name=excluded.imported_name RETURNING id,name,version`,
+ WHERE imported_name=excluded.imported_name
+ AND NOT EXISTS(SELECT 1 FROM catalog_tombstones WHERE id=catalog_users.id)
+ RETURNING id,name,version`,
 		id.String(), in.Source, in.LegacyID, in.Name, in.Name).Scan(&u.ID, &u.Name, &u.Version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrConflict
@@ -95,39 +102,80 @@ func (c *Catalog) Rename(ctx context.Context, epoch int64, op, id string, expect
 	if !valid(op) || !valid(id) || !valid(name) || expected < 1 || expected == 1<<63-1 {
 		return User{}, ErrInvalid
 	}
+	return c.mutate(ctx, epoch, op, User{id, name, expected + 1})
+}
+
+// Create reserves an Owner-generated UUID. The empty source is reserved
+// for native records and is never accepted by Import.
+func (c *Catalog) Create(ctx context.Context, epoch int64, op, name string) (User, error) {
+	if !valid(op) || !valid(name) {
+		return User{}, ErrInvalid
+	}
+	return c.mutate(ctx, epoch, op, User{Name: name, Version: 1})
+}
+
+// Delete records a tombstone without releasing the import identity.
+// Revocation of permissions and profile operations are separate commands.
+func (c *Catalog) Delete(ctx context.Context, epoch int64, op, id string, expected int64) (User, error) {
+	if !valid(op) || !valid(id) || expected < 1 || expected == 1<<63-1 {
+		return User{}, ErrInvalid
+	}
+	return c.mutate(ctx, epoch, op, User{ID: id, Version: expected + 1})
+}
+
+// The original edit ledger stores the resulting version and name. Only
+// creation yields version 1 and only deletion yields an empty name.
+// A replay returns the original receipt, never the current projection.
+func (c *Catalog) mutate(ctx context.Context, epoch int64, op string, u User) (User, error) {
 	tx, err := c.write(ctx, epoch)
 	if err != nil {
 		return User{}, err
 	}
 	defer tx.Rollback()
-	u := User{id, name, expected + 1}
-	result, err := tx.ExecContext(ctx, `INSERT INTO catalog_edits(operation,id,name,version) VALUES(?,?,?,?) ON CONFLICT(operation) DO NOTHING`, op, id, name, u.Version)
-	if err != nil {
-		return User{}, err
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return User{}, err
-	}
-	if count == 0 {
-		var previous User
-		if err = tx.QueryRowContext(ctx, "SELECT id,name,version FROM catalog_edits WHERE operation=?", op).Scan(&previous.ID, &previous.Name, &previous.Version); err != nil {
-			return User{}, err
+	var previous User
+	err = tx.QueryRowContext(ctx, "SELECT id,name,version FROM catalog_edits WHERE operation=?", op).Scan(&previous.ID, &previous.Name, &previous.Version)
+	if err == nil {
+		if u.Version == 1 {
+			u.ID = previous.ID
 		}
 		if previous != u {
 			return User{}, ErrConflict
 		}
 		return previous, nil
 	}
-	var version int64
-	err = tx.QueryRowContext(ctx, `UPDATE catalog_users SET name=?,version=version+1 WHERE id=? AND version=? RETURNING version`, name, id, expected).Scan(&version)
-	if errors.Is(err, sql.ErrNoRows) {
-		return User{}, ErrConflict
-	}
-	if err != nil {
+	if !errors.Is(err, sql.ErrNoRows) {
 		return User{}, err
 	}
-	if err = tx.Commit(); err != nil {
+	if u.Version == 1 {
+		id, err := uuid.NewRandom()
+		if err != nil {
+			return User{}, err
+		}
+		u.ID = id.String()
+		if _, err := tx.ExecContext(ctx, "INSERT INTO catalog_users(id,source,legacy,imported_name,name,version) VALUES(?,'',?,'',?,1)", u.ID, u.ID, u.Name); err != nil {
+			return User{}, err
+		}
+	} else {
+		var version int64
+		err = tx.QueryRowContext(ctx, `UPDATE catalog_users SET name=?,version=version+1 WHERE id=? AND version=?
+ AND NOT EXISTS(SELECT 1 FROM catalog_tombstones WHERE id=catalog_users.id)
+ RETURNING version`, u.Name, u.ID, u.Version-1).Scan(&version)
+		if errors.Is(err, sql.ErrNoRows) {
+			return User{}, ErrConflict
+		}
+		if err != nil {
+			return User{}, err
+		}
+		if u.Name == "" {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO catalog_tombstones(id,version) VALUES(?,?)", u.ID, version); err != nil {
+				return User{}, err
+			}
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO catalog_edits(operation,id,name,version) VALUES(?,?,?,?)", op, u.ID, u.Name, u.Version); err != nil {
+		return User{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return User{}, err
 	}
 	return u, nil
