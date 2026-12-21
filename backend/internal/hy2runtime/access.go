@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -89,6 +90,23 @@ func (a *access) track(id string, c net.Conn) (*flow, error) {
 	a.sessions[id][f] = struct{}{}
 	return f, nil
 }
+func (a *access) allowedDirect(host string) bool {
+	addr, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	if err != nil {
+		return false
+	}
+	ip := addr.Unmap()
+	if ip.Zone() != "" || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLoopback() {
+		return false
+	}
+	for _, route := range a.routes {
+		if route.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *access) target(id, addr string) (netip.AddrPort, error) {
 	if !a.live(id) {
 		return netip.AddrPort{}, denied
@@ -143,7 +161,7 @@ func (a *access) TCP(info *server.RequestInfo, addr string) (net.Conn, error) {
 			return a.track(info.AuthID, conn)
 		}
 		resolved, err := a.router.ResolveHost(ctx, host)
-		if err != nil {
+		if err != nil || !a.allowedDirect(resolved) {
 			return nil, denied
 		}
 		conn, err := net.DialTimeout("tcp", net.JoinHostPort(resolved, portText), 5*time.Second)

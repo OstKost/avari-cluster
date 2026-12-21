@@ -122,3 +122,46 @@ func TestDurableLifecycle(t *testing.T) {
 		t.Fatal("replayed rotation after revoke")
 	}
 }
+
+func TestBlockedProfileStaysBlockedAfterRestart(t *testing.T) {
+	ctx := t.Context()
+	check := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	l, e := net.Listen("tcp4", "127.0.0.1:0")
+	check(e)
+	addr := l.Addr().(*net.TCPAddr).AddrPort()
+	check(l.Close())
+	cfg := Config{Owner: "b", Listen: addr, Endpoint: addr, Routes: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}
+	key := make([]byte, 32)
+	_, e = rand.Read(key)
+	check(e)
+	path := filepath.Join(t.TempDir(), "mieru.db")
+	g, e := Open(path, key, cfg)
+	check(e)
+	p := profiles.Profile{ID: "blocked", OwnerID: "b", Version: 1, Protocol: "mieru"}
+	check(g.Ensure(ctx, "create", p))
+	blocked := p
+	blocked.Version, blocked.Blocked = 2, true
+	check(g.Ensure(ctx, "block", blocked))
+	if len(g.active) != 0 || len(g.tr.users) != 0 {
+		t.Fatal("blocked profile active before restart")
+	}
+	check(g.Close())
+	g, e = Open(path, key, cfg)
+	check(e)
+	defer g.Close()
+	if len(g.active) != 0 || len(g.tr.users) != 0 {
+		t.Fatal("blocked profile reactivated after restart")
+	}
+	if _, e := g.Export(ctx, blocked); e == nil {
+		t.Fatal("blocked profile exported after restart")
+	}
+	got, e := g.Observe(ctx, blocked.ID)
+	if e != nil || got == nil || *got != blocked {
+		t.Fatalf("blocked state lost: %+v %v", got, e)
+	}
+}
