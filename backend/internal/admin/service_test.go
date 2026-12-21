@@ -305,10 +305,24 @@ func newFakeGate(t *testing.T) *fakeGate {
 		bundle := map[string]any{
 			"version":             1,
 			"selected_profile_id": "mieru-" + req.Username,
-			"profiles": []any{map[string]any{
-				"id": "mieru-" + req.Username, "name": req.Username + " (Mieru)",
-				"profile": map[string]any{"server": req.ServerHost, "server_port": 28443, "protocol_type": "mieru", "username": req.Username, "password": req.Password},
-			}},
+			"profiles": []any{
+				map[string]any{
+					"id": "mieru-" + req.Username, "name": req.Username + " (Mieru)",
+					"profile": map[string]any{"server": req.ServerHost, "server_port": 28443, "protocol_type": "mieru", "username": req.Username, "password": req.Password},
+				},
+				map[string]any{
+					"id": "hy2-" + req.Username, "name": req.Username + " (Hysteria 2)",
+					"profile": map[string]any{"server": req.ServerHost, "server_port": 8443, "protocol_type": "hysteria2", "password": req.Password, "sni": "bing.com", "insecure": true},
+				},
+				map[string]any{
+					"id": "awg-" + req.Username, "name": req.Username + " (AmneziaWG)",
+					"profile": map[string]any{"server": req.ServerHost, "protocol_type": "amnezia_wg", "config_text": "[Interface]\nPrivateKey = key\n\n[Peer]\nEndpoint = 203.0.113.10:51820\nAllowedIPs = 0.0.0.0/0"},
+				},
+				map[string]any{
+					"id": "vless-" + req.Username, "name": req.Username + " (VLESS)",
+					"profile": map[string]any{"server": "203.0.113.10", "server_port": 443, "protocol_type": "vless", "uuid": "00000000-0000-4000-8000-000000000001"},
+				},
+			},
 			"settings": map[string]any{"auto_switch": true},
 		}
 		g.lastBundle = bundle
@@ -819,7 +833,7 @@ func TestDirectExitNodeUserManagement(t *testing.T) {
 		t.Fatalf("entry list leaked exit user %d %s", resp.StatusCode, data)
 	}
 	resp, data = env.request(t, "POST", "/api/v1/users/alice/profiles/export?node=exit-b", token, map[string]string{})
-	if resp.StatusCode != 200 || !bytes.Contains(data, []byte("exit-b.example")) {
+	if resp.StatusCode != 200 || !bytes.Contains(data, []byte("exit-b.example")) || !bytes.Contains(data, []byte(`"sni":"exit-b.example"`)) || !bytes.Contains(data, []byte(`"insecure":false`)) || !bytes.Contains(data, []byte("Endpoint = exit-b.example:51820")) {
 		t.Fatalf("exit export %d %s", resp.StatusCode, data)
 	}
 	newPassword := strings.Repeat("n", 16)

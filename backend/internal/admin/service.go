@@ -873,10 +873,15 @@ func (s *Service) exportProfiles(w http.ResponseWriter, r *http.Request) {
 		writeGateError(w, err)
 		return
 	}
+	normalized, err := normalizeBundle(raw, host)
+	if err != nil {
+		writeDetailedError(w, http.StatusBadGateway, "invalid gate bundle", map[string]string{"code": "invalid_gate_bundle", "message": "gate returned an invalid profile bundle"})
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(append(raw, '\n'))
+	_, _ = w.Write(append(normalized, '\n'))
 }
 
 func validProtocol(protocol string) bool {
