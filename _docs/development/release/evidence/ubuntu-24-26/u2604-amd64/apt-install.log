@@ -1,0 +1,72 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+nftables is already the newest version (1.1.6-1).
+nftables set to manually installed.
+iproute2 is already the newest version (6.19.0-1ubuntu1.1).
+iproute2 set to manually installed.
+util-linux is already the newest version (2.41.3-3ubuntu2.4).
+coreutils is already the newest version (9.5-1ubuntu2+0.0.0~ubuntu25).
+coreutils set to manually installed.
+openssl is already the newest version (3.5.5-1ubuntu3.8).
+openssl set to manually installed.
+ca-certificates is already the newest version (20261130ubuntu0.26.04.1).
+ca-certificates set to manually installed.
+python3 is already the newest version (3.14.3-0ubuntu2).
+python3 set to manually installed.
+iputils-ping is already the newest version (3:20250605-1ubuntu1).
+iputils-ping set to manually installed.
+jq is already the newest version (1.8.1-4ubuntu2.2).
+jq set to manually installed.
+lsb-release is already the newest version (12.1-2build1).
+lsb-release set to manually installed.
+kmod is already the newest version (34.2-2ubuntu2).
+kmod set to manually installed.
+Solving dependencies...
+The following additional packages will be installed:
+  libcurl3t64-gnutls libcurl4t64
+The following NEW packages will be installed:
+  age wireguard-tools
+The following packages will be upgraded:
+  curl libcurl3t64-gnutls libcurl4t64
+3 upgraded, 2 newly installed, 0 to remove and 41 not upgraded.
+Need to get 3100 kB of archives.
+After this operation, 7472 kB of additional disk space will be used.
+Get:1 http://archive.ubuntu.com/ubuntu resolute/universe amd64 age amd64 1.2.1-1build1 [1884 kB]
+Get:2 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 curl amd64 8.18.0-1ubuntu2.9 [272 kB]
+Get:3 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libcurl4t64 amd64 8.18.0-1ubuntu2.9 [431 kB]
+Get:4 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 libcurl3t64-gnutls amd64 8.18.0-1ubuntu2.9 [423 kB]
+Get:5 http://archive.ubuntu.com/ubuntu resolute/main amd64 wireguard-tools amd64 1.0.20250521-1ubuntu1 [89.6 kB]
+Fetched 3100 kB in 1s (2368 kB/s)
+Selecting previously unselected package age.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 91480 files and directories currently installed.)
+Preparing to unpack .../age_1.2.1-1build1_amd64.deb ...
+Unpacking age (1.2.1-1build1) ...
+Preparing to unpack .../curl_8.18.0-1ubuntu2.9_amd64.deb ...
+Unpacking curl (8.18.0-1ubuntu2.9) over (8.18.0-1ubuntu2.8) ...
+Preparing to unpack .../libcurl4t64_8.18.0-1ubuntu2.9_amd64.deb ...
+Unpacking libcurl4t64:amd64 (8.18.0-1ubuntu2.9) over (8.18.0-1ubuntu2.8) ...
+Preparing to unpack .../libcurl3t64-gnutls_8.18.0-1ubuntu2.9_amd64.deb ...
+Unpacking libcurl3t64-gnutls:amd64 (8.18.0-1ubuntu2.9) over (8.18.0-1ubuntu2.8) ...
+Selecting previously unselected package wireguard-tools.
+Preparing to unpack .../wireguard-tools_1.0.20250521-1ubuntu1_amd64.deb ...
+Unpacking wireguard-tools (1.0.20250521-1ubuntu1) ...
+Setting up libcurl4t64:amd64 (8.18.0-1ubuntu2.9) ...
+Setting up libcurl3t64-gnutls:amd64 (8.18.0-1ubuntu2.9) ...
+Setting up wireguard-tools (1.0.20250521-1ubuntu1) ...
+wg-quick.target is a disabled or a static unit, not starting it.
+Setting up curl (8.18.0-1ubuntu2.9) ...
+Setting up age (1.2.1-1build1) ...
+Processing triggers for man-db (2.13.1-1build1) ...
+Processing triggers for libc-bin (2.43-2ubuntu2.8) ...
+
+Running kernel seems to be up-to-date.
+
+Restarting services...
+ systemctl restart packagekit.service
+
+No containers need to be restarted.
+
+No user sessions are running outdated binaries.
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.

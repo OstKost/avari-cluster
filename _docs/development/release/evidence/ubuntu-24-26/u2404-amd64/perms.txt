@@ -1,0 +1,36 @@
+avari-c+    3907 avari-collector /usr/local/libexec/avari/avari-collector -listen 127.0.0.1:8091 -db /var/lib/avari-collector/collector.db -probe-tokens-file /etc/avari-collector/probe-tokens.json -api-token-file /etc/avari-collector/api-token -retention 1h -stale-after 2m -gap-after 4m -alert-threshold 3
+avari-p+    3910 avari-probe     /usr/local/libexec/avari/avari-probe -id probe-local-1 -node-id node-a -point local -collector-url http://127.0.0.1:8091 -token-file /etc/avari-probe/token -check-url http://127.0.0.1:8091/healthz -interval 2s -queue 10
+root        3918 avari-runtime   /usr/local/libexec/avari/avari-runtime -owner b -node-uid 999 -observer-uid 65533 -mieru-listen 127.0.0.1:24445 -mieru-endpoint 127.0.0.1:24445 -mieru-allow 127.0.0.1/32
+avari-n+    3925 avari-node      /usr/local/libexec/avari/avari-node -config /etc/avari-node/node.json
+--- socket/files ---
+total 0
+drwx--x--x  2 root       root 120 Dec 22 12:47 .
+drwxr-xr-x 31 root       root 920 Dec 22 12:47 ..
+srw-------  1 avari-node root   0 Dec 22 12:47 runtime.sock
+-rw-------  1 root       root   0 Dec 22 12:47 runtime.sock.lock
+srw-------  1      65533 root   0 Dec 22 12:47 runtime.sock.read
+-rw-------  1 root       root   0 Dec 22 12:47 runtime.sock.read.lock
+drwx------ 2 avari-collector avari-collector 4096 Dec 22 12:48 /var/lib/avari-collector
+drwx------ 2 avari-node      avari-node      4096 Dec 22 12:47 /var/lib/avari-node
+drwx------ 2 avari-probe     avari-probe     4096 Dec 22 12:47 /var/lib/avari-probe
+drwx------ 2 root            root            4096 Dec 22 12:47 /var/lib/avari-runtime
+--- permissions ---
+750 root:avari-node /etc/avari-node
+640 root:avari-node /etc/avari-node/node.json
+640 root:avari-node /etc/avari-node/node.key
+640 root:avari-node /etc/avari-node/node.crt
+640 root:avari-node /etc/avari-node/result.key
+640 root:avari-node /etc/avari-node/ca.crt
+640 root:avari-node /etc/avari-node/operator.crt
+700 root:root /etc/avari-runtime
+600 root:root /etc/avari-runtime/runtime.env
+600 root:root /etc/avari-runtime/key
+750 root:avari-collector /etc/avari-collector
+640 root:avari-collector /etc/avari-collector/collector.env
+600 avari-collector:avari-collector /etc/avari-collector/api-token
+600 avari-collector:avari-collector /etc/avari-collector/probe-tokens.json
+750 root:avari-probe /etc/avari-probe
+640 root:avari-probe /etc/avari-probe/probe.env
+600 avari-probe:avari-probe /etc/avari-probe/token
+755 root:root /etc/avari-cluster-updater
+644 root:root /etc/avari-cluster-updater/release-public-key.pem

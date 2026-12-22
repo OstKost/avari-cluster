@@ -1,0 +1,7 @@
+live=204
+ready=204
+ready/runtime=204
+collector_healthz=204
+collector_readyz=204
+collector_status=200
+baseline_smoke_rc=0

@@ -1,0 +1,8 @@
+PASS https://localhost:28443/live status=204
+PASS https://localhost:28443/ready status=204
+PASS https://localhost:28443/ready/runtime status=204
+PASS https://localhost:28443/api/v1/node status=200
+PASS http://127.0.0.1:8091/healthz status=204
+PASS http://127.0.0.1:8091/readyz status=204
+PASS http://127.0.0.1:8091/api/v1/monitoring/status status=200
+smoke_rc=0

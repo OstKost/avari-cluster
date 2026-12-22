@@ -1,0 +1,8 @@
+kernel_headers_dir:
+lrwxrwxrwx 1 root root 40 Dec  2 09:58 /lib/modules/6.8.0-155-generic/build -> /usr/src/linux-headers-6.8.0-155-generic
+/usr/src/linux-headers-6.8.0-155-generic
+--- download pinned snapshots ---
+/root/awg-src/module.tar.gz: OK
+module_src_sha_rc=0
+/root/awg-src/tools.tar.gz: OK
+tools_src_sha_rc=0

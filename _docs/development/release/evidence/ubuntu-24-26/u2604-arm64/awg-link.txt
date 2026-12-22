@@ -1,0 +1,20 @@
+--- module load state ---
+amneziawg             126976  0
+filename:       /lib/modules/7.0.0-48-generic/updates/amneziawg.ko
+intree:         Y
+alias:          net-pf-16-proto-16-family-amneziawg
+alias:          rtnl-link-amneziawg
+version:        1.0.0
+author:         Jason A. Donenfeld <Jason@zx2c4.com>, AmneziaVPN <admin@amnezia.org>
+description:    AmneziaWG secure network tunnel
+license:        GPL v2
+srcversion:     D326BD0479A062C666F091D
+depends:        udp_tunnel,ip6_udp_tunnel,libcurve25519
+name:           amneziawg
+vermagic:       7.0.0-48-generic SMP preempt mod_unload modversions aarch64
+parm:           bogus_endpoints:int
+parm:           bogus_endpoints_prefix:charp
+parm:           bogus_endpoints_prefix6:charp
+awg_link_create=ok
+4: avari-awg-test: <POINTOPOINT,NOARP> mtu 1420 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/none 

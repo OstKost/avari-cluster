@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "release": "0.1.0-rc.1",
+  "channel": "rc",
+  "published_at": "2026-12-22T07:23:10Z",
+  "node_storage_schema": 10,
+  "accepted_pairs": [
+    {
+      "from": "0.1.0-rc.0",
+      "to": "0.1.0-rc.1",
+      "upgrade": "verified",
+      "rollback": "verified",
+      "note": "Cross-version Linux VM rehearsal 2026-12-22 on final merged main c4fcb04 (v6+v7+v8+Nodes reliability+release-tooling; work/platform-release merge 8d1116c): baseline bundle 0.1.0-rc.0 (main 1b1a71c Node/runtime/backup/membership + current collector/probe/auth) -\u003e 0.1.0-rc.1; Node storage schema 7 -\u003e 10 (profile_metadata + billing_payments), operation op preserved, smoke/diagnose PASS; old Node rejects v10 (unsupported database version 10); rollback restores consistent pre-upgrade DB backup (schema 7). Evidence: _docs/development/release/evidence/vm-upgrade-schema10-2026-12-22.md"
+    },
+    {
+      "from": "0.1.0-rc.1",
+      "to": "0.1.0-rc.0",
+      "upgrade": "not-verified",
+      "rollback": "verified",
+      "note": "Rollback from current to baseline requires restoring the consistent pre-upgrade DB backup (schema 10 -\u003e 7); downgrade upgrade is not accepted. Verified on final merged code Linux VM 2026-12-22: operation op preserved, baseline smoke PASS. Evidence: _docs/development/release/evidence/vm-upgrade-schema10-2026-12-22.md"
+    },
+    {
+      "from": "0.1.0-rc.1",
+      "to": "0.1.0-rc.1",
+      "upgrade": "verified-synthetic",
+      "rollback": "verified-synthetic",
+      "note": "Same-artifact install/rollback rehearsal on an isolated root."
+    }
+  ],
+  "artifacts": [
+    {
+      "os": "linux",
+      "arch": "amd64",
+      "url": "https://github.com/OstKost/avari-cluster/releases/download/v0.1.0-rc.1/avari-0.1.0-rc.1-linux-amd64.tar.gz",
+      "sha256": "14219161c5c80fdabbe59b6098f3d8e3907ddbdc9358a0722c99eb93ee2cfe1d",
+      "size": 83450040
+    },
+    {
+      "os": "linux",
+      "arch": "arm64",
+      "url": "https://github.com/OstKost/avari-cluster/releases/download/v0.1.0-rc.1/avari-0.1.0-rc.1-linux-arm64.tar.gz",
+      "sha256": "32535cd8e28cdf1d77a00ad9a0296714f4d58caa5236712a44bc7ff9b806b724",
+      "size": 76533070
+    }
+  ]
+}

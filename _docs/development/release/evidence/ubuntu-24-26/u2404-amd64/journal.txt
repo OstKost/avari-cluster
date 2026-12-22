@@ -1,0 +1,14 @@
+Dec 22 12:47:50 avari-u2404-amd64 systemd[1]: Starting avari-runtime.service - Avari managed VPN runtime...
+Dec 22 12:47:50 avari-u2404-amd64 systemd[1]: Starting avari-collector.service - Avari Monitoring Collector...
+Dec 22 12:47:50 avari-u2404-amd64 systemd[1]: Started avari-collector.service - Avari Monitoring Collector.
+Dec 22 12:47:50 avari-u2404-amd64 systemd[1]: Starting avari-probe.service - Avari Monitoring Probe...
+Dec 22 12:47:50 avari-u2404-amd64 systemd[1]: Started avari-probe.service - Avari Monitoring Probe.
+Dec 22 12:47:50 avari-u2404-amd64 systemd[1]: Started avari-runtime.service - Avari managed VPN runtime.
+Dec 22 12:47:51 avari-u2404-amd64 systemd[1]: Starting avari-node.service - Avari Cluster Node...
+Dec 22 12:47:51 avari-u2404-amd64 avari-probe[3910]: 2026/12/22 12:47:51 collector heartbeat unavailable: Post "http://127.0.0.1:8091/api/v1/monitoring/heartbeat": dial tcp 127.0.0.1:8091: connect: connection refused
+Dec 22 12:47:51 avari-u2404-amd64 systemd[1]: Started avari-node.service - Avari Cluster Node.
+Dec 22 12:47:51 avari-u2404-amd64 avari-collector[3907]: 2026/12/22 12:47:51 collector started listen=127.0.0.1:8091 db=/var/lib/avari-collector/collector.db
+Dec 22 12:47:51 avari-u2404-amd64 avari-runtime[3918]: Initializing server multiplexer
+Dec 22 12:47:51 avari-u2404-amd64 avari-runtime[3918]: Mux is listening to endpoint tcp 127.0.0.1:24445
+Dec 22 12:47:53 avari-u2404-amd64 avari-node[3925]: 2026/12/22 12:47:53 node started HTTPS=127.0.0.1:28443 gRPC=127.0.0.1:28444
+Dec 22 12:47:59 avari-u2404-amd64 avari-node[3925]: 2026/12/22 12:47:59 http: TLS handshake error from 127.0.0.1:51424: local error: tls: bad record MAC

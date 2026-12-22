@@ -1,0 +1,30 @@
+make: Entering directory '/root/awg-src/tools/src'
+  CC      wg.o
+  CC      config.o
+  CC      curve25519.o
+  CC      encoding.o
+  CC      genkey.o
+  CC      ipc.o
+  CC      pubkey.o
+  CC      set.o
+  CC      setconf.o
+  CC      show.o
+  CC      showconf.o
+  CC      terminal.o
+  CC      type.o
+  LD      wg
+make: Leaving directory '/root/awg-src/tools/src'
+make: Entering directory '/root/awg-src/tools/src'
+'wg' -> '/usr/bin/awg'
+'man/wg.8' -> '/usr/share/man/man8/awg.8'
+'completion/wg.bash-completion' -> '/usr/share/bash-completion/completions/awg'
+'wg-quick/linux.bash' -> '/usr/bin/awg-quick'
+install: creating directory '/etc/amnezia'
+install: creating directory '/etc/amnezia/amneziawg'
+'man/wg-quick.8' -> '/usr/share/man/man8/awg-quick.8'
+'completion/wg-quick.bash-completion' -> '/usr/share/bash-completion/completions/awg-quick'
+make: Leaving directory '/root/awg-src/tools/src'
+tools_build_rc=0
+amneziawg-tools v3.1.20260812 - https://amnezia.org
+/usr/bin/awg-quick
+awg_genkey_pubkey=ok

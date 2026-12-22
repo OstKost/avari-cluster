@@ -1,0 +1,2 @@
+error: node config must not be accessible by others (644)
+badperm_rc=1

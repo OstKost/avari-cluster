@@ -1,0 +1,36 @@
+make: Entering directory '/root/awg-src/module/src'
+warning: the compiler differs from the one used to build the kernel
+  The kernel was built by: aarch64-linux-gnu-gcc-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+  You are using:           gcc-13 (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+  CC [M]  /root/awg-src/module/src/main.o
+  CC [M]  /root/awg-src/module/src/noise.o
+  CC [M]  /root/awg-src/module/src/device.o
+  CC [M]  /root/awg-src/module/src/peer.o
+  CC [M]  /root/awg-src/module/src/timers.o
+  CC [M]  /root/awg-src/module/src/queueing.o
+  CC [M]  /root/awg-src/module/src/send.o
+  CC [M]  /root/awg-src/module/src/receive.o
+  CC [M]  /root/awg-src/module/src/socket.o
+  CC [M]  /root/awg-src/module/src/peerlookup.o
+  CC [M]  /root/awg-src/module/src/allowedips.o
+  CC [M]  /root/awg-src/module/src/ratelimiter.o
+  CC [M]  /root/awg-src/module/src/cookie.o
+  CC [M]  /root/awg-src/module/src/netlink.o
+  CC [M]  /root/awg-src/module/src/junk.o
+  CC [M]  /root/awg-src/module/src/header_protection.o
+  LD [M]  /root/awg-src/module/src/amneziawg.o
+  MODPOST /root/awg-src/module/src/Module.symvers
+  CC [M]  /root/awg-src/module/src/amneziawg.mod.o
+  LD [M]  /root/awg-src/module/src/amneziawg.ko
+  BTF [M] /root/awg-src/module/src/amneziawg.ko
+Skipping BTF generation for /root/awg-src/module/src/amneziawg.ko due to unavailability of vmlinux
+make: Leaving directory '/root/awg-src/module/src'
+make: Entering directory '/root/awg-src/module/src'
+  INSTALL /lib/modules/6.8.0-155-generic/updates/amneziawg.ko
+  SIGN    /lib/modules/6.8.0-155-generic/updates/amneziawg.ko
+  DEPMOD  /lib/modules/6.8.0-155-generic
+Warning: modules_install: missing 'System.map' file. Skipping depmod.
+depmod -b "/" -a 6.8.0-155-generic
+make: Leaving directory '/root/awg-src/module/src'
+module_build_rc=0
+modprobe_after_build_rc=0

@@ -1,0 +1,10 @@
+Official Ubuntu cloud images (downloaded 2026-12-22 from cloud-images.ubuntu.com; SHA256SUMS downloaded alongside):
+- https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img  (Ubuntu 24.04.5 LTS)
+  SHA256 ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2  noble-SHA256SUMS match
+- https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-arm64.img  (Ubuntu 24.04.5 LTS)
+  SHA256 ea34206e23c020547e9545654f3ac9369bfd6e02b5d29e0686b143a14cbe73a7  noble-SHA256SUMS match
+- https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-amd64.img (Ubuntu 26.04.1 LTS)
+  SHA256 3deac6366b7ab3a2f0c60e96292362ec707ea245c8a5d3cbdff02f5afaa6f1c0  resolute-SHA256SUMS match
+- https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-arm64.img (Ubuntu 26.04.1 LTS)
+  SHA256 7fd0f52ad740e2ab1b174b3019eded655ed9334a5815098eb0e8c0056b9ee950  resolute-SHA256SUMS match
+Local files: ubuntu-24.04-server-cloudimg-{amd64,arm64}.img, ubuntu-26.04-server-cloudimg-{amd64,arm64}.img

@@ -1,0 +1,9 @@
+Created symlink /etc/systemd/system/multi-user.target.wants/avari-runtime.service → /etc/systemd/system/avari-runtime.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/avari-node.service → /etc/systemd/system/avari-node.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/avari-collector.service → /etc/systemd/system/avari-collector.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/avari-probe.service → /etc/systemd/system/avari-probe.service.
+enable_rc0_rc=0
+avari-runtime.service active=active enabled=enabled
+avari-node.service active=active enabled=enabled
+avari-collector.service active=active enabled=enabled
+avari-probe.service active=active enabled=enabled

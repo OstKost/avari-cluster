@@ -1,0 +1,8 @@
+schema_new=10
+profile_metadata=True
+billing_payments=True
+op_rows=1
+schema_rollback=7
+rollback_rc=0
+smoke_rollback_rc=0
+releases/0.1.0-rc.0

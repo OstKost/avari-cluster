@@ -1,0 +1,1 @@
+observer_writer=DENIED [Errno 13] Permission denied

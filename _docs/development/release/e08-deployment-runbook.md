@@ -248,3 +248,60 @@ pre-upgrade БД (schema 7), smoke PASS. В `compat.json` зафиксирова
 - **Доступность POC-006/E08-S02:** SLO 99.5% за 30-дневное окно сохранён;
   реальные 30-дневные измерения выполняются после релиза (post-RC, не
   RC-блокер) по [poc-006-measurements.md](poc-006-measurements.md).
+
+## Ubuntu 24.04 / 26.04 LTS (проверено 2026-12-22)
+
+Проверено на чистых официальных cloud images Ubuntu 24.04.5 (ядро
+6.8.0-155-generic) и 26.04.1 (ядро 7.0.0-48-generic), amd64 и arm64:
+`deploy.sh --activate`, systemd, `check-config.sh`, `smoke.sh`, `diagnose.sh`,
+Probe→Collector, mTLS, runtime capabilities (Mieru/Hy2/VLESS/AWG),
+`avari-cluster-updater verify-manifest/check/timer`, `apply --force` (26.04
+amd64) и upgrade/rollback `0.1.0-rc.0 → 0.1.0-rc.1` schema 7→10 (24.04 arm64).
+Полный отчёт и свидетельства:
+[ubuntu-24-26-compatibility.md](ubuntu-24-26-compatibility.md),
+[evidence/ubuntu-24-26/](evidence/ubuntu-24-26/).
+
+Шаги для Ubuntu:
+
+1. Базовые зависимости (из штатных репозиториев):
+
+   ```sh
+   apt-get update
+   apt-get install -y --no-install-recommends \
+     nftables iproute2 util-linux coreutils wireguard-tools age curl openssl \
+     ca-certificates python3 iputils-ping jq lsb-release kmod
+   ```
+
+2. **AmneziaWG не входит в репозитории Ubuntu 24.04/26.04** (на 2026-12-22
+   `apt-cache search amnezia` пуст). Для AWG Direct/Double Hop собрать модуль и
+   tools из пинованных исходников под заголовки работающего ядра:
+
+   ```sh
+   apt-get install -y --no-install-recommends build-essential dkms \
+     "linux-headers-$(uname -r)" git make gcc pkg-config libc6-dev libelf-dev \
+     libmnl-dev libcap-dev
+   curl -fsSL -o module.tar.gz \
+     https://codeload.github.com/amnezia-vpn/amneziawg-linux-kernel-module/tar.gz/63ed35de3d3f135b17e8eae0b84949e7700303be
+   curl -fsSL -o tools.tar.gz \
+     https://codeload.github.com/amnezia-vpn/amneziawg-tools/tar.gz/ee0f0a9aa34ff0a0da4b3433b9512781cfe02843
+   # SHA-256: module e5c598f9dcfc8815a2fcce2a3557ae46456df2bcfd894287e0871f1220fbbd89
+   #          tools  22438f231d39ea27e4bdc69707ec3103357f3cecc9ad3eecba18a61e5b39c9b9
+   mkdir -p /root/awg-src/module /root/awg-src/tools
+   tar -xzf module.tar.gz -C /root/awg-src/module --strip-components=1
+   tar -xzf tools.tar.gz -C /root/awg-src/tools --strip-components=1
+   ( cd /root/awg-src/module && make -j"$(nproc)" -C src module && \
+     make -C src module-install && depmod -a )
+   modprobe amneziawg
+   ( cd /root/awg-src/tools && make -j"$(nproc)" -C src && \
+     make -C src WITH_WGQUICK=yes WITH_SYSTEMDUNITS=no install )
+   ```
+
+   После обновления ядра модуль нужно пересобрать; `modules_install` может
+   напечатать предупреждение об отсутствии `System.map`, тогда обязателен явный
+   `depmod -a`. Подпись модуля для Secure Boot в этом runbook не выполняется.
+   Параметры `avari-runtime -interface <name>`: имя интерфейса AWG должно
+   соответствовать `[A-Za-z0-9_]{1,15}` (дефис не допускается).
+
+3. Остальные шаги (`check-config.sh`, `deploy.sh`, `smoke.sh`, `diagnose.sh`,
+   `avari-cluster-updater`) выполняются по разделам выше без отличий от
+   Debian 13.

@@ -1,0 +1,13 @@
+Dec 22 12:38:05 avari-u2404-arm64 systemd[1]: Starting avari-runtime.service - Avari managed VPN runtime...
+Dec 22 12:38:05 avari-u2404-arm64 systemd[1]: Starting avari-collector.service - Avari Monitoring Collector...
+Dec 22 12:38:05 avari-u2404-arm64 systemd[1]: Started avari-collector.service - Avari Monitoring Collector.
+Dec 22 12:38:05 avari-u2404-arm64 systemd[1]: Starting avari-probe.service - Avari Monitoring Probe...
+Dec 22 12:38:05 avari-u2404-arm64 avari-collector[3503]: 2026/12/22 12:38:05 collector started listen=127.0.0.1:8091 db=/var/lib/avari-collector/collector.db
+Dec 22 12:38:05 avari-u2404-arm64 systemd[1]: Started avari-runtime.service - Avari managed VPN runtime.
+Dec 22 12:38:05 avari-u2404-arm64 systemd[1]: Starting avari-node.service - Avari Cluster Node...
+Dec 22 12:38:05 avari-u2404-arm64 systemd[1]: Started avari-probe.service - Avari Monitoring Probe.
+Dec 22 12:38:05 avari-u2404-arm64 systemd[1]: Started avari-node.service - Avari Cluster Node.
+Dec 22 12:38:05 avari-u2404-arm64 avari-runtime[3507]: Initializing server multiplexer
+Dec 22 12:38:05 avari-u2404-arm64 avari-runtime[3507]: Mux is listening to endpoint tcp 127.0.0.1:24445
+Dec 22 12:38:05 avari-u2404-arm64 avari-node[3518]: 2026/12/22 12:38:05 node started HTTPS=127.0.0.1:28443 gRPC=127.0.0.1:28444
+Dec 22 12:38:05 avari-u2404-arm64 avari-node[3518]: 2026/12/22 12:38:05 http: TLS handshake error from 127.0.0.1:58380: local error: tls: bad record MAC

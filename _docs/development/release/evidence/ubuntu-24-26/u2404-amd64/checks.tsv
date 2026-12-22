@@ -1,0 +1,26 @@
+awg_module_build	PASS
+awg_tools_build	PASS
+release_bundle_sha256	PASS
+check_config	PASS
+check_config_negative	PASS
+deploy_activate	PASS
+node_ready	PASS
+smoke	PASS
+diagnose	PASS
+probe_delivery	PASS
+systemd_units_active	PASS
+mtls_peers	PASS
+runtime_mieru_adapter	PASS
+runtime_hy2_adapter	PASS
+runtime_vless_adapter	PASS
+runtime_awg_adapter	PASS
+smoke_after_protocols	PASS
+updater_verify_manifest	PASS
+updater_check	PASS
+updater_negative	PASS
+updater_systemd_unit	PASS
+updater_apply_force	SKIPPED
+os_release	Ubuntu 24.04.5 LTS
+kernel	6.8.0-155-generic
+arch	amd64
+awg_module_present	yes

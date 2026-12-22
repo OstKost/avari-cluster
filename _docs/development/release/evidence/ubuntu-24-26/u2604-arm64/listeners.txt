@@ -1,0 +1,12 @@
+Netid State  Recv-Q Send-Q  Local Address:Port  Peer Address:PortProcess                                                 
+udp   UNCONN 0      0           127.0.0.1:24443      0.0.0.0:*    users:(("avari-runtime",pid=17084,fd=17))              
+udp   UNCONN 0      0      10.0.2.15%eth0:68         0.0.0.0:*    users:(("systemd-network",pid=911,fd=33))              
+udp   UNCONN 0      0           127.0.0.1:323        0.0.0.0:*    users:(("chronyd",pid=1226,fd=4))                      
+udp   UNCONN 0      0               [::1]:323           [::]:*    users:(("chronyd",pid=1226,fd=5))                      
+tcp   LISTEN 0      4096        127.0.0.1:28444      0.0.0.0:*    users:(("avari-node",pid=17115,fd=20))                 
+tcp   LISTEN 0      4096        127.0.0.1:28443      0.0.0.0:*    users:(("avari-node",pid=17115,fd=19))                 
+tcp   LISTEN 0      4096        127.0.0.1:24445      0.0.0.0:*    users:(("avari-runtime",pid=17084,fd=14))              
+tcp   LISTEN 0      4096        127.0.0.1:24448      0.0.0.0:*    users:(("avari-runtime",pid=17084,fd=11))              
+tcp   LISTEN 0      4096        127.0.0.1:8091       0.0.0.0:*    users:(("avari-collector",pid=16708,fd=7))             
+tcp   LISTEN 0      4096          0.0.0.0:22         0.0.0.0:*    users:(("sshd",pid=1173,fd=3),("systemd",pid=1,fd=100))
+tcp   LISTEN 0      4096             [::]:22            [::]:*    users:(("sshd",pid=1173,fd=4),("systemd",pid=1,fd=103))

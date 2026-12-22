@@ -1,0 +1,32 @@
+kernel=7.0.0-48-generic
+linux-headers-7.0.0-48-generic:
+  Installed: 7.0.0-48.48
+  Candidate: 7.0.0-48.48
+  Version table:
+ *** 7.0.0-48.48 500
+        500 http://archive.ubuntu.com/ubuntu resolute-updates/main arm64 Packages
+        500 http://security.ubuntu.com/ubuntu resolute-security/main arm64 Packages
+        100 /var/lib/dpkg/status
+linux-headers-generic:
+  Installed: 7.0.0-48.48
+  Candidate: 7.0.0-56.56
+  Version table:
+     7.0.0-56.56 500
+        500 http://archive.ubuntu.com/ubuntu resolute-updates/main arm64 Packages
+ *** 7.0.0-48.48 500
+        500 http://security.ubuntu.com/ubuntu resolute-security/main arm64 Packages
+        100 /var/lib/dpkg/status
+     7.0.0-14.14 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+linux-headers-virtual:
+  Installed: 7.0.0-48.48
+  Candidate: 7.0.0-56.56
+  Version table:
+     7.0.0-56.56 500
+        500 http://archive.ubuntu.com/ubuntu resolute-updates/main arm64 Packages
+ *** 7.0.0-48.48 500
+        500 http://security.ubuntu.com/ubuntu resolute-security/main arm64 Packages
+        100 /var/lib/dpkg/status
+     7.0.0-14.14 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+headers_build_path=/usr/src/linux-headers-7.0.0-48-generic

@@ -1,0 +1,22 @@
+rc1_sha_ok=1
+expected_rc1_sha=32535cd8e28cdf1d77a00ad9a0296714f4d58caa5236712a44bc7ff9b806b724
+32535cd8e28cdf1d77a00ad9a0296714f4d58caa5236712a44bc7ff9b806b724  /root/release/avari-0.1.0-rc.1-linux-arm64.tar.gz
+rc0_sha_rc=0
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+avari-node: OK
+avari-runtime: OK
+avari-collector: OK
+avari-probe: OK
+avari-auth: OK
+avari-backup: OK
+avari-membership: OK
+00affb7a1dea117663e798de8aa08ce4e6684e04e92e28c28c7f95cb6ae77d71  /opt/avari-release/bundle-old/avari-node
+4b03ec6ec5c6f997587d5346ac7e42816a6db3be0a7667a22be05eb6a103a63c  /opt/avari-release/bundle-new/avari-node

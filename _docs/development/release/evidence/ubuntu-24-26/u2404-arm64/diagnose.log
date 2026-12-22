@@ -1,0 +1,31 @@
+== host ==
+Linux 6.8.0-155-generic aarch64
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+VERSION_ID="24.04"
+== deployment ==
+current=releases/0.1.0-rc.1
+avari-node_sha256=4b03ec6ec5c6f997587d5346ac7e42816a6db3be0a7667a22be05eb6a103a63c
+avari-runtime_sha256=897e900e3074f59eace8b2db62c16ce9bcd2f499ad793d80245d09a24f8d91d4
+avari-collector_sha256=c98388fb346d5ed754297a942622ad72ad45bfbdb8f41aa8aca15e61b9762f07
+avari-probe_sha256=6319f8f4c4590171e3deb1129a82f61a8b56e60a4f3c00a2f68a775bb3926081
+== systemd ==
+avari-runtime.service active=active enabled=enabled
+avari-node.service active=active enabled=enabled
+avari-collector.service active=active enabled=enabled
+avari-probe.service active=active enabled=enabled
+== config permissions ==
+640 root:avari-node /etc/avari-node/node.json
+600 root:root /etc/avari-runtime/runtime.env
+640 root:avari-collector /etc/avari-collector/collector.env
+640 root:avari-probe /etc/avari-probe/probe.env
+== health ==
+curl: (60) SSL certificate problem: unable to get local issuer certificate
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the web page mentioned above.
+node_live=000
+collector_healthz=204
+collector_status=200
+diagnose_rc=0

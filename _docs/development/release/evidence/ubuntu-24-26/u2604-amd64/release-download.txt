@@ -1,0 +1,13 @@
+download_rc=0
+/root/release/avari-0.1.0-rc.1-linux-amd64.tar.gz: OK
+tarball_sha_rc=0
+extract_rc=0
+avari-node: OK
+avari-runtime: OK
+avari-collector: OK
+avari-probe: OK
+avari-auth: OK
+avari-backup: OK
+avari-membership: OK
+avari-cluster-updater: OK
+bundle_sha_rc=0

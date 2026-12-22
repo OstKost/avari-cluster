@@ -1,0 +1,40 @@
+make: Entering directory '/root/awg-src/module/src'
+warning: the compiler differs from the one used to build the kernel
+  The kernel was built by: aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+  You are using:           gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+warning: pahole version differs from the one used to build the kernel
+  The kernel was built with: 131
+  You are using:             0
+  CC [M]  main.o
+  CC [M]  noise.o
+  CC [M]  device.o
+  CC [M]  peer.o
+  CC [M]  timers.o
+  CC [M]  queueing.o
+  CC [M]  send.o
+  CC [M]  receive.o
+  CC [M]  socket.o
+  CC [M]  peerlookup.o
+  CC [M]  allowedips.o
+  CC [M]  ratelimiter.o
+  CC [M]  cookie.o
+  CC [M]  netlink.o
+  CC [M]  junk.o
+  CC [M]  header_protection.o
+  LD [M]  amneziawg.o
+  MODPOST Module.symvers
+  CC [M]  amneziawg.mod.o
+  CC [M]  .module-common.o
+  LD [M]  amneziawg.ko
+  BTF [M] amneziawg.ko
+Skipping BTF generation for amneziawg.ko due to unavailability of vmlinux
+make: Leaving directory '/root/awg-src/module/src'
+make: Entering directory '/root/awg-src/module/src'
+  INSTALL /lib/modules/7.0.0-48-generic/updates/amneziawg.ko
+  SIGN    /lib/modules/7.0.0-48-generic/updates/amneziawg.ko
+  DEPMOD  /lib/modules/7.0.0-48-generic
+Warning: modules_install: missing 'System.map' file. Skipping depmod.
+depmod -b "/" -a 7.0.0-48-generic
+make: Leaving directory '/root/awg-src/module/src'
+module_build_rc=0
+modprobe_after_build_rc=0

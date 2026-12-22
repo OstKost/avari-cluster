@@ -1,0 +1,77 @@
+
+===== wait network =====
+
+===== OS info and base packages =====
+apt_install_rc=0
+
+===== fetch rc1 bundle, verify, extract; verify rc0 bundle =====
+/root/release/avari-0.1.0-rc.1-linux-arm64.tar.gz: OK
+avari-node: OK
+avari-runtime: OK
+avari-collector: OK
+avari-probe: OK
+avari-auth: OK
+avari-backup: OK
+avari-membership: OK
+avari-cluster-updater: OK
+rc1_sha_ok=1
+expected_rc1_sha=32535cd8e28cdf1d77a00ad9a0296714f4d58caa5236712a44bc7ff9b806b724
+32535cd8e28cdf1d77a00ad9a0296714f4d58caa5236712a44bc7ff9b806b724  /root/release/avari-0.1.0-rc.1-linux-arm64.tar.gz
+rc0_sha_rc=0
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+tar: Ignoring unknown extended header keyword 'LIBARCHIVE.xattr.com.apple.provenance'
+avari-node: OK
+avari-runtime: OK
+avari-collector: OK
+avari-probe: OK
+avari-auth: OK
+avari-backup: OK
+avari-membership: OK
+00affb7a1dea117663e798de8aa08ce4e6684e04e92e28c28c7f95cb6ae77d71  /opt/avari-release/bundle-old/avari-node
+4b03ec6ec5c6f997587d5346ac7e42816a6db3be0a7667a22be05eb6a103a63c  /opt/avari-release/bundle-new/avari-node
+
+===== install release scripts and fixtures =====
+PASS
+fixture_rc=0
+
+===== baseline rc0 deployment =====
+deploy_rc0_rc=0
+schema_old=7
+baseline_smoke_rc=0
+baseline_diagnose_rc=0
+current=releases/0.1.0-rc.0
+rc0_baseline_schema7	PASS
+
+===== stop services, pre-upgrade consistent backup, upgrade rc0 -> rc1 =====
+deployed version=0.1.0-rc.1 release_dir=//usr/local/libexec/avari/releases/0.1.0-rc.1
+upgrade_rc=0
+upgrade_activate	PASS
+schema_new=10
+profile_metadata=True
+billing_payments=True
+op_rows=1
+current=releases/0.1.0-rc.1
+{"operation_id":"op","status":"Applied"}
+
+rc1_upgrade_schema10	PASS
+
+===== mixed-version: old Node must reject migrated v10 database =====
+2026/12/22 12:51:15 unsupported database version 10
+mixed_rc=1
+mixed_version_rejected	PASS
+
+===== rollback rc1 -> rc0 with consistent DB restore =====
+{"operation_id":"op","status":"Applied"}
+
+rc0_rollback_schema7	PASS
+
+===== final state =====
+UPGRADE_PROVISION_EXIT=0
+AVARI_UBUNTU_UPGRADE_DONE

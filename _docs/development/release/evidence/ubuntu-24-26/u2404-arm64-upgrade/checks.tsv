@@ -1,0 +1,5 @@
+rc0_baseline_schema7	PASS
+upgrade_activate	PASS
+rc1_upgrade_schema10	PASS
+mixed_version_rejected	PASS
+rc0_rollback_schema7	PASS
