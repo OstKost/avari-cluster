@@ -1,0 +1,6 @@
+Created symlink /etc/systemd/system/multi-user.target.wants/avari-runtime.service → /etc/systemd/system/avari-runtime.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/avari-node.service → /etc/systemd/system/avari-node.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/avari-collector.service → /etc/systemd/system/avari-collector.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/avari-probe.service → /etc/systemd/system/avari-probe.service.
+deployed version=0.1.0-rc.1 release_dir=//usr/local/libexec/avari/releases/0.1.0-rc.1
+deploy_rc=0

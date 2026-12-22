@@ -1,0 +1,4 @@
+error: manifest signature verification failed
+tampered_verify_rc=1
+error: config must not be writable by group or others
+bad_config_mode_rc=1

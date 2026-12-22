@@ -1,0 +1,44 @@
+### avari-runtime.service
+active=active enabled=enabled
+MainPID=3507
+CapabilityBoundingSet=cap_chown cap_net_admin
+User=
+Group=
+ProtectSystem=strict
+NoNewPrivileges=yes
+StateDirectory=avari-runtime
+ActiveState=active
+SubState=running
+### avari-node.service
+active=active enabled=enabled
+MainPID=3518
+CapabilityBoundingSet=
+User=avari-node
+Group=avari-node
+ProtectSystem=strict
+NoNewPrivileges=yes
+StateDirectory=avari-node
+ActiveState=active
+SubState=running
+### avari-collector.service
+active=active enabled=enabled
+MainPID=3503
+CapabilityBoundingSet=
+User=avari-collector
+Group=avari-collector
+ProtectSystem=strict
+NoNewPrivileges=yes
+StateDirectory=avari-collector
+ActiveState=active
+SubState=running
+### avari-probe.service
+active=active enabled=enabled
+MainPID=3512
+CapabilityBoundingSet=
+User=avari-probe
+Group=avari-probe
+ProtectSystem=strict
+NoNewPrivileges=yes
+StateDirectory=avari-probe
+ActiveState=active
+SubState=running

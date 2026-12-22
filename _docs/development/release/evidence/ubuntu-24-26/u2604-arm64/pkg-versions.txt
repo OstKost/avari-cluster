@@ -1,0 +1,23 @@
+--- installed versions ---
+age	1.2.1-1build1	install ok installed
+ca-certificates	20261130ubuntu0.26.04.1	install ok installed
+coreutils	9.5-1ubuntu2+0.0.0~ubuntu25	install ok installed
+curl	8.18.0-1ubuntu2.9	install ok installed
+iproute2	6.19.0-1ubuntu1.1	install ok installed
+iputils-ping	3:20250605-1ubuntu1	install ok installed
+jq	1.8.1-4ubuntu2.2	install ok installed
+kmod	34.2-2ubuntu2	install ok installed
+lsb-release	12.1-2build1	install ok installed
+nftables	1.1.6-1	install ok installed
+openssl	3.5.5-1ubuntu3.8	install ok installed
+python3	3.14.3-0ubuntu2	install ok installed
+util-linux	2.41.3-3ubuntu2.4	install ok installed
+wireguard-tools	1.0.20250521-1ubuntu1	install ok installed
+--- tools ---
+nftables v1.1.6 (Commodore Bullmoose #7)
+ip utility, iproute2-6.19.0, libbpf 1.6.3
+wireguard-tools v1.0.20250521 - https://git.zx2c4.com/wireguard-tools/
+1.2.1
+Python 3.14.4
+OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)
+systemd 259 (259.9-0ubuntu0.1)

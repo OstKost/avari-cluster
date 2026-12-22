@@ -1,0 +1,131 @@
+nftables:
+  Installed: 1.1.6-1
+  Candidate: 1.1.6-1
+  Version table:
+ *** 1.1.6-1 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+        100 /var/lib/dpkg/status
+iproute2:
+  Installed: 6.19.0-1ubuntu1.1
+  Candidate: 6.19.0-1ubuntu1.1
+  Version table:
+ *** 6.19.0-1ubuntu1.1 500
+        500 http://archive.ubuntu.com/ubuntu resolute-updates/main arm64 Packages
+        100 /var/lib/dpkg/status
+     6.19.0-1ubuntu1 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+util-linux:
+  Installed: 2.41.3-3ubuntu2.4
+  Candidate: 2.41.3-3ubuntu2.4
+  Version table:
+ *** 2.41.3-3ubuntu2.4 500
+        500 http://archive.ubuntu.com/ubuntu resolute-updates/main arm64 Packages
+        500 http://security.ubuntu.com/ubuntu resolute-security/main arm64 Packages
+        100 /var/lib/dpkg/status
+     2.41.3-3ubuntu2 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+coreutils:
+  Installed: 9.5-1ubuntu2+0.0.0~ubuntu25
+  Candidate: 9.5-1ubuntu2+0.0.0~ubuntu25
+  Version table:
+ *** 9.5-1ubuntu2+0.0.0~ubuntu25 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+        100 /var/lib/dpkg/status
+wireguard-tools:
+  Installed: (none)
+  Candidate: 1.0.20250521-1ubuntu1
+  Version table:
+     1.0.20250521-1ubuntu1 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+age:
+  Installed: (none)
+  Candidate: 1.2.1-1build1
+  Version table:
+     1.2.1-1build1 500
+        500 http://archive.ubuntu.com/ubuntu resolute/universe arm64 Packages
+curl:
+  Installed: 8.18.0-1ubuntu2.8
+  Candidate: 8.18.0-1ubuntu2.9
+  Version table:
+     8.18.0-1ubuntu2.9 500
+        500 http://archive.ubuntu.com/ubuntu resolute-updates/main arm64 Packages
+        500 http://security.ubuntu.com/ubuntu resolute-security/main arm64 Packages
+ *** 8.18.0-1ubuntu2.8 100
+        100 /var/lib/dpkg/status
+     8.18.0-1ubuntu2 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+openssl:
+  Installed: 3.5.5-1ubuntu3.8
+  Candidate: 3.5.5-1ubuntu3.8
+  Version table:
+ *** 3.5.5-1ubuntu3.8 500
+        500 http://archive.ubuntu.com/ubuntu resolute-updates/main arm64 Packages
+        500 http://security.ubuntu.com/ubuntu resolute-security/main arm64 Packages
+        100 /var/lib/dpkg/status
+     3.5.5-1ubuntu3 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+ca-certificates:
+  Installed: 20261130ubuntu0.26.04.1
+  Candidate: 20261130ubuntu0.26.04.1
+  Version table:
+ *** 20261130ubuntu0.26.04.1 500
+        500 http://archive.ubuntu.com/ubuntu resolute-updates/main arm64 Packages
+        500 http://security.ubuntu.com/ubuntu resolute-security/main arm64 Packages
+        100 /var/lib/dpkg/status
+     20260223 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+python3:
+  Installed: 3.14.3-0ubuntu2
+  Candidate: 3.14.3-0ubuntu2
+  Version table:
+ *** 3.14.3-0ubuntu2 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+        100 /var/lib/dpkg/status
+kmod:
+  Installed: 34.2-2ubuntu2
+  Candidate: 34.2-2ubuntu2
+  Version table:
+ *** 34.2-2ubuntu2 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+        100 /var/lib/dpkg/status
+lsb-release:
+  Installed: 12.1-2build1
+  Candidate: 12.1-2build1
+  Version table:
+ *** 12.1-2build1 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+        100 /var/lib/dpkg/status
+build-essential:
+  Installed: (none)
+  Candidate: 12.12ubuntu2.26.04.2
+  Version table:
+     12.12ubuntu2.26.04.2 500
+        500 http://archive.ubuntu.com/ubuntu resolute-updates/main arm64 Packages
+        500 http://security.ubuntu.com/ubuntu resolute-security/main arm64 Packages
+     12.12ubuntu2 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+dkms:
+  Installed: (none)
+  Candidate: 3.2.2-1ubuntu1
+  Version table:
+     3.2.2-1ubuntu1 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+linux-headers-generic:
+  Installed: 7.0.0-48.48
+  Candidate: 7.0.0-56.56
+  Version table:
+     7.0.0-56.56 500
+        500 http://archive.ubuntu.com/ubuntu resolute-updates/main arm64 Packages
+ *** 7.0.0-48.48 500
+        500 http://security.ubuntu.com/ubuntu resolute-security/main arm64 Packages
+        100 /var/lib/dpkg/status
+     7.0.0-14.14 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main arm64 Packages
+linux-headers-7.0.0-48-generic:
+  Installed: 7.0.0-48.48
+  Candidate: 7.0.0-48.48
+  Version table:
+ *** 7.0.0-48.48 500
+        500 http://archive.ubuntu.com/ubuntu resolute-updates/main arm64 Packages
+        500 http://security.ubuntu.com/ubuntu resolute-security/main arm64 Packages
+        100 /var/lib/dpkg/status

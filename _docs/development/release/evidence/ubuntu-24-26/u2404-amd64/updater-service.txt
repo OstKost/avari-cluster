@@ -1,0 +1,14 @@
+Created symlink /etc/systemd/system/timers.target.wants/avari-cluster-updater.timer → /etc/systemd/system/avari-cluster-updater.timer.
+timer_enable_rc=0
+active
+enabled
+service_start_rc=0
+MainPID=0
+Result=success
+ExecMainStatus=0
+ActiveState=inactive
+Dec 22 12:48:54 avari-u2404-amd64 systemd[1]: Starting avari-cluster-updater.service - Avari Cluster pull-based updater...
+Dec 22 12:48:56 avari-u2404-amd64 avari-cluster-updater[4514]: up-to-date current=0.1.0-rc.1 available=0.1.0-rc.1
+Dec 22 12:48:56 avari-u2404-amd64 systemd[1]: avari-cluster-updater.service: Deactivated successfully.
+Dec 22 12:48:56 avari-u2404-amd64 systemd[1]: Finished avari-cluster-updater.service - Avari Cluster pull-based updater.
+Removed "/etc/systemd/system/timers.target.wants/avari-cluster-updater.timer".

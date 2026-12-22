@@ -1,0 +1,13 @@
+Dec 22 12:47:12 avari-u2604-amd64 systemd[1]: Starting avari-runtime.service - Avari managed VPN runtime...
+Dec 22 12:47:12 avari-u2604-amd64 systemd[1]: Starting avari-collector.service - Avari Monitoring Collector...
+Dec 22 12:47:13 avari-u2604-amd64 systemd[1]: Started avari-collector.service - Avari Monitoring Collector.
+Dec 22 12:47:13 avari-u2604-amd64 systemd[1]: Starting avari-probe.service - Avari Monitoring Probe...
+Dec 22 12:47:13 avari-u2604-amd64 systemd[1]: Started avari-probe.service - Avari Monitoring Probe.
+Dec 22 12:47:13 avari-u2604-amd64 avari-collector[3807]: 2026/12/22 12:47:13 collector started listen=127.0.0.1:8091 db=/var/lib/avari-collector/collector.db
+Dec 22 12:47:13 avari-u2604-amd64 systemd[1]: Started avari-runtime.service - Avari managed VPN runtime.
+Dec 22 12:47:13 avari-u2604-amd64 systemd[1]: Starting avari-node.service - Avari Cluster Node...
+Dec 22 12:47:14 avari-u2604-amd64 systemd[1]: Started avari-node.service - Avari Cluster Node.
+Dec 22 12:47:15 avari-u2604-amd64 avari-runtime[3821]: Initializing server multiplexer
+Dec 22 12:47:15 avari-u2604-amd64 avari-runtime[3821]: Mux is listening to endpoint tcp 127.0.0.1:24445
+Dec 22 12:47:16 avari-u2604-amd64 avari-node[3833]: 2026/12/22 12:47:16 node started HTTPS=127.0.0.1:28443 gRPC=127.0.0.1:28444
+Dec 22 12:47:26 avari-u2604-amd64 avari-node[3833]: 2026/12/22 12:47:26 http2: server: error reading preface from client 127.0.0.1:55152: read tcp 127.0.0.1:28443->127.0.0.1:55152: read: connection reset by peer

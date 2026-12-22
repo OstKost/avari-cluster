@@ -1,0 +1,2 @@
+rolled back 0.1.0-rc.1 -> 0.1.0-rc.0; verify state with diagnose.sh/smoke.sh and avari-node -verify-runtime
+rollback_rc=0

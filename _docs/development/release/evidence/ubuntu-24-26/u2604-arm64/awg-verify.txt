@@ -1,0 +1,29 @@
+--- awg show public-key ---
+HonzJ4YIPUknsgUOWArw+dmloV4kgFk9zZNZd5yoyGc=
+show_pub_rc=0
+--- awg show allowed-ips ---
+show_allowed_rc=0
+--- awg showconf ---
+[Interface]
+ListenPort = 51820
+PrivateKey = <redacted>
+Jc = 4
+Jmin = 40
+Jmax = 70
+S1 = 16
+S2 = 32
+S3 = 0
+S4 = 0
+H1 = 101
+H2 = 102
+H3 = 103
+H4 = 104
+ContentPaddingAddition = 0
+RekeyAfterTime = 0
+RekeyTimeout = 0
+RejectAfterTime = 0
+KeepaliveTimeout = 0
+MaxHandshakeAttempts = 0
+RandomTrailers = off
+DisableCookies = off
+

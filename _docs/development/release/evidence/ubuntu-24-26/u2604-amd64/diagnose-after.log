@@ -1,0 +1,31 @@
+== host ==
+Linux 7.0.0-48-generic x86_64
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+VERSION_ID="26.04"
+== deployment ==
+current=releases/0.1.0-rc.1
+avari-node_sha256=b6d2e2d4d57cde3cc581b4e0f35193e72a097b4d9a9126252ffa70312f5744ad
+avari-runtime_sha256=76baf48da9aeee586c5c9aa50ca2aa2b949618bb39d1755e1dc7ad07102e24ad
+avari-collector_sha256=ecfc10dbdb343943945aad5addfb6e7fc56a74075a2b638e4ac6876b9789470e
+avari-probe_sha256=cea89c596cda225e02bb1240d78080bdfffeb6bdabd692ddfa50de188fe06716
+== systemd ==
+avari-runtime.service active=active enabled=enabled
+avari-node.service active=active enabled=enabled
+avari-collector.service active=active enabled=enabled
+avari-probe.service active=active enabled=enabled
+== config permissions ==
+640 root:avari-node /etc/avari-node/node.json
+600 root:root /etc/avari-runtime/runtime.env
+640 root:avari-collector /etc/avari-collector/collector.env
+640 root:avari-probe /etc/avari-probe/probe.env
+== health ==
+curl: (60) SSL certificate OpenSSL verify result: unable to get local issuer certificate (20)
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+node_live=000
+collector_healthz=204
+collector_status=200
+diagnose_after_rc=0

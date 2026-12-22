@@ -1,0 +1,4 @@
+runtime_pid_alive=yes
+awg_caps_rc=0
+{"version":1,"protocols":["awg"],"export":false}
+

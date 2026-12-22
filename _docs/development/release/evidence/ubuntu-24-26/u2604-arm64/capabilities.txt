@@ -1,0 +1,21 @@
+crw-rw-rw- 1 root root 10, 200 Dec 22 12:36 /dev/net/tun
+tun=yes
+ip_netns_add=ok
+nftables=ok
+wireguard_modprobe_rc=0
+wireguard             110592  0
+wireguard-tools v1.0.20250521 - https://git.zx2c4.com/wireguard-tools/
+wireguard_link_add=ok
+3: avari-wg-test: <POINTOPOINT,NOARP> mtu 1420 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/none 
+--- amneziawg module presence ---
+modinfo: ERROR: Module amneziawg not found.
+modinfo_amneziawg_rc=1
+modprobe: FATAL: Module amneziawg not found in directory /lib/modules/7.0.0-48-generic
+modprobe_amneziawg_rc=1
+Error: Unknown device type.
+awg_link_add_rc=2
+wireguard             110592  0
+libcurve25519          32768  1 wireguard
+ip6_udp_tunnel         16384  1 wireguard
+udp_tunnel             36864  1 wireguard

@@ -1,0 +1,6 @@
+manifest_dl_rc=0
+sig_dl_rc=0
+updater_path=/usr/local/libexec/avari/avari-cluster-updater
+0.1.0-rc.1
+manifest signature OK
+verify_manifest_rc=0

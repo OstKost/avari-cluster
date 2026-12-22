@@ -1,0 +1,3 @@
+Unit avari-server-gate.service does not exist, proceeding anyway.
+Created symlink '/etc/systemd/system/avari-server-gate.service' → '/dev/null'.
+mask_rc=0

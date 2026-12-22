@@ -1,0 +1,13 @@
+--- protected endpoint /api/v1/operations/compat-probe without client cert (expect 403) ---
+no_cert_http=403
+rc=0
+--- protected endpoint /api/v1/operations/compat-probe with operator cert (expect 404 auth passed) ---
+operator_http=404
+rc=0
+--- protected endpoint /api/v1/operations/compat-probe with untrusted self-signed client cert (expect TLS reject) ---
+curl: (55) OpenSSL SSL_read: OpenSSL/3.5.5: error:0A000418:SSL routines::tlsv1 alert unknown ca, errno 0
+untrusted_http=000
+rc=55
+--- public endpoint /api/v1/node without client cert (expect 200 by design) ---
+public_http=200
+rc=0

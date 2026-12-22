@@ -1,0 +1,274 @@
+
+===== wait network and host upload endpoint =====
+host_health=1
+
+===== OS and environment =====
+date=2026-12-22T12:37:41+00:00
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+NAME="Ubuntu"
+VERSION_ID="26.04"
+VERSION="26.04.1 LTS (Resolute Raccoon)"
+VERSION_CODENAME=resolute
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=resolute
+LOGO=ubuntu-logo
+--- lsb_release ---
+Distributor ID:	Ubuntu
+Description:	Ubuntu 26.04.1 LTS
+Release:	26.04
+Codename:	resolute
+--- uname ---
+Linux avari-u2604-arm64 7.0.0-48-generic #48-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 13:43:35 UTC 2026 aarch64 GNU/Linux
+kernel=7.0.0-48-generic
+arch=aarch64
+dpkg_arch=arm64
+--- systemd ---
+systemd 259 (259.9-0ubuntu0.1)
++PAM +AUDIT +SELINUX +APPARMOR +IMA +IPE +SMACK +SECCOMP +GCRYPT -GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 -IDN +KMOD +LIBCRYPTSETUP +LIBCRYPTSETUP_PLUGINS +LIBFDISK +PCRE2 +PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD +BPF_FRAMEWORK +BTF -XKBCOMMON -UTMP +SYSVINIT +LIBARCHIVE
+--- resources ---
+2
+               total        used        free      shared  buff/cache   available
+Mem:            3890         406        3263           1         361        3483
+Swap:              0           0           0
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda1       8.7G  2.2G  6.5G  25% /
+--- cmdline ---
+BOOT_IMAGE=/vmlinuz-7.0.0-48-generic root=LABEL=cloudimg-rootfs ro console=tty1 console=ttyAMA0
+
+===== APT update and package availability =====
+apt_update_rc=0
+--- amnezia search ---
+
+===== Install base dependencies =====
+apt_install_rc=0
+--- installed versions ---
+age	1.2.1-1build1	install ok installed
+ca-certificates	20261130ubuntu0.26.04.1	install ok installed
+coreutils	9.5-1ubuntu2+0.0.0~ubuntu25	install ok installed
+curl	8.18.0-1ubuntu2.9	install ok installed
+iproute2	6.19.0-1ubuntu1.1	install ok installed
+iputils-ping	3:20250605-1ubuntu1	install ok installed
+jq	1.8.1-4ubuntu2.2	install ok installed
+kmod	34.2-2ubuntu2	install ok installed
+lsb-release	12.1-2build1	install ok installed
+nftables	1.1.6-1	install ok installed
+openssl	3.5.5-1ubuntu3.8	install ok installed
+python3	3.14.3-0ubuntu2	install ok installed
+util-linux	2.41.3-3ubuntu2.4	install ok installed
+wireguard-tools	1.0.20250521-1ubuntu1	install ok installed
+--- tools ---
+nftables v1.1.6 (Commodore Bullmoose #7)
+ip utility, iproute2-6.19.0, libbpf 1.6.3
+wireguard-tools v1.0.20250521 - https://git.zx2c4.com/wireguard-tools/
+1.2.1
+Python 3.14.4
+OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)
+systemd 259 (259.9-0ubuntu0.1)
+
+===== Network capabilities, netns, TUN, nftables, WireGuard, AmneziaWG presence =====
+crw-rw-rw- 1 root root 10, 200 Dec 22 12:36 /dev/net/tun
+tun=yes
+ip_netns_add=ok
+nftables=ok
+wireguard_modprobe_rc=0
+wireguard             110592  0
+wireguard-tools v1.0.20250521 - https://git.zx2c4.com/wireguard-tools/
+wireguard_link_add=ok
+3: avari-wg-test: <POINTOPOINT,NOARP> mtu 1420 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/none 
+--- amneziawg module presence ---
+modinfo: ERROR: Module amneziawg not found.
+modinfo_amneziawg_rc=1
+modprobe: FATAL: Module amneziawg not found in directory /lib/modules/7.0.0-48-generic
+modprobe_amneziawg_rc=1
+Error: Unknown device type.
+awg_link_add_rc=2
+wireguard             110592  0
+libcurve25519          32768  1 wireguard
+ip6_udp_tunnel         16384  1 wireguard
+udp_tunnel             36864  1 wireguard
+
+===== AmneziaWG source build attempt =====
+awg_deps_rc=0
+awg_module_build	PASS
+awg_tools_build	PASS
+--- module build tail ---
+  CC [M]  socket.o
+  CC [M]  peerlookup.o
+  CC [M]  allowedips.o
+  CC [M]  ratelimiter.o
+  CC [M]  cookie.o
+  CC [M]  netlink.o
+  CC [M]  junk.o
+  CC [M]  header_protection.o
+  LD [M]  amneziawg.o
+  MODPOST Module.symvers
+  CC [M]  amneziawg.mod.o
+  CC [M]  .module-common.o
+  LD [M]  amneziawg.ko
+  BTF [M] amneziawg.ko
+Skipping BTF generation for amneziawg.ko due to unavailability of vmlinux
+make: Leaving directory '/root/awg-src/module/src'
+make: Entering directory '/root/awg-src/module/src'
+  INSTALL /lib/modules/7.0.0-48-generic/updates/amneziawg.ko
+  SIGN    /lib/modules/7.0.0-48-generic/updates/amneziawg.ko
+  DEPMOD  /lib/modules/7.0.0-48-generic
+Warning: modules_install: missing 'System.map' file. Skipping depmod.
+depmod -b "/" -a 7.0.0-48-generic
+make: Leaving directory '/root/awg-src/module/src'
+module_build_rc=0
+modprobe_after_build_rc=0
+--- tools build tail ---
+  LD      wg
+make: Leaving directory '/root/awg-src/tools/src'
+make: Entering directory '/root/awg-src/tools/src'
+'wg' -> '/usr/bin/awg'
+'man/wg.8' -> '/usr/share/man/man8/awg.8'
+'completion/wg.bash-completion' -> '/usr/share/bash-completion/completions/awg'
+'wg-quick/linux.bash' -> '/usr/bin/awg-quick'
+creating directory '/etc/amnezia/amneziawg'
+'man/wg-quick.8' -> '/usr/share/man/man8/awg-quick.8'
+'completion/wg-quick.bash-completion' -> '/usr/share/bash-completion/completions/awg-quick'
+make: Leaving directory '/root/awg-src/tools/src'
+tools_build_rc=0
+amneziawg-tools v3.1.20260812 - https://amnezia.org
+/usr/bin/awg-quick
+awg_genkey_pubkey=ok
+
+===== Install release scripts, packaging and public key per runbook =====
+
+===== Download published release bundle and verify checksums =====
+download_rc=0
+/root/release/avari-0.1.0-rc.1-linux-arm64.tar.gz: OK
+tarball_sha_rc=0
+extract_rc=0
+avari-node: OK
+avari-runtime: OK
+avari-collector: OK
+avari-probe: OK
+avari-auth: OK
+avari-backup: OK
+avari-membership: OK
+avari-cluster-updater: OK
+bundle_sha_rc=0
+release_bundle_sha256	PASS
+
+===== Create service accounts and synthetic PKI/configs =====
+install: '/root/service-lab/operator.key' and '/root/service-lab/operator.key' are the same file
+
+===== check-config.sh (positive and negative cases) =====
+check_config	PASS
+check_config_negative	PASS
+
+===== Mask legacy unit and deploy release with --activate =====
+Created symlink '/etc/systemd/system/multi-user.target.wants/avari-runtime.service' → '/etc/systemd/system/avari-runtime.service'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/avari-node.service' → '/etc/systemd/system/avari-node.service'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/avari-collector.service' → '/etc/systemd/system/avari-collector.service'.
+Created symlink '/etc/systemd/system/multi-user.target.wants/avari-probe.service' → '/etc/systemd/system/avari-probe.service'.
+deployed version=0.1.0-rc.1 release_dir=//usr/local/libexec/avari/releases/0.1.0-rc.1
+deploy_rc=0
+deploy_activate	PASS
+
+===== Wait for Node readiness =====
+node_ready=1
+node_ready	PASS
+
+===== smoke.sh and diagnose.sh =====
+PASS https://localhost:28443/live status=204
+PASS https://localhost:28443/ready status=204
+PASS https://localhost:28443/ready/runtime status=204
+PASS https://localhost:28443/api/v1/node status=200
+PASS http://127.0.0.1:8091/healthz status=204
+PASS http://127.0.0.1:8091/readyz status=204
+PASS http://127.0.0.1:8091/api/v1/monitoring/status status=200
+smoke_rc=0
+smoke	PASS
+== host ==
+Linux 7.0.0-48-generic aarch64
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+VERSION_ID="26.04"
+== deployment ==
+current=releases/0.1.0-rc.1
+avari-node_sha256=4b03ec6ec5c6f997587d5346ac7e42816a6db3be0a7667a22be05eb6a103a63c
+avari-runtime_sha256=897e900e3074f59eace8b2db62c16ce9bcd2f499ad793d80245d09a24f8d91d4
+avari-collector_sha256=c98388fb346d5ed754297a942622ad72ad45bfbdb8f41aa8aca15e61b9762f07
+avari-probe_sha256=6319f8f4c4590171e3deb1129a82f61a8b56e60a4f3c00a2f68a775bb3926081
+== systemd ==
+avari-runtime.service active=active enabled=enabled
+avari-node.service active=active enabled=enabled
+avari-collector.service active=active enabled=enabled
+avari-probe.service active=active enabled=enabled
+== config permissions ==
+640 root:avari-node /etc/avari-node/node.json
+600 root:root /etc/avari-runtime/runtime.env
+640 root:avari-collector /etc/avari-collector/collector.env
+640 root:avari-probe /etc/avari-probe/probe.env
+== health ==
+curl: (60) SSL certificate OpenSSL verify result: unable to get local issuer certificate (20)
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+node_live=000
+collector_healthz=204
+collector_status=200
+diagnose_rc=0
+diagnose	PASS
+
+===== Collector Probe delivery (Probe -> Collector) =====
+probe_delivery	PASS
+
+===== systemd units, permissions, listeners and peers =====
+systemd_units_active	PASS
+mtls_peers	PASS
+
+===== Runtime observer capabilities and socket permissions =====
+caps_rc=0
+{"version":1,"protocols":["mieru"],"export":false}
+
+runtime_mieru_adapter	PASS
+
+===== Runtime protocol adapters: add Hy2 =====
+{"version":1,"protocols":["hy2","mieru"],"export":false}
+
+runtime_hy2_adapter	PASS
+
+===== Runtime protocol adapters: add VLESS+REALITY =====
+{"version":1,"protocols":["hy2","mieru","vless"],"export":false}
+
+runtime_vless_adapter	PASS
+
+===== Runtime AmneziaWG adapter / module integration =====
+runtime_pid_alive=yes
+awg_caps_rc=0
+{"version":1,"protocols":["awg"],"export":false}
+
+runtime_awg_adapter	PASS
+
+===== Final smoke after protocol adapter changes =====
+smoke_after_protocols	PASS
+
+===== avari-cluster-updater verify-manifest and check =====
+up-to-date current=0.1.0-rc.1 available=0.1.0-rc.1
+check_rc=0
+updater_verify_manifest	PASS
+updater_check	PASS
+updater_negative	PASS
+
+===== avari-cluster-updater systemd timer/service (no-op apply) =====
+updater_systemd_unit	PASS
+updater_apply_force	SKIPPED
+
+===== Final checks =====
+os_release	Ubuntu 26.04.1 LTS
+kernel	7.0.0-48-generic
+arch	arm64
+awg_module_present	yes
+PROVISION_EXIT=0
+AVARI_UBUNTU_DONE

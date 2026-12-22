@@ -1,0 +1,14 @@
+Dec 22 12:38:27 avari-u2604-arm64 systemd[1]: Starting avari-runtime.service - Avari managed VPN runtime...
+Dec 22 12:38:27 avari-u2604-arm64 systemd[1]: Starting avari-collector.service - Avari Monitoring Collector...
+Dec 22 12:38:27 avari-u2604-arm64 systemd[1]: Started avari-collector.service - Avari Monitoring Collector.
+Dec 22 12:38:27 avari-u2604-arm64 systemd[1]: Starting avari-probe.service - Avari Monitoring Probe...
+Dec 22 12:38:27 avari-u2604-arm64 systemd[1]: Started avari-runtime.service - Avari managed VPN runtime.
+Dec 22 12:38:27 avari-u2604-arm64 systemd[1]: Started avari-probe.service - Avari Monitoring Probe.
+Dec 22 12:38:27 avari-u2604-arm64 avari-probe[16718]: 2026/12/22 12:38:27 collector heartbeat unavailable: Post "http://127.0.0.1:8091/api/v1/monitoring/heartbeat": dial tcp 127.0.0.1:8091: connect: connection refused
+Dec 22 12:38:27 avari-u2604-arm64 systemd[1]: Starting avari-node.service - Avari Cluster Node...
+Dec 22 12:38:27 avari-u2604-arm64 systemd[1]: Started avari-node.service - Avari Cluster Node.
+Dec 22 12:38:27 avari-u2604-arm64 avari-collector[16708]: 2026/12/22 12:38:27 collector started listen=127.0.0.1:8091 db=/var/lib/avari-collector/collector.db
+Dec 22 12:38:27 avari-u2604-arm64 avari-runtime[16720]: Initializing server multiplexer
+Dec 22 12:38:27 avari-u2604-arm64 avari-runtime[16720]: Mux is listening to endpoint tcp 127.0.0.1:24445
+Dec 22 12:38:27 avari-u2604-arm64 avari-node[16730]: 2026/12/22 12:38:27 node started HTTPS=127.0.0.1:28443 gRPC=127.0.0.1:28444
+Dec 22 12:38:28 avari-u2604-arm64 avari-node[16730]: 2026/12/22 12:38:27 http2: server: error reading preface from client 127.0.0.1:50668: read tcp 127.0.0.1:28443->127.0.0.1:50668: read: connection reset by peer

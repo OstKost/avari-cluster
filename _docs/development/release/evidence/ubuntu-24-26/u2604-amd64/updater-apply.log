@@ -1,0 +1,6 @@
+DRY-RUN deploy version=0.1.0-rc.1 bundle=/var/cache/avari-cluster-updater/update-231663891/bundle release_dir=//usr/local/libexec/avari/releases/0.1.0-rc.1
+DRY-RUN link //usr/local/libexec/avari/current -> releases/0.1.0-rc.1
+DRY-RUN install units avari-node.service avari-runtime.service avari-collector.service avari-probe.service
+deployed version=0.1.0-rc.1 release_dir=//usr/local/libexec/avari/releases/0.1.0-rc.1
+applied from=0.1.0-rc.1 to=0.1.0-rc.1
+apply_rc=0
