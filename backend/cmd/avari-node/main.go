@@ -827,7 +827,7 @@ func buildAuthService(c config, path, nodeID string) (*httpapi.AuthService, erro
 		for _, a := range c.Auth.Accounts {
 			existing, err := store.FindByActor(context.Background(), a.ActorID)
 			if errors.Is(err, accounts.ErrNotFound) {
-				if err := store.Create(context.Background(), accounts.Account{ActorID: a.ActorID, Login: a.Login, PasswordHash: a.PasswordHash, Role: a.Role, TelegramUserID: a.TelegramUserID}); err != nil {
+				if err := store.Create(context.Background(), accounts.Account{ActorID: a.ActorID, Login: a.Login, PasswordHash: a.PasswordHash, Role: trust.NormalizeRole(a.Role), TelegramUserID: a.TelegramUserID}); err != nil {
 					return fail(err)
 				}
 				continue

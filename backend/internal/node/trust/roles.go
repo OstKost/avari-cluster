@@ -5,10 +5,24 @@ import "crypto/ed25519"
 // Only the authority chooses the role. No request header or client assertion
 // can extend this action list. Read/export scopes are separate from mutations.
 func permits(role, action string) bool {
-	if role != "admin" {
+	switch role {
+	case "admin":
+		return GrantRoleAllows(role, action)
+	case "web-admin":
+		switch action {
+		case "create", "revoke", "block", "unblock":
+			return true
+		}
+		return false
+	case "desktop-admin":
+		switch action {
+		case "create", "revoke", "block", "unblock", "critical:create", "critical:rotate", "critical:export":
+			return true
+		}
+		return false
+	default:
 		return false
 	}
-	return GrantRoleAllows(role, action)
 }
 
 type grantClaims struct {

@@ -57,6 +57,9 @@ func IsCriticalGrantAction(action string) bool { return actions.Critical(action)
 
 func ValidGrantAction(action string) bool { return actions.Valid(action) }
 
+// NormalizeRole maps legacy authority roles to canonical session roles.
+func NormalizeRole(role string) string { return actions.NormalizeRole(role) }
+
 // GrantRoleAllows reports whether an authority-assigned role may hold action.
 func GrantRoleAllows(role, action string) bool { return actions.RoleAllows(role, action) }
 

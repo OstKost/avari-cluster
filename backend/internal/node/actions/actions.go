@@ -52,8 +52,22 @@ func All() []string {
 	return out
 }
 
-// ValidRole reports whether role is the admin or user session role.
-func ValidRole(role string) bool { return role == "admin" || role == "user" }
+// NormalizeRole maps legacy authority roles to the canonical session roles.
+func NormalizeRole(role string) string {
+	switch role {
+	case "web-admin", "desktop-admin":
+		return "admin"
+	default:
+		return role
+	}
+}
+
+// ValidRole reports whether role is the admin or user session role. Legacy
+// web-admin/desktop-admin roles remain accepted for stored grants and sessions.
+func ValidRole(role string) bool {
+	role = NormalizeRole(role)
+	return role == "admin" || role == "user"
+}
 
 // UserOnly reports whether action is a self-service action unavailable to admin.
 func UserOnly(action string) bool {
@@ -68,12 +82,13 @@ func Critical(action string) bool {
 	return ok
 }
 
-// RoleAllows is the single role -> action policy.
+// RoleAllows is the single role -> action policy. Legacy web-admin and
+// desktop-admin grants/sessions are normalized to the admin role.
 func RoleAllows(role, action string) bool {
 	if !Valid(action) {
 		return false
 	}
-	switch role {
+	switch NormalizeRole(role) {
 	case "admin":
 		return !UserOnly(action)
 	case "user":
