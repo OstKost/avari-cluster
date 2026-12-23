@@ -146,6 +146,36 @@ func TestExportedRoute(t *testing.T) {
 	}
 }
 
+func TestExportedFullTunnel(t *testing.T) {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	base := Config{Owner: "b", ServerPublic: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)), Endpoint: netip.MustParseAddrPort("192.0.2.1:51820"), Pool: netip.MustParsePrefix("10.77.0.0/24"), FullTunnel: true}
+	d := &testDevice{peers: map[string]string{}}
+	g, err := Open(filepath.Join(t.TempDir(), "gate.db"), key, base, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	p := profiles.Profile{ID: "a", OwnerID: "b", Protocol: "awg", Version: 1}
+	if err := g.Ensure(t.Context(), "create", p); err != nil {
+		t.Fatal(err)
+	}
+	conf, err := g.Export(t.Context(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(conf, []byte("AllowedIPs = 0.0.0.0/0\n")) || !bytes.Contains(conf, []byte("DNS = 1.1.1.1, 1.0.0.1\n")) {
+		t.Fatalf("missing full tunnel export: %s", conf)
+	}
+	base.Route = netip.MustParsePrefix("198.51.100.0/24")
+	if g2, err := Open(filepath.Join(t.TempDir(), "gate2.db"), key, base, d); err == nil {
+		g2.Close()
+		t.Fatal("accepted full tunnel with route")
+	}
+}
+
 func TestRecoverRejectsMisboundRows(t *testing.T) {
 	ctx := t.Context()
 	key := make([]byte, 32)

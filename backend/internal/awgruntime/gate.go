@@ -30,6 +30,7 @@ type Config struct {
 	Endpoint            netip.AddrPort
 	Pool                netip.Prefix
 	Route               netip.Prefix `json:",omitzero"`
+	FullTunnel          bool         `json:"full_tunnel,omitempty"`
 }
 type Gate struct {
 	mu     sync.Mutex
@@ -51,6 +52,9 @@ func Open(path string, key []byte, c Config, device Device) (*Gate, error) {
 		return nil, ErrState
 	}
 	if c.Route.IsValid() && (!c.Route.Addr().Is4() || c.Route.Bits() == 0 || c.Route != c.Route.Masked() || c.Route.Overlaps(c.Pool) || c.Route.Contains(c.Endpoint.Addr().Unmap()) || !c.Route.Addr().IsGlobalUnicast()) {
+		return nil, ErrState
+	}
+	if c.FullTunnel && c.Route.IsValid() {
 		return nil, ErrState
 	}
 	lock, e := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
@@ -355,13 +359,17 @@ func (g *Gate) Export(ctx context.Context, p profiles.Profile) ([]byte, error) {
 	}
 	defer clear(secret)
 	routes := g.cfg.Pool.String()
-	if g.cfg.Route.IsValid() {
+	dns := ""
+	if g.cfg.FullTunnel {
+		routes = "0.0.0.0/0"
+		dns = "DNS = 1.1.1.1, 1.0.0.1\n"
+	} else if g.cfg.Route.IsValid() {
 		routes += ", " + g.cfg.Route.String()
 	}
 	return fmt.Appendf(nil, `[Interface]
 PrivateKey = %s
 Address = %s
-Jc = 4
+%sJc = 4
 Jmin = 40
 Jmax = 70
 S1 = 16
@@ -376,7 +384,7 @@ PublicKey = %s
 Endpoint = %s
 AllowedIPs = %s
 PersistentKeepalive = 25
-`, base64.StdEncoding.EncodeToString(secret), r.Addr, g.cfg.ServerPublic, g.cfg.Endpoint, routes), nil
+`, base64.StdEncoding.EncodeToString(secret), r.Addr, dns, g.cfg.ServerPublic, g.cfg.Endpoint, routes), nil
 }
 
 func (*Gate) Protocols() []string { return []string{"awg"} }

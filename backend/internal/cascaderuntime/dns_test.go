@@ -21,6 +21,31 @@ func TestDriverPolicyScriptReplacesTableAtomically(t *testing.T) {
 	}
 }
 
+func TestPolicyScriptNeverClassifiesLocalOutput(t *testing.T) {
+	d := NewLinuxDriver(testFileConfig())
+	script := d.policyScript(testFileConfig().Policy, d.mark)
+	if strings.Contains(script, "hook output") || strings.Contains(script, "output_guard") {
+		t.Fatalf("policy must not classify local host output: %q", script)
+	}
+	if !strings.Contains(script, "type filter hook prerouting priority mangle") {
+		t.Fatalf("missing forwarded-traffic classifier: %q", script)
+	}
+	if strings.Count(script, "jump classify") != 1 {
+		t.Fatalf("classify must only be reached from prerouting: %q", script)
+	}
+}
+
+func TestPolicyScriptInstallsDirectRuleForClientReturnTraffic(t *testing.T) {
+	cfg := testFileConfig()
+	cfg.Policy.Rules = append([]cascade.Rule(nil), cfg.Policy.Rules...)
+	cfg.Policy.Rules = append(cfg.Policy.Rules, cascade.Rule{Kind: "ip-cidr", Value: "10.77.0.0/24", Action: cascade.Direct})
+	d := NewLinuxDriver(cfg)
+	script := d.policyScript(cfg.Policy, d.mark)
+	if !strings.Contains(script, "ip daddr 10.77.0.0/24 meta mark set 0 return") {
+		t.Fatalf("missing direct client-pool rule: %q", script)
+	}
+}
+
 func TestRulePresentParsesIPRuleOutput(t *testing.T) {
 	out := "0:\tfrom all lookup local\n1000:\tfrom all fwmark 0x1cac lookup 1000\n32766:\tfrom all lookup main\n"
 	if !rulePresent(out, 0x1cac, 1000) {

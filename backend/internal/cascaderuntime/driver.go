@@ -26,10 +26,13 @@ const (
 	cascadeTableName       = "avari_cascade"
 )
 
-// LinuxDriver programs IPv4 policy routing and nftables marking. The
-// classification is applied both to forwarded packets (AWG) and locally
-// generated packets (Hy2/Mieru adapters). Domain-suffix rules cannot be
-// expressed at L3 and are left to the fail-closed default.
+// LinuxDriver programs IPv4 policy routing and nftables marking for
+// forwarded packets (AWG). Locally generated host traffic is intentionally
+// left outside the cascade classifier so management/control-plane traffic
+// (SSH, HTTPS/API, DNS replies, updates) can never be routed into a
+// fail-closed blackhole. Hy2/Mieru classify app-level flows via Router.
+// Domain-suffix rules cannot be expressed at L3 and are left to the
+// fail-closed default.
 type LinuxDriver struct {
 	mu        sync.Mutex
 	mark      int
@@ -164,18 +167,6 @@ func (d *LinuxDriver) policyScript(policy cascade.Policy, mark int) string {
 	b.WriteString(" chain prerouting {\n")
 	b.WriteString("  type filter hook prerouting priority mangle; policy accept;\n")
 	b.WriteString("  jump classify\n")
-	b.WriteString(" }\n")
-	b.WriteString(" chain output_guard {\n")
-	for _, ex := range d.exits {
-		if ex.ProbeMark != 0 {
-			b.WriteString("  meta mark " + strconv.Itoa(ex.ProbeMark) + " return\n")
-		}
-	}
-	b.WriteString("  jump classify\n")
-	b.WriteString(" }\n")
-	b.WriteString(" chain output {\n")
-	b.WriteString("  type route hook output priority mangle; policy accept;\n")
-	b.WriteString("  jump output_guard\n")
 	b.WriteString(" }\n")
 	b.WriteString("}\n")
 	return b.String()
