@@ -62,7 +62,7 @@ RuntimePort v1 для Ensure и Observe проверяется командой 
 | AWG | `AWG Direct CLUSTER` | HTTP через awg-quick, второй писатель на том же интерфейсе, SIGKILL и пересоздание интерфейса. С `--reboot` нужны `SAVED` и `RESTORED` |
 | Hy2 | `--combined` → `AWG Direct COMBINED` | `Hy2 Direct OK` · QUIC, TCP/UDP, TLS. После SIGKILL обе старые конфигурации получают AuthError до повтора отзыва, второй клиент работает |
 | Mieru | `--mieru-cluster` → `AWG Direct MIERU_CLUSTER` | `Mieru Direct OK` · TCP и UDP. После SIGKILL обе старые конфигурации не достигают эхо-сервера, контрольное соединение проверяется до и после попыток |
-| VLESS+REALITY | `--vless-cluster` → `VLESS cluster OK` | `VLESS RuntimePort OK` · внешний Xray, закрытие активного TCP, восстановление после SIGKILL при ротации и отзыве, второй профиль сохраняет доступ |
+| VLESS+REALITY (временно отключён 23.12.2026) | `--vless-cluster` → `VLESS cluster OK` | `VLESS RuntimePort OK` · внешний Xray, закрытие активного TCP, восстановление после SIGKILL при ротации и отзыве, второй профиль сохраняет доступ |
 
 Ограничения проверки. Остановка B моделирует недоступность Owner. Разделение сети между независимыми VM и восстановление из offsite backup требуют отдельных испытаний. Проверки известных секретов в файлах и журналах имеют ограниченный охват. Блокировка второго экземпляра на общей БД и проверка AWG-интерфейса не подтверждают блокировку всех сторонних CLI/TUI. Для E04-S01 нужна отдельная проверка managed mode совместно с Gate.
 
@@ -115,6 +115,14 @@ TMA replay-маркеры) и `sessions.db` (хеши opaque-сессий). Па
   При отсутствии `signature` используется только выделенный fallback-сервис
   `cmd/avari-auth` (HMAC Bot Token, подписанное Ed25519 краткоживущее
   подтверждение); неверная `signature` не вызывает downgrade.
+- `POST /api/v1/auth/telegram/web` — вход в Web Admin/Web ЛК через Telegram
+  Login Widget (`data` — поля callback с `id`, `auth_date`, `hash` и профилем).
+  Node отправляет данные во внутренний `cmd/avari-auth` (`HMAC-SHA256(bot_token)`
+  и проверка `auth_date`), получает краткоживущее Ed25519-подтверждение и
+  выдаёт сессию аккаунту, привязанному к Telegram ID; роль проверяет
+  приложение. Bot Token на Node не хранится. Username бота для виджета
+  передаётся в `avari-config.json` полем `telegramBotUsername`; домен виджета
+  должен быть добавлен у @BotFather командой `/setdomain`.
 - `cmd/avari-bot` — минимальный Telegram-бот TMA: читает Bot Token из файла
   `0600`, настраивает Menu Button `web_app` на доверенный `startUrl` и отвечает
   на `/start`/`/url` основной и резервной ссылкой с inline-кнопкой. Только
@@ -139,6 +147,12 @@ TMA replay-маркеры) и `sessions.db` (хеши opaque-сессий). Па
   PublicKey, MaxAge, FallbackURL, FallbackPublicKey) и `Passkey` (RPID,
   Origins). Без `Auth` маршруты существуют, но вход невозможен до настройки
   аккаунтов/доверенных origin.
+- Один Telegram ID (`telegram_user_id UNIQUE`) привязан не более чем к одному
+  аккаунту; повторная привязка к другому аккаунту возвращает `ErrConflict`.
+  TMA-вход разрешён только аккаунту с ролью `user`; аккаунт `web-admin` с
+  привязанным Telegram ID получает `403 account_not_bound`. `role:assign`
+  меняет единственную роль аккаунта: после повышения до `web-admin` вход в TMA
+  запрещён, после понижения обратно в `user` снова доступен.
 
 Проверки E06:
 

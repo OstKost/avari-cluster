@@ -31,6 +31,7 @@ type Profile struct {
 	ID        string
 	OwnerID   string
 	Protocol  string
+	Route     string `json:",omitempty"`
 	Version   uint64
 	Revoked   bool
 	Blocked   bool   `json:",omitempty"`
@@ -126,7 +127,11 @@ func Decide(nodeID string, current *Profile, cmd Command) (Profile, error) {
 		if current != nil {
 			return Profile{}, ErrConflict
 		}
-		return Profile{ID: cmd.ProfileID, OwnerID: cmd.OwnerID, Protocol: cmd.Protocol, Version: 1}, nil
+		route := cmd.Route
+		if route != "" && route != "Direct" && route != "Double Hop" {
+			return Profile{}, ErrInvalid
+		}
+		return Profile{ID: cmd.ProfileID, OwnerID: cmd.OwnerID, Protocol: cmd.Protocol, Route: route, Version: 1}, nil
 	case Revoke, Rotate, Block, Unblock:
 		if current == nil || current.Version != cmd.ExpectedVersion || current.Revoked {
 			return Profile{}, ErrConflict
@@ -174,6 +179,7 @@ func ValidateTransition(id string, previous *Profile, next Profile) error {
 	if previous == nil {
 		cmd.Kind = Create
 		cmd.Protocol = next.Protocol
+		cmd.Route = next.Route
 	} else {
 		cmd.ExpectedVersion = previous.Version
 		cmd.Kind = Rotate

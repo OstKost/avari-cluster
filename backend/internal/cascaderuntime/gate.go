@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,11 +28,13 @@ var ErrInvalidConfig = errors.New("invalid cascade runtime configuration")
 // credentials/endpoints are intentionally absent: the driver receives only
 // non-secret exit IDs/interfaces.
 type FileConfig struct {
-	CascadeID string         `json:"cascade_id"`
-	Protocol  string         `json:"protocol"`
-	Policy    cascade.Policy `json:"policy"`
-	Exits     []ExitConfig   `json:"exits"`
-	DNS       *DNSConfig     `json:"dns,omitempty"`
+	CascadeID        string         `json:"cascade_id"`
+	Protocol         string         `json:"protocol"`
+	Policy           cascade.Policy `json:"policy"`
+	Exits            []ExitConfig   `json:"exits"`
+	DNS              *DNSConfig     `json:"dns,omitempty"`
+	DirectIPListFile string         `json:"direct_ip_list_file,omitempty"`
+	ClientInterface  string         `json:"client_interface,omitempty"`
 }
 
 type TunnelConfig struct {
@@ -56,6 +59,18 @@ type ExitConfig struct {
 	ProbeURL  string        `json:"probe_url"`
 	ProbeMark int           `json:"probe_mark,omitempty"`
 	Tunnel    *TunnelConfig `json:"tunnel,omitempty"`
+}
+
+func validInterfaceName(name string) bool {
+	if name == "" || len(name) > 15 || name == "." || name == ".." {
+		return false
+	}
+	for _, r := range name {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 func (c FileConfig) Validate() error {
@@ -90,6 +105,12 @@ func (c FileConfig) Validate() error {
 		seen[ex.ID] = true
 	}
 	if c.DNS != nil && (c.DNS.Listen == "" || c.DNS.DirectUpstream == "" || c.DNS.CascadeUpstream == "") {
+		return ErrInvalidConfig
+	}
+	if c.DirectIPListFile != "" && (!filepath.IsAbs(c.DirectIPListFile) || filepath.Clean(c.DirectIPListFile) != c.DirectIPListFile) {
+		return ErrInvalidConfig
+	}
+	if c.ClientInterface != "" && !validInterfaceName(c.ClientInterface) {
 		return ErrInvalidConfig
 	}
 	return nil
@@ -139,20 +160,22 @@ func WithNow(fn func() time.Time) Option {
 }
 
 type Gate struct {
-	mu      sync.Mutex
-	cfg     FileConfig
-	store   *cascade.SQLiteStore
-	driver  Driver
-	probe   ProbeFunc
-	now     func() time.Time
-	latest  *cascade.Config
-	state   *cascade.State
-	tunnels map[string]exitTunnel
-	dnsConn *net.UDPConn
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
-	started bool
-	closed  bool
+	mu       sync.Mutex
+	policyMu sync.RWMutex
+	policy   cascade.Policy
+	cfg      FileConfig
+	store    *cascade.SQLiteStore
+	driver   Driver
+	probe    ProbeFunc
+	now      func() time.Time
+	latest   *cascade.Config
+	state    *cascade.State
+	tunnels  map[string]exitTunnel
+	dnsConn  *net.UDPConn
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
+	started  bool
+	closed   bool
 	// needsReapply marks a datapath whose last apply or confirmation failed.
 	needsReapply bool
 }
@@ -165,7 +188,7 @@ func Open(path string, cfg FileConfig, opts ...Option) (*Gate, error) {
 	if err != nil {
 		return nil, err
 	}
-	g := &Gate{cfg: cfg, store: store, probe: defaultProbe, now: time.Now}
+	g := &Gate{cfg: cfg, policy: clonePolicy(cfg.Policy), store: store, probe: defaultProbe, now: time.Now}
 	for _, opt := range opts {
 		opt(g)
 	}
@@ -210,6 +233,33 @@ func Open(path string, cfg FileConfig, opts ...Option) (*Gate, error) {
 	return g, nil
 }
 
+func clonePolicy(p cascade.Policy) cascade.Policy {
+	return cascade.Policy{Version: p.Version, Rules: append([]cascade.Rule(nil), p.Rules...)}
+}
+
+func (g *Gate) activePolicy() cascade.Policy {
+	g.policyMu.RLock()
+	p := g.policy
+	g.policyMu.RUnlock()
+	if p.Version == 0 {
+		return clonePolicy(g.cfg.Policy)
+	}
+	return clonePolicy(p)
+}
+
+func (g *Gate) setPolicy(p cascade.Policy) {
+	g.policyMu.Lock()
+	g.policy = clonePolicy(p)
+	g.policyMu.Unlock()
+}
+
+func (g *Gate) policyFor(cfg cascade.Config) cascade.Policy {
+	if cfg.Policy != nil {
+		return clonePolicy(*cfg.Policy)
+	}
+	return g.activePolicy()
+}
+
 func (g *Gate) exitsByID() map[string]ExitConfig {
 	out := make(map[string]ExitConfig, len(g.cfg.Exits))
 	for _, ex := range g.cfg.Exits {
@@ -222,7 +272,14 @@ func (g *Gate) validateConfig(cfg cascade.Config) error {
 	if cfg.Validate() != nil {
 		return cascade.ErrInvalid
 	}
-	if cfg.CascadeID != g.cfg.CascadeID || cfg.Protocol != g.cfg.Protocol || cfg.PolicyVersion != g.cfg.Policy.Version {
+	if cfg.CascadeID != g.cfg.CascadeID || cfg.Protocol != g.cfg.Protocol {
+		return cascade.ErrInvalid
+	}
+	if cfg.Policy != nil {
+		if cfg.Policy.Version != cfg.PolicyVersion || cfg.Policy.Validate() != nil {
+			return cascade.ErrInvalid
+		}
+	} else if cfg.PolicyVersion != g.cfg.Policy.Version {
 		return cascade.ErrInvalid
 	}
 	known := g.exitsByID()
@@ -291,20 +348,21 @@ func (g *Gate) markUnavailableLocked(ctx context.Context, cascadeID, reason stri
 }
 
 func (g *Gate) applyStateLocked(ctx context.Context, cfg cascade.Config, next cascade.State) error {
+	policy := g.policyFor(cfg)
 	if next.Status == "active" && next.ActiveExit != "" {
 		mapping, ok := g.exitsByID()[next.ActiveExit]
 		if !ok {
-			failErr := g.driver.FailClosed(ctx, g.cfg.Policy)
+			failErr := g.driver.FailClosed(ctx, policy)
 			g.needsReapply = true
 			return errors.Join(cascade.ErrInvalid, failErr, g.markUnavailableLocked(ctx, cfg.CascadeID, "invalid_active_exit"))
 		}
-		if err := g.driver.Apply(ctx, next.ActiveExit, mapping, g.cfg.Policy); err != nil {
-			failErr := g.driver.FailClosed(ctx, g.cfg.Policy)
+		if err := g.driver.Apply(ctx, next.ActiveExit, mapping, policy); err != nil {
+			failErr := g.driver.FailClosed(ctx, policy)
 			g.needsReapply = true
 			return errors.Join(err, failErr, g.markUnavailableLocked(ctx, cfg.CascadeID, "apply_failed"))
 		}
 	} else {
-		if err := g.driver.FailClosed(ctx, g.cfg.Policy); err != nil {
+		if err := g.driver.FailClosed(ctx, policy); err != nil {
 			g.needsReapply = true
 			return errors.Join(err, g.markUnavailableLocked(ctx, cfg.CascadeID, "fail_closed_failed"))
 		}
@@ -313,8 +371,9 @@ func (g *Gate) applyStateLocked(ctx context.Context, cfg cascade.Config, next ca
 		// The datapath changed without a durable confirmation. Fail closed
 		// until a later reconciliation can apply and persist it atomically.
 		g.needsReapply = true
-		return errors.Join(err, g.driver.FailClosed(ctx, g.cfg.Policy))
+		return errors.Join(err, g.driver.FailClosed(ctx, policy))
 	}
+	g.setPolicy(policy)
 	g.needsReapply = false
 	return nil
 }
@@ -401,7 +460,7 @@ func (g *Gate) ApplyCascade(ctx context.Context, operationID string, cfg cascade
 			return err
 		}
 		if !stateMatches {
-			if err := g.driver.FailClosed(ctx, g.cfg.Policy); err != nil {
+			if err := g.driver.FailClosed(ctx, g.activePolicy()); err != nil {
 				g.needsReapply = true
 				return err
 			}
@@ -458,10 +517,10 @@ func (g *Gate) verifyDatapathLocked(ctx context.Context, st cascade.State) error
 		if !ok {
 			return ErrInvalidConfig
 		}
-		return verifier.Verify(ctx, st.ActiveExit, mapping, g.cfg.Policy)
+		return verifier.Verify(ctx, st.ActiveExit, mapping, g.activePolicy())
 	}
 	if st.Status == "unavailable" || st.Status == "" {
-		return verifier.Verify(ctx, "", ExitConfig{}, g.cfg.Policy)
+		return verifier.Verify(ctx, "", ExitConfig{}, g.activePolicy())
 	}
 	return nil
 }
@@ -481,7 +540,7 @@ func (g *Gate) ObserveCascade(ctx context.Context, cascadeID string) (*cascade.O
 		return nil, err
 	}
 	if err := g.verifyDatapathLocked(ctx, st); err != nil {
-		failErr := g.driver.FailClosed(ctx, g.cfg.Policy)
+		failErr := g.driver.FailClosed(ctx, g.activePolicy())
 		stateErr := g.markUnavailableLocked(ctx, cascadeID, "datapath_drift")
 		g.needsReapply = true
 		if updated, loadErr := g.store.LoadState(ctx, cascadeID); loadErr == nil {
@@ -512,7 +571,7 @@ func (g *Gate) Recover(ctx context.Context) error {
 	}
 	startup := g.latest == nil && g.state == nil
 	if startup || g.needsReapply {
-		if err := g.driver.FailClosed(ctx, g.cfg.Policy); err != nil {
+		if err := g.driver.FailClosed(ctx, g.activePolicy()); err != nil {
 			g.needsReapply = true
 			return err
 		}
@@ -535,7 +594,7 @@ func (g *Gate) Recover(ctx context.Context) error {
 		// and its other adapters/cascades. Node can apply the new policy.
 		g.latest = nil
 		g.state = nil
-		failErr := g.driver.FailClosed(ctx, g.cfg.Policy)
+		failErr := g.driver.FailClosed(ctx, g.activePolicy())
 		stateErr := g.markUnavailableLocked(ctx, intent.Config.CascadeID, "invalid_config")
 		g.needsReapply = failErr != nil || stateErr != nil
 		return errors.Join(failErr, stateErr)
@@ -558,7 +617,7 @@ func (g *Gate) Recover(ctx context.Context) error {
 		}
 		if intent.Config.Version == prev.Version && !intent.Config.MatchesDigest(prev.ConfigDigest) {
 			g.needsReapply = true
-			failErr := g.driver.FailClosed(ctx, g.cfg.Policy)
+			failErr := g.driver.FailClosed(ctx, g.activePolicy())
 			return errors.Join(cascade.ErrVersionConflict, failErr, g.markUnavailableLocked(ctx, intent.Config.CascadeID, "version_conflict"))
 		}
 		stateMatches = intent.Config.Version == prev.Version && intent.Config.MatchesDigest(prev.ConfigDigest)
@@ -567,7 +626,7 @@ func (g *Gate) Recover(ctx context.Context) error {
 	}
 	if intent.Status == "Pending" && !stateMatches {
 		// The datapath may have been partially mutated before the crash.
-		if err := g.driver.FailClosed(ctx, g.cfg.Policy); err != nil {
+		if err := g.driver.FailClosed(ctx, g.activePolicy()); err != nil {
 			g.needsReapply = true
 			return err
 		}
@@ -592,7 +651,7 @@ func (g *Gate) tick(ctx context.Context) error {
 		prev = *g.state
 	}
 	if err := g.verifyDatapathLocked(ctx, prev); err != nil {
-		failErr := g.driver.FailClosed(ctx, g.cfg.Policy)
+		failErr := g.driver.FailClosed(ctx, g.activePolicy())
 		stateErr := g.markUnavailableLocked(ctx, cfg.CascadeID, "datapath_drift")
 		g.needsReapply = true
 		if updated, loadErr := g.store.LoadState(ctx, cfg.CascadeID); loadErr == nil {
@@ -618,7 +677,7 @@ func (g *Gate) tick(ctx context.Context) error {
 		}
 	} else if err := g.store.SaveState(ctx, next); err != nil {
 		g.needsReapply = true
-		return errors.Join(err, g.driver.FailClosed(ctx, g.cfg.Policy))
+		return errors.Join(err, g.driver.FailClosed(ctx, g.activePolicy()))
 	}
 	g.state = &next
 	return nil
@@ -782,7 +841,8 @@ func flowFor(host string, port uint16, transport string) cascade.Flow {
 
 // Route evaluates the configured policy for an app-level flow.
 func (g *Gate) Route(host string, port uint16, transport string) cascade.Action {
-	return cascade.Route(true, &g.cfg.Policy, g.cfg.Policy.Version, flowFor(host, port, transport))
+	policy := g.activePolicy()
+	return cascade.Route(true, &policy, policy.Version, flowFor(host, port, transport))
 }
 
 func (g *Gate) activeExitConfig() (ExitConfig, error) {

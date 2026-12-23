@@ -16,8 +16,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	_ "modernc.org/sqlite"
@@ -31,14 +34,26 @@ type Config struct {
 	Pool                netip.Prefix
 	Route               netip.Prefix `json:",omitzero"`
 	FullTunnel          bool         `json:"full_tunnel,omitempty"`
+	DNS                 string       `json:"-"`
 }
+
+// DirectRouter installs source-based routing exceptions for AWG Direct
+// profiles on the shared client-facing interface. Profiles routed through the
+// cascade keep the default fail-closed cascade classification.
+type DirectRouter interface {
+	SetDirectPeers(ctx context.Context, addrs []string) error
+}
+
 type Gate struct {
-	mu     sync.Mutex
-	db     *sql.DB
-	lock   *os.File
-	vault  cipher.AEAD
-	cfg    Config
-	device Device
+	mu           sync.Mutex
+	db           *sql.DB
+	lock         *os.File
+	vault        cipher.AEAD
+	cfg          Config
+	device       Device
+	direct       DirectRouter
+	directSynced bool
+	directAddrs  []string
 }
 type record struct {
 	Profile      profiles.Profile
@@ -81,6 +96,9 @@ func Open(path string, key []byte, c Config, device Device) (*Gate, error) {
 		return nil, e
 	}
 	g := &Gate{db: db, lock: lock, vault: vault, cfg: c, device: device}
+	if router, ok := device.(DirectRouter); ok {
+		g.direct = router
+	}
 	db.SetMaxOpenConns(1)
 	if e = g.init(); e != nil {
 		g.Close()
@@ -88,7 +106,14 @@ func Open(path string, key []byte, c Config, device Device) (*Gate, error) {
 	}
 	return g, nil
 }
-func (g *Gate) Close() error { return errors.Join(g.db.Close(), g.lock.Close()) }
+func (g *Gate) Close() error {
+	if g.direct != nil && g.directSynced {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = g.direct.SetDirectPeers(ctx, nil)
+		cancel()
+	}
+	return errors.Join(g.db.Close(), g.lock.Close())
+}
 func (g *Gate) init() error {
 	_, e := g.db.Exec(`PRAGMA synchronous=FULL;
  CREATE TABLE IF NOT EXISTS metadata(id INTEGER PRIMARY KEY, check_key BLOB NOT NULL);
@@ -161,7 +186,7 @@ func (g *Gate) Ensure(ctx context.Context, id string, p profiles.Profile) error 
 		}
 		defer clear(oldSecret)
 	}
-	cmd := profiles.Command{OwnerID: p.OwnerID, OperationID: id, ProfileID: p.ID, Protocol: p.Protocol, Kind: profiles.Create}
+	cmd := profiles.Command{OwnerID: p.OwnerID, OperationID: id, ProfileID: p.ID, Protocol: p.Protocol, Route: p.Route, Kind: profiles.Create}
 	if !create {
 		cmd.ExpectedVersion = r.Profile.Version
 		switch {
@@ -247,6 +272,7 @@ func (g *Gate) Ensure(ctx context.Context, id string, p profiles.Profile) error 
 func (g *Gate) sync(ctx context.Context, repair bool) error {
 	wanted := map[string]string{}
 	managed := map[string]bool{}
+	var direct []string
 	rows, e := g.db.QueryContext(ctx, "SELECT id,slot,data FROM clients")
 	if e != nil {
 		return e
@@ -282,10 +308,20 @@ func (g *Gate) sync(ctx context.Context, repair bool) error {
 		}
 		if !r.Profile.Revoked && !r.Profile.Blocked {
 			wanted[r.Public] = r.Addr
+			if strings.EqualFold(r.Profile.Route, "Direct") {
+				if addr, err := netip.ParsePrefix(r.Addr); err == nil && addr.Addr().Is4() {
+					direct = append(direct, addr.Addr().String())
+				}
+			}
 		}
 	}
 	if e = rows.Err(); e != nil {
 		return e
+	}
+	slices.Sort(direct)
+	direct = slices.Compact(direct)
+	if err := g.syncDirect(ctx, direct); err != nil {
+		return err
 	}
 	actual, e := g.device.Peers(ctx)
 	if e != nil {
@@ -326,6 +362,22 @@ func (g *Gate) sync(ctx context.Context, repair bool) error {
 	}
 	return nil
 }
+
+func (g *Gate) syncDirect(ctx context.Context, addrs []string) error {
+	if g.direct == nil {
+		return nil
+	}
+	if g.directSynced && slices.Equal(g.directAddrs, addrs) {
+		return nil
+	}
+	if err := g.direct.SetDirectPeers(ctx, addrs); err != nil {
+		return ErrDevice
+	}
+	g.directAddrs = slices.Clone(addrs)
+	g.directSynced = true
+	return nil
+}
+
 func (g *Gate) Recover(ctx context.Context) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -362,7 +414,11 @@ func (g *Gate) Export(ctx context.Context, p profiles.Profile) ([]byte, error) {
 	dns := ""
 	if g.cfg.FullTunnel {
 		routes = "0.0.0.0/0"
-		dns = "DNS = 1.1.1.1, 1.0.0.1\n"
+		resolvers := g.cfg.DNS
+		if resolvers == "" {
+			resolvers = "1.1.1.1, 1.0.0.1"
+		}
+		dns = "DNS = " + resolvers + "\n"
 	} else if g.cfg.Route.IsValid() {
 		routes += ", " + g.cfg.Route.String()
 	}

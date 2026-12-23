@@ -13,6 +13,7 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/node/admin"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/session"
 	"github.com/OstKost/avari-cluster/backend/internal/node/catalog"
+	"github.com/OstKost/avari-cluster/backend/internal/node/protocols"
 	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 )
@@ -470,7 +471,7 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 					self.Error = ""
 				}
 				if len(self.Protocols) == 0 {
-					self.Protocols = []string{"awg", "hy2", "mieru", "vless+reality"}
+					self.Protocols = []string{"awg", "hy2", "mieru"}
 				}
 				if self.Status == "" || self.Status == "Active" {
 					self.Status = "Applied"
@@ -515,8 +516,9 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 		views, _ := c.Store.ListProfileViews(r.Context())
 		for i := range records {
 			count := 0
+			canonical, ok := protocols.Canonical(records[i].Protocol)
 			for _, p := range views {
-				if strings.EqualFold(p.Route, "Double Hop") && strings.EqualFold(p.Protocol, records[i].Protocol) && !p.Revoked && p.Status != "Revoked" {
+				if strings.EqualFold(p.Route, "Double Hop") && ok && strings.EqualFold(p.Protocol, canonical) && !p.Revoked && p.Status != "Revoked" {
 					count++
 				}
 			}
@@ -678,6 +680,7 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 		writeClientJSON(w, http.StatusOK, c.monitoringOverview(r.Context()))
 	})
 	c.registerBillingRoutes(mux)
+	c.registerRoutingProposalRoutes(mux)
 	return nil
 }
 

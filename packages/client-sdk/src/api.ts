@@ -1,6 +1,6 @@
 import { buildSessionCommand, randomId, sessionCommandBody } from './command';
 import { AvariError } from './errors';
-import { canonicalProtocol, canonicalProtocols } from './protocol';
+import { canonicalProtocol, canonicalProtocols, isProtocolEnabled } from './protocol';
 import type { OperationRecord } from './types';
 import type {
   AccessRequest,
@@ -21,11 +21,28 @@ import type {
   Profile,
   ProfileListResponse,
   RoleAccount,
+  RoutingProposal,
   RoleMatrix,
   SessionGrant,
   TrustState,
   UserPageResponse,
 } from './types';
+
+function enabledProtocol(input: string): string {
+  const protocol = canonicalProtocol(input);
+  if (!isProtocolEnabled(protocol)) {
+    throw new AvariError('invalid', `Протокол ${input} отключён`);
+  }
+  return protocol;
+}
+
+function enabledProtocols(input: readonly string[]): string[] {
+  const protocols = canonicalProtocols(input);
+  if (protocols.some((protocol) => !isProtocolEnabled(protocol))) {
+    throw new AvariError('invalid', 'Один из выбранных протоколов отключён');
+  }
+  return protocols;
+}
 
 export interface MutationContext {
   action: string | string[];
@@ -97,7 +114,7 @@ export class AvariApi {
       targetId: id,
       ownerId: input.ownerId,
       expectedVersion: 0,
-      payload: { name: input.name, protocol: canonicalProtocol(input.protocol), route: input.route, owner_id: input.ownerId, user_id: input.userId, profile_id: id },
+      payload: { name: input.name, protocol: enabledProtocol(input.protocol), route: input.route, owner_id: input.ownerId, user_id: input.userId, profile_id: id },
       operationId,
     });
   }
@@ -374,7 +391,7 @@ export class AvariApi {
       targetId: input.id,
       ownerId: 'cluster',
       expectedVersion: input.expectedVersion ?? 0,
-      payload: { id: input.id, role: input.role, address: input.address, access: input.access, protocols: canonicalProtocols(input.protocols) },
+      payload: { id: input.id, role: input.role, address: input.address, access: input.access, protocols: enabledProtocols(input.protocols) },
     });
   }
 
@@ -461,12 +478,44 @@ export class AvariApi {
         name: input.name,
         entry_id: input.entry_id,
         exit_id: input.exit_id,
-        protocol: canonicalProtocol(input.protocol),
+        protocol: enabledProtocol(input.protocol),
         mode: input.mode ?? 'Double Hop',
         ...(input.policy ? { policy: input.policy } : {}),
         ...(input.exits ? { exits: input.exits } : {}),
       },
     });
+  }
+
+  async listRoutingProposals(): Promise<RoutingProposal[]> {
+    const response = await this.client.request<{ proposals?: RoutingProposal[] }>('GET', '/api/v1/routing-proposals');
+    return response.proposals ?? [];
+  }
+
+  async listMyRoutingProposals(): Promise<RoutingProposal[]> {
+    const response = await this.client.request<{ proposals?: RoutingProposal[] }>('GET', '/api/v1/self/routing-proposals');
+    return response.proposals ?? [];
+  }
+
+  async proposeRoutingRule(input: {
+    kind: 'domain' | 'domain-suffix' | 'ip-cidr';
+    value: string;
+    action: 'Direct' | 'Cascade';
+    note?: string;
+    cascade_id?: string;
+  }): Promise<RoutingProposal> {
+    return this.client.request<RoutingProposal>('POST', '/api/v1/routing-proposals', {
+      body: { cascade_id: input.cascade_id ?? 'cascade-awg-1', kind: input.kind, value: input.value, action: input.action, note: input.note ?? '' },
+    });
+  }
+
+  async decideRoutingProposal(id: string, decision: 'approve' | 'reject' | 'approved' | 'rejected', reason = ''): Promise<RoutingProposal> {
+    return this.client.request<RoutingProposal>('POST', `/api/v1/routing-proposals/${encodeURIComponent(id)}/decide`, {
+      body: { decision, reason },
+    });
+  }
+
+  async deleteRoutingProposal(id: string): Promise<void> {
+    await this.client.request<void>('DELETE', `/api/v1/routing-proposals/${encodeURIComponent(id)}`);
   }
 
   async getBilling(): Promise<BillingAdminOverview> {
@@ -577,7 +626,7 @@ export class AvariApi {
       targetId: id,
       ownerId: input.ownerId,
       expectedVersion: 0,
-      payload: { name: input.name, protocol: canonicalProtocol(input.protocol), route: input.route, owner_id: input.ownerId, server_id: input.serverId, profile_id: id },
+      payload: { name: input.name, protocol: enabledProtocol(input.protocol), route: input.route, owner_id: input.ownerId, server_id: input.serverId, profile_id: id },
     });
   }
 

@@ -11,6 +11,11 @@
 .login-card { width: min(480px, 100%); padding: 28px; display: grid; gap: 18px; }
 .login-card h1 { font-size: clamp(28px, 4vw, 36px); }
 .login-status { padding: 10px 12px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); background: var(--color-surface-raised); }
+.login-telegram { display: grid; justify-items: center; gap: 8px; min-height: 40px; }
+.login-telegram .av-btn { width: 100%; }
+.login-telegram .av-notice { width: 100%; }
+.login-telegram .av-note { text-align: center; }
+.login-telegram__widget { min-height: 40px; display: flex; align-items: center; justify-content: center; }
 .fixture-badge { margin-top: 6px; }
 .av-page-stack { display: grid; gap: 18px; }
 .av-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }

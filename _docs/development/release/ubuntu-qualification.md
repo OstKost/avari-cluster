@@ -65,7 +65,7 @@ Moria может быть квалифицирована как почтовый
 
 ### 5. Функциональные сценарии
 
-- [ ] Direct-профили: AWG, Hy2, Mieru (и VLESS, если заявлен для роли).
+- [ ] Direct-профили: AWG, Hy2, Mieru (VLESS временно отключён 23.12.2026 и не заявляется для роли).
 - [ ] Cascade: один активный Exit, sticky failover без failback, cooldown,
       ручное переключение, fail-closed при отказе всех Exit.
 - [ ] Domain-suffix split и DNS работают по политике; Direct не зависит от

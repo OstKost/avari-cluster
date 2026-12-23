@@ -94,6 +94,7 @@ type Bot struct {
 	logger *log.Logger
 	client *http.Client
 	now    func() time.Time
+	admin  trustAdminService
 }
 
 // New validates the configuration and token and returns a bot. The logger is
@@ -108,12 +109,21 @@ func New(cfg Config, token string, logger *log.Logger) (*Bot, error) {
 	if logger == nil {
 		logger = log.New(io.Discard, "", 0)
 	}
+	var admin trustAdminService
+	if cfg.Admin != nil {
+		svc, err := newAdminTrust(*cfg.Admin)
+		if err != nil {
+			return nil, fmt.Errorf("admin trust configuration: %w", err)
+		}
+		admin = svc
+	}
 	return &Bot{
 		cfg:    cfg,
 		token:  token,
 		logger: logger,
 		client: &http.Client{},
 		now:    time.Now,
+		admin:  admin,
 	}, nil
 }
 
@@ -130,6 +140,7 @@ func (b *Bot) Run(ctx context.Context) error {
 	if err := b.setMyCommands(ctx); err != nil {
 		return fmt.Errorf("telegram setMyCommands failed: %w", err)
 	}
+	b.setAdminCommands(ctx)
 	if err := b.setMenuButton(ctx); err != nil {
 		return fmt.Errorf("telegram setChatMenuButton failed: %w", err)
 	}
@@ -193,7 +204,12 @@ func (b *Bot) handleUpdate(ctx context.Context, item update) {
 	if item.Message.Date > 0 && b.now().Sub(time.Unix(item.Message.Date, 0)) > b.cfg.maxUpdateAge {
 		return
 	}
-	command := parseCommand(item.Message.Text)
+	command, args := parseCommandArgs(item.Message.Text)
+	switch command {
+	case "trust", "trust_refresh", "requests", "approve", "reject":
+		b.handleAdminCommand(ctx, item.Message, command, args)
+		return
+	}
 	switch command {
 	case "start", "app", "url", "help":
 	default:
@@ -250,6 +266,20 @@ func parseCommand(text string) string {
 	return command
 }
 
+func parseCommandArgs(text string) (string, string) {
+	trimmed := strings.TrimSpace(text)
+	if !strings.HasPrefix(trimmed, "/") {
+		return "", ""
+	}
+	token := trimmed
+	args := ""
+	if index := strings.IndexAny(trimmed, " \t\r\n"); index >= 0 {
+		token = trimmed[:index]
+		args = strings.TrimSpace(trimmed[index:])
+	}
+	return parseCommand(token), args
+}
+
 func (b *Bot) getMe(ctx context.Context) (botUser, error) {
 	var out botUser
 	if err := b.call(ctx, "getMe", map[string]any{}, &out, defaultRequestTime); err != nil {
@@ -266,6 +296,31 @@ func (b *Bot) setMyCommands(ctx context.Context) error {
 		},
 	}
 	return b.call(ctx, "setMyCommands", payload, nil, defaultRequestTime)
+}
+
+func (b *Bot) setAdminCommands(ctx context.Context) {
+	if b.cfg.Admin == nil {
+		return
+	}
+	commands := []map[string]string{
+		{"command": "start", "description": "Открыть Avari Cluster"},
+		{"command": "url", "description": "Стартовый URL Mini App"},
+		{"command": "help", "description": "Справка"},
+		{"command": "trust", "description": "Статус trust checkpoint"},
+		{"command": "trust_refresh", "description": "Обновить trust checkpoint"},
+		{"command": "requests", "description": "Заявки на регистрацию"},
+		{"command": "approve", "description": "Одобрить заявку по ID"},
+		{"command": "reject", "description": "Отклонить заявку с причиной"},
+	}
+	for _, userID := range b.cfg.Admin.AllowedUserIDs {
+		payload := map[string]any{
+			"scope":    map[string]any{"type": "chat", "chat_id": userID},
+			"commands": commands,
+		}
+		if err := b.call(ctx, "setMyCommands", payload, nil, defaultRequestTime); err != nil {
+			b.logger.Printf("telegram setMyCommands admin scope failed: %v", err)
+		}
+	}
 }
 
 func (b *Bot) setMenuButton(ctx context.Context) error {

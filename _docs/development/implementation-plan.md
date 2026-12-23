@@ -8,7 +8,7 @@
 
 | Область | Первый публичный релиз |
 |---|---|
-| Direct | AWG, Hysteria2, Mieru, VLESS+REALITY |
+| Direct | AWG, Hysteria2, Mieru (VLESS+REALITY временно отключён 23.12.2026) |
 | Double Hop | AWG → AWG, Hysteria2 → Hysteria2, Mieru → Mieru. Для каждой цепочки проверяются split routing, sticky failover и fail closed |
 | Клиенты | В первом публичном релизе: **Web Admin (основной полный админ-контур), Web ЛК и Telegram Mini App (TMA User)**. **Desktop Admin и Mobile Client вынесены за первый публичный релиз** (пост-релизный этап/бэклог, решение 21.12.2026). Desktop-оболочка (Tauri v2 / Wails + Go), FR-12 и Mobile-допущения — после релиза |
 | Переход с Avari Keys | **Импорт/экспорт отменён (решение владельца 22.12.2026, E08-S09 вне scope):** старые пользователи регистрируются в v2 заново; старые профили, ключи и пароли не переносятся. Профили выдаются заново, с новым credential |

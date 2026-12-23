@@ -15,7 +15,9 @@
 - [Admin evidence](development/release/evidence/admin-mutations-v8.md) — проверки admin-мутаций v8 и authority handoff.
 - [Чеклист релиза и pull-обновления](development/release/release-checklist.md) — автоматические проверки CI, действия владельца перед релизом и на серверах, обязанности агента при подготовке тега.
 - [Послерелизные решения](development/release/post-rc-decisions.md) — один Control Node, Mithlond без standby, Direct-only закрытые Exit, бэкапы, делегированный registration key, check-only updater и статусы документации.
+- [VLESS + REALITY временно отключён](development/release/vless-disabled.md) — решение владельца 23.12.2026, затронутые слои, эксплуатационные ограничения и проверки.
 - [Квалификация Ubuntu 24.04/26](development/release/ubuntu-qualification.md) — чек-лист, критерии PASS/FAIL и обновление `compat.json` до заявления поддержки.
+- [Окно обслуживания 03:00–06:00 МСК](development/release/maintenance-window.md) — расписание backup/restore-kit/обновлений, критерии остановки и возврат узла в работу.
 - [Запрос контракта v3 потоку A](development/release/e06-contract-v3-request.md) — exact method/path/body/status/permissions по backend-пробелам и найденным дефектам.
 - [Manual QA TMA на реальных Telegram-клиентах](development/release/tma-real-telegram-qa.md) — воспроизводимый чеклист и фикстуры (внешний QA-блокер).
 - [Шаблон Task Contract](development/task-template.md) — контекст на одну задачу и форма передачи результата.
@@ -29,6 +31,9 @@
 - [Пакет свидетельств RC](development/release/evidence.md) и [отчёты PoC](development/release/poc-reports.md).
 - [Исправления после эксплуатационной выкладки rc.1](development/release/evidence/rc1-post-deploy-fixes-2026-12-23.md) — P0/P1 фиксы, тесты, ограничения и отклонение Ubuntu 24.04.
 - [Патч-релиз 0.1.0-rc.2](development/release/evidence/rc2-patch-release-2026-12-23.md) — состав патча, compat-пары, проверки и synthetic upgrade/rollback.
+- [Патч-релиз 0.1.0-rc.3](development/release/evidence/rc3-patch-release-2026-12-23.md) — исправление updater allowlist для `avari-bot`, admin-команды бота/approve-заявки, TMA-роли и slider UX.
+- [Патч-релиз 0.1.0-rc.4](development/release/evidence/rc4-patch-release-2026-12-23.md) — исправление `maintenance resume-node` на Exit-узлах без локальных профилей.
+- [Стабильный релиз 1.1.0](development/release/evidence/1.1.0-release-2026-12-23.md) — VLESS отключён, Telegram Web login, AWG Direct/списки Double Hop, окно обслуживания и synthetic upgrade/rollback.
 - [Открытый SSH на всех узлах](development/release/evidence/ssh-access-open-2026-12-23.md) — причина блокировки порта 22 allowlist-правилом, решение владельца и шаги применения.
 - [Дизайн-система v0.1](avari-v2-design-system-v0.1.md) — подробные сценарии, сетка, компоненты и приёмка. В §4 описана отдельная светлая палитра для обсуждения.
 

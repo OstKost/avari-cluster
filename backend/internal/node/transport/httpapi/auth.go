@@ -297,6 +297,7 @@ func RegisterAuth(mux *http.ServeMux, a *AuthService) error {
 	mux.HandleFunc("POST /api/v1/auth/register", a.registerPassword)
 	mux.HandleFunc("POST /api/v1/auth/password/login", a.loginPassword)
 	mux.HandleFunc("POST /api/v1/auth/tma", a.loginTMA)
+	mux.HandleFunc("POST /api/v1/auth/telegram/web", a.loginTelegramWeb)
 	mux.HandleFunc("POST /api/v1/auth/logout", a.logout)
 	mux.HandleFunc("POST /api/v1/auth/passkey/login/challenge", a.passkeyChallenge)
 	mux.HandleFunc("POST /api/v1/auth/passkey/login", a.passkeyLogin)
@@ -458,6 +459,53 @@ func (a *AuthService) loginTMA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{ActorID: acc.ActorID, Action: "tma_login", Outcome: "Allowed"})
+	writeAuthJSON(w, http.StatusOK, map[string]string{"actor_id": acc.ActorID, "role": acc.Role, "csrf_token": csrf})
+}
+
+func (a *AuthService) loginTelegramWeb(w http.ResponseWriter, r *http.Request) {
+	if !a.checkOriginIfPresent(w, r) {
+		return
+	}
+	var input struct {
+		Data map[string]string `json:"data"`
+	}
+	if !decodeAuthJSON(w, r, &input) {
+		return
+	}
+	if len(input.Data) == 0 || len(input.Data) > 16 {
+		writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	if a.Fallback == nil {
+		_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{Action: "telegram_web_login", Outcome: "Denied"})
+		writeAuthError(w, http.StatusForbidden, "telegram_login_unavailable", "telegram login unavailable")
+		return
+	}
+	identity, err := a.Fallback.VerifyTelegramLogin(r.Context(), input.Data)
+	if err != nil {
+		_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{Action: "telegram_web_login", Outcome: "Denied"})
+		if errors.Is(err, tma.ErrExpired) {
+			writeAuthError(w, http.StatusUnauthorized, "invalid_telegram_data", "telegram authorization expired")
+		} else {
+			writeAuthError(w, http.StatusForbidden, "invalid_telegram_data", "invalid telegram authorization")
+		}
+		return
+	}
+	acc, err := a.Accounts.FindByTelegramID(r.Context(), identity.UserID)
+	if err != nil {
+		_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{Action: "telegram_web_login", Outcome: "Denied"})
+		writeAuthError(w, http.StatusForbidden, "account_not_bound", "account is not bound")
+		return
+	}
+	if a.rejectInactiveAccount(w, r, acc, "telegram_web_login") {
+		return
+	}
+	csrf, err := a.issueSession(r.Context(), w, acc.ActorID, acc.Role)
+	if err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "unavailable", "session unavailable")
+		return
+	}
+	_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{ActorID: acc.ActorID, Action: "telegram_web_login", Outcome: "Allowed"})
 	writeAuthJSON(w, http.StatusOK, map[string]string{"actor_id": acc.ActorID, "role": acc.Role, "csrf_token": csrf})
 }
 

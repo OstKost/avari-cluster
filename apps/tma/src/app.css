@@ -13,8 +13,11 @@
 .tma-hero .lk-hero__viewport:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 4px; border-radius: var(--radius-md); }
 .tma-hero .lk-hero__track.is-dragging { transition: none; }
 .tma-hero .lk-hero__slide[aria-hidden="true"] { pointer-events: none; }
-.tma-hero .lk-hero__dots { gap: 4px; }
+.tma-hero .lk-hero__dots { gap: 0; }
 .tma-hero .lk-hero__dot { transition: width var(--duration-normal) var(--ease-standard), background-color var(--duration-normal) var(--ease-out), box-shadow var(--duration-normal) var(--ease-out); }
+.tma-hero .lk-hero__dot-btn { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+.tma-hero .lk-hero__dot-btn:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: -2px; border-radius: 999px; }
+.tma-hero .lk-hero__nav:disabled { opacity: .35; cursor: default; pointer-events: none; }
 .tma-filter-tabs { overflow-x: auto; }
 .tma-key-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .tma-meta-row { display: flex; justify-content: space-between; gap: 8px; align-items: center; }

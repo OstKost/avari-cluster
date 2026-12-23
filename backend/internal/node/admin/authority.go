@@ -330,16 +330,15 @@ func ValidNodeAccess(access string) bool {
 	return false
 }
 
+// nodeProtocols lists protocols accepted in node metadata. VLESS + REALITY is
+// temporarily disabled everywhere (owner decision 2026-12-23).
 var nodeProtocols = map[string]string{
-	"amneziawg":       "AmneziaWG",
-	"awg":             "AmneziaWG",
-	"hysteria 2":      "Hysteria 2",
-	"hysteria2":       "Hysteria 2",
-	"hy2":             "Hysteria 2",
-	"mieru":           "Mieru",
-	"vless + reality": "VLESS + REALITY",
-	"vless+reality":   "VLESS + REALITY",
-	"vless":           "VLESS + REALITY",
+	"amneziawg":  "AmneziaWG",
+	"awg":        "AmneziaWG",
+	"hysteria 2": "Hysteria 2",
+	"hysteria2":  "Hysteria 2",
+	"hy2":        "Hysteria 2",
+	"mieru":      "Mieru",
 }
 
 func NormalizeProtocol(protocol string) (string, bool) {

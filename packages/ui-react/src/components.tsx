@@ -821,6 +821,7 @@ export function LoginScreen({
   notice,
   onSuccess,
   allowRegistration = false,
+  telegramBotUsername,
 }: {
   client: AvariClient;
   audience: 'web-admin' | 'web-lk';
@@ -828,6 +829,7 @@ export function LoginScreen({
   notice?: string | null;
   onSuccess: () => void;
   allowRegistration?: boolean;
+  telegramBotUsername?: string;
 }) {
   const [mode, setMode] = useState<RegistrationMode>('login');
   const [login, setLogin] = useState('');
@@ -840,8 +842,57 @@ export function LoginScreen({
   const [error, setError] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<string | null>(null);
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
+  const [telegramError, setTelegramError] = useState<string | null>(null);
+  const [telegramWidgetFailed, setTelegramWidgetFailed] = useState(false);
+  const telegramBoxRef = useRef<HTMLDivElement | null>(null);
+  const clientRef = useRef(client);
+  const onSuccessRef = useRef(onSuccess);
+  clientRef.current = client;
+  onSuccessRef.current = onSuccess;
   const snapshot = client.snapshot;
   const passkeyAvailable = client.auth.isPasskeySupported();
+
+  useEffect(() => {
+    if (mode !== 'login' || fixtureMode || !telegramBotUsername) return;
+    const container = telegramBoxRef.current;
+    if (!container) return;
+    container.innerHTML = '';
+    setTelegramWidgetFailed(false);
+    const handler = async (raw: Record<string, unknown>) => {
+      setBusy(true);
+      setTelegramError(null);
+      setError(null);
+      setErrorKind(null);
+      try {
+        const data: Record<string, string> = {};
+        for (const [key, value] of Object.entries(raw ?? {})) {
+          if (typeof value === 'string' || typeof value === 'number') data[key] = String(value);
+        }
+        await clientRef.current.loginTelegramWeb(data);
+        onSuccessRef.current();
+      } catch (cause) {
+        setTelegramError(cause instanceof Error ? cause.message : 'Не удалось войти через Telegram');
+      } finally {
+        setBusy(false);
+      }
+    };
+    const windowWithCallback = window as Window & { __avariTelegramAuth?: (user: Record<string, unknown>) => void };
+    windowWithCallback.__avariTelegramAuth = handler;
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = 'https://telegram.org/js/telegram-widget.js?22';
+    script.setAttribute('data-telegram-login', telegramBotUsername);
+    script.setAttribute('data-size', 'large');
+    script.setAttribute('data-radius', '12');
+    script.setAttribute('data-onauth', '__avariTelegramAuth(user)');
+    script.setAttribute('data-request-access', 'write');
+    script.onerror = () => setTelegramWidgetFailed(true);
+    container.appendChild(script);
+    return () => {
+      container.innerHTML = '';
+      if (windowWithCallback.__avariTelegramAuth === handler) delete windowWithCallback.__avariTelegramAuth;
+    };
+  }, [mode, fixtureMode, telegramBotUsername]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -991,7 +1042,7 @@ export function LoginScreen({
             <div>
               <p className="av-eyebrow">{audience === 'web-admin' ? 'Административный контур' : 'Пользовательский кабинет'}</p>
               <h1>{audience === 'web-admin' ? 'Вход в Web Admin' : 'Вход в личный кабинет'}</h1>
-              <p className="av-secondary">Логин и пароль. Passkey — дополнительный способ входа после настройки.</p>
+              <p className="av-secondary">Логин и пароль, Telegram или passkey — дополнительный способ входа после настройки.</p>
             </div>
             {fixtureMode ? (
               <Notice variant="warning" title="Режим fixtures — не свидетельство готовности">
@@ -1056,6 +1107,28 @@ export function LoginScreen({
               </button>
             ) : null}
             <div className="av-stack av-stack--sm">
+              <div className="login-telegram" data-testid="telegram-login">
+                {telegramBotUsername && !fixtureMode ? (
+                  <>
+                    <div ref={telegramBoxRef} className="login-telegram__widget" />
+                    {telegramWidgetFailed ? (
+                      <Notice variant="warning" role="status" title="Telegram-вход">
+                        Не удалось загрузить Telegram Login Widget. Проверьте доступ к telegram.org или откройте <a href={`https://t.me/${telegramBotUsername}`} target="_blank" rel="noreferrer">бота</a>.
+                      </Notice>
+                    ) : null}
+                    {telegramError ? <Notice variant="warning" role="status" title="Telegram-вход">{telegramError}</Notice> : null}
+                  </>
+                ) : (
+                  <>
+                    <button type="button" className="av-btn av-btn--secondary" disabled data-testid="telegram-login-button">
+                      Войти через Telegram
+                    </button>
+                    <p className="av-note">
+                      {fixtureMode ? 'Telegram-вход недоступен в режиме fixtures: нужен реальный бот и API Node.' : 'Telegram-вход не настроен на сервере.'}
+                    </p>
+                  </>
+                )}
+              </div>
               <button type="button" className="av-btn av-btn--secondary" onClick={passkey} disabled={busy || !passkeyAvailable || fixtureMode} data-testid="passkey-login">
                 Войти с passkey
               </button>

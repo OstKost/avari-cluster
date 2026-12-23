@@ -23,7 +23,7 @@ const (
 
 var (
 	requiredComponents = []string{"avari-node", "avari-runtime", "avari-collector", "avari-probe"}
-	optionalComponents = []string{"avari-auth", "avari-backup", "avari-membership", "avari-cluster-updater"}
+	optionalComponents = []string{"avari-auth", "avari-bot", "avari-backup", "avari-membership", "avari-cluster-updater"}
 )
 
 func allowedComponent(name string) bool {

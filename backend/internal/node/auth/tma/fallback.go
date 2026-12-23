@@ -107,6 +107,68 @@ func hmacSHA256(key, data []byte) []byte {
 	return h.Sum(nil)
 }
 
+var webLoginFields = map[string]int{
+	"id": 20, "first_name": 256, "last_name": 256, "username": 128,
+	"photo_url": 2048, "auth_date": 20, "hash": 64,
+}
+
+// VerifyLoginWidgetHMAC validates legacy Telegram Login Widget callback data
+// with the Bot Token HMAC scheme (secret = SHA256(bot_token)). It is used only
+// by the dedicated Telegram auth service; the token never reaches a Node.
+func VerifyLoginWidgetHMAC(botToken string, data map[string]string, maxAge time.Duration, now func() time.Time) (Identity, error) {
+	if botToken == "" || len(data) < 3 || len(data) > 16 || maxAge <= 0 {
+		return Identity{}, ErrInvalid
+	}
+	if now == nil {
+		now = time.Now
+	}
+	hashText := data["hash"]
+	if len(hashText) != sha256.Size*2 {
+		return Identity{}, ErrInvalid
+	}
+	presented, err := hex.DecodeString(hashText)
+	if err != nil {
+		return Identity{}, ErrInvalid
+	}
+	pairs := make([]string, 0, len(data)-1)
+	for key, value := range data {
+		limit, ok := webLoginFields[key]
+		if !ok || value == "" && key != "username" && key != "last_name" && key != "photo_url" || len(value) > limit || strings.ContainsAny(value, "\r\n") {
+			return Identity{}, ErrInvalid
+		}
+		if key == "hash" {
+			continue
+		}
+		pairs = append(pairs, key+"="+value)
+	}
+	sort.Strings(pairs)
+	secret := sha256.Sum256([]byte(botToken))
+	expected := hmacSHA256(secret[:], []byte(strings.Join(pairs, "\n")))
+	if !hmac.Equal(presented, expected) {
+		return Identity{}, ErrInvalid
+	}
+	userID, err := strconv.ParseInt(data["id"], 10, 64)
+	if err != nil || userID <= 0 {
+		return Identity{}, ErrInvalidUser
+	}
+	authUnix, err := strconv.ParseInt(data["auth_date"], 10, 64)
+	if err != nil || authUnix <= 0 {
+		return Identity{}, ErrInvalid
+	}
+	authDate := time.Unix(authUnix, 0)
+	n := now()
+	if n.Sub(authDate) > maxAge || authDate.After(n.Add(maxFutureSkew)) {
+		return Identity{}, ErrExpired
+	}
+	fields := make(map[string]string, len(data))
+	for key, value := range data {
+		if key != "hash" {
+			fields[key] = value
+		}
+	}
+	return Identity{UserID: userID, Username: data["username"], AuthDate: authDate, Fields: fields}, nil
+}
+
 // SignFallbackConfirmation signs a short-lived confirmation for a Node.
 func SignFallbackConfirmation(key ed25519.PrivateKey, identity Identity, now time.Time, ttl time.Duration) (payload, signature string, err error) {
 	if len(key) != ed25519.PrivateKeySize || identity.UserID <= 0 || ttl <= 0 || ttl%time.Second != 0 {
@@ -195,6 +257,43 @@ func FallbackHandler(botToken string, key ed25519.PrivateKey, maxAge, ttl time.D
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"payload": payload, "signature": sig})
 	})
+	mux.HandleFunc("POST /internal/telegram/web/verify", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Header.Get("Content-Type") != "application/json" {
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+			return
+		}
+		var req struct {
+			Data map[string]string `json:"data"`
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, 32<<10))
+		if err != nil || len(body) == 0 || len(body) > 24<<10 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		dec := json.NewDecoder(bytes.NewReader(body))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&req) != nil || len(req.Data) == 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		identity, err := VerifyLoginWidgetHMAC(botToken, req.Data, maxAge, now)
+		if err != nil {
+			if errors.Is(err, ErrExpired) {
+				w.WriteHeader(http.StatusUnauthorized)
+			} else {
+				w.WriteHeader(http.StatusForbidden)
+			}
+			return
+		}
+		payload, sig, err := SignFallbackConfirmation(key, identity, now(), ttl)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"payload": payload, "signature": sig})
+	})
 	return mux, nil
 }
 
@@ -242,6 +341,54 @@ func (c *FallbackClient) Verify(ctx context.Context, raw string) (Identity, erro
 		Signature string `json:"signature"`
 	}
 	if json.Unmarshal(data, &out) != nil {
+		return Identity{}, ErrInvalid
+	}
+	now := time.Now
+	if c.Now != nil {
+		now = c.Now
+	}
+	return VerifyFallbackConfirmation(c.PublicKey, out.Payload, out.Signature, c.MaxAge, now())
+}
+
+// VerifyTelegramLogin validates Telegram Login Widget callback data through
+// the dedicated auth service and verifies its short-lived signed confirmation.
+func (c *FallbackClient) VerifyTelegramLogin(ctx context.Context, data map[string]string) (Identity, error) {
+	if c == nil || c.URL == "" || len(c.PublicKey) != ed25519.PublicKeySize || c.MaxAge <= 0 || len(data) == 0 {
+		return Identity{}, ErrInvalid
+	}
+	client := c.HTTP
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Second}
+	}
+	body, err := json.Marshal(map[string]any{"data": data})
+	if err != nil {
+		return Identity{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.URL, "/")+"/internal/telegram/web/verify", bytes.NewReader(body))
+	if err != nil {
+		return Identity{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return Identity{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return Identity{}, ErrExpired
+	}
+	if resp.StatusCode != http.StatusOK {
+		return Identity{}, ErrInvalid
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+	if err != nil || len(raw) > 8<<10 {
+		return Identity{}, ErrInvalid
+	}
+	var out struct {
+		Payload   string `json:"payload"`
+		Signature string `json:"signature"`
+	}
+	if json.Unmarshal(raw, &out) != nil {
 		return Identity{}, ErrInvalid
 	}
 	now := time.Now

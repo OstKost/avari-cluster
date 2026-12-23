@@ -305,6 +305,7 @@ function AdminWorkspace({
           audience="web-admin"
           fixtureMode={fixtureMode}
           notice={notice}
+          telegramBotUsername={loaded.runtimeConfig?.telegramBotUsername}
           onSuccess={() => { void handleLoginSuccess(); }}
         />
       </>

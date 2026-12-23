@@ -17,9 +17,17 @@ import (
 )
 
 type testDevice struct {
-	peers     map[string]string
-	writes    int
-	loseReply bool
+	peers      map[string]string
+	writes     int
+	loseReply  bool
+	direct     []string
+	directSync int
+}
+
+func (d *testDevice) SetDirectPeers(_ context.Context, addrs []string) error {
+	d.direct = append([]string(nil), addrs...)
+	d.directSync++
+	return nil
 }
 
 func (d *testDevice) Peers(context.Context) (map[string]string, error) {
@@ -176,13 +184,67 @@ func TestExportedFullTunnel(t *testing.T) {
 	}
 }
 
+func TestDirectRouteSelection(t *testing.T) {
+	ctx := t.Context()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Owner: "b", ServerPublic: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)), Endpoint: netip.MustParseAddrPort("192.0.2.1:51820"), Pool: netip.MustParsePrefix("10.77.0.0/24"), FullTunnel: true}
+	d := &testDevice{peers: map[string]string{}}
+	g, err := Open(filepath.Join(t.TempDir(), "gate.db"), key, cfg, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	direct := profiles.Profile{ID: "direct", OwnerID: "b", Protocol: "awg", Route: "Direct", Version: 1}
+	hop := profiles.Profile{ID: "hop", OwnerID: "b", Protocol: "awg", Route: "Double Hop", Version: 1}
+	if err := g.Ensure(ctx, "create-direct", direct); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Ensure(ctx, "create-hop", hop); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.direct) != 1 || d.direct[0] != "10.77.0.2" {
+		t.Fatalf("direct set = %v", d.direct)
+	}
+	conf, err := g.Export(ctx, direct)
+	if err != nil || !bytes.Contains(conf, []byte("DNS = 1.1.1.1, 1.0.0.1\n")) {
+		t.Fatalf("default DNS export failed: %v %s", err, conf)
+	}
+	cfg.DNS = "10.77.0.1"
+	g.Close()
+	d2 := &testDevice{peers: map[string]string{}}
+	g2, err := Open(filepath.Join(t.TempDir(), "gate2.db"), key, cfg, d2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g2.Close()
+	if err := g2.Ensure(ctx, "create-direct", direct); err != nil {
+		t.Fatal(err)
+	}
+	conf, err = g2.Export(ctx, direct)
+	if err != nil || !bytes.Contains(conf, []byte("DNS = 10.77.0.1\n")) {
+		t.Fatalf("configured DNS export failed: %v %s", err, conf)
+	}
+	revoked := direct
+	revoked.Version = 2
+	revoked.Revoked = true
+	if err := g2.Ensure(ctx, "revoke-direct", revoked); err != nil {
+		t.Fatal(err)
+	}
+	if len(d2.direct) != 0 {
+		t.Fatalf("direct set after revoke = %v", d2.direct)
+	}
+}
+
 func TestRecoverRejectsMisboundRows(t *testing.T) {
 	ctx := t.Context()
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{Owner: "b", ServerPublic: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)), Endpoint: netip.MustParseAddrPort("192.0.2.1:51820"), Pool: netip.MustParsePrefix("10.77.0.0/24")}
+	cfg := Config{Owner: "b", ServerPublic: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)), Endpoint: netip.MustParseAddrPort("192.0.2.1:51820"), Pool: netip.MustParsePrefix("10.77.0.0/24"), FullTunnel: true}
 	d := &testDevice{peers: map[string]string{}}
 	g, err := Open(filepath.Join(t.TempDir(), "gate.db"), key, cfg, d)
 	if err != nil {
@@ -210,7 +272,7 @@ func TestForeignPeerCannotDelayManagedRevocation(t *testing.T) {
 	if _, err := rand.Read(key); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{Owner: "b", ServerPublic: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)), Endpoint: netip.MustParseAddrPort("192.0.2.1:51820"), Pool: netip.MustParsePrefix("10.77.0.0/24")}
+	cfg := Config{Owner: "b", ServerPublic: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)), Endpoint: netip.MustParseAddrPort("192.0.2.1:51820"), Pool: netip.MustParsePrefix("10.77.0.0/24"), FullTunnel: true}
 	d := &testDevice{peers: map[string]string{}}
 	g, err := Open(filepath.Join(t.TempDir(), "gate.db"), key, cfg, d)
 	if err != nil {

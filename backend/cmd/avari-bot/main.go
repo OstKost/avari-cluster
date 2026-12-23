@@ -1,7 +1,10 @@
-// avari-bot runs the minimal Avari Cluster Telegram bot. It reads the Bot
-// Token from a private 0600 file, configures the Web App Menu Button and
-// answers /start with the trusted TMA start URL. It requires only outbound
-// HTTPS access to Telegram.
+// avari-bot runs the Avari Cluster Telegram bot. It reads the Bot Token from
+// a private 0600 file, configures the Web App Menu Button and answers /start
+// with the trusted TMA start URL. When the optional admin section is
+// configured, allowed administrators can check and refresh the Node trust
+// checkpoint over operator mTLS using the offline issuer journal, and list,
+// approve or reject self-registration requests. The bot only uses outbound
+// HTTPS: Telegram long polling and the Node admin API.
 package main
 
 import (

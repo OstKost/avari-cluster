@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -73,6 +75,85 @@ func TestFallbackHMACAndConfirmation(t *testing.T) {
 	wrong := &FallbackClient{URL: srv.URL, PublicKey: otherPub, MaxAge: 5 * time.Minute, Now: func() time.Time { return now.Add(time.Minute) }}
 	if _, err := wrong.Verify(ctx, raw); err == nil {
 		t.Fatal("wrong signing key accepted")
+	}
+}
+
+func TestLoginWidgetHMACAndFallbackConfirmation(t *testing.T) {
+	ctx := context.Background()
+	token := "synthetic-bot-token"
+	now := time.Unix(1_700_000_000, 0)
+	fields := map[string]string{
+		"id":         "42",
+		"first_name": "Alice",
+		"username":   "alice",
+		"auth_date":  strconv.FormatInt(now.Unix(), 10),
+	}
+	secret := sha256.Sum256([]byte(token))
+	pairs := make([]string, 0, len(fields))
+	for k, v := range fields {
+		pairs = append(pairs, k+"="+v)
+	}
+	sort.Strings(pairs)
+	signed := map[string]string{}
+	for k, v := range fields {
+		signed[k] = v
+	}
+	signed["hash"] = hex.EncodeToString(hmacSHA256(secret[:], []byte(strings.Join(pairs, "\n"))))
+	id, err := VerifyLoginWidgetHMAC(token, signed, 5*time.Minute, func() time.Time { return now.Add(time.Minute) })
+	if err != nil || id.UserID != 42 || id.Username != "alice" {
+		t.Fatalf("login widget verify: %+v %v", id, err)
+	}
+	if _, err := VerifyLoginWidgetHMAC("wrong-token", signed, 5*time.Minute, func() time.Time { return now }); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("wrong token: %v", err)
+	}
+	tampered := map[string]string{}
+	for k, v := range signed {
+		tampered[k] = v
+	}
+	tampered["first_name"] = "Mallory"
+	if _, err := VerifyLoginWidgetHMAC(token, tampered, 5*time.Minute, func() time.Time { return now }); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("tampered data: %v", err)
+	}
+	if _, err := VerifyLoginWidgetHMAC(token, signed, 5*time.Minute, func() time.Time { return now.Add(10 * time.Minute) }); !errors.Is(err, ErrExpired) {
+		t.Fatalf("expired data: %v", err)
+	}
+	if _, err := VerifyLoginWidgetHMAC(token, signed, 5*time.Minute, func() time.Time { return now.Add(-2 * time.Minute) }); !errors.Is(err, ErrExpired) {
+		t.Fatalf("future data: %v", err)
+	}
+
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	handler, err := FallbackHandler(token, priv, 5*time.Minute, 2*time.Minute, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+	client := &FallbackClient{URL: srv.URL, PublicKey: pub, MaxAge: 5 * time.Minute, Now: func() time.Time { return now.Add(time.Minute) }}
+	got, err := client.VerifyTelegramLogin(ctx, signed)
+	if err != nil || got.UserID != 42 || got.Username != "alice" {
+		t.Fatalf("fallback web login: %+v %v", got, err)
+	}
+	late := &FallbackClient{URL: srv.URL, PublicKey: pub, MaxAge: 5 * time.Minute, Now: func() time.Time { return now.Add(10 * time.Minute) }}
+	if _, err := late.VerifyTelegramLogin(ctx, signed); !errors.Is(err, ErrExpired) {
+		t.Fatalf("expired web confirmation: %v", err)
+	}
+	expiredSigned := map[string]string{}
+	for k, v := range signed {
+		expiredSigned[k] = v
+	}
+	expiredSigned["auth_date"] = strconv.FormatInt(now.Add(-10*time.Minute).Unix(), 10)
+	expiredPairs := []string{"auth_date=" + expiredSigned["auth_date"], "first_name=Alice", "id=42", "username=alice"}
+	sort.Strings(expiredPairs)
+	expiredSigned["hash"] = hex.EncodeToString(hmacSHA256(secret[:], []byte(strings.Join(expiredPairs, "\n"))))
+	if _, err := VerifyLoginWidgetHMAC(token, expiredSigned, 5*time.Minute, func() time.Time { return now }); !errors.Is(err, ErrExpired) {
+		t.Fatalf("expired widget: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/internal/telegram/web/verify", strings.NewReader(`{"data":{"id":"42","hash":"bad"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("bad widget via handler: %d", w.Code)
 	}
 }
 

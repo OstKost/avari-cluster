@@ -82,6 +82,35 @@ func TestSignedProfileRequestAndAuthorizedStatus(t *testing.T) {
 	}
 }
 
+func TestCreateProfileRejectsDisabledVLESS(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	service, err := commands.New("node-a", store, &commandAuth{allowed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := httpapi.New(service, store, &readAuth{allowed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, protocol := range []string{"VLESS + REALITY", "vless+reality", "vless"} {
+		body := `{"operation_id":"op-vless","profile_id":"p-vless","owner_id":"node-b","protocol":"` + protocol + `","envelope":"c2lnbmVkOm9wLXZsZXNz"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/profiles", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("protocol %q status=%d %s", protocol, w.Code, w.Body.String())
+		}
+	}
+	if _, err := store.Get(context.Background(), "op-vless"); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("disabled VLESS profile was accepted: %v", err)
+	}
+}
+
 func TestRejectsMalformedAndOversizedRequests(t *testing.T) {
 	store, err := storage.Open(filepath.Join(t.TempDir(), "node.db"))
 	if err != nil {

@@ -61,6 +61,14 @@ async function main() {
       assert.match(await adminPage.locator('[data-testid="login-screen"]').innerText(), /Режим fixtures/);
       const passkeyDisabled = await adminPage.locator('[data-testid="passkey-login"]').isDisabled();
       assert.equal(passkeyDisabled, true, 'passkey must be visibly disabled in fixture mode without server contract');
+      const telegramDisabled = await adminPage.locator('[data-testid="telegram-login-button"]').isDisabled();
+      assert.equal(telegramDisabled, true, 'telegram login must be visibly disabled in fixture mode');
+      const telegramAbovePasskey = await adminPage.evaluate(() => {
+        const telegram = document.querySelector('[data-testid="telegram-login"]');
+        const passkey = document.querySelector('[data-testid="passkey-login"]');
+        return !!telegram && !!passkey && Boolean(telegram.compareDocumentPosition(passkey) & Node.DOCUMENT_POSITION_FOLLOWING);
+      });
+      assert.equal(telegramAbovePasskey, true, 'telegram login must be above passkey button');
       await auditPage(adminPage, entry, 'web-admin-login');
       await screenshot(adminPage, entry, 'web-admin-login');
       await login(adminPage, 'admin@avari', 'admin-pass');
@@ -398,7 +406,8 @@ async function main() {
       await cascadeDialog.locator('#cascade-entry').fill('node-a');
       await cascadeDialog.locator('#cascade-exit').fill('node-b');
       await cascadeDialog.locator('#cascade-exits').fill('node-b:1, node-d:2');
-      await cascadeDialog.locator('#cascade-policy').fill('{"version":1,"rules":[{"kind":"domain-suffix","value":"example.invalid","action":"Direct"}]}');
+      await cascadeDialog.getByRole('button', { name: 'Добавить правило' }).click();
+      await cascadeDialog.locator('#rule-value-0').fill('example.invalid');
       await cascadeDialog.getByRole('button', { name: 'Продолжить' }).click();
       await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
       await adminPage.locator('[data-testid="confirm-action"]').click();

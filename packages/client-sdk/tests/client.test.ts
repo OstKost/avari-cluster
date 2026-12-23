@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   AvariClient,
   AvariError,
+  ENABLED_RUNTIME_PROTOCOLS,
   ERROR_MATRIX,
   MemoryStorage,
+  PROTOCOL_CHOICES,
   canonicalProtocol,
   canonicalProtocols,
   classifyHttpError,
+  isProtocolEnabled,
   protocolDisplayName,
   toBase64,
   utf8,
@@ -66,6 +69,36 @@ describe('canonical runtime protocol mapping', () => {
     expect(protocolDisplayName('vless')).toBe('VLESS + REALITY');
   });
 
+  it('exposes only enabled protocols and rejects disabled VLESS mutations', async () => {
+    expect(ENABLED_RUNTIME_PROTOCOLS).toEqual(['awg', 'hy2', 'mieru']);
+    expect(PROTOCOL_CHOICES).toEqual(['AmneziaWG', 'Hysteria 2', 'Mieru']);
+    expect(isProtocolEnabled('AmneziaWG')).toBe(true);
+    expect(isProtocolEnabled('VLESS + REALITY')).toBe(false);
+    expect(isProtocolEnabled('vless')).toBe(false);
+
+    const { client, fixture } = makeClient();
+    await client.connect();
+    await client.loginPassword('admin@avari', 'admin-pass');
+    const before = fixture.controller.calls.length;
+    await expect(client.api.createProfile({
+      name: 'Disabled profile', ownerId: 'node-a', protocol: 'VLESS + REALITY', route: 'Direct',
+    })).rejects.toMatchObject({ kind: 'invalid' });
+    await expect(client.api.addNode({
+      id: 'node-vless', role: 'Exit', address: 'exit-vless.synthetic.invalid', access: 'public',
+      protocols: ['AmneziaWG', 'VLESS + REALITY'],
+    })).rejects.toMatchObject({ kind: 'invalid' });
+    await expect(client.api.saveCascade({
+      id: 'cascade-vless', name: 'Disabled cascade', entry_id: 'node-a', exit_id: 'node-b',
+      protocol: 'VLESS + REALITY',
+    })).rejects.toMatchObject({ kind: 'invalid' });
+    expect(fixture.controller.calls.length).toBe(before);
+    await client.logout();
+    await client.loginPassword('user@avari', 'user-pass');
+    await expect(client.api.createOwnProfile({
+      name: 'Disabled own profile', protocol: 'VLESS + REALITY', route: 'Direct', ownerId: 'node-a', serverId: 'node-a',
+    })).rejects.toMatchObject({ kind: 'invalid' });
+  });
+
   it('sends canonical protocol IDs when creating admin and own profiles', async () => {
     const { client, fixture } = makeClient();
     await client.connect();
@@ -74,7 +107,6 @@ describe('canonical runtime protocol mapping', () => {
       ['AmneziaWG', 'awg'],
       ['Hysteria 2', 'hy2'],
       ['Mieru', 'mieru'],
-      ['VLESS + REALITY', 'vless'],
     ] as const;
     for (const [display, canonical] of adminInputs) {
       const operation = await client.api.createProfile({
@@ -94,11 +126,11 @@ describe('canonical runtime protocol mapping', () => {
 
     const nodeOp = await client.api.addNode({
       id: 'node-proto', role: 'Exit', address: 'exit-proto.synthetic.invalid', access: 'public',
-      protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru', 'VLESS + REALITY'],
+      protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru'],
     });
     expect(nodeOp.operationId).toBeTruthy();
     const nodeCall = [...fixture.controller.calls].reverse().find((item) => item.body?.includes('exit-proto.synthetic.invalid'));
-    expect((JSON.parse(nodeCall!.body!) as { payload: { protocols: string[] } }).payload.protocols).toEqual(['awg', 'hy2', 'mieru', 'vless']);
+    expect((JSON.parse(nodeCall!.body!) as { payload: { protocols: string[] } }).payload.protocols).toEqual(['awg', 'hy2', 'mieru']);
 
     await client.logout();
     await client.loginPassword('user@avari', 'user-pass');
@@ -106,7 +138,6 @@ describe('canonical runtime protocol mapping', () => {
       ['AmneziaWG', 'awg'],
       ['Hysteria 2', 'hy2'],
       ['Mieru', 'mieru'],
-      ['VLESS + REALITY', 'vless'],
     ] as const;
     for (const [display, canonical] of ownInputs) {
       const operation = await client.api.createOwnProfile({
@@ -301,6 +332,20 @@ describe('AuthSession + Api (POC-010 P10-09/10/11/16)', () => {
     const session = await client.loginTma('query_id=synthetic-valid');
     expect(session.role).toBe('user');
     expect(session.actorId).toBe('user-alexey');
+  });
+
+  it('logs in web apps via Telegram Login Widget data in fixtures and maps errors', async () => {
+    const { client } = makeClient();
+    await client.connect();
+    await expect(client.loginTelegramWeb({ id: '42', hash: 'invalid' })).rejects.toMatchObject({ kind: 'forbidden', code: 'invalid_telegram_data' });
+    await expect(client.loginTelegramWeb({ id: '42', hash: 'expired' })).rejects.toMatchObject({ kind: 'unauthorized', code: 'invalid_telegram_data' });
+    await expect(client.loginTelegramWeb({ id: '999', hash: 'ok' })).rejects.toMatchObject({ kind: 'forbidden', code: 'account_not_bound' });
+    const user = await client.loginTelegramWeb({ id: '42', first_name: 'Alexey', auth_date: '1700000000', hash: 'synthetic' });
+    expect(user.role).toBe('user');
+    expect(user.actorId).toBe('user-alexey');
+    const admin = await client.loginTelegramWeb({ id: '77', first_name: 'Admin', auth_date: '1700000000', hash: 'synthetic-admin' });
+    expect(admin.role).toBe('web-admin');
+    expect(admin.actorId).toBe('admin-main');
   });
 
   it('runs the billing slice in fixtures: user status/pay/snooze, admin review/configure/manual', async () => {

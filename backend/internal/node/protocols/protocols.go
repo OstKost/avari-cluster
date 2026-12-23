@@ -4,6 +4,8 @@ package protocols
 import "strings"
 
 // Canonical returns the runtime protocol ID for a display name or alias.
+// VLESS + REALITY is temporarily disabled everywhere (owner decision
+// 2026-12-23): its aliases are rejected until the protocol is re-enabled.
 func Canonical(input string) (string, bool) {
 	for _, r := range input {
 		if r == '\t' || r == '\n' || r == '\r' || r == 0 {
@@ -18,8 +20,6 @@ func Canonical(input string) (string, bool) {
 		return "hy2", true
 	case "amneziawg", "amnezia wg", "amnezia-wg", "awg":
 		return "awg", true
-	case "vless + reality", "vless+reality", "vless reality", "vless-reality", "reality", "vless":
-		return "vless", true
 	}
 	return "", false
 }

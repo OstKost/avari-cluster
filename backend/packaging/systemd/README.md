@@ -77,9 +77,11 @@ runtime отказывается запускаться. Ошибка bind DNS �
 `-mieru-service-auth-file` с JSON `{user:password}` (`0600`, вне каталога
 состояния); это относится и к узлам с ролью `web-mirror` + Exit. Проверяйте
 конфигурацию `check-config.sh --runtime-env ... --node-role web-mirror,exit`.
-Direct Hy2/VLESS включаются только явными флагами в `runtime.env` (пример:
+Direct Hy2 включается только явными флагами в `runtime.env` (пример:
 [`runtime.env.example`](../release/runtime.env.example)); без них установка
-остаётся дефолтной.
+остаётся дефолтной. Direct VLESS + REALITY временно отключён на всех узлах
+решением владельца 2026-12-23: runtime отклоняет его параметры, а API, SDK и
+Web/TMA формы не создают VLESS-профили и узлы.
 
 ## Pull-обновление
 

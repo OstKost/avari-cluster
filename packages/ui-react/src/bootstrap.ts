@@ -7,6 +7,8 @@ export interface RuntimeClientConfig {
   seedUrls: string[];
   allowInsecureLoopback?: boolean;
   passkeyEnabled?: boolean;
+  /** Public bot username for Telegram Login Widget on web sign-in screens. */
+  telegramBotUsername?: string;
   registryUrl?: string;
   /** Stable bootstrap host for TMA start URL recovery. */
   startUrl?: string;

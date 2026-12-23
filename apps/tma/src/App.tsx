@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppShellError,
   ConfigExportSheet,
@@ -21,7 +21,7 @@ import {
   type RuntimeClientConfig,
   type ThemeName,
 } from '@avari/ui-react';
-import { isAvariError, protocolDisplayName, type Profile } from '@avari/client-sdk';
+import { PROTOCOL_CHOICES, isAvariError, isProtocolEnabled, protocolDisplayName, type Profile } from '@avari/client-sdk';
 import { useAsyncData } from './hooks';
 import { HeroSlider } from './HeroSlider';
 
@@ -174,6 +174,7 @@ function TmaWorkspace({
   const [authError, setAuthError] = useState<string | null>(null);
   const [reauthNotice, setReauthNotice] = useState<string | null>(null);
   const [opsTick, setOpsTick] = useState(0);
+  const lastOpsSignature = useRef(state.operations.map((operation) => `${operation.operationId}:${operation.status}`).join('|'));
   const [message, setMessage] = useState<string | null>(null);
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const [recoverySheetOpen, setRecoverySheetOpen] = useState(false);
@@ -195,7 +196,12 @@ function TmaWorkspace({
   const telegramInitData = window.Telegram?.WebApp?.initData ?? '';
   const initData = fixtureMode && !telegramInitData ? 'query_id=synthetic-valid&user=fixture' : telegramInitData;
 
-  useEffect(() => client.subscribeOperations(() => setOpsTick((value) => value + 1)), [client]);
+  useEffect(() => {
+    const signature = state.operations.map((operation) => `${operation.operationId}:${operation.status}`).join('|');
+    if (signature === lastOpsSignature.current) return;
+    lastOpsSignature.current = signature;
+    setOpsTick((value) => value + 1);
+  }, [state.operations]);
 
   const authenticate = useCallback(async (options: { silent?: boolean } = {}) => {
     if (!initData) {
@@ -231,7 +237,9 @@ function TmaWorkspace({
         ? error.kind === 'unauthorized'
           ? 'initData истёк или не принят Node. Переоткройте Mini App из Telegram.'
           : error.kind === 'forbidden'
-            ? 'Telegram initData отклонён: подпись или привязка user.id не подтверждены. При неверной подписи fallback auth-сервис не включается автоматически.'
+            ? error.code === 'account_not_bound'
+              ? 'Telegram-аккаунт не привязан к пользователю с ролью user. Если это администратор, откройте Web Admin: TMA доступен только роли user.'
+              : 'Telegram initData отклонён: подпись или привязка user.id не подтверждены. При неверной подписи fallback auth-сервис не включается автоматически.'
             : error.message
         : describe(error);
       setAuthError(messageText);
@@ -331,8 +339,9 @@ function TmaWorkspace({
   const openCreate = () => {
     const draft = client.tracker.getDraft('tma-create-profile');
     if (draft) {
+      const draftProtocol = String(draft.payload.protocol ?? 'AmneziaWG');
       setDraftName(String(draft.payload.name ?? ''));
-      setDraftProtocol(String(draft.payload.protocol ?? 'AmneziaWG'));
+      setDraftProtocol(isProtocolEnabled(draftProtocol) ? draftProtocol : 'AmneziaWG');
       setDraftRoute(draft.payload.route === 'Double Hop' ? 'Double Hop' : 'Direct');
       setDraftServer(String(draft.payload.serverId ?? 'node-a'));
     } else {
@@ -381,8 +390,9 @@ function TmaWorkspace({
   };
 
   const navigate = (next: TmaView) => {
+    if (next === view) return;
     setView(next);
-    document.querySelector<HTMLElement>('.tma-main')?.scrollTo({ top: 0 });
+    window.scrollTo(0, 0);
   };
 
   const userLabel = state.session?.actorId ?? 'пользователь';
@@ -442,7 +452,7 @@ function TmaWorkspace({
           </Notice>
         ) : null}
 
-        {view === 'home' ? (
+        <div hidden={view !== 'home'}>
           <HomeView
             client={client}
             state={state}
@@ -454,8 +464,8 @@ function TmaWorkspace({
             navigate={navigate}
             setSelectedProfile={setSelectedProfile}
           />
-        ) : null}
-        {view === 'keys' ? (
+        </div>
+        <div hidden={view !== 'keys'}>
           <KeysView
             client={client}
             opsTick={opsTick}
@@ -465,8 +475,10 @@ function TmaWorkspace({
             setSelectedProfile={setSelectedProfile}
             openCreate={openCreate}
           />
-        ) : null}
-        {view === 'monitor' ? <MonitorView client={client} opsTick={opsTick} offline={state.snapshot.state !== 'connected'} /> : null}
+        </div>
+        <div hidden={view !== 'monitor'}>
+          <MonitorView client={client} opsTick={opsTick} offline={state.snapshot.state !== 'connected'} />
+        </div>
       </main>
 
       <nav className="tma-tabbar" aria-label="Основная навигация">
@@ -520,10 +532,7 @@ function TmaWorkspace({
           <div className="av-field">
             <label htmlFor="tma-create-protocol">Протокол</label>
             <select id="tma-create-protocol" className="av-select" value={draftProtocol} onChange={(event) => { setDraftProtocol(event.target.value); saveDraft({ protocol: event.target.value }); }}>
-              <option>AmneziaWG</option>
-              <option>Hysteria 2</option>
-              <option>Mieru</option>
-              <option>VLESS + REALITY</option>
+              {PROTOCOL_CHOICES.map((protocol) => <option key={protocol}>{protocol}</option>)}
             </select>
           </div>
           <div className="av-field">

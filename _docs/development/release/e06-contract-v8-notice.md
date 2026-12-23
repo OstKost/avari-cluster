@@ -82,8 +82,9 @@ Payload: `{id, role: "Entry|Exit|Owner", address, access:
 `expected_version` — версия metadata узла (0 для нового). Адрес строго
 валидируется (hostname/IPv4/IPv6 без zone, host:port без userinfo, схемы,
 path/query/fragment и мусора; лимиты длин), protocols — допустимый
-непустой уникальный набор (`AmneziaWG`, `Hysteria 2`, `Mieru`,
-`VLESS + REALITY` и их runtime-алиасы). Authority-подписанное событие
+непустой уникальный набор (`AmneziaWG`, `Hysteria 2`, `Mieru` и их
+runtime-алиасы; `VLESS + REALITY` временно отклоняется с 23.12.2026).
+Authority-подписанное событие
 `avari-node-record-v1` (`node_id`, `version`, `role`, `address`, `access`,
 `protocols`, `operation_id`, `actor_id`, сроки) проверяется и применяется
 только при точном совпадении с handoff. Read `GET /api/v1/nodes` объединяет

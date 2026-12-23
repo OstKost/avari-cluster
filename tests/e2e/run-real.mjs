@@ -123,7 +123,7 @@ function startFakeRuntime(socketPath) {
       };
       switch (req.url) {
         case '/runtime/v1/capabilities':
-          respond(200, { version: 1, protocols: ['awg', 'hy2', 'mieru', 'vless'], export: true });
+          respond(200, { version: 1, protocols: ['awg', 'hy2', 'mieru'], export: true });
           return;
         case '/runtime/v1/profile-count':
           respond(200, profiles.size);
@@ -131,7 +131,7 @@ function startFakeRuntime(socketPath) {
         case '/runtime/v1/ensure': {
           if (!body.profile || !body.profile.ID || !body.operation_id) { respond(400); return; }
           // Real runtime adapters accept only canonical protocol IDs.
-          if (!['awg', 'hy2', 'mieru', 'vless'].includes(body.profile.Protocol)) { respond(400); return; }
+          if (!['awg', 'hy2', 'mieru'].includes(body.profile.Protocol)) { respond(400); return; }
           profiles.set(body.profile.ID, body.profile);
           respond(204);
           return;
@@ -1545,7 +1545,8 @@ async function main() {
           await cascadeDialog.locator('#cascade-entry').fill('node-a');
           await cascadeDialog.locator('#cascade-exit').fill('node-b');
           await cascadeDialog.locator('#cascade-exits').fill('node-b:1, node-a:2');
-          await cascadeDialog.locator('#cascade-policy').fill('{"version":1,"rules":[{"kind":"domain-suffix","value":"example.invalid","action":"Direct"}]}');
+          await cascadeDialog.getByRole('button', { name: 'Добавить правило' }).click();
+      await cascadeDialog.locator('#rule-value-0').fill('example.invalid');
           await cascadeDialog.getByRole('button', { name: 'Продолжить' }).click();
           const cascadeConfirm = v8Page.locator('[data-testid="confirm-dialog"]');
           await cascadeConfirm.waitFor();

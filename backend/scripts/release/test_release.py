@@ -156,9 +156,10 @@ class ReleaseScriptsTest(unittest.TestCase):
         self.assertIn("Ubuntu 24.04", runbook)
         self.assertIn("Debian 13", runbook)
         self.assertIn("-hy2-cert", runbook)
-        self.assertIn("-vless-key", runbook)
+        self.assertIn("VLESS + REALITY временно отключён", runbook)
+        self.assertNotIn("-vless-key", runbook)
         self.assertIn("8443/udp", runbook)
-        self.assertIn("8445/tcp", runbook)
+        self.assertNotIn("8445/tcp", runbook)
         self.assertIn("tcp dport 22 accept", runbook)
         self.assertNotIn("ip saddr @admin_ips tcp dport 22 accept", runbook)
         example = (ROOT / "backend/packaging/release/runtime.env.example").read_text()
@@ -166,6 +167,7 @@ class ReleaseScriptsTest(unittest.TestCase):
         self.assertTrue(active)
         self.assertNotIn("-hy2-", active[-1])
         self.assertNotIn("-vless-", active[-1])
+        self.assertNotIn("-vless-", example)
         self.assertIn("-mieru-service-auth-file", runbook)
         backup = (ROOT / "backend/cmd/avari-backup/README.md").read_text()
         self.assertIn("same-host", backup)
@@ -186,7 +188,7 @@ class ReleaseScriptsTest(unittest.TestCase):
     def test_runtime_unit_check_legacy_runs_with_privilege_prefix(self):
         unit = (ROOT / "backend/packaging/systemd/avari-runtime.service").read_text()
         self.assertIn("ExecCondition=+/usr/local/libexec/avari/check-legacy", unit)
-        self.assertIn("CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN\n", unit)
+        self.assertIn("CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN CAP_NET_BIND_SERVICE\n", unit)
         self.assertNotIn("CAP_DAC_READ_SEARCH", unit)
         # Verify check-legacy logic still requires a persistent mask and inactive state.
         fakebin = self.tmp / "fakebin"
@@ -212,6 +214,9 @@ class ReleaseScriptsTest(unittest.TestCase):
         self.assertEqual(m["schema"], 1)
         self.assertEqual(m["node_storage_schema"], 10)
         self.assertIn("awg", m["protocols"]["direct"])
+        self.assertIn("hy2", m["protocols"]["direct"])
+        self.assertIn("mieru", m["protocols"]["direct"])
+        self.assertNotIn("vless+reality", m["protocols"]["direct"])
         self.assertIn("mieru", m["protocols"]["double_hop"])
         release = m["release"]
         self.assertTrue(any(
@@ -288,7 +293,8 @@ class ReleaseScriptsTest(unittest.TestCase):
         self.assertIn("compat.json", bad.stderr)
 
         wrong_channel = subprocess.run(
-            [sys.executable, "-B", str(script), "--version", release, "--channel", "stable"],
+            [sys.executable, "-B", str(script), "--version", release,
+             "--channel", "rc" if channel == "stable" else "stable"],
             text=True, capture_output=True,
         )
         self.assertNotEqual(wrong_channel.returncode, 0)

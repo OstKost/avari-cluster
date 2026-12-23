@@ -63,10 +63,10 @@ nft list ruleset | grep -F 'tcp dport 22 accept'
   подключал сам узел к собственному `22/tcp` через loopback. Временный
   helper и служебные процессы на Rivendell удалены.
 - Dolguldur: в подготовленном конфигурационном бандле правило уже открыто.
-- Mithlond: остаётся единственным узлом со старым allowlist. Его `22/tcp` и
-  служебный `8444/tcp` разрешены только с прежнего IP администратора, а
-  подключиться к `8444` с подконтрольных узлов нельзя; требуется консоль
-  хостера или временное разрешение текущего IP.
+- Mithlond: владелец открыл SSH вручную 2026-12-23; live ruleset содержит
+  безусловное `tcp dport 22 accept`, SSH с внешнего адреса и `healthz=204`
+  проверены. Служебный `8444/tcp` на Mithlond по-прежнему разрешён только с
+  разрешённого IP администратора (admin-only Exit).
 
 ## Проверки
 
@@ -75,3 +75,7 @@ nft list ruleset | grep -F 'tcp dport 22 accept'
 - Обновлены `tools/gen_deploy.py`, `deploy/*/files/etc/nftables.conf` и все
   подготовленные `deploy/*.tar.gz`: старый `ip saddr @admin_ips tcp dport 22
   accept` отсутствует, `tcp dport 22 accept` присутствует во всех бандлах.
+- Финальная проверка всех пяти узлов (Bree, Narsil, Angmar, Rivendell,
+  Mithlond) с внешнего адреса: SSH `root` работает, в live ruleset есть
+  `tcp dport 22 accept`, `nftables.service` enabled, локальный `healthz=204`.
+  На Mithlond `8444/tcp` остаётся ограниченным admin-allowlist.

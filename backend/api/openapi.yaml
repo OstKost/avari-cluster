@@ -196,6 +196,42 @@ paths:
           $ref: '#/components/responses/AuthForbidden'
         '415':
           $ref: '#/components/responses/UnsupportedMedia'
+  /api/v1/auth/telegram/web:
+    post:
+      operationId: loginTelegramWeb
+      summary: Вход в веб-приложение через Telegram Login Widget
+      description: >-
+        Node проверяет подпись Telegram Login Widget через выделенный
+        auth-сервис (HMAC Bot Token, без передачи токена на Node), auth_date и
+        привязку Telegram user.id. При успехе выдаётся Node-локальная сессия;
+        роль проверяет соответствующее приложение (Web Admin или Web ЛК).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TelegramWebLogin'
+      responses:
+        '200':
+          description: Сессия создана
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionIssued'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
   /api/v1/auth/logout:
     post:
       operationId: logoutSession
@@ -1692,6 +1728,18 @@ components:
       required: [init_data]
       properties:
         init_data: {type: string, minLength: 1, maxLength: 16384}
+    TelegramWebLogin:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          minProperties: 1
+          maxProperties: 16
+          additionalProperties:
+            type: string
+            maxLength: 2048
     SessionIssued:
       type: object
       additionalProperties: false

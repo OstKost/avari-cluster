@@ -206,7 +206,12 @@ func TestPasswordLoginSessionCookieAndLogout(t *testing.T) {
 
 func signTMA(t *testing.T, key ed25519.PrivateKey, botID int64, now time.Time, query string) string {
 	t.Helper()
-	fields := map[string]string{"auth_date": strconv.FormatInt(now.Unix(), 10), "query_id": query, "user": `{"id":42,"username":"alice"}`}
+	return signTMAAs(t, key, botID, now, query, `{"id":42,"username":"alice"}`)
+}
+
+func signTMAAs(t *testing.T, key ed25519.PrivateKey, botID int64, now time.Time, query, user string) string {
+	t.Helper()
+	fields := map[string]string{"auth_date": strconv.FormatInt(now.Unix(), 10), "query_id": query, "user": user}
 	pairs := make([]string, 0, len(fields))
 	for k, v := range fields {
 		pairs = append(pairs, k+"="+v)
@@ -270,6 +275,108 @@ func TestTMALoginEd25519FallbackAndReplay(t *testing.T) {
 	f.auth.Fallback = &tma.FallbackClient{URL: srv.URL, PublicKey: fkeyPub, MaxAge: 5 * time.Minute, Now: func() time.Time { return f.now }}
 	if w := f.do(http.MethodPost, "/api/v1/auth/tma", `{"init_data":"`+hmacRaw+`"}`, map[string]string{"Content-Type": "application/json", "Origin": testOrigin}); w.Code != http.StatusOK {
 		t.Fatalf("fallback login: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestTMALoginRoleUserAndAdminBindingIsolation(t *testing.T) {
+	f := newAuthFixture(t)
+	ctx := context.Background()
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	f.auth.TMA = &tma.Verifier{BotID: 123, PublicKey: pub, MaxAge: 5 * time.Minute, Now: func() time.Time { return f.now }}
+	login := func(raw string) *httptest.ResponseRecorder {
+		return f.do(http.MethodPost, "/api/v1/auth/tma", `{"init_data":"`+raw+`"}`, map[string]string{"Content-Type": "application/json", "Origin": testOrigin})
+	}
+	// One Telegram ID can be bound to only one account, even across roles.
+	if err := f.store.BindTelegram(ctx, "admin-1", 42); !errors.Is(err, accounts.ErrConflict) {
+		t.Fatalf("duplicate Telegram binding across roles: %v", err)
+	}
+	// An admin account may have its own Telegram ID, but TMA only admits role user.
+	if err := f.store.BindTelegram(ctx, "admin-1", 77); err != nil {
+		t.Fatal(err)
+	}
+	adminRaw := signTMAAs(t, priv, 123, f.now, "q-admin", `{"id":77,"username":"admin"}`)
+	if w := login(adminRaw); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "account_not_bound") {
+		t.Fatalf("TMA accepted admin-bound Telegram ID: %d %s", w.Code, w.Body.String())
+	}
+	// A user with a bound Telegram ID logs in normally.
+	if w := login(signTMA(t, priv, 123, f.now, "q-user-1")); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"role":"user"`) {
+		t.Fatalf("user TMA login failed: %d %s", w.Code, w.Body.String())
+	}
+	// Promoting the same account to web-admin changes its only role: TMA is denied.
+	if _, err := f.store.SetRole(ctx, "user-1", "web-admin", 1); err != nil {
+		t.Fatal(err)
+	}
+	if w := login(signTMA(t, priv, 123, f.now, "q-user-promoted")); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "account_not_bound") {
+		t.Fatalf("TMA accepted promoted web-admin account: %d %s", w.Code, w.Body.String())
+	}
+	// Demoting the same Telegram-bound account back to user restores TMA access.
+	if _, err := f.store.SetRole(ctx, "user-1", "user", 2); err != nil {
+		t.Fatal(err)
+	}
+	if w := login(signTMA(t, priv, 123, f.now, "q-user-demoted")); w.Code != http.StatusOK {
+		t.Fatalf("TMA login after demotion failed: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestWebTelegramLogin(t *testing.T) {
+	f := newAuthFixture(t)
+	ctx := context.Background()
+	if err := f.store.BindTelegram(ctx, "admin-1", 77); err != nil {
+		t.Fatal(err)
+	}
+	botToken := "synthetic-web-bot-token"
+	fkeyPub, fkey, _ := ed25519.GenerateKey(rand.Reader)
+	handler, err := tma.FallbackHandler(botToken, fkey, 5*time.Minute, 2*time.Minute, func() time.Time { return f.now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+	f.auth.Fallback = &tma.FallbackClient{URL: srv.URL, PublicKey: fkeyPub, MaxAge: 5 * time.Minute, Now: func() time.Time { return f.now }}
+	sign := func(id int64, username string, authDate time.Time) map[string]string {
+		fields := map[string]string{
+			"id":         strconv.FormatInt(id, 10),
+			"first_name": "Test",
+			"username":   username,
+			"auth_date":  strconv.FormatInt(authDate.Unix(), 10),
+		}
+		pairs := make([]string, 0, len(fields))
+		for k, v := range fields {
+			pairs = append(pairs, k+"="+v)
+		}
+		sort.Strings(pairs)
+		secret := sha256.Sum256([]byte(botToken))
+		mac := hmac.New(sha256.New, secret[:])
+		mac.Write([]byte(strings.Join(pairs, "\n")))
+		fields["hash"] = hex.EncodeToString(mac.Sum(nil))
+		return fields
+	}
+	login := func(data map[string]string) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(map[string]any{"data": data})
+		return f.do(http.MethodPost, "/api/v1/auth/telegram/web", string(raw), map[string]string{"Content-Type": "application/json", "Origin": testOrigin})
+	}
+	// User and admin accounts can both use Telegram web login; application checks the role.
+	if w := login(sign(42, "alice", f.now)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"role":"user"`) || len(w.Result().Cookies()) == 0 {
+		t.Fatalf("user telegram web login: %d %s", w.Code, w.Body.String())
+	}
+	if w := login(sign(77, "admin", f.now)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"role":"web-admin"`) {
+		t.Fatalf("admin telegram web login: %d %s", w.Code, w.Body.String())
+	}
+	if w := login(sign(99, "nobody", f.now)); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "account_not_bound") || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("unbound telegram login: %d %s", w.Code, w.Body.String())
+	}
+	tampered := sign(42, "alice", f.now)
+	tampered["first_name"] = "Mallory"
+	if w := login(tampered); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "invalid_telegram_data") {
+		t.Fatalf("tampered telegram login: %d %s", w.Code, w.Body.String())
+	}
+	expired := sign(42, "alice", f.now.Add(-10*time.Minute))
+	if w := login(expired); w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "invalid_telegram_data") {
+		t.Fatalf("expired telegram login: %d %s", w.Code, w.Body.String())
+	}
+	f.auth.Fallback = nil
+	if w := login(sign(42, "alice", f.now)); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "telegram_login_unavailable") {
+		t.Fatalf("unavailable telegram login: %d %s", w.Code, w.Body.String())
 	}
 }
 
@@ -504,6 +611,31 @@ func TestClientRoutesSessionProfilesAndSelf(t *testing.T) {
 	w = f.do(http.MethodPost, "/api/v1/auth/tma", `{"init_data":"synthetic-invalid"}`, map[string]string{"Content-Type": "application/json", "Origin": testOrigin})
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("malformed tma: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestSessionCreateRejectsDisabledVLESS(t *testing.T) {
+	f := newAuthFixture(t)
+	_, cookie, csrf := f.login("admin", "correct horse battery staple")
+	if cookie == nil {
+		t.Fatal("login failed")
+	}
+	payload := `{"name":"Old VLESS","protocol":"VLESS + REALITY","route":"Direct","owner_id":"node-b","profile_id":"p-vless"}`
+	sum := sha256.Sum256([]byte(payload))
+	g := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-vless", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-vless", Action: "create", Role: "web-admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
+	token, err := trust.SignGrantV3(f.root, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.active["g-vless"] = token
+	cmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: "op-vless", ActorID: "admin-1", GrantID: "g-vless", Action: "create", OwnerID: "node-b", ProfileID: "p-vless", ExpectedVersion: 0, PayloadSHA256: hex.EncodeToString(sum[:])}
+	raw, _ := json.Marshal(map[string]any{"grant": token, "command": cmd, "payload": json.RawMessage(payload)})
+	w := f.do(http.MethodPost, "/api/v1/session/commands", string(raw), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": csrf}, cookie)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "unsupported profile protocol") {
+		t.Fatalf("disabled VLESS session create: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := f.storage.Get(context.Background(), "op-vless"); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("disabled VLESS session create changed state: %v", err)
 	}
 }
 
