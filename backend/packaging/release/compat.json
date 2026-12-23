@@ -7,6 +7,7 @@
     "avari-collector",
     "avari-probe",
     "avari-auth",
+    "avari-bot",
     "avari-backup",
     "avari-membership"
   ],

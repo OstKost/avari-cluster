@@ -14,6 +14,8 @@
 - [Уведомление о контракте v8 (Admin)](development/release/e06-contract-v8-notice.md) — membership, trust checkpoint, grants, узлы, каскады, лимиты поверх v7.
 - [Admin evidence](development/release/evidence/admin-mutations-v8.md) — проверки admin-мутаций v8 и authority handoff.
 - [Чеклист релиза и pull-обновления](development/release/release-checklist.md) — автоматические проверки CI, действия владельца перед релизом и на серверах, обязанности агента при подготовке тега.
+- [Послерелизные решения](development/release/post-rc-decisions.md) — один Control Node, Mithlond без standby, Direct-only закрытые Exit, бэкапы, делегированный registration key, check-only updater и статусы документации.
+- [Квалификация Ubuntu 24.04/26](development/release/ubuntu-qualification.md) — чек-лист, критерии PASS/FAIL и обновление `compat.json` до заявления поддержки.
 - [Запрос контракта v3 потоку A](development/release/e06-contract-v3-request.md) — exact method/path/body/status/permissions по backend-пробелам и найденным дефектам.
 - [Manual QA TMA на реальных Telegram-клиентах](development/release/tma-real-telegram-qa.md) — воспроизводимый чеклист и фикстуры (внешний QA-блокер).
 - [Шаблон Task Contract](development/task-template.md) — контекст на одну задачу и форма передачи результата.
@@ -25,6 +27,7 @@
 - [Client Connection ADR (ADR-037, утверждён)](development/client-connection-adr.md) — bootstrap Web/TMA, доверенный registry, выбор API Node, вход первого релиза и POC-010; Desktop Admin и Mobile Client вынесены за первый публичный релиз.
 - [Module cards](modules/) — инварианты, границы и проверки ключевых модулей (M01/M03/M04/M07/M08/M10/M12–M13).
 - [Пакет свидетельств RC](development/release/evidence.md) и [отчёты PoC](development/release/poc-reports.md).
+- [Исправления после эксплуатационной выкладки rc.1](development/release/evidence/rc1-post-deploy-fixes-2026-12-23.md) — P0/P1 фиксы, тесты, ограничения и отклонение Ubuntu 24.04.
 - [Дизайн-система v0.1](avari-v2-design-system-v0.1.md) — подробные сценарии, сетка, компоненты и приёмка. В §4 описана отдельная светлая палитра для обсуждения.
 
 ## Базовая спецификация v0.7

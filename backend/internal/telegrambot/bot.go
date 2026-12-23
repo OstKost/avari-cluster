@@ -1,0 +1,361 @@
+package telegrambot
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	maxResponseBytes   = 2 << 20
+	defaultRequestTime = 15 * time.Second
+)
+
+// APIError is a sanitized Telegram Bot API error. It never contains the Bot
+// Token or request URL.
+type APIError struct {
+	Code        int
+	Description string
+	RetryAfter  int
+}
+
+func (e *APIError) Error() string {
+	description := strings.TrimSpace(e.Description)
+	description = strings.ReplaceAll(description, "\n", " ")
+	if len(description) > 200 {
+		description = description[:200]
+	}
+	if description == "" {
+		description = "request failed"
+	}
+	return "telegram api error " + strconv.Itoa(e.Code) + ": " + description
+}
+
+type apiEnvelope struct {
+	OK          bool            `json:"ok"`
+	Result      json.RawMessage `json:"result"`
+	ErrorCode   int             `json:"error_code"`
+	Description string          `json:"description"`
+	Parameters  *struct {
+		RetryAfter int `json:"retry_after"`
+	} `json:"parameters"`
+}
+
+type botUser struct {
+	ID       int64  `json:"id"`
+	IsBot    bool   `json:"is_bot"`
+	Username string `json:"username"`
+}
+
+type update struct {
+	UpdateID int64    `json:"update_id"`
+	Message  *message `json:"message"`
+}
+
+type message struct {
+	MessageID int64  `json:"message_id"`
+	Date      int64  `json:"date"`
+	Text      string `json:"text"`
+	Chat      struct {
+		ID   int64  `json:"id"`
+		Type string `json:"type"`
+	} `json:"chat"`
+	From *struct {
+		ID int64 `json:"id"`
+	} `json:"from"`
+}
+
+type inlineKeyboard struct {
+	InlineKeyboard [][]inlineButton `json:"inline_keyboard"`
+}
+
+type inlineButton struct {
+	Text   string      `json:"text"`
+	WebApp *webAppInfo `json:"web_app,omitempty"`
+	URL    string      `json:"url,omitempty"`
+}
+
+type webAppInfo struct {
+	URL string `json:"url"`
+}
+
+// Bot answers Telegram commands and configures the Mini App menu button.
+type Bot struct {
+	cfg    Config
+	token  string
+	logger *log.Logger
+	client *http.Client
+	now    func() time.Time
+}
+
+// New validates the configuration and token and returns a bot. The logger is
+// only used for sanitized operational messages; it never receives the token.
+func New(cfg Config, token string, logger *log.Logger) (*Bot, error) {
+	if err := cfg.normalize(); err != nil {
+		return nil, err
+	}
+	if !tokenPattern.MatchString(token) {
+		return nil, errors.New("invalid bot token format")
+	}
+	if logger == nil {
+		logger = log.New(io.Discard, "", 0)
+	}
+	return &Bot{
+		cfg:    cfg,
+		token:  token,
+		logger: logger,
+		client: &http.Client{},
+		now:    time.Now,
+	}, nil
+}
+
+// Run configures the bot command list and Menu Button, then performs long
+// polling until ctx is cancelled or a fatal Telegram error occurs.
+func (b *Bot) Run(ctx context.Context) error {
+	me, err := b.getMe(ctx)
+	if err != nil {
+		return fmt.Errorf("telegram getMe failed: %w", err)
+	}
+	if !me.IsBot || me.Username == "" {
+		return errors.New("telegram getMe returned an invalid bot identity")
+	}
+	if err := b.setMyCommands(ctx); err != nil {
+		return fmt.Errorf("telegram setMyCommands failed: %w", err)
+	}
+	if err := b.setMenuButton(ctx); err != nil {
+		return fmt.Errorf("telegram setChatMenuButton failed: %w", err)
+	}
+	b.logger.Printf("avari-bot started username=@%s start_url=%s", me.Username, b.cfg.StartURL)
+
+	var offset int64
+	backoff := time.Second
+	for {
+		if ctx.Err() != nil {
+			return nil
+		}
+		updates, err := b.getUpdates(ctx, offset)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			var apiErr *APIError
+			if errors.As(err, &apiErr) {
+				if apiErr.Code == http.StatusUnauthorized || apiErr.Code == http.StatusNotFound {
+					return fmt.Errorf("telegram rejected the bot token: %w", apiErr)
+				}
+				if apiErr.Code == http.StatusConflict {
+					b.logger.Printf("telegram getUpdates conflict (webhook or another poller is active); retrying")
+				} else {
+					b.logger.Printf("telegram poll failed: %v", apiErr)
+				}
+				if apiErr.RetryAfter > 0 {
+					if !sleepContext(ctx, time.Duration(apiErr.RetryAfter)*time.Second) {
+						return nil
+					}
+					continue
+				}
+			} else {
+				b.logger.Printf("telegram poll failed: %v", err)
+			}
+			if !sleepContext(ctx, backoff) {
+				return nil
+			}
+			if backoff < 30*time.Second {
+				backoff *= 2
+				if backoff > 30*time.Second {
+					backoff = 30 * time.Second
+				}
+			}
+			continue
+		}
+		backoff = time.Second
+		for _, item := range updates {
+			if item.UpdateID >= offset {
+				offset = item.UpdateID + 1
+			}
+			b.handleUpdate(ctx, item)
+		}
+	}
+}
+
+func (b *Bot) handleUpdate(ctx context.Context, item update) {
+	if item.Message == nil || item.Message.Chat.ID == 0 {
+		return
+	}
+	if item.Message.Date > 0 && b.now().Sub(time.Unix(item.Message.Date, 0)) > b.cfg.maxUpdateAge {
+		return
+	}
+	command := parseCommand(item.Message.Text)
+	switch command {
+	case "start", "app", "url", "help":
+	default:
+		return
+	}
+	keyboard := inlineKeyboard{InlineKeyboard: [][]inlineButton{{
+		{Text: "Открыть Mini App", WebApp: &webAppInfo{URL: b.cfg.StartURL}},
+	}}}
+	if b.cfg.FallbackStartURL != "" && b.cfg.FallbackStartURL != b.cfg.StartURL {
+		keyboard.InlineKeyboard[0] = append(keyboard.InlineKeyboard[0], inlineButton{
+			Text: "Резервный URL",
+			URL:  b.cfg.FallbackStartURL,
+		})
+	}
+	payload := map[string]any{
+		"chat_id":                  item.Message.Chat.ID,
+		"text":                     b.startMessageText(),
+		"disable_web_page_preview": true,
+		"reply_markup":             keyboard,
+	}
+	if err := b.sendMessage(ctx, payload); err != nil {
+		b.logger.Printf("telegram sendMessage failed: %v", err)
+		return
+	}
+	var userID int64
+	if item.Message.From != nil {
+		userID = item.Message.From.ID
+	}
+	b.logger.Printf("telegram command handled command=%s user_id=%d", command, userID)
+}
+
+func (b *Bot) startMessageText() string {
+	var text strings.Builder
+	text.WriteString("Avari Cluster · Telegram Mini App\n\n")
+	text.WriteString("Основной стартовый URL: ")
+	text.WriteString(b.cfg.StartURL)
+	if b.cfg.FallbackStartURL != "" && b.cfg.FallbackStartURL != b.cfg.StartURL {
+		text.WriteString("\nРезервный URL: ")
+		text.WriteString(b.cfg.FallbackStartURL)
+	}
+	text.WriteString("\n\nОткройте Mini App кнопкой ниже. Если основной хост недоступен, используйте резервный URL.")
+	return text.String()
+}
+
+func parseCommand(text string) string {
+	fields := strings.Fields(text)
+	if len(fields) == 0 || !strings.HasPrefix(fields[0], "/") {
+		return ""
+	}
+	command := strings.ToLower(strings.TrimPrefix(fields[0], "/"))
+	if index := strings.IndexByte(command, '@'); index >= 0 {
+		command = command[:index]
+	}
+	return command
+}
+
+func (b *Bot) getMe(ctx context.Context) (botUser, error) {
+	var out botUser
+	if err := b.call(ctx, "getMe", map[string]any{}, &out, defaultRequestTime); err != nil {
+		return botUser{}, err
+	}
+	return out, nil
+}
+
+func (b *Bot) setMyCommands(ctx context.Context) error {
+	payload := map[string]any{
+		"commands": []map[string]string{
+			{"command": "start", "description": "Открыть Avari Cluster"},
+			{"command": "url", "description": "Стартовый URL Mini App"},
+		},
+	}
+	return b.call(ctx, "setMyCommands", payload, nil, defaultRequestTime)
+}
+
+func (b *Bot) setMenuButton(ctx context.Context) error {
+	payload := map[string]any{
+		"menu_button": map[string]any{
+			"type":    "web_app",
+			"text":    b.cfg.MenuButtonText,
+			"web_app": map[string]string{"url": b.cfg.StartURL},
+		},
+	}
+	return b.call(ctx, "setChatMenuButton", payload, nil, defaultRequestTime)
+}
+
+func (b *Bot) getUpdates(ctx context.Context, offset int64) ([]update, error) {
+	payload := map[string]any{
+		"timeout":         b.cfg.PollTimeoutSeconds,
+		"allowed_updates": []string{"message"},
+	}
+	if offset > 0 {
+		payload["offset"] = offset
+	}
+	var out []update
+	if err := b.call(ctx, "getUpdates", payload, &out, b.cfg.pollTimeout+defaultRequestTime); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (b *Bot) sendMessage(ctx context.Context, payload map[string]any) error {
+	return b.call(ctx, "sendMessage", payload, nil, defaultRequestTime)
+}
+
+func (b *Bot) call(ctx context.Context, method string, payload any, out any, timeout time.Duration) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return errors.New("encode request")
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(requestCtx, http.MethodPost, b.cfg.APIBase+"/bot"+b.token+"/"+method, bytes.NewReader(body))
+	if err != nil {
+		return errors.New("build request")
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json")
+	response, err := b.client.Do(request)
+	if err != nil {
+		if requestCtx.Err() != nil && ctx.Err() == nil {
+			return errors.New("request timeout")
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errors.New("network request failed")
+	}
+	defer response.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
+	if err != nil {
+		return errors.New("read response failed")
+	}
+	var envelope apiEnvelope
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return errors.New("invalid telegram response")
+	}
+	if !envelope.OK {
+		apiErr := &APIError{Code: envelope.ErrorCode, Description: envelope.Description}
+		if apiErr.Code == 0 {
+			apiErr.Code = response.StatusCode
+		}
+		if envelope.Parameters != nil {
+			apiErr.RetryAfter = envelope.Parameters.RetryAfter
+		}
+		return apiErr
+	}
+	if out == nil || len(envelope.Result) == 0 || string(envelope.Result) == "null" {
+		return nil
+	}
+	if err := json.Unmarshal(envelope.Result, out); err != nil {
+		return errors.New("invalid telegram result")
+	}
+	return nil
+}
+
+func sleepContext(ctx context.Context, duration time.Duration) bool {
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}

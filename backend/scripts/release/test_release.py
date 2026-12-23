@@ -28,6 +28,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         codes = {
             "/live": 204,
+            "/healthz": 204,
             "/ready": 204,
             "/ready/runtime": 204,
             "/api/v1/node": 200,
@@ -49,18 +50,160 @@ class ReleaseScriptsTest(unittest.TestCase):
         self.bundle = self.tmp / "bundle"
         self.bundle.mkdir()
         self.version = "0.1.0-rc.1"
-        for name in ("avari-node", "avari-runtime", "avari-collector", "avari-probe", "avari-auth", "avari-cluster-updater"):
+        for name in ("avari-node", "avari-runtime", "avari-collector", "avari-probe", "avari-auth", "avari-bot", "avari-cluster-updater"):
             (self.bundle / name).write_bytes(("synthetic-" + name).encode())
         sums = "".join(f"{sha256(self.bundle / n)}  {n}\n" for n in sorted(p.name for p in self.bundle.iterdir()))
         (self.bundle / "SHA256SUMS").write_text(sums)
 
-    def run_script(self, name, *args, check=True):
+    def run_script(self, name, *args, check=True, env=None):
         return subprocess.run(
             ["sh", str(SCRIPTS / name), *args],
             check=check,
             text=True,
             capture_output=True,
+            env=env,
         )
+
+    def test_role_aware_activation_without_and_with_collector(self):
+        fakebin = self.tmp / "fakebin"
+        fakebin.mkdir()
+        log = self.tmp / "systemctl.log"
+        systemctl = fakebin / "systemctl"
+        systemctl.write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$SYSTEMCTL_LOG\"\nexit 0\n")
+        os.chmod(systemctl, 0o755)
+        env = {**os.environ, "PATH": f"{fakebin}:{os.environ.get('PATH', '')}", "SYSTEMCTL_LOG": str(log)}
+
+        # Node without Collector/Probe configs: core units only.
+        root_nc = self.tmp / "root-no-collector"
+        out = self.run_script(
+            "deploy.sh", "--version", self.version, "--bundle", str(self.bundle),
+            "--root", str(root_nc), "--activate", env=env,
+        )
+        self.assertIn("activating services: avari-runtime.service avari-node.service", out.stderr)
+        calls = log.read_text().splitlines()
+        restart = [line for line in calls if line.startswith("restart ")]
+        self.assertTrue(restart, calls)
+        self.assertIn("avari-runtime.service", restart[-1])
+        self.assertIn("avari-node.service", restart[-1])
+        self.assertNotIn("avari-collector.service", restart[-1])
+        self.assertNotIn("avari-probe.service", restart[-1])
+
+        # Dry-run reports the planned role-aware activation and does not call systemctl.
+        before = log.read_text()
+        out = self.run_script(
+            "deploy.sh", "--version", self.version, "--bundle", str(self.bundle),
+            "--root", str(root_nc), "--activate", "--dry-run", env=env,
+        )
+        self.assertIn("DRY-RUN activate services: avari-runtime.service avari-node.service", out.stderr)
+        self.assertNotIn("avari-collector.service", out.stderr.split("DRY-RUN activate services:", 1)[1].splitlines()[0])
+        self.assertEqual(log.read_text(), before)
+
+        # Upgrade --activate on the same node restarts only core units.
+        compat = self.tmp / "compat-rc2.json"
+        compat.write_text(json.dumps({
+            "schema": 1,
+            "node_storage_schema": 10,
+            "accepted_pairs": [
+                {"from": self.version, "to": "0.1.0-rc.2", "upgrade": "verified", "rollback": "not-verified"}
+            ],
+        }))
+        log.write_text("")
+        self.run_script(
+            "upgrade.sh", "--from", self.version, "--to", "0.1.0-rc.2",
+            "--bundle", str(self.bundle), "--compat", str(compat),
+            "--root", str(root_nc), "--activate", env=env,
+        )
+        restart = [line for line in log.read_text().splitlines() if line.startswith("restart ")]
+        self.assertTrue(restart)
+        self.assertNotIn("avari-collector.service", restart[-1])
+        self.assertNotIn("avari-probe.service", restart[-1])
+
+        # Rollback --activate is role-aware as well.
+        root_rb = self.tmp / "root-rollback"
+        self.run_script(
+            "deploy.sh", "--version", self.version, "--bundle", str(self.bundle),
+            "--root", str(root_rb), "--no-systemd",
+        )
+        log.write_text("")
+        out = self.run_script(
+            "rollback.sh", "--from", self.version, "--to", self.version,
+            "--root", str(root_rb), "--activate", env=env,
+        )
+        self.assertIn("rolled back", out.stderr)
+        restart = [line for line in log.read_text().splitlines() if line.startswith("restart ")]
+        self.assertNotIn("avari-collector.service", restart[-1])
+
+        # Full node with Collector and Probe configs restarts all four units (default behavior).
+        root_full = self.tmp / "root-full"
+        (root_full / "etc/avari-collector").mkdir(parents=True)
+        (root_full / "etc/avari-probe").mkdir(parents=True)
+        (root_full / "etc/avari-collector/collector.env").write_text("AVARI_COLLECTOR_ARGS=-listen 127.0.0.1:8091\n")
+        (root_full / "etc/avari-probe/probe.env").write_text("AVARI_PROBE_ARGS=-id p\n")
+        log.write_text("")
+        out = self.run_script(
+            "deploy.sh", "--version", self.version, "--bundle", str(self.bundle),
+            "--root", str(root_full), "--activate", env=env,
+        )
+        self.assertIn("avari-collector.service", out.stderr)
+        restart = [line for line in log.read_text().splitlines() if line.startswith("restart ")]
+        for unit in ("avari-runtime.service", "avari-node.service", "avari-collector.service", "avari-probe.service"):
+            self.assertIn(unit, restart[-1])
+
+    def test_docs_nginx_and_os_deviation_and_direct_protocols(self):
+        runbook = (ROOT / "_docs/development/release/e08-deployment-runbook.md").read_text()
+        self.assertIn("listen 443 ssl http2;", runbook)
+        self.assertNotIn("    http2 on;", runbook)
+        self.assertIn("Ubuntu 24.04", runbook)
+        self.assertIn("Debian 13", runbook)
+        self.assertIn("-hy2-cert", runbook)
+        self.assertIn("-vless-key", runbook)
+        self.assertIn("8443/udp", runbook)
+        self.assertIn("8445/tcp", runbook)
+        example = (ROOT / "backend/packaging/release/runtime.env.example").read_text()
+        active = [line for line in example.splitlines() if line.startswith("AVARI_RUNTIME_ARGS=")]
+        self.assertTrue(active)
+        self.assertNotIn("-hy2-", active[-1])
+        self.assertNotIn("-vless-", active[-1])
+        self.assertIn("-mieru-service-auth-file", runbook)
+        backup = (ROOT / "backend/cmd/avari-backup/README.md").read_text()
+        self.assertIn("same-host", backup)
+        self.assertIn("карантин", backup)
+        self.assertIn("перевыпуск", backup)
+
+    def test_maintenance_resume_waits_for_runtime_readiness(self):
+        script = (ROOT / "backend/packaging/systemd/maintenance").read_text()
+        self.assertIn("AVARI_RUNTIME_READY_TIMEOUT", script)
+        self.assertIn("[ -S \"$socket\" ]", script)
+        self.assertIn("runtime unavailable", script)
+        self.assertIn("exit 1", script)
+        # node-paused must only be removed after successful verification.
+        remove = script.index("rmdir node-paused")
+        self.assertLess(script.index("verified=1"), remove)
+        self.assertIn("runtime did not become ready within", script)
+
+    def test_runtime_unit_check_legacy_runs_with_privilege_prefix(self):
+        unit = (ROOT / "backend/packaging/systemd/avari-runtime.service").read_text()
+        self.assertIn("ExecCondition=+/usr/local/libexec/avari/check-legacy", unit)
+        self.assertIn("CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN\n", unit)
+        self.assertNotIn("CAP_DAC_READ_SEARCH", unit)
+        # Verify check-legacy logic still requires a persistent mask and inactive state.
+        fakebin = self.tmp / "fakebin"
+        fakebin.mkdir()
+        (fakebin / "readlink").write_text("#!/bin/sh\necho /dev/null\n")
+        (fakebin / "systemctl").write_text("#!/bin/sh\ncase \"$*\" in *LoadState*) echo \"$FAKE_LOAD\" ;; *ActiveState*) echo \"$FAKE_ACTIVE\" ;; esac\n")
+        os.chmod(fakebin / "readlink", 0o755)
+        os.chmod(fakebin / "systemctl", 0o755)
+        script = ROOT / "backend/packaging/systemd/check-legacy"
+        env = {**os.environ, "PATH": f"{fakebin}:/usr/bin:/bin", "FAKE_LOAD": "masked", "FAKE_ACTIVE": "inactive"}
+        ok = subprocess.run(["sh", str(script)], env=env, capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        active_env = {**env, "FAKE_ACTIVE": "active"}
+        active = subprocess.run(["sh", str(script)], env=active_env, capture_output=True, text=True)
+        self.assertNotEqual(active.returncode, 0)
+        loaded_env = {**env, "FAKE_LOAD": "loaded"}
+        loaded = subprocess.run(["sh", str(script)], env=loaded_env, capture_output=True, text=True)
+        self.assertNotEqual(loaded.returncode, 0)
+        self.assertIn("persistently masked", active.stderr + loaded.stderr)
 
     def test_compat_matrix_shape(self):
         m = json.loads(COMPAT.read_text())
@@ -81,10 +224,13 @@ class ReleaseScriptsTest(unittest.TestCase):
         current = root / "usr/local/libexec/avari/current"
         self.assertTrue(current.is_symlink())
         self.assertEqual(os.readlink(current), "releases/" + self.version)
-        for name in ("avari-node", "avari-runtime", "avari-collector", "avari-probe", "avari-cluster-updater"):
+        for name in ("avari-node", "avari-runtime", "avari-collector", "avari-probe", "avari-bot", "avari-cluster-updater"):
             self.assertTrue((root / "usr/local/libexec/avari/releases" / self.version / name).is_file())
-        for unit in ("avari-node.service", "avari-runtime.service", "avari-collector.service", "avari-probe.service", "avari-cluster-updater.service", "avari-cluster-updater.timer"):
+        for unit in ("avari-node.service", "avari-runtime.service", "avari-collector.service", "avari-probe.service", "avari-auth.service", "avari-bot.service", "avari-cluster-updater.service", "avari-cluster-updater.timer"):
             self.assertTrue((root / "etc/systemd/system" / unit).is_file())
+        updater_unit = (root / "etc/systemd/system/avari-cluster-updater.service").read_text()
+        self.assertIn("avari-cluster-updater check", updater_unit)
+        self.assertNotIn("avari-cluster-updater apply", updater_unit)
         self.assertTrue((root / "usr/local/libexec/avari/avari-cluster-updater").is_symlink())
         # Dry-run plan must not mutate anything.
         out = self.run_script(
@@ -201,6 +347,23 @@ class ReleaseScriptsTest(unittest.TestCase):
         env.write_text("AVARI_RUNTIME_ARGS=-x\nBOT_TOKEN=123:secret\n")
         res = self.run_script("check-config.sh", "--runtime-env", str(env), check=False)
         self.assertNotEqual(res.returncode, 0)
+
+    def test_check_config_exit_mieru_requires_service_auth(self):
+        env = self.tmp / "runtime-mieru.env"
+        env.write_text('AVARI_RUNTIME_ARGS="-owner b -mieru-listen 127.0.0.1:24445 -mieru-endpoint 127.0.0.1:24445"\n')
+        os.chmod(env, 0o600)
+        bad = self.run_script("check-config.sh", "--runtime-env", str(env), "--node-role", "web-mirror,exit", check=False)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("mieru-service-auth-file", bad.stderr)
+        # Web-only node with a Mieru listener is not classified as Exit here.
+        ok_web = self.run_script("check-config.sh", "--runtime-env", str(env), "--node-role", "web-mirror")
+        self.assertIn("config check passed", ok_web.stderr)
+        env.write_text('AVARI_RUNTIME_ARGS="-owner b -mieru-listen 127.0.0.1:24445 -mieru-endpoint 127.0.0.1:24445 -mieru-service-auth-file /etc/avari-runtime/mieru-service-auth.json"\n')
+        os.chmod(env, 0o600)
+        ok_exit = self.run_script("check-config.sh", "--runtime-env", str(env), "--node-role", "web-mirror,exit")
+        self.assertIn("config check passed", ok_exit.stderr)
+        unknown = self.run_script("check-config.sh", "--runtime-env", str(env), "--node-role", "unknown", check=False)
+        self.assertNotEqual(unknown.returncode, 0)
 
     def test_smoke_and_measure_against_local_http(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

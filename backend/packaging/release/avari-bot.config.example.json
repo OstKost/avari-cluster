@@ -1,0 +1,8 @@
+{
+  "token_file": "/etc/avari-bot/bot-token",
+  "start_url": "https://tma.example.invalid/tma/",
+  "fallback_start_url": "https://tma-fallback.example.invalid/tma/",
+  "menu_button_text": "Открыть Avari Keys",
+  "poll_timeout_seconds": 25,
+  "max_update_age_seconds": 600
+}

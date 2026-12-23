@@ -64,6 +64,15 @@
    принятой пары из матрицы и требует последующей проверки состояния/логов.
    Смешанные версии допускаются только в пределах записей `accepted_pairs`.
 
+**Ограничение backup failover:** `avari-backup` предназначен для same-host
+recovery/аудита остановленного Owner. `stage` намеренно создаёт карантин
+(`node/quarantine`, `runtime/maintenance/quarantine`), который блокирует запуск
+Node/runtime; `compare-current` требует доступный остановленный исходник с
+идентичными БД/WAL; Mieru DB привязана к IP endpoint, а экспорт профиля
+содержит IP, не DNS. Восстановление архива на другом IP или под другим Owner
+как cold-standby не поддерживается: требуется перевыпуск профилей под новым
+Owner/адресом (OQ-09), а не снятие карантина и активация staged-каталога.
+
 ## Автоматическое pull-обновление `avari-cluster-updater`
 
 Сервер сам проверяет подписанный `release-manifest.json` и устанавливает новую
@@ -146,11 +155,12 @@ systemctl daemon-reload
 systemctl enable --now avari-cluster-updater.timer
 ```
 
-Проверить вручную и принудительно запустить обновление:
+Проверить вручную и применить обновление (таймер сам применяет только `check`):
 
 ```sh
 /usr/local/libexec/avari/avari-cluster-updater check --config /etc/avari-cluster-updater/config.json
-systemctl start avari-cluster-updater.service
+# после canary-проверки, maintenance pause и backup:
+/usr/local/libexec/avari/avari-cluster-updater apply --config /etc/avari-cluster-updater/config.json
 ```
 
 Принудительный запуск конкретной версии из manifest:
@@ -202,6 +212,98 @@ age-получателя и путь хранения; при ошибке backu
 подписанные артефакты и manifest на собственном HTTPS-зеркале и укажите его URL
 в `manifest_url`.
 
+## Роли узлов, Direct Hy2/VLESS и совместимость окружения
+
+### Роли узлов и сервисы
+
+Роли задаются набором сервисов и конфигурацией, а не одним именем: `web-lk`,
+`web-admin`, `tma` (статические клиенты + API), `web-mirror` (зеркало Web и
+Entry/Exit), `exit` (Exit-сервис для каскада), `admin`/`admin-bck` (Web Admin +
+admin-only Exit), `collector`, `probe`. Роль `web-mirror` **не исключает**
+exit-настройки: узел с `-mieru-listen` в роли Exit обязан иметь
+`-mieru-service-auth-file` (`mieru-service-auth.json`, 0600). Проверяйте
+`check-config.sh --runtime-env ... --node-role web-mirror,exit` — при наличии
+`-mieru-listen` без service-auth команда завершится ошибкой. Состав сервисов
+активации `deploy.sh`/`upgrade.sh`/`rollback.sh --activate` определяется
+наличием `collector.env`/`probe.env`: узел без них перезапускает только
+`avari-runtime` и `avari-node`; полноценный узел — все четыре unit'а.
+
+### Direct Hysteria 2 и VLESS + REALITY
+
+Штатная установка без дополнительных флагов остаётся дефолтной и не включает
+Direct-протоколы. Включение Direct Hy2/VLESS выполняется через
+`/etc/avari-runtime/runtime.env` (пример: `backend/packaging/release/runtime.env.example`),
+который `deploy.sh` не перезаписывает. Держите его в конфигурационном
+управлении и проверяйте `check-config.sh` перед перезапуском.
+
+- **Direct Hy2:** флаги `-hy2-listen`, `-hy2-endpoint`, `-hy2-name`,
+  `-hy2-allow`, `-hy2-cert`, `-hy2-key`. Runtime читает сертификат/ключ как
+  обычные файлы и не следует symlink, поэтому после `certbot renew` копируйте
+  сертификат и ключ в отдельные файлы (0600) и перезапускайте
+  `avari-runtime` (добавьте идемпотентный deploy-hook). Не храните ключи в
+  одном файле с параметрами.
+- **Direct VLESS + REALITY:** отдельный 32-байтный X25519 ключ
+  (`-vless-key`, 0600, вне каталога состояния), `-vless-listen/-endpoint`,
+  `-vless-target`, `-vless-sni`, `-vless-short-id`, `-vless-allow`. Используйте
+  отдельный нестандартный порт (например, 8445/tcp) и осознанно выбирайте
+  target/SNI: некоторые комбинации повышают риск блокировки и предупреждают
+  в логах — при необходимости замените target/порт.
+- **nftables:** откройте на Direct-узле `8443/udp` и `8445/tcp` (или
+  выбранные порты), а служебный порт Exit (`8444/tcp`) — только с адреса
+  Entry. После изменений проверяйте закрытость Exit-портов с **независимого
+  публичного узла** (другой Entry/`Mithlond`), а не только с рабочей машины,
+  где egress может давать ложноположительный результат.
+- **Ограничения:** Direct Mieru несовместим с Mieru cascade router в одном
+  runtime; AWG требует установленного ядра/модуля AmneziaWG и `awg` tools.
+  Комбинация с Mieru cascade проверяется `ObserveCascade`, smoke и реальным
+  подключением после рестарта; Direct-флаги не должны менять cascade-config.
+
+### Nginx, TLS и требования к ОС
+
+Ubuntu 24.04 использует nginx 1.24, который не понимает директиву
+`http2 on;` (появилась в nginx 1.25.1). Используйте совместимый синтаксис:
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name <node-fqdn>;
+    ssl_certificate /etc/letsencrypt/live/<node-fqdn>/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/<node-fqdn>/privkey.pem;
+
+    location = /healthz {
+        proxy_pass https://127.0.0.1:8443/healthz;
+        proxy_ssl_verify off; # loopback; Node cert validation для внешних клиентов сохраняется
+    }
+    location / {
+        proxy_pass https://127.0.0.1:8443;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_ssl_server_name on;
+    }
+}
+```
+
+`/healthz` — публичная read-only проверка готовности runtime (пустой 204/503)
+для Probe/nginx; `/ready/runtime` и `/ready/trust` по-прежнему требуют
+operator mTLS/сессию. Для Probe используйте `-check-url https://<node>/healthz`
+(или loopback `http://127.0.0.1:8443/healthz`). Единичный
+`SSL_read ... bad record mac` на связке nginx 1.24 ↔ Node TLS 1.3 не является
+причиной отключать проверку сертификатов: клиент SDK выполняет один безопасный
+повтор мутации с тем же `operation_id` при сетевой ошибке, а сервер
+идемпотентно дедуплицирует операцию.
+
+`compat.json` подтверждает Debian 13; фактическая выкладка Rivendell на
+Ubuntu 24.04.4 — согласованное отклонение, зафиксированное в evidence, и не
+расширяет матрицу поддержки без отдельной проверки.
+
+### TMA
+
+Статическая раздача `/tma/` без блока `Auth.TMA` (BotID, публичный ключ,
+MaxAge, при необходимости fallback) не даёт Telegram-вход. Для входа нужны
+настроенный `Auth.TMA` и доверенный Origin; реальный Telegram QA выполняется
+на этапе выпуска и не является RC-блокером
+([tma-real-telegram-qa.md](tma-real-telegram-qa.md)).
+
 ## Проверки без Linux VM (выполнены локально)
 
 `go test -race ./...` (включая `internal/updater` и
@@ -248,3 +350,17 @@ pre-upgrade БД (schema 7), smoke PASS. В `compat.json` зафиксирова
 - **Доступность POC-006/E08-S02:** SLO 99.5% за 30-дневное окно сохранён;
   реальные 30-дневные измерения выполняются после релиза (post-RC, не
   RC-блокер) по [poc-006-measurements.md](poc-006-measurements.md).
+- **Backup:** архив `avari-backup` предназначен только для same-host
+  recovery/аудита; карантин staged-копии обязателен. Cold-standby на другой
+  IP/Owner не поддерживается — требуется перевыпуск профилей под новым
+  Owner/адресом.
+- **Direct Hy2/VLESS и роли:** Direct Mieru несовместим с Mieru cascade router
+  в одном runtime; AWG требует установленного AmneziaWG-модуля/`awg`.
+  Включение Direct Hy2/VLESS должно быть воспроизводимым (флаги runtime,
+  не-симлинковые копии сертификатов Hy2 с обновлением при renew, отдельный ключ
+  VLESS, nft-правила 8443/udp и 8445/tcp); установка без этих флагов остаётся
+  дефолтной. Роль `web-mirror` не отменяет exit-настройки: Exit с Mieru обязан
+  иметь `mieru-service-auth-file`; проверяйте это чек-листом.
+- **TMA:** статическая раздача `/tma/` без `Auth.TMA` не даёт Telegram-вход;
+  нужны `Auth.TMA` (BotID/PublicKey/MaxAge и при необходимости fallback);
+  реальный Telegram QA — release-time, не RC-блокер.

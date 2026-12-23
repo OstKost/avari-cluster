@@ -115,6 +115,12 @@ TMA replay-маркеры) и `sessions.db` (хеши opaque-сессий). Па
   При отсутствии `signature` используется только выделенный fallback-сервис
   `cmd/avari-auth` (HMAC Bot Token, подписанное Ed25519 краткоживущее
   подтверждение); неверная `signature` не вызывает downgrade.
+- `cmd/avari-bot` — минимальный Telegram-бот TMA: читает Bot Token из файла
+  `0600`, настраивает Menu Button `web_app` на доверенный `startUrl` и отвечает
+  на `/start`/`/url` основной и резервной ссылкой с inline-кнопкой. Только
+  исходящий HTTPS long polling; токен не пишется в логи. См.
+  [`cmd/avari-bot/README.md`](cmd/avari-bot/README.md) и systemd units
+  `avari-bot.service`/`avari-auth.service`.
 - `POST /api/v1/auth/logout` — требует сессию, доверенный `Origin` и заголовок
   `X-Avari-CSRF`, отзывает сессию и очищает cookie.
 - `POST /api/v1/auth/passkey/login/challenge` и

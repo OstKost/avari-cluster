@@ -21,6 +21,14 @@
 
 Владелец файлов и каталогов root. Родительские каталоги недоступны на запись остальным. В runtime.env задайте одну переменную AVARI_RUNTIME_ARGS со списком флагов через пробел без shell-подстановок. Включите owner, отдельный UID Node и нужные параметры адаптеров. Для диагностики разрешён отдельный observer-uid. Передавайте только пути к ключам. Сохраняйте штатные пути состояния и сокета. Модуль и интерфейс AWG готовятся до запуска. Служба не устанавливает пакеты и не загружает модули ядра.
 
+`ExecCondition=+/usr/local/libexec/avari/check-legacy` выполняется с полными
+правами root только для проверки маски standalone Gate: без префикса `+`
+`systemctl show` внутри условия не может обратиться к systemd при
+`CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN` и unit пропускается на Debian 13
+и Ubuntu 24. Сам процесс `avari-runtime` по-прежнему работает с минимальным
+набором capabilities; внешний drop-in с `CAP_DAC_READ_SEARCH` не требуется.
+Проверка маски и `ActiveState=inactive` остаётся обязательной.
+
 После daemon-reload проверьте запуск через systemctl is-active, capabilities и Observe. Пропущенный ExecCondition может дать успешный выход systemctl start без работающего runtime. До сверки поколений и отзывов не возобновляйте изменения. При отказе верните совместимую сборку с прежними настройками при остановленном runtime. При несовместимом состоянии используйте проверенное восстановление со сверкой отзывов. Не включайте standalone Gate как автоматический fallback.
 
 ## Проверка
@@ -41,7 +49,7 @@
 2. Выполните от root `/usr/local/libexec/avari/maintenance pause`. Команда сохраняет отметку node-paused, останавливает avari-node.service, затем создаёт и синхронизирует каталог maintenance внутри состояния, останавливает runtime и проверяет освобождение блокировки писателя. При ошибке не начинайте обслуживание. Проверьте состояние службы и владельца блокировки. Если отметка уже создана, она остаётся до явного снятия.
 3. Оставьте каталог состояния и отметку на месте. Не заменяйте каталог целиком. Проверьте совместимость сборки, права, конфигурацию, поколения профилей и актуальные отзывы по данным Owner. При расхождении оставьте runtime остановленным.
 4. Только после проверки выполните `/usr/local/libexec/avari/maintenance release-after-verification`. Это подтверждение оператора. Команда проверяет отсутствие активного runtime и маску Gate, но не сверяет журнал Owner самостоятельно. После снятия отметки разрешён и автозапуск при следующей загрузке.
-5. Запустите avari-runtime.service, проверьте capabilities и Observe через диагностический сокет. При расхождении повторите pause. После подтверждения актуальности отзывов выполните от root `/usr/local/libexec/avari/maintenance resume-node`. Команда запускает -verify-runtime от UID Node и проверяет неизменность InvocationID службы runtime. При отказе сверки отметка node-paused сохраняется, в том числе при перезагрузке. При успехе команда снимает отметку и запускает Node. Проверьте готовность API отдельно. Если запуск после снятия отметки не удался, автозапуск уже разрешён. Для повторной остановки используйте pause.
+5. Запустите avari-runtime.service, проверьте capabilities и Observe через диагностический сокет. При расхождении повторите pause. После подтверждения актуальности отзывов выполните от root `/usr/local/libexec/avari/maintenance resume-node`. Команда сначала дожидается готовности Unix-сокета runtime и успешного `-verify-runtime` (capabilities/inventory) с таймаутом `AVARI_RUNTIME_READY_TIMEOUT` секунд (по умолчанию 30), повторяя только временные ошибки `runtime unavailable`/`runtime inventory unavailable`; реальные расхождения сверки завершают команду сразу. Затем проверяется неизменность InvocationID службы runtime. При отказе сверки или таймауте отметка node-paused сохраняется, в том числе при перезагрузке. При успехе команда снимает отметку и запускает Node. Проверьте готовность API отдельно. Если запуск после снятия отметки не удался, автозапуск уже разрешён. Для повторной остановки используйте pause.
 
 В режиме --reboot используются настоящие avari-node, avari-runtime и avari-membership. Службу прежнего Gate имитирует sleep. При отказе доступа к сокету проверяется сохранение отметки node-paused, после успешного возобновления — статус операции через mTLS.
 
@@ -65,13 +73,23 @@ runtime отказывается запускаться. Ошибка bind DNS �
 для AWG-каскада; drift переводит каскадный класс в fail-closed и отражается в
 `ObserveCascade` как `unavailable`.
 
+Для Exit с Mieru (`-mieru-listen`) обязателен
+`-mieru-service-auth-file` с JSON `{user:password}` (`0600`, вне каталога
+состояния); это относится и к узлам с ролью `web-mirror` + Exit. Проверяйте
+конфигурацию `check-config.sh --runtime-env ... --node-role web-mirror,exit`.
+Direct Hy2/VLESS включаются только явными флагами в `runtime.env` (пример:
+[`runtime.env.example`](../release/runtime.env.example)); без них установка
+остаётся дефолтной.
+
 ## Pull-обновление
 
-`avari-cluster-updater.service` и `avari-cluster-updater.timer` выполняют проверку
-подписанного manifest каждые 30 минут. Сервис работает от root, потому что
-устанавливает версионированный bundle и перезапускает службы; `ProtectSystem=strict`
-разрешает запись только в штатные каталоги (`/usr/local/libexec/avari`,
-`/etc/systemd/system`, state/cache updater, каталоги состояния avari и
-`/var/backups`). Если хуки обновления пишут в другие пути, добавьте drop-in с
-`ReadWritePaths=` для них. Конфигурация и хуки описаны в
+`avari-cluster-updater.service` и `avari-cluster-updater.timer` выполняют только
+`check` подписанного manifest каждые 30 минут: они не устанавливают обновление
+автоматически. Применение выполняет оператор вручную командой `apply` после
+canary-проверки, backup и maintenance pause. Сервис работает от root, потому что
+при ручном применении устанавливает версионированный bundle и перезапускает
+службы; `ProtectSystem=strict` разрешает запись только в штатные каталоги
+(`/usr/local/libexec/avari`, `/etc/systemd/system`, state/cache updater, каталоги
+состояния avari и `/var/backups`). Если хуки обновления пишут в другие пути,
+добавьте drop-in с `ReadWritePaths=` для них. Конфигурация и хуки описаны в
 [runbook E08](../../../_docs/development/release/e08-deployment-runbook.md#автоматическое-pull-обновление-avari-cluster-updater).

@@ -1,0 +1,25 @@
+[Unit]
+Description=Avari Cluster Telegram TMA fallback auth
+After=network.target
+ConditionPathExists=/etc/avari-auth/signing.key
+
+[Service]
+Type=exec
+User=avari-auth
+Group=avari-auth
+ExecStart=/usr/local/libexec/avari/avari-auth -listen 127.0.0.1:8090 -bot-token-file /etc/avari-auth/bot-token -signing-key /etc/avari-auth/signing.key -max-age 5m -ttl 2m
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

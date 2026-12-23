@@ -21,8 +21,9 @@ import {
   type RuntimeClientConfig,
   type ThemeName,
 } from '@avari/ui-react';
-import { isAvariError, type Profile } from '@avari/client-sdk';
+import { isAvariError, protocolDisplayName, type Profile } from '@avari/client-sdk';
 import { useAsyncData } from './hooks';
+import { HeroSlider } from './HeroSlider';
 
 declare global {
   interface Window {
@@ -483,11 +484,11 @@ function TmaWorkspace({
 
       <ConfigExportSheet client={client} profile={exportProfile} open={!!exportProfile} onClose={() => setExportProfile(null)} />
 
-      <Sheet open={!!selectedProfile} onClose={() => setSelectedProfile(null)} title={selectedProfile?.name ?? 'Ключ'} subtitle={selectedProfile ? `${selectedProfile.protocol} · ${selectedProfile.route} · Owner ${selectedProfile.owner_id}` : undefined}>
+      <Sheet open={!!selectedProfile} onClose={() => setSelectedProfile(null)} title={selectedProfile?.name ?? 'Ключ'} subtitle={selectedProfile ? `${protocolDisplayName(selectedProfile.protocol)} · ${selectedProfile.route} · Owner ${selectedProfile.owner_id}` : undefined}>
         {selectedProfile ? (
           <>
             <div className="av-detail-grid">
-              <div><span>Протокол</span><strong>{selectedProfile.protocol}</strong></div>
+              <div><span>Протокол</span><strong>{protocolDisplayName(selectedProfile.protocol)}</strong></div>
               <div><span>Маршрут</span><strong>{selectedProfile.route}</strong></div>
               <div><span>Узел-владелец</span><strong>{selectedProfile.owner_id}</strong></div>
               <div><span>Статус</span><strong><StatusBadge status={selectedProfile.status} /></strong></div>
@@ -654,38 +655,13 @@ function HomeView({
       {profiles.loading && !profiles.data ? <Skeleton label="Загрузка ключей" /> : null}
       {profiles.error ? <ErrorState title="Не удалось загрузить ключи" error={describe(profiles.error)} retry={profiles.reload} /> : null}
       {current ? (
-        <article className="av-card av-card--glass lk-hero tma-hero" aria-label={`Активное подключение ${heroIndex + 1} из ${active.length}`} data-testid={`tma-hero-${current.id}`}>
-          <div className="lk-hero__body" style={{ paddingInline: 0 }}>
-            <div className="av-row av-between av-row--nowrap">
-              <span className="av-eyebrow">Активное подключение</span>
-              <StatusBadge status={current.status} />
-            </div>
-            <div>
-              <h2 className="lk-hero__title">{current.name} · {current.protocol} · {current.route}</h2>
-              <p className="av-muted av-small">Узел-владелец {current.owner_id} · {current.server ?? '—'}</p>
-            </div>
-            <div className="lk-hero__meta">
-              <span><Icon name="globe" className="av-icon--sm" />{current.server ?? '—'}</span>
-              <span><Icon name="clock" className="av-icon--sm" />обновлено {current.updated_at ? new Date(current.updated_at).toLocaleString('ru-RU') : '—'}</span>
-              <span><Icon name="server" className="av-icon--sm" />Owner {current.owner_id}</span>
-            </div>
-            <div className="lk-hero__actions">
-              <button type="button" className="av-btn av-btn--primary" onClick={() => setExportProfile(current)}>Получить конфигурацию</button>
-              <button type="button" className="av-btn av-btn--ghost" onClick={openCreate}>Создать ещё</button>
-            </div>
-            {active.length > 1 ? (
-              <div className="tma-hero-nav">
-                <button type="button" className="av-btn av-btn--icon av-btn--secondary" aria-label="Предыдущее подключение" onClick={() => setHeroIndex((heroIndex - 1 + active.length) % active.length)}>
-                  <Icon name="chevron-left" />
-                </button>
-                <span className="av-mono">{heroIndex + 1} / {active.length}</span>
-                <button type="button" className="av-btn av-btn--icon av-btn--secondary" aria-label="Следующее подключение" onClick={() => setHeroIndex((heroIndex + 1) % active.length)}>
-                  <Icon name="chevron-right" />
-                </button>
-              </div>
-            ) : null}
-          </div>
-        </article>
+        <HeroSlider
+          profiles={active}
+          index={heroIndex}
+          onIndexChange={setHeroIndex}
+          onExport={setExportProfile}
+          onCreate={openCreate}
+        />
       ) : !profiles.loading && !profiles.error ? (
         <EmptyState icon="key" title="В этом разделе пока нет ключей" text="Создайте собственный ключ, чтобы получить конфигурацию с узла-владельца." action={<button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={openCreate}>Создать ключ</button>} />
       ) : null}
@@ -799,7 +775,7 @@ function KeysView({
                   <span className="av-key-card__icon" aria-hidden="true"><Icon name="laptop" /></span>
                   <div>
                     <h3>{profile.name}</h3>
-                    <p>{profile.protocol} · {profile.route} · Owner {profile.owner_id}</p>
+                    <p>{protocolDisplayName(profile.protocol)} · {profile.route} · Owner {profile.owner_id}</p>
                   </div>
                 </div>
                 <StatusBadge status={profile.status} />

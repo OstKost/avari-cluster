@@ -36,7 +36,7 @@ bundle="$tmp/avari-$version-linux-$arch"
 mkdir -p "$bundle"
 export CGO_ENABLED=0 GOOS=linux GOARCH="$arch"
 cd "$repo/backend"
-for b in avari-node avari-runtime avari-collector avari-probe avari-auth avari-backup avari-membership; do
+for b in avari-node avari-runtime avari-collector avari-probe avari-auth avari-bot avari-backup avari-membership; do
   go build -trimpath -buildvcs=false -o "$bundle/$b" "./cmd/$b"
 done
 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$version" \
@@ -44,12 +44,12 @@ go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$version" \
 (
   cd "$bundle"
   sha256sum avari-node avari-runtime avari-collector avari-probe \
-    avari-auth avari-backup avari-membership avari-cluster-updater > SHA256SUMS
+    avari-auth avari-bot avari-backup avari-membership avari-cluster-updater > SHA256SUMS
 )
 archive="$out/avari-$version-linux-$arch.tar.gz"
 files=(
   SHA256SUMS avari-node avari-runtime avari-collector avari-probe
-  avari-auth avari-backup avari-membership avari-cluster-updater
+  avari-auth avari-bot avari-backup avari-membership avari-cluster-updater
 )
 python3 - "$bundle" "$archive" "${files[@]}" <<'PY'
 import gzip, os, sys, tarfile

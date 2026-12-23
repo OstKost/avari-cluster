@@ -8,8 +8,13 @@
 .tma-recovery-card { width: min(480px, 100%); padding: 20px; display: grid; gap: 14px; }
 .tma-recovery-card h1 { font-size: clamp(24px, 7vw, 32px); }
 .tma-api.is-offline .lk-api__dot { background: var(--color-status-danger); }
-.tma-hero-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
-.tma-hero-nav button { min-width: 44px; min-height: 44px; }
+.tma-hero .lk-hero__viewport { touch-action: pan-y; cursor: grab; outline: none; }
+.tma-hero .lk-hero__viewport.is-dragging { cursor: grabbing; }
+.tma-hero .lk-hero__viewport:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 4px; border-radius: var(--radius-md); }
+.tma-hero .lk-hero__track.is-dragging { transition: none; }
+.tma-hero .lk-hero__slide[aria-hidden="true"] { pointer-events: none; }
+.tma-hero .lk-hero__dots { gap: 4px; }
+.tma-hero .lk-hero__dot { transition: width var(--duration-normal) var(--ease-standard), background-color var(--duration-normal) var(--ease-out), box-shadow var(--duration-normal) var(--ease-out); }
 .tma-filter-tabs { overflow-x: auto; }
 .tma-key-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .tma-meta-row { display: flex; justify-content: space-between; gap: 8px; align-items: center; }

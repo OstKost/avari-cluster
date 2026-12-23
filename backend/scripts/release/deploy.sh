@@ -34,7 +34,7 @@ case "$prefix" in /*) ;; *) die "--prefix must be absolute" ;; esac
 case "$root" in /*) ;; *) die "--root must be absolute" ;; esac
 
 required="avari-node avari-runtime avari-collector avari-probe"
-optional="avari-auth avari-backup avari-membership avari-cluster-updater"
+optional="avari-auth avari-bot avari-backup avari-membership avari-cluster-updater"
 for name in $required; do
   [ -f "$bundle/$name" ] || die "missing binary in bundle: $name"
 done
@@ -63,6 +63,7 @@ if [ "$dry_run" = 1 ]; then
   log "DRY-RUN deploy version=$version bundle=$bundle release_dir=$release_dir"
   log "DRY-RUN link $current_link -> releases/$version"
   log "DRY-RUN install units avari-node.service avari-runtime.service avari-collector.service avari-probe.service"
+  log "DRY-RUN activate services: $(configured_units "$root")"
   exit 0
 fi
 
@@ -93,11 +94,16 @@ for unit in avari-cluster-updater.service avari-cluster-updater.timer; do
     install -m 0644 "$units_dir/$unit" "$target_units/$unit"
   fi
 done
+if grep -Eq "^[0-9a-fA-F]{64}[[:space:]]+avari-auth$" "$bundle/SHA256SUMS"; then
+  [ -f "$units_dir/avari-auth.service" ] || die "missing unit: avari-auth.service"
+  install -m 0644 "$units_dir/avari-auth.service" "$target_units/avari-auth.service"
+fi
+if grep -Eq "^[0-9a-fA-F]{64}[[:space:]]+avari-bot$" "$bundle/SHA256SUMS"; then
+  [ -f "$units_dir/avari-bot.service" ] || die "missing unit: avari-bot.service"
+  install -m 0644 "$units_dir/avari-bot.service" "$target_units/avari-bot.service"
+fi
 if [ "$activate" = 1 ]; then
   [ "$no_systemd" = 0 ] || die "--activate cannot be combined with --no-systemd"
-  command -v systemctl >/dev/null 2>&1 || die "systemctl not available"
-  systemctl daemon-reload
-  systemctl enable avari-runtime.service avari-node.service avari-collector.service avari-probe.service
-  systemctl restart avari-runtime.service avari-node.service avari-collector.service avari-probe.service
+  activate_units "$root"
 fi
 log "deployed version=$version release_dir=$release_dir"

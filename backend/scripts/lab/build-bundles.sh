@@ -20,7 +20,7 @@ export CGO_ENABLED=0 GOOS=linux GOARCH=arm64
 )
 (
  cd "$repo/backend"
- for b in avari-node avari-runtime avari-collector avari-probe avari-auth avari-backup avari-membership; do
+ for b in avari-node avari-runtime avari-collector avari-probe avari-auth avari-bot avari-backup avari-membership; do
   go build -o "$out/rc1/$b" "./cmd/$b"
  done
  go test -c -o "$out/rc1/replay" ./cmd/avari-node
@@ -28,11 +28,11 @@ export CGO_ENABLED=0 GOOS=linux GOARCH=arm64
 # Baseline 1b1a71c predates E06/E07 binaries; keep Node/runtime/backup/
 # membership from baseline and supply the missing collector/probe/auth from
 # the current build (documented in E08-S04 evidence).
-for b in avari-collector avari-probe avari-auth; do cp "$out/rc1/$b" "$out/rc0/$b"; done
+for b in avari-collector avari-probe avari-auth avari-bot; do cp "$out/rc1/$b" "$out/rc0/$b"; done
 for dir in rc0 rc1; do
  (
   cd "$out/$dir"
-  sha256sum avari-node avari-runtime avari-collector avari-probe avari-auth avari-backup avari-membership >SHA256SUMS
+  sha256sum avari-node avari-runtime avari-collector avari-probe avari-auth avari-bot avari-backup avari-membership >SHA256SUMS
  )
 done
 printf 'built rc0 (baseline %s) and rc1 in %s\n' "$baseline_ref" "$out"

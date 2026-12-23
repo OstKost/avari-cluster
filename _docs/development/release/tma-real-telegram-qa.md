@@ -3,6 +3,15 @@
 [POC-010 отчёт](../poc-010-report.md) · [Пакет свидетельств](client-release-evidence.md) · [Контракт v2](e06-contract-freeze.md#ревизия-v2-после-запроса-потока-b) · [Security ADR: TMA initData/fallback](../security-adr.md#tma-telegram-initdata-ed25519-и-fallback) · [TMA README](../../../apps/tma/README.md)
 
 **Статус: release-time QA (не RC-блокер, решение владельца 22.12.2026).**
+**Обновление 22.12.2026 (реальный прогон):** на рабочем стенде `avari-prod`
+настроены `Auth.TMA` и fallback `avari-auth`, добавлен `avari-bot` (Bree);
+реальный вход выполнен на **Telegram Desktop**: `/start` и Menu Button открывают
+TMA, `initData signature` — `присутствует`, аудит `tma_login Allowed`. Для
+Desktop P10-14 — **pass**; fallback-путь P10-15 на реальном Node/боте подтверждён
+синтетическим HMAC `initData` — **partial**; остальные целевые клиенты и
+реальный клиент без `signature` остаются **pending**. См.
+[свидетельство](evidence/tma-real-telegram-qa-2026-12-22.md).
+Ниже сохранён исходный контекст переноса QA на этап выпуска.
 Реальный Telegram QA для TMA перенесён на этап выпуска/эксплуатации:
 проверка выполняется после контрольной выкладки и при необходимости
 исправляется хотфиксами, так как TMA — не основной сценарий. Чек-лист,
@@ -233,6 +242,13 @@ Node обращается к `FallbackURL`; fallback-сервис проверя
 - Любой непроверенный клиент/сценарий остаётся `blocked`, а не `pass`.
 
 ## 5. Текущее состояние (release-time QA, не RC-блокер)
+
+**Реальный прогон 22.12.2026:** Telegram Desktop — P10-14 **pass**
+(`signature` присутствует, Ed25519 на Node, `/start` + Menu Button + TMA,
+аудит `tma_login Allowed`); fallback `avari-auth` на реальном боте проверен
+синтетическим HMAC `initData` (**P10-15 partial**); остальные клиенты — pending.
+[Свидетельство](evidence/tma-real-telegram-qa-2026-12-22.md). Исходная таблица:
+
 | Что проверено в этом окружении | Статус |
 |---|---|
 | Серверная Ed25519-проверка синтетического `initData` на реальном `avari-node`, создание/Applied/self-профили/Owner export, `403` при неверной подписи без fallback (`P10-REAL-06/07`) | **pass** (синтетика) |
