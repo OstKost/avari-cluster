@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Icon, StatusBadge } from '@avari/ui-react';
 import { protocolDisplayName, type Profile } from '@avari/client-sdk';
 
@@ -18,15 +18,24 @@ export function HeroSlider({ profiles, index, onIndexChange, onExport, onCreate 
   const total = profiles.length;
   const safeIndex = total > 0 ? Math.min(Math.max(index, 0), total - 1) : 0;
   const current = profiles[safeIndex];
-  const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const trackRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ x: number; y: number; time: number; axis: 'x' | 'y' | null } | null>(null);
+  const baseTransform = `translate3d(${-safeIndex * 100}%, 0, 0)`;
+
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    if (!track || dragRef.current) return;
+    track.style.transition = '';
+    track.style.transform = baseTransform;
+  }, [baseTransform]);
 
   if (!current) return null;
 
   const go = (delta: number) => {
     if (total <= 1) return;
-    onIndexChange(((safeIndex + delta) % total + total) % total);
+    const next = Math.min(total - 1, Math.max(0, safeIndex + delta));
+    if (next !== safeIndex) onIndexChange(next);
   };
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -49,10 +58,16 @@ export function HeroSlider({ profiles, index, onIndexChange, onExport, onCreate 
     if (!drag.axis) {
       if (Math.abs(deltaX) < 5 && Math.abs(deltaY) < 5) return;
       drag.axis = Math.abs(deltaY) > Math.abs(deltaX) ? 'y' : 'x';
-      if (drag.axis === 'x') setDragging(true);
+      if (drag.axis === 'x') {
+        if (trackRef.current) trackRef.current.style.transition = 'none';
+        setDragging(true);
+      }
     }
     if (drag.axis !== 'x') return;
-    setDragX(deltaX);
+    const atStartEdge = safeIndex === 0 && deltaX > 0;
+    const atEndEdge = safeIndex === total - 1 && deltaX < 0;
+    const offset = atStartEdge || atEndEdge ? deltaX * 0.25 : deltaX;
+    if (trackRef.current) trackRef.current.style.transform = `${baseTransform} translateX(${offset}px)`;
   };
 
   const finishPointer = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -72,14 +87,22 @@ export function HeroSlider({ profiles, index, onIndexChange, onExport, onCreate 
     const velocity = Math.abs(deltaX) / elapsed;
     const horizontal = drag.axis === 'x';
     setDragging(false);
-    setDragX(0);
+    const track = trackRef.current;
+    if (!track) return;
+    track.style.transition = '';
+    let target = safeIndex;
     if (horizontal && (Math.abs(deltaX) >= SWIPE_THRESHOLD || (velocity >= FLICK_VELOCITY && Math.abs(deltaX) >= FLICK_MIN_DISTANCE))) {
-      go(deltaX < 0 ? 1 : -1);
+      const candidate = safeIndex + (deltaX < 0 ? 1 : -1);
+      target = Math.min(total - 1, Math.max(0, candidate));
     }
-  };
-
-  const trackStyle = {
-    transform: `translate3d(${-safeIndex * 100}%, 0, 0) translateX(${dragX}px)`,
+    // Flush the restored transition before changing transform so snap/fly-out is smooth.
+    void track.offsetWidth;
+    if (target !== safeIndex) {
+      onIndexChange(target);
+      track.style.transform = `translate3d(${-target * 100}%, 0, 0)`;
+    } else {
+      track.style.transform = baseTransform;
+    }
   };
 
   return (
@@ -108,7 +131,7 @@ export function HeroSlider({ profiles, index, onIndexChange, onExport, onCreate 
           onPointerUp={finishPointer}
           onPointerCancel={finishPointer}
         >
-          <div className={`lk-hero__track${dragging ? ' is-dragging' : ''}`} style={trackStyle}>
+          <div ref={trackRef} className="lk-hero__track">
             {profiles.map((profile, slideIndex) => {
               const active = slideIndex === safeIndex;
               return (
@@ -150,18 +173,39 @@ export function HeroSlider({ profiles, index, onIndexChange, onExport, onCreate 
       </div>
       {total > 1 ? (
         <div className="lk-hero__footer">
-          <button type="button" className="lk-hero__nav lk-hero__nav--prev" aria-label="Предыдущее подключение" onClick={() => go(-1)}>
+          <button
+            type="button"
+            className="lk-hero__nav lk-hero__nav--prev"
+            aria-label="Предыдущее подключение"
+            disabled={safeIndex === 0}
+            onClick={() => go(-1)}
+          >
             <Icon name="chevron-left" />
           </button>
           <span className="tma-hero__mid">
-            <span className="lk-hero__dots" aria-hidden="true">
+            <span className="lk-hero__dots" role="group" aria-label="Выбор подключения">
               {profiles.map((profile, dotIndex) => (
-                <span key={profile.id} className={`lk-hero__dot${dotIndex === safeIndex ? ' is-active' : ''}`} />
+                <button
+                  key={profile.id}
+                  type="button"
+                  className="lk-hero__dot-btn"
+                  aria-label={`Подключение ${dotIndex + 1} из ${total}: ${profile.name}`}
+                  aria-pressed={dotIndex === safeIndex}
+                  onClick={() => onIndexChange(dotIndex)}
+                >
+                  <span className={`lk-hero__dot${dotIndex === safeIndex ? ' is-active' : ''}`} aria-hidden="true" />
+                </button>
               ))}
             </span>
             <span className="lk-hero__count">{safeIndex + 1} / {total}</span>
           </span>
-          <button type="button" className="lk-hero__nav lk-hero__nav--next" aria-label="Следующее подключение" onClick={() => go(1)}>
+          <button
+            type="button"
+            className="lk-hero__nav lk-hero__nav--next"
+            aria-label="Следующее подключение"
+            disabled={safeIndex === total - 1}
+            onClick={() => go(1)}
+          >
             <Icon name="chevron-right" />
           </button>
         </div>

@@ -547,6 +547,11 @@ func run(ctx context.Context, c config) error {
 		_ = adminStore.ResolveAppliedAuthorityEvent(r.Context(), strings.TrimSpace(string(token)))
 		w.WriteHeader(204)
 	})
+	if err := httpapi.RegisterOperatorRegistrations(mux, authSvc, freshness.RequireFresh, func(r *http.Request) bool {
+		return auth.AuthorizeOperation(r.Context(), r, "") == nil
+	}); err != nil {
+		return err
+	}
 	applyEvent := func(apply func(context.Context, string) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Content-Type") != "application/jose" {

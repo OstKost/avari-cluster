@@ -20,6 +20,9 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_INET AF_INET6
+StateDirectory=avari-bot
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/avari-bot
 TimeoutStopSec=10
 
 [Install]

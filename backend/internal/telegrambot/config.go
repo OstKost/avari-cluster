@@ -26,6 +26,10 @@ const (
 	defaultMaxUpdateAge       = 10 * time.Minute
 	maxConfigBytes            = 64 << 10
 	maxTokenBytes             = 4096
+
+	defaultCheckpointTTLSeconds       = 300
+	maxCheckpointTTLSeconds           = 300
+	defaultTrustRequestTimeoutSeconds = 15
 )
 
 var tokenPattern = regexp.MustCompile(`^[0-9]{1,20}:[A-Za-z0-9_-]{20,}$`)
@@ -33,16 +37,36 @@ var tokenPattern = regexp.MustCompile(`^[0-9]{1,20}:[A-Za-z0-9_-]{20,}$`)
 // Config is the JSON configuration for avari-bot. It never contains the Bot
 // Token itself; TokenFile points to a separate 0600 file.
 type Config struct {
-	TokenFile           string `json:"token_file"`
-	StartURL            string `json:"start_url"`
-	FallbackStartURL    string `json:"fallback_start_url,omitempty"`
-	MenuButtonText      string `json:"menu_button_text,omitempty"`
-	APIBase             string `json:"api_base,omitempty"`
-	PollTimeoutSeconds  int    `json:"poll_timeout_seconds,omitempty"`
-	MaxUpdateAgeSeconds int    `json:"max_update_age_seconds,omitempty"`
+	TokenFile           string       `json:"token_file"`
+	StartURL            string       `json:"start_url"`
+	FallbackStartURL    string       `json:"fallback_start_url,omitempty"`
+	MenuButtonText      string       `json:"menu_button_text,omitempty"`
+	APIBase             string       `json:"api_base,omitempty"`
+	PollTimeoutSeconds  int          `json:"poll_timeout_seconds,omitempty"`
+	MaxUpdateAgeSeconds int          `json:"max_update_age_seconds,omitempty"`
+	Admin               *AdminConfig `json:"admin,omitempty"`
 
 	pollTimeout  time.Duration
 	maxUpdateAge time.Duration
+}
+
+// AdminConfig enables administrator-only trust checkpoint and registration
+// request commands in the bot. It points to operator mTLS material, the
+// offline issuer journal and the authority key; none of their contents are
+// logged or sent to Telegram.
+type AdminConfig struct {
+	AllowedUserIDs        []int64 `json:"allowed_user_ids"`
+	NodeURL               string  `json:"node_url"`
+	ServerName            string  `json:"server_name,omitempty"`
+	Cluster               string  `json:"cluster"`
+	NodeID                string  `json:"node_id"`
+	CAFile                string  `json:"ca_file"`
+	OperatorCertFile      string  `json:"operator_cert_file"`
+	OperatorKeyFile       string  `json:"operator_key_file"`
+	AuthorityKeyFile      string  `json:"authority_key_file"`
+	IssuerDBFile          string  `json:"issuer_db_file"`
+	CheckpointTTLSeconds  int     `json:"checkpoint_ttl_seconds,omitempty"`
+	RequestTimeoutSeconds int     `json:"request_timeout_seconds,omitempty"`
 }
 
 // LoadConfig reads and validates one JSON configuration object.
@@ -109,7 +133,95 @@ func (c *Config) normalize() error {
 	} else {
 		c.maxUpdateAge = time.Duration(c.MaxUpdateAgeSeconds) * time.Second
 	}
+	if c.Admin != nil {
+		if err := c.Admin.normalize(); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func (c *AdminConfig) normalize() error {
+	if len(c.AllowedUserIDs) == 0 || len(c.AllowedUserIDs) > 100 {
+		return errors.New("admin.allowed_user_ids must contain 1..100 Telegram user IDs")
+	}
+	seen := make(map[int64]struct{}, len(c.AllowedUserIDs))
+	for _, id := range c.AllowedUserIDs {
+		if id <= 0 {
+			return errors.New("admin.allowed_user_ids entries must be positive integers")
+		}
+		if _, exists := seen[id]; exists {
+			return errors.New("admin.allowed_user_ids must not contain duplicates")
+		}
+		seen[id] = struct{}{}
+	}
+	u, err := url.Parse(c.NodeURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return errors.New("admin.node_url must be an absolute https URL without path, query or fragment")
+	}
+	c.NodeURL = strings.TrimRight(c.NodeURL, "/")
+	if c.ServerName != "" && (len(c.ServerName) > 253 || strings.ContainsAny(c.ServerName, " \t\r\n/\\@")) {
+		return errors.New("admin.server_name is invalid")
+	}
+	if err := validateAdminID("cluster", c.Cluster); err != nil {
+		return err
+	}
+	if err := validateAdminID("node_id", c.NodeID); err != nil {
+		return err
+	}
+	paths := []struct {
+		name  string
+		value string
+	}{
+		{"ca_file", c.CAFile},
+		{"operator_cert_file", c.OperatorCertFile},
+		{"operator_key_file", c.OperatorKeyFile},
+		{"authority_key_file", c.AuthorityKeyFile},
+		{"issuer_db_file", c.IssuerDBFile},
+	}
+	for _, item := range paths {
+		if item.value == "" || !filepath.IsAbs(item.value) {
+			return fmt.Errorf("admin.%s must be an absolute path", item.name)
+		}
+	}
+	if c.CheckpointTTLSeconds == 0 {
+		c.CheckpointTTLSeconds = defaultCheckpointTTLSeconds
+	}
+	if c.CheckpointTTLSeconds < 1 || c.CheckpointTTLSeconds > maxCheckpointTTLSeconds {
+		return fmt.Errorf("admin.checkpoint_ttl_seconds must be between 1 and %d", maxCheckpointTTLSeconds)
+	}
+	if c.RequestTimeoutSeconds == 0 {
+		c.RequestTimeoutSeconds = defaultTrustRequestTimeoutSeconds
+	}
+	if c.RequestTimeoutSeconds < 1 || c.RequestTimeoutSeconds > 60 {
+		return errors.New("admin.request_timeout_seconds must be between 1 and 60")
+	}
+	return nil
+}
+
+func validateAdminID(name, value string) error {
+	if value == "" || len(value) > 128 {
+		return fmt.Errorf("admin.%s must contain 1..128 characters", name)
+	}
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' || ch == '-') {
+			return fmt.Errorf("admin.%s contains invalid characters", name)
+		}
+	}
+	return nil
+}
+
+func (c *AdminConfig) allowsUser(userID int64) bool {
+	if c == nil {
+		return false
+	}
+	for _, allowed := range c.AllowedUserIDs {
+		if allowed == userID {
+			return true
+		}
+	}
+	return false
 }
 
 func validateHTTPSURL(name, value string) error {

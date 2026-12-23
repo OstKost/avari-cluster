@@ -206,7 +206,12 @@ func TestPasswordLoginSessionCookieAndLogout(t *testing.T) {
 
 func signTMA(t *testing.T, key ed25519.PrivateKey, botID int64, now time.Time, query string) string {
 	t.Helper()
-	fields := map[string]string{"auth_date": strconv.FormatInt(now.Unix(), 10), "query_id": query, "user": `{"id":42,"username":"alice"}`}
+	return signTMAAs(t, key, botID, now, query, `{"id":42,"username":"alice"}`)
+}
+
+func signTMAAs(t *testing.T, key ed25519.PrivateKey, botID int64, now time.Time, query, user string) string {
+	t.Helper()
+	fields := map[string]string{"auth_date": strconv.FormatInt(now.Unix(), 10), "query_id": query, "user": user}
 	pairs := make([]string, 0, len(fields))
 	for k, v := range fields {
 		pairs = append(pairs, k+"="+v)
@@ -270,6 +275,46 @@ func TestTMALoginEd25519FallbackAndReplay(t *testing.T) {
 	f.auth.Fallback = &tma.FallbackClient{URL: srv.URL, PublicKey: fkeyPub, MaxAge: 5 * time.Minute, Now: func() time.Time { return f.now }}
 	if w := f.do(http.MethodPost, "/api/v1/auth/tma", `{"init_data":"`+hmacRaw+`"}`, map[string]string{"Content-Type": "application/json", "Origin": testOrigin}); w.Code != http.StatusOK {
 		t.Fatalf("fallback login: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestTMALoginRoleUserAndAdminBindingIsolation(t *testing.T) {
+	f := newAuthFixture(t)
+	ctx := context.Background()
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	f.auth.TMA = &tma.Verifier{BotID: 123, PublicKey: pub, MaxAge: 5 * time.Minute, Now: func() time.Time { return f.now }}
+	login := func(raw string) *httptest.ResponseRecorder {
+		return f.do(http.MethodPost, "/api/v1/auth/tma", `{"init_data":"`+raw+`"}`, map[string]string{"Content-Type": "application/json", "Origin": testOrigin})
+	}
+	// One Telegram ID can be bound to only one account, even across roles.
+	if err := f.store.BindTelegram(ctx, "admin-1", 42); !errors.Is(err, accounts.ErrConflict) {
+		t.Fatalf("duplicate Telegram binding across roles: %v", err)
+	}
+	// An admin account may have its own Telegram ID, but TMA only admits role user.
+	if err := f.store.BindTelegram(ctx, "admin-1", 77); err != nil {
+		t.Fatal(err)
+	}
+	adminRaw := signTMAAs(t, priv, 123, f.now, "q-admin", `{"id":77,"username":"admin"}`)
+	if w := login(adminRaw); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "account_not_bound") {
+		t.Fatalf("TMA accepted admin-bound Telegram ID: %d %s", w.Code, w.Body.String())
+	}
+	// A user with a bound Telegram ID logs in normally.
+	if w := login(signTMA(t, priv, 123, f.now, "q-user-1")); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"role":"user"`) {
+		t.Fatalf("user TMA login failed: %d %s", w.Code, w.Body.String())
+	}
+	// Promoting the same account to web-admin changes its only role: TMA is denied.
+	if _, err := f.store.SetRole(ctx, "user-1", "web-admin", 1); err != nil {
+		t.Fatal(err)
+	}
+	if w := login(signTMA(t, priv, 123, f.now, "q-user-promoted")); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "account_not_bound") {
+		t.Fatalf("TMA accepted promoted web-admin account: %d %s", w.Code, w.Body.String())
+	}
+	// Demoting the same Telegram-bound account back to user restores TMA access.
+	if _, err := f.store.SetRole(ctx, "user-1", "user", 2); err != nil {
+		t.Fatal(err)
+	}
+	if w := login(signTMA(t, priv, 123, f.now, "q-user-demoted")); w.Code != http.StatusOK {
+		t.Fatalf("TMA login after demotion failed: %d %s", w.Code, w.Body.String())
 	}
 }
 

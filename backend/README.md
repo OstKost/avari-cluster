@@ -139,6 +139,12 @@ TMA replay-маркеры) и `sessions.db` (хеши opaque-сессий). Па
   PublicKey, MaxAge, FallbackURL, FallbackPublicKey) и `Passkey` (RPID,
   Origins). Без `Auth` маршруты существуют, но вход невозможен до настройки
   аккаунтов/доверенных origin.
+- Один Telegram ID (`telegram_user_id UNIQUE`) привязан не более чем к одному
+  аккаунту; повторная привязка к другому аккаунту возвращает `ErrConflict`.
+  TMA-вход разрешён только аккаунту с ролью `user`; аккаунт `web-admin` с
+  привязанным Telegram ID получает `403 account_not_bound`. `role:assign`
+  меняет единственную роль аккаунта: после повышения до `web-admin` вход в TMA
+  запрещён, после понижения обратно в `user` снова доступен.
 
 Проверки E06:
 
