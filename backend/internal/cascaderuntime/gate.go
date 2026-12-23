@@ -530,12 +530,15 @@ func (g *Gate) Recover(ctx context.Context) error {
 		return err
 	}
 	if err := g.validateConfig(intent.Config); err != nil {
+		// A persisted intent from an older policy version (or damaged state)
+		// must fail closed for this cascade without killing the whole runtime
+		// and its other adapters/cascades. Node can apply the new policy.
 		g.latest = nil
 		g.state = nil
 		failErr := g.driver.FailClosed(ctx, g.cfg.Policy)
 		stateErr := g.markUnavailableLocked(ctx, intent.Config.CascadeID, "invalid_config")
 		g.needsReapply = failErr != nil || stateErr != nil
-		return errors.Join(err, failErr, stateErr)
+		return errors.Join(failErr, stateErr)
 	}
 	if intent.Status == "Applied" && !startup && !g.needsReapply && g.latest != nil && g.state != nil && g.latest.OperationID == intent.OperationID {
 		return nil

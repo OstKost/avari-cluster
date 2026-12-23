@@ -88,6 +88,49 @@ func openTestGate(t *testing.T, driver *fakeDriver, probe ProbeFunc) (*Gate, *ti
 	return g, &now
 }
 
+func TestRecoverSurvivesPolicyVersionUpgrade(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "cascade.db")
+	now := time.Unix(1_700_000_000, 0)
+	probe := func(context.Context, ExitConfig, time.Duration) error { return nil }
+	oldCfg := testFileConfig()
+	d1 := &fakeDriver{}
+	g1, err := Open(path, oldCfg, WithDriver(d1), WithProbe(probe), WithNow(func() time.Time { return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g1.ApplyCascade(ctx, "op-1", testCascadeConfig("op-1", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := g1.Close(); err != nil {
+		t.Fatal(err)
+	}
+	newCfg := testFileConfig()
+	newCfg.Policy = cascade.Policy{Version: 2, Rules: []cascade.Rule{{Kind: "ip-cidr", Value: "10.91.0.0/16", Action: cascade.Direct}}}
+	d2 := &fakeDriver{}
+	g2, err := Open(path, newCfg, WithDriver(d2), WithProbe(probe), WithNow(func() time.Time { return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g2.Close()
+	if err := g2.Recover(ctx); err != nil {
+		t.Fatalf("policy upgrade must not kill runtime: %v", err)
+	}
+	obs, err := g2.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.Status != "unavailable" || obs.ActiveExit != "" {
+		t.Fatalf("expected fail-closed observation: %+v %v", obs, err)
+	}
+	upgraded := testCascadeConfig("op-2", 2)
+	upgraded.PolicyVersion = 2
+	if err := g2.ApplyCascade(ctx, "op-2", upgraded); err != nil {
+		t.Fatalf("apply upgraded policy: %v", err)
+	}
+	obs, err = g2.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.Status != "active" || obs.PolicyVersion != 2 {
+		t.Fatalf("observe upgraded: %+v %v", obs, err)
+	}
+}
+
 func TestApplyObserveIdempotencyAndVersioning(t *testing.T) {
 	ctx := context.Background()
 	driver := &fakeDriver{}
