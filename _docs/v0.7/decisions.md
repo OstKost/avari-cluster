@@ -118,6 +118,7 @@ Registry подписывается делегированным ключом re
 | 028 | Contract-first, module cards, scoped agent PR, architecture/contract checks | Рекомендовано |
 | 029 | Managed mode, локальный Vault, журнал мутаций | Утверждено OQ-11B, требуется POC-011 |
 | 030 | Explicit migration/adoption и fencing legacy writer | Историческое предложение для переноса профилей. Для текущего релиза импорт пользователей Avari Keys отменён (решение владельца 22.12.2026), E08-S09 вне scope |
+| 038 | Встроенный в `avari-node` MCP-доступ (ADR-038): feature-flagged `/mcp/v1`, scoped bearer-токены в аддитивной `auth.db`, read-only инструменты v1, подтверждения в Telegram-боте и экспорт только файлом/QR в следующих задачах | Утверждено владельцем 23.12.2026 для отдельного post-RC релиза 1.3.0 ([ADR-038](../development/mcp-agent-adr.md)); W1 — токены + read-only ядро — реализован 24.12.2026, write/confirm/export/UI/rate limit запланированы |
 
 | Вопрос | Статус и решение |
 |---|---|

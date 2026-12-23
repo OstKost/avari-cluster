@@ -90,25 +90,6 @@ func (c *ClientAPI) registerProfileRoutes(mux *http.ServeMux) {
 		if !c.requirePermission(w, r, s, "self:profile:read", "profile:read") {
 			return
 		}
-		now := c.now().UTC()
-		nodeProtocols := []string{"awg", "hy2", "mieru"}
-		if c.Admin != nil {
-			if metas, err := c.Admin.ListNodeMetadata(r.Context()); err == nil {
-				for _, meta := range metas {
-					if meta.ID == c.NodeID && len(meta.Protocols) > 0 {
-						nodeProtocols = meta.Protocols
-						break
-					}
-				}
-			}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"checked_at": now.Format(time.RFC3339),
-			"stale":      false,
-			"servers": []map[string]any{{
-				"id": c.NodeID, "name": c.NodeID, "role": "Owner", "status": "Available",
-				"at": now.Format(time.RFC3339), "source": "Local", "protocols": nodeProtocols,
-			}},
-		})
+		writeJSON(w, http.StatusOK, AvailabilityView(r.Context(), c.NodeID, c.Admin, c.now()))
 	})
 }

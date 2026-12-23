@@ -1,0 +1,149 @@
+# План работ: MCP-агенты пользователей и администраторов (релиз 1.3.0)
+
+Основание: [ADR-038](../mcp-agent-adr.md) (принято владельцем 23.12.2026; W1 — 24.12.2026).
+Релиз: отдельный post-RC **1.3.0** после публичного 1.2.0; не расширяет scope 1.2.0. `compat.json`/`node_storage_schema` в W1 не меняются (токены хранятся в аддитивной `auth.db`).
+Формат задач: Task Contract (результат, границы записи, AC, проверки, handoff).
+Текущий baseline контракта: v13 (поверх v4–v12); W1 добавляет аддитивное уведомление [e06-contract-v14-notice.md](e06-contract-v14-notice.md), тег контракта не создаётся.
+
+## Итоговая последовательность
+
+| Этап | Результат | Зависит от | Статус | Основные пути записи |
+|---|---|---|---|---|
+| 0 | ADR/решения/карточки/план в репозитории | — | Выполнено 24.12.2026 (W1) | `_docs/development/mcp-agent-adr.md`, `_docs/modules/M14-mcp-agent-access.md`, `_docs/v0.7/decisions.md`, `post-rc-decisions.md` |
+| 1 (W1) | Ядро MCP: scoped bearer-токены в `auth.db`, session API управления токенами, Streamable HTTP `/mcp/v1`, read-only инструменты, аудит, манифест v1 | 0 | **Реализовано 24.12.2026** (read-only; см. AC-1) | `backend/internal/node/mcp/`, `backend/internal/node/auth/accounts/`, `backend/internal/node/transport/httpapi/`, `backend/internal/node/transport/mcp/`, `backend/cmd/avari-node/`, `backend/api/openapi.yaml`, `backend/api/mcp/tools-v1.json` |
+| 2 (W2) | Rate limit/эксплуатационные лимиты и двухфазные мутации: `prepare_*` (user create; admin approve/reject requests), durable pending, подтверждение в Telegram-боте, исполнение через существующий pipeline | 1 | Не начато | `backend/internal/node/transport/mcp/`, `backend/internal/node/transport/httpapi/`, `backend/internal/node/...`, `backend/internal/telegrambot/`, `backend/cmd/avari-bot/` |
+| 3 (W3) | Экспорт файлом/QR: `prepare_export_profile` → подтверждение → одноразовый артефакт; без текста/ссылок | 2 | Не начато | `backend/internal/node/...`, `transport/mcp`, `telegrambot` |
+| 4 (W4) | UI/SDK управления токенами: Web ЛК/TMA (`user`), Web Admin (`admin`), presets, показ токена один раз, список/отзыв, `/mcp` в боте, SDK и fixtures | 1–3 | Не начато | `packages/client-sdk/`, `apps/web-lk/`, `apps/web-admin/`, `apps/tma/`, `packages/ui-react/`, OpenAPI/уведомление, fixtures |
+| 5 (W5) | Приёмка, совместимость, release-time проверка реальным MCP-клиентом, evidence, релиз 1.3.0 | 1–4 | Не начато | `tests/e2e/`, `_docs/development/release/evidence/`, `compat.json` (только если появится миграция `node.db`/`admin.db`), документация |
+
+Общие правила: не менять принятые OQ/ADR, trust boundary, grant/role policy и scope релиза молча; новые общие схемы/миграции/generated-файлы имеют одного владельца записи; секреты не попадают в логи, аудит, fixtures и evidence. Для доменных инвариантов, проверок полномочий, идемпотентности и переходов состояний — Red → Green → Refactor. MCP по умолчанию выключен (`MCP.Enabled=false`); включение на реальном узле допускается только после rate limit/эксплуатационных проверок и отдельного решения.
+
+---
+
+## Этап 0. ADR, решения и план в репозитории
+
+**Результат:** ADR-038 перенесён в `_docs/development/mcp-agent-adr.md`; зарегистрирован в `_docs/v0.7/decisions.md` и `_docs/development/release/post-rc-decisions.md`; создана карточка `M14-mcp-agent-access.md`; обновлены `M03`, `M10`, `_docs/README.md`, `client-contract-freeze.md`; план соответствует фактическому коду, ролям `admin`/`user`, контракту v13 → v14 и релизу 1.3.0.
+
+**Входы и границы:** `mcp-agent-adr.md`, `workflow.md`, `task-template.md`, `_docs/AGENTS.md`; код не меняется на этапе 0.
+
+**Приёмка:**
+- [x] AC-0.1. ADR и решение о post-RC scope отражены в реестре решений и матрице статусов без противоречий существующим документам.
+- [x] AC-0.2. Описаны trust boundary токенов, actor binding Telegram ID, подтверждения, запрет секретов/ссылок и границы authority-операций; роли — `admin`/`user`; пользовательские write-инструменты ограничены `create`/`export` по действующей политике.
+- [x] AC-0.3. Для каждого этапа 1–5 зафиксированы результат, границы, AC, проверки и handoff; W1 отмечен выполненным.
+
+**Проверки:** `git diff --check`; проверка ссылок и карты `_docs/README.md`; ручное ревью владельцем архитектуры/безопасности.
+
+---
+
+## Этап 1 (W1). Ядро MCP в backend: токены и read-only инструменты
+
+**Результат (реализовано 24.12.2026):**
+- Конфигурация `avari-node`: `MCP *mcpConfig` (`{"enabled":bool,"token_ttl_days":int}`), по умолчанию disabled, TTL 90 дней, допустимо 1..365, неизвестные поля отклоняются; при disabled `/mcp/v1` → `404 not_found`.
+- `auth.db`: аддитивная таблица `auth_mcp_tokens` (`token_id`, `actor_id` FK cascade, `token_hash UNIQUE`, `name`, `scopes`, `created_at`, `expires_at`, `revoked_at`, `last_used_at`); хранится только SHA-256 hex; сырой токен 32 случайных байта base64url выдаётся один раз. `node_storage_schema`/`compat.json` не меняются.
+- Token service в `accounts`: issue только активному аккаунту с `TelegramUserID>0`, валидация scopes по роли (`user`: `profiles:read/write/export`; `admin`: `servers:read`, `requests:read`, `requests:decide`, `operations:read`), list/revoke own-only, authenticate с проверкой revoked/expiry/account active/Telegram bound/role scopes и обновлением `last_used_at`, helper `CheckMCPTokenActive` для будущих подтверждений; аудит `mcp_token_issue`/`mcp_token_revoke` без токена/хеша.
+- Session API (cookie + `Origin` + `X-Avari-CSRF` на мутациях; доступно обеим ролям без `self:*` policy): `GET/POST /api/v1/self/mcp/tokens`, `DELETE /api/v1/self/mcp/tokens/{id}`; `403 telegram_required` без привязки; сырой токен только в `201`; `Cache-Control: no-store`; OpenAPI additive + `e06-contract-v14-notice.md`.
+- Streamable HTTP JSON-RPC 2.0 `POST /mcp/v1` (`internal/node/transport/mcp`, интерфейсы wires в `cmd/avari-node/main.go`, без SQL/Gate): bearer-only аутентификация, `initialize` (`protocolVersion` `2025-03-26`, negotiation, `capabilities.tools`, `serverInfo avari-node/1`), notifications → `202`, `tools/list` фильтрация по роли/scopes, `tools/call`, JSON-ошибки, лимит тела 256 KiB, `Cache-Control: no-store`, аудит каждого `tools/call`.
+- Read-only инструменты: user — `get_me`, `list_profiles`, `get_profile`, `get_availability`, `get_limits`, `get_operation` (свои); admin — `list_requests`, `get_request`, `list_nodes`, `get_node`, `check_servers`, `get_operation` (любая); `get_me` — любой валидный токен. `list_requests`/`get_request` используют безопасную проекцию `GET /api/v1/requests`; `list_nodes`/`get_node` — существующую проекцию узлов; `check_servers` переиспользует `ClientAPI.monitoringOverview`, санитизирует `collector_error` и отражает stale trust; секреты/Collector-токен не возвращаются.
+- Манифест `backend/api/mcp/tools-v1.json` (`avari-mcp-tools-v1`, protocol `2025-03-26`) содержит только реализованные read-only инструменты; контрактный тест сверяет его с реестром.
+- Не реализовано в W1 (следующие задачи): `prepare_*`/write, pending store, `/admin/v1/mcp/confirmations*`, изменения бота, экспорт файлом/QR/`resources/read`, rate limit (`429`) и эксплуатационные метрики, UI/SDK.
+
+**Приёмка W1:**
+- [x] AC-1.1. При `MCP.Enabled=false` endpoint недоступен (`404`); при включении валидный токен активного `telegram_bound` аккаунта получает только разрешённые его роли/scopes инструменты.
+- [x] AC-1.2. Отсутствующий/неверный/просроченный/отозванный/непривязанный/неактивный/несовместимый с ролью токен → `401`; неверный scope/роль/чужой объект → `forbidden`/`not_found`; отзыв токена, смена роли и отвязка Telegram действуют немедленно. Rate limit `429` — вынесен в этап 2 (до включения на реальном узле).
+- [x] AC-1.3. `list_profiles`/`get_profile` отдают только свои профили `user` (включая pending self-view); админские read-инструменты недоступны роли `user`; `check_servers` явно отражает недоступность Collector и stale trust без секретов.
+- [x] AC-1.4. Аудит содержит actor/tool/operation/outcome/detail без значения токена, ключей и payload’ов секретов; миграция `auth.db` аддитивна (`CREATE TABLE IF NOT EXISTS`), upgrade/restart совместимы, `compat.json`/`node_storage_schema` не менялись.
+- [x] AC-1.5. Manifest/JSON Schema и контрактные тесты покрывают каждый реализованный инструмент и коды ошибок; `tools/list` совпадает с манифестом.
+- [x] AC-1.6. Новые маршруты OpenAPI и `/mcp/v1` задокументированы аддитивно, уведомление v14 и `client-contract-freeze.md` обновлены; существующие контрактные тесты проходят.
+
+**Проверки W1 (фактические результаты — в `evidence/`):**
+```sh
+cd backend
+sh scripts/check-boundaries.sh
+go test -race ./...
+go vet ./...
+go test -race ./internal/node/transport/httpapi -run Contract
+go test -race ./internal/node/transport/httpapi -run 'TestMCPToken|TestOpenAPIContract'
+go test -race ./internal/node/transport/mcp ./internal/node/auth/accounts ./internal/node/mcp
+sh scripts/check-compatibility.sh "$BASE_API"   # $BASE_API — api/ из базового коммита a74e8a5
+```
+Негативные тесты W1: `401` (missing/bad/revoked/expired/unbound/inactive/role mismatch), `403` tool/scope/role, `not_found` для чужих профилей/операций, `400/415/413` protocol/JSON/body limit, `404` disabled MCP, `check_servers` при недоступном Collector и stale trust, redaction аудита/ответов. Реальный MCP-клиент и rate limit в W1 не проверялись (этапы 2/5).
+
+---
+
+## Этап 2 (W2). Rate limit, двухфазные мутации и подтверждения в боте
+
+**Результат:** rate limit на токен/аккаунт (`429`) и эксплуатационные лимиты; `prepare_create_profile` для `user`; `prepare_approve_request`/`prepare_reject_request` для `admin` (reason обязателен для reject); durable pending-действия с TTL и digest канонических параметров; внутренний mTLS-контур Node↔бот; inline-подтверждение в Telegram; исполнение через существующий pipeline с `OperationID`, свежим trust для критических и аудитом. Пользовательские `rotate/revoke/block/unblock` **не** реализуются — действующая политика ролей не даёт их `user`. `get_operation`/read-инструменты остаются как в W1.
+
+**Входы и границы:** этап 1; `internal/telegrambot`, `cmd/avari-bot` admin-режим, `telegram_bound`, `CheckMCPTokenActive`; authority-ключ остаётся у бота/офлайн-оператора, в Node не появляется. Если pending-действия добавляются в `node.db`/`admin.db` — версионируемая миграция и обновление `compat.json` (`node_storage_schema`) с проверкой upgrade/rollback. Без `role:assign`/лимитов/каскадов/membership/grants/checkpoint и без ослабления существующей политики.
+
+**Приёмка:**
+- [ ] AC-2.1. Rate limit на токен/аккаунт возвращает `429` без утечки токена; лимиты/метрики не ломают read-инструменты.
+- [ ] AC-2.2. `prepare_*` не меняет доменное состояние; создаёт pending-действие с TTL и возвращает `operation_id`/краткое описание; write-инструменты расширяют манифест (новая версия) и доступны только при наличии соответствующего scope/роли.
+- [ ] AC-2.3. Подтверждение принимается только от Telegram ID, привязанного к аккаунту-инициатору; чужой Telegram ID, истёкший TTL, изменённый digest, повтор/конфликт и отозванный/несовместимый между фазами токен (`CheckMCPTokenActive`) отклоняются без изменения состояния.
+- [ ] AC-2.4. Критическое действие без свежего trust → `403/stale_trust`; для approve/reject заявок действуют существующие проверки; self-escalation и чужие объекты запрещены.
+- [ ] AC-2.5. Успешное подтверждение создаёт/применяет операцию с тем же `OperationID`; повтор того же запроса идемпотентен, другой payload — `409`; аудит фиксирует цепочку token → prepare → Telegram confirm → operation без секретов.
+- [ ] AC-2.6. Бот не хранит и не логирует MCP-токены, не получает authority-ключ Node; при недоступности бота/Node pending истекает или остаётся отменяемым, состояние не меняется частично.
+
+**Проверки:** unit/race для pending store, actor binding, TTL, digest, идемпотентности/конфликтов, rate limit; `sh scripts/check-boundaries.sh`; тесты `cmd/avari-bot`/`internal/telegrambot`; `go test -race ./...`; `go vet ./...`; реальный E2E на синтетическом Node (после W3/W4 или в рамках W5).
+
+---
+
+## Этап 3 (W3). Экспорт конфигурации файлом/QR
+
+**Результат:** `prepare_export_profile` → подтверждение в боте → одноразовый артефакт с коротким TTL; выдача через `resources/read` с bearer/scopes и/или документом/фото в боте; в тексте инструмента и аудите нет конфигурации, ключей и подключаемых ссылок. `profiles:export` уже допустимый scope `user`, но инструмент появляется только на этом этапе (новая версия манифеста).
+
+**Входы и границы:** этап 2; Owner-origin export остаётся без изменений; MCP-адаптер не проксирует секреты через другой Node. Формат файла/QR — по протоколам, VLESS+REALITY остаётся отключён.
+
+**Приёмка:**
+- [ ] AC-3.1. Артефакт создаётся только после подтверждения владельцем; одноразовый, TTL истекает, повторное чтение после использования отклоняется.
+- [ ] AC-3.2. Текстовый результат инструмента/лог/аудит не содержат конфигурацию, ключи, credentials, `vless://`/subscription-ссылки и публичные URL; аудит только хеш/размер/TTL.
+- [ ] AC-3.3. Файл и PNG QR корректно открываются и соответствуют профилю владельца; QR/файл не выдаются для чужого профиля и при отозванном токене/аккаунте.
+- [ ] AC-3.4. Доставка через бота работает документом/фото (без текста секрета); при недоступности доставки артефакт истекает и не остаётся в открытом виде.
+
+**Проверки:** unit/redaction-тесты, проверка содержимого логов/аудита/`tools/call` на отсутствие секретов, E2E-сценарий confirmed export/reuse/expiry, сканирование артефактов (gitleaks/secret scan) без вывода секретов, `sh scripts/check-boundaries.sh`.
+
+---
+
+## Этап 4 (W4). UI/SDK управления MCP-подключением
+
+**Результат:** в Web ЛК/TMA (`user`) — создание токена с показом один раз, presets (`profiles:read`/`profiles:write`/`profiles:export`), список/отзыв, `last_used`, инструкция подключения; в Web Admin (`admin`) — отдельные presets «Проверка серверов» (`servers:read`, `operations:read`) и «Заявки» (`requests:read`, `requests:decide`), список/отзыв; в боте — `/mcp` (одноразовая кнопка/код на создание, без печати долгоживущего токена по умолчанию) и подтверждения W2; аддитивные OpenAPI-маршруты уже есть, методы SDK и fixtures добавляются.
+
+**Входы и границы:** этапы 1–3; используют существующие сессию/CSRF/Origin и дизайн-систему; секреты не пишутся в localStorage/черновики/логи. Контракт принадлежит потоку A; уведомление контракта и обновление `client-contract-freeze.md` обязательны.
+
+**Приёмка:**
+- [ ] AC-4.1. Пользователь с `telegram_bound=true` создаёт/отзывает токен; аккаунту без привязки создание недоступно с явным сообщением; токен показывается один раз и не сохраняется в браузере/черновике.
+- [ ] AC-4.2. Admin-scope недоступен роли `user`; Web Admin показывает presets и список токенов; бот `/mcp` не печатает долгоживущий токен по умолчанию.
+- [ ] AC-4.3. UI покрывает состояния loading/empty/error/revoked/expired, темы, фокус/Escape/возврат фокуса и ширины 375/390 px без горизонтальной прокрутки.
+- [ ] AC-4.4. OpenAPI additive-изменения проходят compatibility-check и контрактные тесты; SDK/fixtures поддерживают новые методы; уведомление контракта опубликовано.
+
+**Проверки:**
+```sh
+npm run verify
+npm run test:sdk
+npm run test:ui
+npm run e2e:fixtures
+```
+Плюс backend contract/compatibility tests и `scripts/check-compatibility.sh` с базовым `api/`.
+
+---
+
+## Этап 5 (W5). Приёмка, совместимость и release-time проверка
+
+**Результат:** полный набор доказательств для релиза 1.3.0: fixtures/real E2E на синтетическом Node, проверки безопасности/совместимости, свидетельство с реальным MCP-клиентом, обновлённые `compat.json` (если менялась схема `node.db`/`admin.db`; для `auth.db`-таблиц W1 не требуется), документация и матрица статусов.
+
+**Приёмка:**
+- [ ] AC-5.1. Fixtures E2E и реальный E2E на синтетическом одноузловом Node покрывают: выдачу/отзыв токена, все read-инструменты, prepare→bot confirm→operation, отказы 401/403/409/429, stale trust, экспорт файлом/QR и redaction.
+- [ ] AC-5.2. Содержимое логов, аудита, ошибок и evidence не содержит токенов, секретов, реальных адресов и профилей.
+- [ ] AC-5.3. Ручная проверка с реальным MCP-клиентом и синтетическим/изолированным Node оформлена как release-time evidence с версией клиента, сценарием и результатом; при отсутствии реального клиента это явно указано как ограничение.
+- [ ] AC-5.4. `compat.json`/schema upgrade-rollback (если затронуты), `check-boundaries.sh`, `go test -race ./...`, `go vet ./...`, клиентские `verify`/E2E имеют фактические результаты; пропуски и блокеры перечислены.
+- [ ] AC-5.5. Обновлены module card, README/AGENTS при необходимости, `post-rc-decisions.md`, evidence и release-checklist.
+
+**Проверки:** полный backend-набор, клиентские E2E, `scripts/check-compatibility.sh`, `scripts/check-proto.sh` (если затронут proto), `gitleaks`, ручной MCP smoke; результаты — в `_docs/development/release/evidence/mcp-agents-YYYY-MM-DD.md`.
+
+## Риски и условия остановки
+
+- Утечка токена/конфигурации в LLM-контекст или логи — блокер этапа, до исправления MCP не включается на реальном узле.
+- Невозможность подтвердить actor binding Telegram ID или отсутствие fresh trust для критического действия — операция отклоняется; ослаблять проверки нельзя.
+- Расхождение tool-манифеста и реализации, несовместимая миграция или изменения существующего Owner export — остановка и отдельное решение владельца.
+- Живой MCP-клиент может требовать OAuth/SSE/`resources`-особенностей, не покрытых bearer/JSON-режимом; это фиксируется как ограничение/следующее решение, а не обходится ослаблением аутентификации.
+- Rate limit и эксплуатационные лимиты обязательны до включения MCP на реальном узле; W1-ядро без них считается только синтетически/изолированно проверенным.

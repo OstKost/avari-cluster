@@ -37,6 +37,7 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/node/runtime"
 	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
 	"github.com/OstKost/avari-cluster/backend/internal/node/transport/httpapi"
+	mcptransport "github.com/OstKost/avari-cluster/backend/internal/node/transport/mcp"
 	"github.com/OstKost/avari-cluster/backend/internal/node/transport/trustgrpc"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 	"github.com/OstKost/avari-cluster/backend/internal/runtimeport"
@@ -52,6 +53,12 @@ type config struct {
 	Auth                                                              *authConfig
 	Discovery                                                         *discoveryConfig
 	Monitoring                                                        *monitoringConfig
+	MCP                                                               *mcpConfig
+}
+
+type mcpConfig struct {
+	Enabled      bool `json:"enabled"`
+	TokenTTLDays int  `json:"token_ttl_days,omitempty"`
 }
 
 type monitoringConfig struct {
@@ -183,6 +190,10 @@ func lockNode(dir, id string) (*os.File, error) {
 func run(ctx context.Context, c config) error {
 	if !local(c.HTTPS) || !local(c.GRPC) || !filepath.IsAbs(c.Socket) || !filepath.IsAbs(c.DataDir) || c.Cluster == "" || c.Node == "" || len(c.Node) > 128 || len(c.Root) != ed25519.PublicKeySize {
 		return errors.New("invalid local node configuration")
+	}
+	mcpTTL, err := mcpTokenTTL(c)
+	if err != nil {
+		return err
 	}
 	for _, p := range c.Peers {
 		if !local(p.Address) {
@@ -378,6 +389,7 @@ func run(ctx context.Context, c config) error {
 	authSvc.ClusterID = c.Cluster
 	authSvc.Admin = adminStore
 	authSvc.Profiles = store
+	authSvc.MCPTokenTTL = mcpTTL
 	authSvc.AuthorizeAction = func(ctx context.Context, role, action string) error {
 		if !trust.RoleAllows(role, action) {
 			return trust.ErrUnauthorized
@@ -417,6 +429,18 @@ func run(ctx context.Context, c config) error {
 		clientAPI.CollectorToken = c.Monitoring.CollectorToken
 	}
 	if err := httpapi.RegisterClientRoutes(mux, clientAPI); err != nil {
+		return err
+	}
+	if err := registerMCP(mux, c.MCP, mcptransport.Options{
+		Authenticate: mcptransport.TokenAuthenticator{Store: authSvc.Accounts, Now: time.Now}.Authenticate,
+		Backend: &mcptransport.NodeBackend{
+			Store: store, Admin: adminStore, Auth: authSvc, Registry: reg,
+			Freshness: freshness, ClientAPI: clientAPI, NodeID: id, ClusterID: c.Cluster,
+		},
+		Audit: func(ctx context.Context, actorID, action, outcome, detail string) error {
+			return authSvc.Accounts.RecordAudit(ctx, accounts.AuditEvent{ActorID: actorID, Action: action, Outcome: outcome, Detail: detail})
+		},
+	}); err != nil {
 		return err
 	}
 	mux.HandleFunc("POST /admin/v1/discovery", func(w http.ResponseWriter, r *http.Request) {
@@ -765,8 +789,40 @@ func (r liveRegistry) ApplySigned(ctx context.Context, token string) error {
 
 func authDBPath(dataDir string) string { return filepath.Join(dataDir, "auth.db") }
 
+func mcpTokenTTL(c config) (time.Duration, error) {
+	const defaultTTL = 90 * 24 * time.Hour
+	if c.MCP == nil || c.MCP.TokenTTLDays == 0 {
+		return defaultTTL, nil
+	}
+	if c.MCP.TokenTTLDays < 1 || c.MCP.TokenTTLDays > 365 {
+		return 0, errors.New("MCP.token_ttl_days must be between 1 and 365")
+	}
+	return time.Duration(c.MCP.TokenTTLDays) * 24 * time.Hour, nil
+}
+
 func publicPath(path string) bool {
-	return path == "/live" || path == "/healthz" || path == "/api/v1/node" || path == "/api/v1/discovery" || path == "/api/v1/operations/session-probe" || strings.HasPrefix(path, "/api/v1/auth/")
+	return path == "/live" || path == "/healthz" || path == "/mcp/v1" || path == "/api/v1/node" || path == "/api/v1/discovery" || path == "/api/v1/operations/session-probe" || strings.HasPrefix(path, "/api/v1/auth/")
+}
+
+// registerMCP mounts the feature-flagged MCP endpoint. When disabled the
+// route stays behind publicPath but always returns 404 and never exposes a
+// bearer-authenticated handler.
+func registerMCP(mux *http.ServeMux, cfg *mcpConfig, opts mcptransport.Options) error {
+	if cfg != nil && cfg.Enabled {
+		handler, err := mcptransport.NewHandler(opts)
+		if err != nil {
+			return err
+		}
+		mux.Handle("/mcp/v1", handler)
+		return nil
+	}
+	mux.HandleFunc("/mcp/v1", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "not_found", "message": "not found"}})
+	})
+	return nil
 }
 
 type readAuthorizer struct {

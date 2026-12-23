@@ -200,6 +200,55 @@ go test -race ./cmd/avari-node
 Контрактные тесты проверяют OpenAPI ответов login/ошибок, cookie/CSRF/Origin,
 TMA Ed25519/fallback/replay, passkey, grant v3 и отсутствие секретов в аудите.
 
+## MCP-доступ для агентов (ADR-038, релиз 1.3.0)
+
+Встроенный feature-flagged MCP-сервер Node (`internal/node/transport/mcp`) и
+scoped bearer-токены (ADR-038). По умолчанию выключен; в конфигурации
+`avari-node` блок `MCP` задаёт `{"enabled":bool,"token_ttl_days":int}`
+(`token_ttl_days` 1..365, по умолчанию 90; неизвестные поля отклоняются).
+При `enabled=false` (или отсутствии блока) `POST /mcp/v1` отвечает `404`, а
+session/operator-обёртка его не открывает. Включённый endpoint принимает
+только `Authorization: Bearer <token>`, отвечает `application/json` с
+`Cache-Control: no-store`, лимит тела 256 KiB; session cookie/CSRF/operator
+mTLS не принимаются.
+
+- Токены: `GET /api/v1/self/mcp/tokens` (метаданные своих токенов),
+  `POST /api/v1/self/mcp/tokens` (`{name,scopes}` → `201` с сырым `token`
+  один раз; без привязки Telegram → `403 telegram_required`),
+  `DELETE /api/v1/self/mcp/tokens/{id}` (`204`, чужой/неизвестный `404`).
+  Требуют session cookie; мутации — доверенный `Origin` и `X-Avari-CSRF`.
+  Доступны ролям `user` и `admin` без `self:*` policy. В `auth.db` хранится
+  только SHA-256 hex (`auth_mcp_tokens`, аддитивная таблица;
+  `node_storage_schema`/`compat.json` не меняются). Сырой токен — 32
+  случайных байта base64url, показывается один раз.
+- Scopes v1 (`internal/node/mcp`): `user` — `profiles:read`,
+  `profiles:write`, `profiles:export`; `admin` — `servers:read`,
+  `requests:read`, `requests:decide`, `operations:read`. Неизвестные,
+  дублирующиеся и несовместимые с ролью значения отклоняются; на каждом
+  `tools/call` дополнительно проверяются `trust.RoleAllows(role, action)` и
+  владение объектом.
+- `POST /mcp/v1`: JSON-RPC 2.0 Streamable HTTP (`initialize` с
+  `protocolVersion: 2025-03-26`, notifications → `202`, `ping`, `tools/list`,
+  `tools/call`). Реализованные read-only инструменты (манифест
+  `api/mcp/tools-v1.json`, `avari-mcp-tools-v1`): `get_me` (любой валидный
+  токен); `user` (`profiles:read`): `list_profiles`, `get_profile`,
+  `get_availability`, `get_limits`, `get_operation` (только свои объекты);
+  `admin`: `list_requests`/`get_request` (`requests:read`), `list_nodes`/
+  `get_node`/`check_servers` (`servers:read`), `get_operation`
+  (`operations:read`). `check_servers` отражает Collector down/partial/stale и
+  stale trust без секретов и Collector-токена. Write/Telegram confirm/export
+  файлом/QR/rate limit в W1 не реализованы; user `rotate/revoke/block/unblock`
+  не экспонируются действующей политикой ролей.
+- Аудит: `mcp_token_issue`, `mcp_token_revoke`, `mcp_tool_call` (actor, tool,
+  `Allowed|Denied|Error`, безопасный detail/id или код ошибки) без сырого
+  токена, хеша, паролей и секретов.
+- Проверки: `go test -race ./internal/node/mcp ./internal/node/auth/accounts
+  ./internal/node/transport/httpapi ./internal/node/transport/mcp
+  ./cmd/avari-node`; `sh scripts/check-boundaries.sh`; `go test -race ./...`;
+  `go vet ./...`. Детали и ограничения: `_docs/development/mcp-agent-adr.md`,
+  `_docs/modules/M14-mcp-agent-access.md`,
+  `_docs/development/release/e06-contract-v14-notice.md`.
+
 ## Наблюдаемость E07: Probe и Collector
 
 Реализованы отдельные `cmd/avari-collector` и `cmd/avari-probe` на пакете

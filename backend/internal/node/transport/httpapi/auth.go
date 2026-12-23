@@ -42,6 +42,9 @@ type AuthService struct {
 	// BillingRateLimit/BillingRateWindow tune the payment submission limiter.
 	BillingRateLimit  int
 	BillingRateWindow time.Duration
+	// MCPTokenTTL is the lifetime of newly issued MCP bearer tokens. Zero uses
+	// the default 90 days.
+	MCPTokenTTL time.Duration
 	// Optional composition used by session commands and client read routes.
 	Store     *storage.Store
 	Catalog   *catalog.Catalog
@@ -321,6 +324,9 @@ func RegisterAuth(mux *http.ServeMux, a *AuthService) error {
 	mux.HandleFunc("POST /api/v1/self/telegram/link", a.linkTelegramSelf)
 	mux.HandleFunc("POST /api/v1/self/telegram/link-token", a.createTelegramLinkToken)
 	mux.HandleFunc("PATCH /api/v1/self/account", a.updateSelfAccount)
+	mux.HandleFunc("GET /api/v1/self/mcp/tokens", a.listMCPTokens)
+	mux.HandleFunc("POST /api/v1/self/mcp/tokens", a.createMCPToken)
+	mux.HandleFunc("DELETE /api/v1/self/mcp/tokens/{id}", a.revokeMCPToken)
 	mux.HandleFunc("POST /api/v1/auth/logout", a.logout)
 	mux.HandleFunc("POST /api/v1/auth/passkey/login/challenge", a.passkeyChallenge)
 	mux.HandleFunc("POST /api/v1/auth/passkey/login", a.passkeyLogin)

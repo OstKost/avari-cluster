@@ -667,6 +667,107 @@ paths:
           $ref: '#/components/responses/AuthUnsupportedMedia'
         '500':
           $ref: '#/components/responses/AuthUnavailable'
+  /api/v1/self/mcp/tokens:
+    get:
+      operationId: listSelfMCPTokens
+      summary: Список MCP-токенов текущей учётной записи
+      description: >-
+        Возвращает метаданные только собственных MCP-токенов текущего
+        аккаунта: id, name, scopes, created_at, expires_at, активность и
+        опциональные revoked_at/last_used_at. Значения токенов и SHA-256 хеши
+        не возвращаются. Требует Node-локальную сессию.
+      security:
+        - SessionCookie: []
+      responses:
+        '200':
+          description: Токены текущего аккаунта
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPTokenList'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '404':
+          $ref: '#/components/responses/AuthNotFound'
+        '500':
+          $ref: '#/components/responses/AuthUnavailable'
+    post:
+      operationId: createSelfMCPToken
+      summary: Создать scoped MCP bearer-токен
+      description: >-
+        Создаёт scoped bearer-токен для текущего активного аккаунта с
+        привязанным Telegram (иначе 403 telegram_required). Требует сессию,
+        доверенный Origin и X-Avari-CSRF. Name 1..64 символа без управляющих
+        символов; scopes непустой набор допустимых для текущей роли значений:
+        user — profiles:read/profiles:write/profiles:export, admin —
+        servers:read/requests:read/requests:decide/operations:read. Сырое
+        значение токена возвращается только в этом ответе; хранится SHA-256
+        хеш. Аудит mcp_token_issue без токена и хеша.
+      security:
+        - SessionCookie: []
+          CSRFHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MCPTokenCreateRequest'
+      responses:
+        '201':
+          description: Токен создан; сырое значение показано один раз
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPTokenCreated'
+        '400':
+          $ref: '#/components/responses/AuthInvalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '415':
+          $ref: '#/components/responses/AuthUnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/AuthUnavailable'
+  /api/v1/self/mcp/tokens/{id}:
+    delete:
+      operationId: revokeSelfMCPToken
+      summary: Отозвать собственный MCP-токен
+      description: >-
+        Немедленно отзывает собственный токен по id; чужой или неизвестный id
+        возвращает 404 без раскрытия существования. Требует сессию, доверенный
+        Origin и X-Avari-CSRF. Повторный отзыв идемпотентен (204). Аудит
+        mcp_token_revoke без токена и хеша.
+      security:
+        - SessionCookie: []
+          CSRFHeader: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Identifier'}
+      responses:
+        '204':
+          description: Токен отозван
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+        '400':
+          $ref: '#/components/responses/AuthInvalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '404':
+          $ref: '#/components/responses/AuthNotFound'
+        '500':
+          $ref: '#/components/responses/AuthUnavailable'
   /api/v1/self/profiles:
     get:
       operationId: listOwnProfiles
@@ -1635,6 +1736,57 @@ paths:
                     enum: [Rejected]
         '500':
           $ref: '#/components/responses/Unavailable'
+  /mcp/v1:
+    post:
+      operationId: mcpStreamableHttp
+      summary: MCP Streamable HTTP JSON-RPC endpoint (feature-flagged)
+      description: >-
+        Встроенный MCP-сервер avari-node (JSON-RPC 2.0: initialize,
+        notifications/initialized, tools/list, tools/call; ответы
+        application/json с Cache-Control no-store). Аутентификация — только
+        Bearer-токен из /api/v1/self/mcp/tokens; session cookie/CSRF/operator
+        mTLS не принимаются. При выключенном MCP.Enabled=false маршрут
+        возвращает 404. Лимит тела 256 KiB. В v1 доступны только read-only
+        инструменты get_me, list_profiles, get_profile, get_availability,
+        get_limits, get_operation, list_requests, get_request, list_nodes,
+        get_node, check_servers; write/export появились в следующих задачах.
+      security:
+        - MCPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MCPJsonRpcRequest'
+      responses:
+        '200':
+          description: JSON-RPC ответ (result или error)
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPJsonRpcResponse'
+        '202':
+          description: Notification принята без тела ответа
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+        '400':
+          description: Некорректный JSON или JSON-RPC запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPJsonRpcResponse'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '404':
+          description: MCP выключен в конфигурации Node
+        '413':
+          description: Тело запроса превышает 256 KiB
+        '415':
+          $ref: '#/components/responses/AuthUnsupportedMedia'
 components:
   securitySchemes:
     CatalogRead:
@@ -1675,6 +1827,13 @@ components:
       in: header
       name: X-Avari-CSRF
       description: CSRF-токен, привязанный к текущей сессии
+    MCPBearer:
+      type: http
+      scheme: bearer
+      description: >-
+        Scoped bearer-токен MCP, выдаваемый через /api/v1/self/mcp/tokens.
+        Хранится только SHA-256 хеш; требуется активный аккаунт с привязанным
+        Telegram. Роль и права проверяются на сервере при каждом вызове.
   parameters:
     ProfileId:
       name: id
@@ -1970,6 +2129,87 @@ components:
       properties:
         actor_id: {$ref: '#/components/schemas/Identifier'}
         name: {type: string, maxLength: 128}
+    MCPTokenScope:
+      type: string
+      enum: [profiles:read, profiles:write, profiles:export, servers:read, requests:read, requests:decide, operations:read]
+      description: >-
+        v1 scopes: user — profiles:read/write/export; admin —
+        servers:read, requests:read/decide, operations:read.
+    MCPTokenView:
+      type: object
+      additionalProperties: false
+      required: [id, name, scopes, created_at, expires_at, active]
+      properties:
+        id: {$ref: '#/components/schemas/Identifier'}
+        name: {type: string, minLength: 1, maxLength: 64}
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/MCPTokenScope'}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        revoked_at: {type: string, format: date-time}
+        last_used_at: {type: string, format: date-time}
+        active: {type: boolean}
+    MCPTokenList:
+      type: object
+      additionalProperties: false
+      required: [tokens]
+      properties:
+        tokens:
+          type: array
+          items: {$ref: '#/components/schemas/MCPTokenView'}
+    MCPTokenCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, scopes]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 64}
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/MCPTokenScope'}
+    MCPTokenCreated:
+      type: object
+      additionalProperties: false
+      required: [id, token, name, scopes, expires_at]
+      properties:
+        id: {$ref: '#/components/schemas/Identifier'}
+        token: {type: string, minLength: 32}
+        name: {type: string, minLength: 1, maxLength: 64}
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/MCPTokenScope'}
+        expires_at: {type: string, format: date-time}
+    MCPJsonRpcRequest:
+      type: object
+      additionalProperties: false
+      required: [jsonrpc, method]
+      properties:
+        jsonrpc: {type: string, enum: ['2.0']}
+        id:
+          description: Correlation id (string, number or null); omitted for notifications
+        method: {type: string, minLength: 1}
+        params: {type: object, additionalProperties: true}
+    MCPJsonRpcResponse:
+      type: object
+      additionalProperties: true
+      required: [jsonrpc, id]
+      properties:
+        jsonrpc: {type: string, enum: ['2.0']}
+        id: {}
+        result: {}
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: {type: integer}
+            message: {type: string}
     SessionIssued:
       type: object
       additionalProperties: false

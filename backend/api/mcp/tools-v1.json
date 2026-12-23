@@ -1,0 +1,139 @@
+{
+  "manifest": "avari-mcp-tools-v1",
+  "protocol_version": "2025-03-26",
+  "tools": [
+    {
+      "name": "get_me",
+      "description": "Return the authenticated actor id, role, Telegram binding flag and token scopes.",
+      "access": {
+        "user": {"scopes": [], "actions": []},
+        "admin": {"scopes": [], "actions": []}
+      },
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+    },
+    {
+      "name": "list_profiles",
+      "description": "List profiles owned by the authenticated user, including pending self-service views.",
+      "access": {
+        "user": {"scopes": ["profiles:read"], "actions": ["self:profile:read"]}
+      },
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+    },
+    {
+      "name": "get_profile",
+      "description": "Return one profile owned by the authenticated user by profile_id.",
+      "access": {
+        "user": {"scopes": ["profiles:read"], "actions": ["self:profile:read"]}
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "profile_id": {"type": "string", "minLength": 1, "maxLength": 128, "description": "Own profile identifier"}
+        },
+        "required": ["profile_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_availability",
+      "description": "Return safe availability information for the local Owner node.",
+      "access": {
+        "user": {"scopes": ["profiles:read"], "actions": ["self:profile:read"]}
+      },
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+    },
+    {
+      "name": "get_limits",
+      "description": "Return safe effective account and role limits for the authenticated user.",
+      "access": {
+        "user": {"scopes": ["profiles:read"], "actions": ["self:profile:read"]}
+      },
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+    },
+    {
+      "name": "get_operation",
+      "description": "Return a safe operation status summary. Users see only their own operations; administrators may inspect any operation.",
+      "access": {
+        "user": {"scopes": ["profiles:read"], "actions": ["self:profile:read"]},
+        "admin": {"scopes": ["operations:read"], "actions": ["operation:read"]}
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operation_id": {"type": "string", "minLength": 1, "maxLength": 128, "description": "Operation identifier"}
+        },
+        "required": ["operation_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_requests",
+      "description": "List registration and password-reset requests for administrators, optionally filtered by kind or status.",
+      "access": {
+        "admin": {"scopes": ["requests:read"], "actions": ["request:read"]}
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["registration", "password_reset"],
+            "description": "Optional request kind filter"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["New", "Approved", "Rejected"],
+            "description": "Optional request status filter"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_request",
+      "description": "Return one registration or password-reset request by request_id without secrets.",
+      "access": {
+        "admin": {"scopes": ["requests:read"], "actions": ["request:read"]}
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "request_id": {"type": "string", "minLength": 1, "maxLength": 128, "description": "Request identifier"}
+        },
+        "required": ["request_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_nodes",
+      "description": "List safe node metadata known to the cluster without secrets.",
+      "access": {
+        "admin": {"scopes": ["servers:read"], "actions": ["node:read"]}
+      },
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+    },
+    {
+      "name": "get_node",
+      "description": "Return safe metadata for one node by node_id.",
+      "access": {
+        "admin": {"scopes": ["servers:read"], "actions": ["node:read"]}
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "node_id": {"type": "string", "minLength": 1, "maxLength": 128, "description": "Node identifier"}
+        },
+        "required": ["node_id"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "check_servers",
+      "description": "Return a read-only aggregate of node status, Collector monitoring availability and trust freshness.",
+      "access": {
+        "admin": {"scopes": ["servers:read"], "actions": ["node:read"]}
+      },
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+    }
+  ]
+}

@@ -178,7 +178,19 @@ func Open(path string) (*Store, error) {
 		updated_at INTEGER NOT NULL
 	);
 	CREATE INDEX IF NOT EXISTS auth_password_resets_actor ON auth_password_resets(actor_id);
-	CREATE UNIQUE INDEX IF NOT EXISTS auth_password_resets_pending ON auth_password_resets(actor_id) WHERE status='pending';`); err != nil {
+	CREATE UNIQUE INDEX IF NOT EXISTS auth_password_resets_pending ON auth_password_resets(actor_id) WHERE status='pending';
+	CREATE TABLE IF NOT EXISTS auth_mcp_tokens (
+		token_id TEXT PRIMARY KEY NOT NULL,
+		actor_id TEXT NOT NULL REFERENCES auth_accounts(actor_id) ON DELETE CASCADE,
+		token_hash TEXT UNIQUE NOT NULL,
+		name TEXT NOT NULL DEFAULT '',
+		scopes TEXT NOT NULL DEFAULT '[]',
+		created_at INTEGER NOT NULL,
+		expires_at INTEGER NOT NULL,
+		revoked_at INTEGER NOT NULL DEFAULT 0,
+		last_used_at INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE INDEX IF NOT EXISTS auth_mcp_tokens_actor ON auth_mcp_tokens(actor_id);`); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("initialize auth schema: %w", err)
 	}

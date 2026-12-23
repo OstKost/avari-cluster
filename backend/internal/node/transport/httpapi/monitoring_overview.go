@@ -101,6 +101,13 @@ func monitoringSource(point string) string {
 	}
 }
 
+// MonitoringOverview exposes the safe Collector-backed overview projection
+// for adapters such as the MCP check_servers tool. The Collector token is
+// never part of the result.
+func (c *ClientAPI) MonitoringOverview(ctx context.Context) map[string]any {
+	return c.monitoringOverview(ctx)
+}
+
 func (c *ClientAPI) monitoringOverview(ctx context.Context) map[string]any {
 	now := c.now().UTC()
 	overview := map[string]any{

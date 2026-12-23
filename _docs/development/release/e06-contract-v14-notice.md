@@ -1,0 +1,33 @@
+# Уведомление: MCP token management и Streamable HTTP endpoint (v14)
+
+Статус: **рабочее аддитивное дополнение 24.12.2026**, тег контракта `contracts/e06-v14` не создавался (baseline — v13 поверх v4–v12). Отдельный post-RC релиз 1.3.0, ADR-038. `node_storage_schema`/`backend/packaging/release/compat.json` не изменяются: новые данные находятся в аддитивной таблице `auth.db`.
+
+## Изменения контракта
+
+- **Управление MCP-токенами (session cookie; для мутаций также доверенный `Origin` и `X-Avari-CSRF`):**
+  - `GET /api/v1/self/mcp/tokens` — метаданные только собственных токенов: `{"tokens":[{"id","name","scopes":[...],"created_at","expires_at","revoked_at"?,"last_used_at"?,"active"}]}`. Сырое значение токена и SHA-256 хеш не возвращаются. `Cache-Control: no-store`.
+  - `POST /api/v1/self/mcp/tokens` — body `{"name":"...","scopes":[...]}` (`name` 1..64 без управляющих символов, `scopes` непустой набор допустимых для текущей роли значений). Успех `201 {"id","token","name","scopes","expires_at"}`: сырое значение токена (32 случайных байта base64url, 43 символа) возвращается **только здесь один раз**. Требуется активный аккаунт с привязанным Telegram; без привязки — `403 {"error":{"code":"telegram_required","message":"telegram binding required"}}`. Ошибки: `400 invalid_request` (имя/scopes/неизвестные поля/неверный JSON), `401 unauthenticated`, `403 forbidden` (Origin/CSRF/неактивный аккаунт), `415 unsupported_media_type`, `500 unavailable`. Аудит `mcp_token_issue` без токена и хеша.
+  - `DELETE /api/v1/self/mcp/tokens/{id}` — `204 No Content` (идемпотентно для уже отозванного); чужой или неизвестный токен — `404 not_found` без раскрытия существования; `400 invalid_request` для некорректного id. Аудит `mcp_token_revoke` без токена и хеша.
+  - Маршруты являются self-account управлением credentials: доступны обеим ролям (`user` и `admin`) без `trust.RoleAllows` на `self:*` (у `admin` таких действий нет); допустимость scopes проверяется по роли.
+- **Scopes v1:** `user` — `profiles:read`, `profiles:write`, `profiles:export`; `admin` — `servers:read`, `requests:read`, `requests:decide`, `operations:read`. Неизвестные, дублирующиеся и несовместимые с ролью значения отклоняются; ответы возвращают канонический (отсортированный) набор. Токен не является ролью: на каждом вызове инструмента проверяются scope, `trust.RoleAllows(role, action)` и владение объектом.
+- **`POST /mcp/v1` (feature-flagged `MCP.Enabled`, по умолчанию выключен; при выключенном — `404 not_found`):** MCP Streamable HTTP JSON-RPC 2.0 с `Authorization: Bearer <token>` (session cookie/CSRF/operator mTLS не принимаются). Ответы `application/json`, `Cache-Control: no-store`; лимит тела 256 KiB (`413` при превышении); SSE/`resources/*` в v1 не реализованы. Поддерживаются `initialize` (`protocolVersion` `2025-03-26`, negotiation известных версий, `capabilities: {"tools":{}}`, `serverInfo: {"name":"avari-node","version":"1"}`), notifications без `id` → `202` без тела, `ping`, `tools/list` (фильтрация по роли/scopes), `tools/call` (`{"name","arguments"}`). JSON-RPC ошибки: `-32700` parse, `-32600` invalid request/неизвестные поля конверта, `-32601` unknown method, `-32602` invalid params; неверный `Content-Type` → `415`. Отсутствующий/неверный/просроченный/отозванный/непривязанный/неактивный/несовместимый с ролью токен → `401 {"error":{"code":"unauthenticated"}}`. Tool-level ошибки возвращают `isError:true` и безопасный JSON `{"error":{"code","message"}}` (`unknown_tool`, `forbidden`, `invalid_request`, `not_found`, `unavailable`); чужие профили/операции неотличимы от отсутствующих. Каждый `tools/call` аудируется `mcp_tool_call` (actor/tool/outcome `Allowed|Denied|Error`/safe detail без сырых аргументов и секретов).
+- **Реализованные read-only инструменты v1** (манифест `backend/api/mcp/tools-v1.json`, `avari-mcp-tools-v1`, protocol `2025-03-26`):
+  - `user` (scope `profiles:read`, `trust.RoleAllows(role,"self:profile:read")`, только свои объекты): `list_profiles` (включая pending self-view), `get_profile` (`profile_id`), `get_availability`, `get_limits`, `get_operation` (`operation_id`).
+  - `admin`: `list_requests` (`requests:read`, `request:read`, опциональные фильтры `kind`/`status`), `get_request` (`request_id`), `list_nodes`, `get_node` (`node_id`), `check_servers` (`servers:read`, `node:read`; агрегат `nodes` + `monitoring` + `trust` + `checked_at`, Collector down → `collector_available:false` без отказа инструмента, `collector_error` санитизируется, stale trust → `trust.fresh:false`), `get_operation` (`operations:read`, `operation:read`, любая операция).
+  - `get_me` — любой валидный токен: `{actor_id, role, telegram_bound:true, scopes}`.
+  - В манифесте/реализации W1 отсутствуют write/export инструменты: `prepare_*`, подтверждения в боте, экспорт файлом/QR, `resources/read` и rate limit — следующие задачи релиза 1.3.0 (см. ADR-038 и план релиза). Пользовательские `rotate/revoke/block/unblock` не экспонируются из-за действующей политики ролей.
+
+## Клиенты и хранилище
+
+- `auth.db`: аддитивная таблица `auth_mcp_tokens` (`token_id`, `actor_id` FK cascade, `token_hash UNIQUE`, `name`, `scopes`, `created_at`, `expires_at`, `revoked_at`, `last_used_at`) создаётся `CREATE TABLE IF NOT EXISTS`; существующие базы обновляются без потери данных, rollback совместим. `node_storage_schema`/`compat.json` не менялись.
+- SDK/UI: новые методы и экраны управления токенами не входят в W1 (этап W4); текущие клиенты не используют новые маршруты и игнорируют их. `/mcp/v1` — отдельный протокол для MCP-клиентов, не для браузерного SDK.
+
+## Совместимость
+
+Изменения аддитивны: существующие auth/session/command/read-маршруты, роли/права, grants и ответы не менялись; новые поля/маршруты необязательны для старых клиентов. `/mcp/v1` выключен по умолчанию и не влияет на существующий HTTPS API Node. Новый Bearer-механизм не заменяет и не ослабляет session cookie/CSRF/operator mTLS для остальных путей.
+
+## Проверки
+
+- Backend: `go test -race ./internal/node/auth/... ./internal/node/mcp ./internal/node/transport/httpapi ./internal/node/transport/mcp ./cmd/avari-node`; `go test -race ./internal/node/transport/httpapi -run 'Contract|TestMCPToken'`; `sh scripts/check-boundaries.sh`; `go vet ./...`; `scripts/check-compatibility.sh "$BASE_API"` (базовый `api/` из `a74e8a5`).
+- Негативные: 401 (missing/bad/revoked/expired/unbound/inactive/role mismatch), 403 scope/role/`telegram_required`, 404 disabled/foreign/unknown, 400/413/415 protocol, stale trust/Collector down, отсутствие токенов/хешей/секретов в ответах/аудите/логах.
+- Реальный MCP-клиент и rate limit `429` в W1 не проверялись; evidence W1 — `_docs/development/release/evidence/mcp-agents-2026-12-24.md`.

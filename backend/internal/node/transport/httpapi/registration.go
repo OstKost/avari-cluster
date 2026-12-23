@@ -19,10 +19,10 @@ var (
 	errRegistrationConflict  = errors.New("registration already decided")
 )
 
-// registrationRequestView is the Admin registration request projection.
+// RegistrationRequestView is the Admin registration request projection.
 // It matches the existing client AccessRequest shape (status New/Approved/
 // Rejected) without exposing password hashes or internal audit details.
-type registrationRequestView struct {
+type RegistrationRequestView struct {
 	ID            string `json:"id"`
 	Subject       string `json:"subject"`
 	Username      string `json:"username,omitempty"`
@@ -36,7 +36,7 @@ type registrationRequestView struct {
 	RequestedRole string `json:"requested_role,omitempty"`
 }
 
-func registrationView(a accounts.Account) registrationRequestView {
+func registrationView(a accounts.Account) RegistrationRequestView {
 	status := "New"
 	switch a.Status {
 	case accounts.StatusActive:
@@ -48,7 +48,7 @@ func registrationView(a accounts.Account) registrationRequestView {
 	if subject == "" {
 		subject = a.Login
 	}
-	view := registrationRequestView{
+	view := RegistrationRequestView{
 		ID: a.ActorID, Subject: subject, Username: a.Login, Name: a.DisplayName,
 		Kind: "registration", Status: status, RequestedRole: "user",
 		CreatedAt: time.Unix(a.CreatedAt, 0).UTC().Format(time.RFC3339),
@@ -61,19 +61,19 @@ func registrationView(a accounts.Account) registrationRequestView {
 	return view
 }
 
-func (a *AuthService) listRegistrationRequests(ctx context.Context) ([]registrationRequestView, error) {
+func (a *AuthService) listRegistrationRequests(ctx context.Context) ([]RegistrationRequestView, error) {
 	accountsList, err := a.Accounts.ListRegistrations(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]registrationRequestView, 0, len(accountsList))
+	out := make([]RegistrationRequestView, 0, len(accountsList))
 	for _, account := range accountsList {
 		out = append(out, registrationView(account))
 	}
 	return out, nil
 }
 
-func passwordResetView(r accounts.PasswordReset) registrationRequestView {
+func passwordResetView(r accounts.PasswordReset) RegistrationRequestView {
 	status := "New"
 	switch r.Status {
 	case accounts.PasswordResetApproved:
@@ -85,7 +85,7 @@ func passwordResetView(r accounts.PasswordReset) registrationRequestView {
 	if subject == "" {
 		subject = r.Login
 	}
-	view := registrationRequestView{
+	view := RegistrationRequestView{
 		ID: r.RequestID, Subject: subject, Username: r.Login, Name: r.DisplayName,
 		Kind: "password_reset", Status: status,
 		CreatedAt: time.Unix(r.CreatedAt, 0).UTC().Format(time.RFC3339),
@@ -101,7 +101,7 @@ func passwordResetView(r accounts.PasswordReset) registrationRequestView {
 // listRequests merges self-registration requests and password reset requests
 // for the shared Admin/TMA requests view. Passwords and hashes are never
 // projected.
-func (a *AuthService) listRequests(ctx context.Context) ([]registrationRequestView, error) {
+func (a *AuthService) listRequests(ctx context.Context) ([]RegistrationRequestView, error) {
 	registrations, err := a.Accounts.ListRegistrations(ctx)
 	if err != nil {
 		return nil, err
@@ -110,7 +110,7 @@ func (a *AuthService) listRequests(ctx context.Context) ([]registrationRequestVi
 	if err != nil {
 		return nil, err
 	}
-	out := make([]registrationRequestView, 0, len(registrations)+len(resets))
+	out := make([]RegistrationRequestView, 0, len(registrations)+len(resets))
 	for _, account := range registrations {
 		out = append(out, registrationView(account))
 	}
@@ -119,6 +119,13 @@ func (a *AuthService) listRequests(ctx context.Context) ([]registrationRequestVi
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt > out[j].CreatedAt })
 	return out, nil
+}
+
+// ListRequests exposes the safe registration/password-reset request projection
+// for adapters such as the MCP transport. Passwords and hashes are never
+// projected.
+func (a *AuthService) ListRequests(ctx context.Context) ([]RegistrationRequestView, error) {
+	return a.listRequests(ctx)
 }
 
 // registerPassword is the public self-registration endpoint. It always
@@ -280,24 +287,24 @@ func (a *AuthService) decidePasswordReset(ctx context.Context, adminActor, reque
 // decideAnyRequest routes a decision to a self-registration request or a
 // password reset request by id. Registration request ids are actor ids and
 // password reset ids use a distinct reset- prefix.
-func (a *AuthService) decideAnyRequest(ctx context.Context, adminActor, requestID, decision, reason, role string) (registrationRequestView, error) {
+func (a *AuthService) decideAnyRequest(ctx context.Context, adminActor, requestID, decision, reason, role string) (RegistrationRequestView, error) {
 	acc, err := a.Accounts.FindByActor(ctx, requestID)
 	if err == nil {
 		if !acc.SelfRegistered {
-			return registrationRequestView{}, accounts.ErrNotFound
+			return RegistrationRequestView{}, accounts.ErrNotFound
 		}
 		updated, err := a.decideRegistration(ctx, adminActor, requestID, decision, reason, role)
 		if err != nil {
-			return registrationRequestView{}, err
+			return RegistrationRequestView{}, err
 		}
 		return registrationView(updated), nil
 	}
 	if !errors.Is(err, accounts.ErrNotFound) {
-		return registrationRequestView{}, err
+		return RegistrationRequestView{}, err
 	}
 	updated, err := a.decidePasswordReset(ctx, adminActor, requestID, decision, reason, role)
 	if err != nil {
-		return registrationRequestView{}, err
+		return RegistrationRequestView{}, err
 	}
 	return passwordResetView(updated), nil
 }
