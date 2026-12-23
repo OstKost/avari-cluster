@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "release": "1.1.0",
+  "release": "1.2.0",
   "components": [
     "avari-node",
     "avari-runtime",
@@ -152,6 +152,20 @@
       "upgrade": "not-verified",
       "rollback": "verified-synthetic",
       "note": "Rollback 1.1.0 -> rc.4 with unchanged Node storage schema 10 on isolated root; consistent pre-upgrade backup required by runbook and VLESS runtime flags must stay removed when rolling back to a client-supported build. Evidence: _docs/development/release/evidence/1.1.0-release-2026-12-23.md"
+    },
+    {
+      "from": "1.1.0",
+      "to": "1.2.0",
+      "upgrade": "verified-synthetic",
+      "rollback": "verified-synthetic",
+      "note": "Isolated-root upgrade rehearsal 2026-12-23 on 1.1.0 -> 1.2.0 bundle with unchanged Node storage schema 10; adds explicit QR code action for exported profile configuration in shared UI (Admin, Web ЛК, TMA), role-aware activation PASS. Evidence: _docs/development/release/evidence/1.2.0-release-2026-12-23.md"
+    },
+    {
+      "from": "1.2.0",
+      "to": "1.1.0",
+      "upgrade": "not-verified",
+      "rollback": "verified-synthetic",
+      "note": "Rollback 1.2.0 -> 1.1.0 with unchanged Node storage schema 10 on isolated root; consistent pre-upgrade backup required by runbook. Evidence: _docs/development/release/evidence/1.2.0-release-2026-12-23.md"
     }
   ],
   "rollback_requires_backup": true
