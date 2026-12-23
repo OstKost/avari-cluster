@@ -1,0 +1,13 @@
+{
+  "name": "Rivendell",
+  "role": "Entry",
+  "role_ru": "Входной узел · основной",
+  "epigraph": "Последний гостеприимный дом",
+  "tagline": "Тихая гавань на входе в сеть.",
+  "motif": "valley",
+  "monogram": "R",
+  "status": "Скоро",
+  "location": "example.invalid",
+  "domain": "rivendell.example.invalid",
+  "country": "Россия"
+}
