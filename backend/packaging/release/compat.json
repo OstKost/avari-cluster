@@ -27,6 +27,13 @@
       "os": "linux",
       "arch": "amd64",
       "distro": "Debian 13"
+    },
+    {
+      "os": "linux",
+      "arch": "amd64",
+      "distro": "Ubuntu 26.04 LTS",
+      "qualification": "experimental-direct-only",
+      "note": "Synthetic Direct-only Node/runtime/Collector/Probe qualification on Entmoot 2026-12-23 (1.1.0, upgrade/rollback 0.1.0-rc.4 <-> 1.1.0, reboot, 180s soak; 24h soak, client data plane, cascade, Secure Boot and kernel update not verified). Not qualified for public Entry/Exit. Ubuntu 24.04 and arm64 not verified. Evidence: _docs/development/release/evidence/ubuntu-entmoot-2026-12-23.md"
     }
   ],
   "protocols": {

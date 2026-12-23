@@ -35,6 +35,7 @@
 - [Патч-релиз 0.1.0-rc.4](development/release/evidence/rc4-patch-release-2026-12-23.md) — исправление `maintenance resume-node` на Exit-узлах без локальных профилей.
 - [Стабильный релиз 1.1.0](development/release/evidence/1.1.0-release-2026-12-23.md) — VLESS отключён, Telegram Web login, AWG Direct/списки Double Hop, окно обслуживания и synthetic upgrade/rollback.
 - [Открытый SSH на всех узлах](development/release/evidence/ssh-access-open-2026-12-23.md) — причина блокировки порта 22 allowlist-правилом, решение владельца и шаги применения.
+- [Ubuntu 26.04 на Entmoot: квалификация 2026-12-23](development/release/evidence/ubuntu-entmoot-2026-12-23.md) — фактическая проверка хоста и синтетического Direct-only стенда 1.1.0: результаты по чек-листу, upgrade/rollback, reboot, короткий soak, ограничения и 24h soak PENDING.
 - [Дизайн-система v0.1](avari-v2-design-system-v0.1.md) — подробные сценарии, сетка, компоненты и приёмка. В §4 описана отдельная светлая палитра для обсуждения.
 
 ## Базовая спецификация v0.7
