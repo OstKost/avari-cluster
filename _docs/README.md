@@ -30,6 +30,7 @@
 - [Исправления после эксплуатационной выкладки rc.1](development/release/evidence/rc1-post-deploy-fixes-2026-12-23.md) — P0/P1 фиксы, тесты, ограничения и отклонение Ubuntu 24.04.
 - [Патч-релиз 0.1.0-rc.2](development/release/evidence/rc2-patch-release-2026-12-23.md) — состав патча, compat-пары, проверки и synthetic upgrade/rollback.
 - [Патч-релиз 0.1.0-rc.3](development/release/evidence/rc3-patch-release-2026-12-23.md) — исправление updater allowlist для `avari-bot`, admin-команды бота/approve-заявки, TMA-роли и slider UX.
+- [Патч-релиз 0.1.0-rc.4](development/release/evidence/rc4-patch-release-2026-12-23.md) — исправление `maintenance resume-node` на Exit-узлах без локальных профилей.
 - [Открытый SSH на всех узлах](development/release/evidence/ssh-access-open-2026-12-23.md) — причина блокировки порта 22 allowlist-правилом, решение владельца и шаги применения.
 - [Дизайн-система v0.1](avari-v2-design-system-v0.1.md) — подробные сценарии, сетка, компоненты и приёмка. В §4 описана отдельная светлая палитра для обсуждения.
 

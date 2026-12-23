@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "release": "0.1.0-rc.3",
+  "release": "0.1.0-rc.4",
   "components": [
     "avari-node",
     "avari-runtime",
@@ -99,6 +99,34 @@
       "upgrade": "not-verified",
       "rollback": "verified-synthetic",
       "note": "Rollback rc.3 -> rc.2 with unchanged Node storage schema 10 on isolated root; consistent pre-upgrade backup required by runbook. Evidence: _docs/development/release/evidence/rc3-patch-release-2026-12-23.md"
+    },
+    {
+      "from": "0.1.0-rc.1",
+      "to": "0.1.0-rc.4",
+      "upgrade": "verified-synthetic",
+      "rollback": "verified-synthetic",
+      "note": "Isolated-root upgrade rehearsal 2026-12-23 on rc.1 -> rc.4 bundle with unchanged Node storage schema 10; includes rc.3 updater allowlist/bootstrap and rc.4 zero-profile maintenance snapshot fix for Exit nodes. Evidence: _docs/development/release/evidence/rc4-patch-release-2026-12-23.md"
+    },
+    {
+      "from": "0.1.0-rc.2",
+      "to": "0.1.0-rc.4",
+      "upgrade": "verified-synthetic",
+      "rollback": "verified-synthetic",
+      "note": "Isolated-root upgrade rehearsal 2026-12-23 on rc.2 -> rc.4 bundle with unchanged Node storage schema 10; rc.4 fixes maintenance resume-node on Exit nodes with zero local profiles. Evidence: _docs/development/release/evidence/rc4-patch-release-2026-12-23.md"
+    },
+    {
+      "from": "0.1.0-rc.3",
+      "to": "0.1.0-rc.4",
+      "upgrade": "verified-synthetic",
+      "rollback": "verified-synthetic",
+      "note": "Isolated-root upgrade rehearsal 2026-12-23 on rc.3 -> rc.4 bundle with unchanged Node storage schema 10; rc.4 fixes maintenance resume-node on Exit nodes with zero local profiles. Evidence: _docs/development/release/evidence/rc4-patch-release-2026-12-23.md"
+    },
+    {
+      "from": "0.1.0-rc.4",
+      "to": "0.1.0-rc.3",
+      "upgrade": "not-verified",
+      "rollback": "verified-synthetic",
+      "note": "Rollback rc.4 -> rc.3 with unchanged Node storage schema 10 on isolated root; consistent pre-upgrade backup required by runbook. Evidence: _docs/development/release/evidence/rc4-patch-release-2026-12-23.md"
     }
   ],
   "rollback_requires_backup": true

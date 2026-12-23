@@ -89,8 +89,10 @@ func MaintenanceSnapshot(ctx context.Context, path, owner string) ([]profiles.Pr
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
-	if len(latest) != 0 || len(result) == 0 {
+	if len(latest) != 0 {
 		return nil, errUnsafeSnapshot
 	}
+	// Exit-only nodes legitimately have no local owner profiles. An empty
+	// settled snapshot must still match the runtime inventory (ProfileCount=0).
 	return result, nil
 }
