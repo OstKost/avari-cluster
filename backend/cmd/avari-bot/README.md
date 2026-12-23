@@ -4,8 +4,9 @@ Telegram-бот Avari Cluster для TMA User (release-time QA/эксплуат�
 администратора кластера:
 
 - читает Bot Token только из отдельного файла `0600` (`token_file`), не из argv, конфига и не пишет его в логи;
-- при старте настраивает список команд (`/start`, `/url`) и Menu Button `web_app` на доверенный `start_url`;
+- при старте настраивает список команд (`/start`, `/url`, `/mcp`) и Menu Button `web_app` на доверенный `start_url`;
 - отвечает на `/start`, `/app`, `/url`, `/help` сообщением с основным и резервным стартовым URL и inline-кнопкой Mini App (плюс кнопка «Личный кабинет», если задан `web_lk_url`);
+- отвечает на `/mcp` безопасным сообщением: долгоживущие MCP-токены создаются только в Web ЛК/Web Admin (раздел настроек), бот их не печатает и не создаёт; подтверждения действий приходят inline-кнопками. Если задан `web_lk_url`, добавляет кнопку «Open MCP settings» на `<web_lk_url>#settings`, иначе — кнопку стартового URL;
 - при наличии блока `link` обрабатывает deep-link `/start link_<token>` из Web ЛК: через operator mTLS вызывает `POST /admin/v1/telegram/link/claim`, привязывает Telegram user.id к аккаунту и отвечает кнопкой Mini App; токен одноразовый, в логи не пишется;
 - использует только исходящий HTTPS (`getUpdates` long polling и operator mTLS к Node), входящий порт не открывает;
 - игнорирует устаревшие обновления старше `max_update_age_seconds`, чтобы после запуска не рассылать ссылку по старому backlog;

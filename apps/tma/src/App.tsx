@@ -6,6 +6,7 @@ import {
   EmptyState,
   ErrorState,
   Icon,
+  McpTokensCard,
   Notice,
   OperationCard,
   Sheet,
@@ -629,6 +630,7 @@ function TmaWorkspace({
             <div><span>Режим</span><strong>{fixtureMode ? 'fixtures' : 'Telegram initData'}</strong></div>
             <div><span>initData signature</span><strong>{fixtureMode ? 'fixtures' : new URLSearchParams(initData).has('signature') ? 'присутствует' : 'отсутствует (fallback auth-сервис)'}</strong></div>
           </div>
+          <McpTokensCard client={client} fixtureMode={fixtureMode} />
           <Notice title="Восстановление стартового URL">
             Если стартовый URL недоступен, откройте бота и отправьте /start либо используйте резервный URL из сообщения бота/оператора.
             <div className="av-row" style={{ marginTop: 8 }}>

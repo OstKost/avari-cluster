@@ -33,6 +33,40 @@
 .ad-badge-red { color: var(--color-status-danger); }
 .focus-visible-check:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 
+/* MCP token management card (shared by Web ЛК, Admin and TMA). */
+.mcp-card { display: grid; gap: 14px; min-width: 0; }
+.mcp-card--full { grid-column: 1 / -1; }
+.mcp-card__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; min-width: 0; }
+.mcp-card__head > div:first-child { min-width: 0; flex: 1 1 240px; }
+.mcp-card__head .av-row { gap: 6px 8px; }
+.mcp-card *, .mcp-card *::before, .mcp-card *::after { box-sizing: border-box; }
+.mcp-form { min-width: 0; }
+.mcp-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 8px; }
+.mcp-fieldset legend { padding: 0; margin-bottom: 2px; font-size: var(--text-sm); font-weight: 500; color: var(--color-text-primary); }
+.mcp-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.mcp-created { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); background: var(--color-surface-raised); min-width: 0; }
+.mcp-created__title { font-size: 17px; overflow-wrap: anywhere; }
+.mcp-token-value { width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.mcp-list-title { font-size: 17px; overflow-wrap: anywhere; }
+.mcp-token-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
+.mcp-token-row { display: grid; gap: 8px; padding: 12px 14px; min-width: 0; }
+.mcp-token-row__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; min-width: 0; }
+.mcp-token-row__title { display: grid; gap: 2px; min-width: 0; }
+.mcp-token-row__title strong { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.mcp-token-row__title code { overflow-wrap: anywhere; }
+.mcp-token-row__scopes { display: flex; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
+.mcp-scope-item { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; max-width: 100%; min-width: 0; padding: 4px 8px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-sm); background: var(--color-surface-default); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.mcp-scope-item code { color: var(--color-text-muted); font-size: 11px; overflow-wrap: anywhere; }
+.mcp-token-row__meta { display: grid; gap: 2px; color: var(--color-text-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.mcp-card .av-choice { align-items: flex-start; }
+.mcp-card .av-choice input { margin-top: 2px; }
+.mcp-card .av-choice code { font-size: 11px; color: var(--color-text-muted); overflow-wrap: anywhere; }
+.mcp-card .av-notice { min-width: 0; }
+@media (max-width: 420px) {
+  .mcp-card { padding: 16px; }
+  .mcp-token-row { padding: 10px 12px; }
+}
+
 /* QR code for exported profile configuration. Kept black-on-white in every
    theme so scanners keep the required contrast. */
 .av-qr-panel { display: grid; justify-items: center; gap: 10px; padding: 14px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); background: var(--color-surface-raised); min-width: 0; }

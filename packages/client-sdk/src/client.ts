@@ -175,6 +175,18 @@ export class AvariClient {
     return this.auth.updateAccountName(name);
   }
 
+  async listMcpTokens() {
+    return this.auth.listMcpTokens();
+  }
+
+  async createMcpToken(input: { name: string; scopes: string[] }) {
+    return this.auth.createMcpToken(input);
+  }
+
+  async revokeMcpToken(id: string) {
+    return this.auth.revokeMcpToken(id);
+  }
+
   async registerPasskey(displayName?: string): Promise<{ credential_id: string }> {
     return this.auth.registerPasskey(displayName);
   }

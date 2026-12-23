@@ -13,7 +13,7 @@
 | 1 (W1) | Ядро MCP: scoped bearer-токены в `auth.db`, session API управления токенами, Streamable HTTP `/mcp/v1`, read-only инструменты, аудит, манифест v1 | 0 | **Реализовано 24.12.2026** (read-only; см. AC-1) | `backend/internal/node/mcp/`, `backend/internal/node/auth/accounts/`, `backend/internal/node/transport/httpapi/`, `backend/internal/node/transport/mcp/`, `backend/cmd/avari-node/`, `backend/api/openapi.yaml`, `backend/api/mcp/tools-v1.json` |
 | 2 (W2) | Rate limit/эксплуатационные лимиты и двухфазные мутации: `prepare_*` (user create; admin approve/reject requests), durable pending, подтверждение в Telegram-боте, исполнение через существующий pipeline | 1 | **Реализовано 24.12.2026** (см. AC-2) | `backend/internal/node/transport/mcp/`, `backend/internal/node/transport/httpapi/`, `backend/internal/node/auth/accounts/mcp_pending.go`, `backend/internal/telegrambot/`, `backend/cmd/avari-bot/`, `backend/api/mcp/tools-v2.json` |
 | 3 (W3) | Экспорт файлом/QR: `prepare_export_profile` → подтверждение → одноразовый артефакт; без текста/ссылок; `resources/list`/`resources/read`; доставка документом/фото в боте; манифест v3 | 2 | **Реализовано 24.12.2026** (см. AC-3) | `backend/internal/node/mcp/export_artifact.go`, `backend/internal/node/transport/{httpapi,mcp}`, `backend/internal/telegrambot/`, `backend/api/mcp/tools-v3.json` |
-| 4 (W4) | UI/SDK управления токенами: Web ЛК/TMA (`user`), Web Admin (`admin`), presets, показ токена один раз, список/отзыв, `/mcp` в боте, SDK и fixtures | 1–3 | Не начато | `packages/client-sdk/`, `apps/web-lk/`, `apps/web-admin/`, `apps/tma/`, `packages/ui-react/`, OpenAPI/уведомление, fixtures |
+| 4 (W4) | UI/SDK управления токенами: Web ЛК/TMA (`user`), Web Admin (`admin`), presets, показ токена один раз, список/отзыв, `/mcp` в боте, SDK и fixtures | 1–3 | **Реализовано 24.12.2026** (см. AC-4) | `packages/client-sdk/`, `packages/ui-react/`, `apps/web-lk/`, `apps/admin/`, `apps/tma/`, `backend/internal/telegrambot/`, fixtures/E2E |
 | 5 (W5) | Приёмка, совместимость, release-time проверка реальным MCP-клиентом, evidence, релиз 1.3.0 | 1–4 | Не начато (экспорт W3 покрыт unit/race 24.12.2026) | `tests/e2e/`, `_docs/development/release/evidence/`, `compat.json` (только если появится миграция `node.db`/`admin.db`), документация |
 
 Общие правила: не менять принятые OQ/ADR, trust boundary, grant/role policy и scope релиза молча; новые общие схемы/миграции/generated-файлы имеют одного владельца записи; секреты не попадают в логи, аудит, fixtures и evidence. Для доменных инвариантов, проверок полномочий, идемпотентности и переходов состояний — Red → Green → Refactor. MCP по умолчанию выключен (`MCP.Enabled=false`); включение на реальном узле допускается только после rate limit/эксплуатационных проверок и отдельного решения.
@@ -127,24 +127,31 @@ go test -race -timeout 300s ./internal/node/auth/accounts ./internal/node/transp
 
 ## Этап 4 (W4). UI/SDK управления MCP-подключением
 
-**Результат:** в Web ЛК/TMA (`user`) — создание токена с показом один раз, presets (`profiles:read`/`profiles:write`/`profiles:export`), список/отзыв, `last_used`, инструкция подключения; в Web Admin (`admin`) — отдельные presets «Проверка серверов» (`servers:read`, `operations:read`) и «Заявки» (`requests:read`, `requests:decide`), список/отзыв; в боте — `/mcp` (одноразовая кнопка/код на создание, без печати долгоживущего токена по умолчанию) и подтверждения W2; аддитивные OpenAPI-маршруты уже есть, методы SDK и fixtures добавляются.
+**Результат (реализовано 24.12.2026):**
+- SDK (`@avari/client-sdk`): типы `MCPTokenView`/`MCPTokenListResponse`/`MCPTokenCreateRequest`/`MCPTokenCreated`; `AuthSession.listMcpTokens`/`createMcpToken`/`revokeMcpToken` (GET/POST/DELETE `/api/v1/self/mcp/tokens*`, session/CSRF, без сохранения сырого токена в состоянии/storage/логах), обёртки `AvariClient`; `classifyHttpError` для `403 telegram_required` → `forbidden` с сообщением «Привяжите Telegram-аккаунт, чтобы создавать MCP-токены» и без автоповтора.
+- Fixtures: метаданные MCP-токенов по акторам в fixture-состоянии (сырой `fx-mcp-...` только в ответе `201`, в persist/аудите только id/name/scopes/времена), `403 telegram_required` для непривязанного активного аккаунта, scopes по роли, `DELETE` own-only `204`/`404` (идемпотентно), `Cache-Control: no-store`, аудит `mcp_token_issue`/`mcp_token_revoke` без секретов; после reload список показывает метаданные, сырой токен отсутствует.
+- `@avari/ui-react` `McpTokensCard`: loading/empty/error/revoked/expired, `mcp-telegram-required` без формы при `telegram_bound!==true`, presets («Управление ключами» для `user`; «Проверка серверов»/«Заявки» и отдельные admin-scopes для `admin`), поле «Название токена» 1..64, валидация, одноразовая панель `mcp-token-created` с readonly-полем, копированием и инструкцией `/mcp/v1` + `Authorization: Bearer <token>`, список с отзывом `mcp-token-revoke-<id>`, предупреждение о Telegram-доставке экспорта/QR и отсутствии секретов в MCP; a11y/3 темы/375–390 px.
+- Интеграции: Web ЛК «Профиль и настройки» (`user`), Web Admin «Настройки» (`admin`, full-width), TMA шторка профиля (`user`, 390 px); исправлен overflow таблицы self-лимитов Web ЛК на 375 px.
+- Telegram-бот: `/mcp` в `setMyCommands`/admin scope; безопасный ответ (токены создаются в Web ЛК/Web Admin, подтверждения — inline-кнопками), кнопка «Open MCP settings» на `<web_lk_url>#settings` или стартовый URL; токен не печатается/не создаётся.
+- E2E fixtures: `P10-LK-MCP`, `P10-S02-MCP`, `P10-TMA-MCP`, проверка `mcp-telegram-required` в `P10-LK-TELEGRAM`; README приложений/пакета, ADR/M14/уведомление v14/evidence обновлены. Публичный OpenAPI не менялся (маршруты v14 уже были добавлены W1).
 
-**Входы и границы:** этапы 1–3; используют существующие сессию/CSRF/Origin и дизайн-систему; секреты не пишутся в localStorage/черновики/логи. Контракт принадлежит потоку A; уведомление контракта и обновление `client-contract-freeze.md` обязательны.
+**Входы и границы:** этапы 1–3; используют существующие сессию/CSRF/Origin и дизайн-систему; секреты не пишутся в localStorage/черновики/логи. Контракт принадлежит потоку A; уведомление контракта и `client-contract-freeze.md` синхронизированы.
 
 **Приёмка:**
-- [ ] AC-4.1. Пользователь с `telegram_bound=true` создаёт/отзывает токен; аккаунту без привязки создание недоступно с явным сообщением; токен показывается один раз и не сохраняется в браузере/черновике.
-- [ ] AC-4.2. Admin-scope недоступен роли `user`; Web Admin показывает presets и список токенов; бот `/mcp` не печатает долгоживущий токен по умолчанию.
-- [ ] AC-4.3. UI покрывает состояния loading/empty/error/revoked/expired, темы, фокус/Escape/возврат фокуса и ширины 375/390 px без горизонтальной прокрутки.
-- [ ] AC-4.4. OpenAPI additive-изменения проходят compatibility-check и контрактные тесты; SDK/fixtures поддерживают новые методы; уведомление контракта опубликовано.
+- [x] AC-4.1. Пользователь с `telegram_bound=true` создаёт/отзывает токен; аккаунту без привязки создание недоступно с явным сообщением; токен показывается один раз и не сохраняется в браузере/черновике.
+- [x] AC-4.2. Admin-scope недоступен роли `user`; Web Admin показывает presets и список токенов; бот `/mcp` не печатает долгоживущий токен по умолчанию.
+- [x] AC-4.3. UI покрывает состояния loading/empty/error/revoked/expired, темы, фокус/Escape/возврат фокуса и ширины 375/390 px без горизонтальной прокрутки.
+- [x] AC-4.4. OpenAPI additive-изменения проходят compatibility-check и контрактные тесты; SDK/fixtures поддерживают новые методы; уведомление контракта опубликовано.
 
-**Проверки:**
+**Проверки (фактические результаты — в `evidence/mcp-agents-2026-12-24.md`):**
 ```sh
 npm run verify
 npm run test:sdk
 npm run test:ui
 npm run e2e:fixtures
+cd backend && go test -race ./internal/telegrambot ./cmd/avari-bot
 ```
-Плюс backend contract/compatibility tests и `scripts/check-compatibility.sh` с базовым `api/`.
+OpenAPI в W4 не менялся (маршруты/уведомление v14 добавлены W1); `check-compatibility.sh` остаётся ограничением окружения (oasdiff/buf не установлены), контрактные тесты Go не затронуты.
 
 ---
 

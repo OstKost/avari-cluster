@@ -547,7 +547,73 @@ async function main() {
     const lkPage = await lkContext.newPage();
     let lkErrors = [];
 
-    await runner.run('P10-S02-LK-04', 'Web ЛК: публичная регистрация, pending, weak/duplicate/rate-limit и запрет входа до approval', async (entry) => {
+    await runner.run('P10-S02-MCP', 'Admin: MCP-токены — presets серверов/заявок, показ один раз, список и отзыв', async (entry) => {
+      const mcpAdminCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      const mcpAdminPage = await mcpAdminCtx.newPage();
+      const mcpAdminErrors = attachPageDiagnostics(mcpAdminPage, entry, 'admin-mcp');
+      try {
+        await mcpAdminPage.goto(`${servers.admin}/?fixtures=1`);
+        await mcpAdminPage.waitForSelector('[data-testid="login-screen"]');
+        await login(mcpAdminPage, 'admin@avari', 'admin-pass');
+        await mcpAdminPage.waitForSelector('.ad-shell');
+        await mcpAdminPage.locator('.ad-nav a[href="#settings"]').click();
+        await mcpAdminPage.waitForSelector('#settings-title');
+        await mcpAdminPage.waitForSelector('[data-testid="mcp-tokens-card"]');
+        await mcpAdminPage.waitForSelector('[data-testid="mcp-token-empty"]');
+        assert.equal(await mcpAdminPage.locator('[data-testid="mcp-preset-servers"]').count(), 1, 'admin must see server preset');
+        assert.equal(await mcpAdminPage.locator('[data-testid="mcp-preset-requests"]').count(), 1, 'admin must see requests preset');
+        assert.equal(await mcpAdminPage.locator('[data-testid="mcp-preset-keys"]').count(), 0, 'user preset must not be shown to admin');
+        assert.equal(await mcpAdminPage.locator('[data-testid="mcp-scope-profiles-read"]').count(), 0, 'user scopes must not be shown to admin');
+        await mcpAdminPage.locator('[data-testid="mcp-preset-servers"]').click();
+        assert.equal(await mcpAdminPage.locator('[data-testid="mcp-scope-servers-read"]').isChecked(), true);
+        assert.equal(await mcpAdminPage.locator('[data-testid="mcp-scope-operations-read"]').isChecked(), true);
+        await mcpAdminPage.locator('[data-testid="mcp-token-name"]').fill('E2E Admin Servers');
+        await mcpAdminPage.locator('[data-testid="mcp-token-create"]').click();
+        await mcpAdminPage.waitForFunction(() => window.__avariFixture.state().mcpTokens.some((token) => token.name === 'E2E Admin Servers'));
+        await mcpAdminPage.waitForSelector('[data-testid="mcp-token-created"]');
+        const serverRawToken = await mcpAdminPage.locator('[data-testid="mcp-token-value"]').inputValue();
+        assert.ok(serverRawToken.startsWith('fx-mcp-'));
+        const adminState = await mcpAdminPage.evaluate(() => window.__avariFixture.state());
+        const serverRecord = adminState.mcpTokens.find((token) => token.name === 'E2E Admin Servers');
+        assert.deepEqual(serverRecord.scopes, ['operations:read', 'servers:read']);
+        await mcpAdminPage.waitForSelector(`[data-testid="mcp-token-${serverRecord.id}"]`);
+        const serverRowText = await mcpAdminPage.locator(`[data-testid="mcp-token-${serverRecord.id}"]`).innerText();
+        assert.match(serverRowText, /servers:read/);
+        assert.match(serverRowText, /operations:read/);
+        const adminRawInStorage = await mcpAdminPage.evaluate((token) => {
+          const values = [];
+          for (let i = 0; i < localStorage.length; i += 1) values.push(localStorage.getItem(localStorage.key(i)) ?? '');
+          for (let i = 0; i < sessionStorage.length; i += 1) values.push(sessionStorage.getItem(sessionStorage.key(i)) ?? '');
+          return values.some((value) => value.includes(token));
+        }, serverRawToken);
+        assert.equal(adminRawInStorage, false, 'raw MCP token must not be stored in localStorage/sessionStorage');
+
+        await mcpAdminPage.locator('[data-testid="mcp-preset-requests"]').click();
+        assert.equal(await mcpAdminPage.locator('[data-testid="mcp-scope-requests-read"]').isChecked(), true);
+        assert.equal(await mcpAdminPage.locator('[data-testid="mcp-scope-requests-decide"]').isChecked(), true);
+        assert.equal(await mcpAdminPage.locator('[data-testid="mcp-scope-servers-read"]').isChecked(), false);
+        await mcpAdminPage.locator('[data-testid="mcp-token-name"]').fill('E2E Admin Requests');
+        await mcpAdminPage.locator('[data-testid="mcp-token-create"]').click();
+        await mcpAdminPage.waitForFunction(() => window.__avariFixture.state().mcpTokens.some((token) => token.name === 'E2E Admin Requests'));
+        const requestRecord = await mcpAdminPage.evaluate(() => window.__avariFixture.state().mcpTokens.find((token) => token.name === 'E2E Admin Requests'));
+        assert.deepEqual(requestRecord.scopes, ['requests:decide', 'requests:read']);
+        const requestRawToken = await mcpAdminPage.locator('[data-testid="mcp-token-value"]').inputValue();
+        assert.notEqual(requestRawToken, serverRawToken, 'each create must return a fresh one-time token');
+        await mcpAdminPage.waitForSelector(`[data-testid="mcp-token-${requestRecord.id}"]`);
+
+        await mcpAdminPage.locator(`[data-testid="mcp-token-revoke-${serverRecord.id}"]`).click();
+        await mcpAdminPage.waitForSelector(`[data-testid="mcp-token-${serverRecord.id}"][data-status="revoked"]`, { timeout: 8000 });
+        assert.match(await mcpAdminPage.locator(`[data-testid="mcp-token-${serverRecord.id}"]`).innerText(), /Отозван/);
+        await auditPage(mcpAdminPage, entry, 'admin-mcp-tokens');
+        await screenshot(mcpAdminPage, entry, 'admin-mcp-tokens');
+        assert.equal(mcpAdminErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Admin MCP console errors: ${mcpAdminErrors.join('; ')}`);
+        entry.evidence.push({ serverTokenId: serverRecord.id, requestTokenId: requestRecord.id, presets: ['servers', 'requests'], rawTokenInStorage: false, revoked: serverRecord.id });
+      } finally {
+        await mcpAdminCtx.close();
+      }
+    });
+
+        await runner.run('P10-S02-LK-04', 'Web ЛК: публичная регистрация, pending, weak/duplicate/rate-limit и запрет входа до approval', async (entry) => {
       lkErrors = attachPageDiagnostics(lkPage, entry, 'web-lk');
       await lkPage.goto(`${servers.lk}/?fixtures=1`);
       await lkPage.waitForSelector('[data-testid="login-screen"]');
@@ -690,6 +756,11 @@ async function main() {
         await telegramPage.waitForSelector('[data-testid="telegram-link-card"]');
         assert.match(await telegramPage.locator('[data-testid="telegram-link-status"]').innerText(), /Не привязан/);
         assert.match(await telegramPage.locator('[data-testid="telegram-link-fixture-note"]').innerText(), /fixtures/);
+        await telegramPage.waitForSelector('[data-testid="mcp-tokens-card"]');
+        await telegramPage.waitForSelector('[data-testid="mcp-telegram-required"]');
+        assert.match(await telegramPage.locator('[data-testid="mcp-telegram-required"]').innerText(), /Telegram не привязан/);
+        assert.equal(await telegramPage.locator('[data-testid="mcp-token-create"]').count(), 0, 'unbound account must not see MCP create form');
+        assert.equal(await telegramPage.locator('[data-testid="mcp-token-name"]').count(), 0, 'unbound account must not see MCP name input');
         await auditPage(telegramPage, entry, 'web-lk-settings-telegram-unbound');
 
         await telegramPage.getByRole('button', { name: 'Выйти' }).click();
@@ -746,7 +817,83 @@ async function main() {
       }
     });
 
-    await runner.run('P10-S02-LK-02', 'Web ЛК: экспорт напрямую с Owner; Owner unavailable показан явно', async () => {
+    await runner.run('P10-LK-MCP', 'Web ЛК: MCP-токен — создание, показ один раз, reload и отзыв без утечки в storage', async (entry) => {
+      const mcpCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      const mcpPage = await mcpCtx.newPage();
+      const mcpErrors = attachPageDiagnostics(mcpPage, entry, 'web-lk-mcp');
+      try {
+        await mcpPage.goto(`${servers.lk}/?fixtures=1`);
+        await mcpPage.waitForSelector('[data-testid="login-screen"]');
+        await login(mcpPage, 'user@avari', 'user-pass');
+        await mcpPage.waitForSelector('[data-lk-shell]');
+        await mcpPage.locator('.lk-sidebar a[href="#settings"]').click();
+        await mcpPage.waitForSelector('#lk-settings-title');
+        await mcpPage.waitForSelector('[data-testid="mcp-tokens-card"]');
+        await mcpPage.waitForSelector('[data-testid="mcp-token-empty"]');
+        for (const scope of ['profiles-read', 'profiles-write', 'profiles-export']) {
+          assert.equal(await mcpPage.locator(`[data-testid="mcp-scope-${scope}"]`).isChecked(), true, `user preset scope ${scope} must be checked by default`);
+        }
+        await mcpPage.locator('[data-testid="mcp-preset-keys"]').click();
+        await mcpPage.locator('[data-testid="mcp-token-name"]').fill('E2E MCP Claude');
+        await mcpPage.locator('[data-testid="mcp-token-create"]').click();
+        await mcpPage.waitForSelector('[data-testid="mcp-token-created"]');
+        const rawToken = await mcpPage.locator('[data-testid="mcp-token-value"]').inputValue();
+        assert.ok(rawToken.startsWith('fx-mcp-'), `unexpected raw token format: ${rawToken.slice(0, 12)}`);
+        const createdText = await mcpPage.locator('[data-testid="mcp-token-created"]').innerText();
+        assert.match(createdText, /показывается один раз/i);
+        assert.match(createdText, /не сохраняется в браузере/i);
+        assert.match(await mcpPage.locator('[data-testid="mcp-token-connection"]').innerText(), /\/mcp\/v1/);
+        assert.match(await mcpPage.locator('[data-testid="mcp-token-connection"]').innerText(), /Authorization: Bearer/);
+        const rawInStorage = await mcpPage.evaluate((token) => {
+          const values = [];
+          for (let i = 0; i < localStorage.length; i += 1) values.push(localStorage.getItem(localStorage.key(i)) ?? '');
+          for (let i = 0; i < sessionStorage.length; i += 1) values.push(sessionStorage.getItem(sessionStorage.key(i)) ?? '');
+          return values.some((value) => value.includes(token));
+        }, rawToken);
+        assert.equal(rawInStorage, false, 'raw MCP token must not be stored in localStorage/sessionStorage');
+        const fixtureState = await mcpPage.evaluate(() => window.__avariFixture.state());
+        const record = fixtureState.mcpTokens.find((item) => item.name === 'E2E MCP Claude');
+        assert.ok(record && record.id, 'fixture state must contain token metadata');
+        assert.equal(JSON.stringify(fixtureState).includes(rawToken), false, 'fixture persistence must not contain raw token');
+        const row = mcpPage.locator(`[data-testid="mcp-token-${record.id}"]`);
+        await row.waitFor();
+        const rowText = await row.innerText();
+        assert.match(rowText, /E2E MCP Claude/);
+        assert.match(rowText, /Активен/);
+        assert.match(rowText, /profiles:read/);
+        assert.doesNotMatch(rowText, new RegExp(rawToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+        await screenshot(mcpPage, entry, 'web-lk-mcp-created');
+
+        await mcpPage.reload();
+        await mcpPage.waitForSelector('[data-lk-shell]');
+        await mcpPage.locator('.lk-sidebar a[href="#settings"]').click();
+        await mcpPage.waitForSelector('#lk-settings-title');
+        await mcpPage.waitForSelector('[data-testid="mcp-tokens-card"]');
+        await mcpPage.waitForSelector(`[data-testid="mcp-token-${record.id}"]`);
+        assert.equal(await mcpPage.locator('[data-testid="mcp-token-created"]').count(), 0, 'one-time token panel must be gone after reload');
+        assert.equal(await mcpPage.locator('[data-testid="mcp-token-value"]').count(), 0, 'raw token input must not return after reload');
+        const domAfterReload = await mcpPage.evaluate(() => `${document.body.innerText} ${Array.from(document.querySelectorAll('input')).map((input) => input.value).join(' ')}`);
+        assert.equal(domAfterReload.includes(rawToken), false, 'raw token must not reappear in DOM after reload');
+        assert.match(await mcpPage.locator(`[data-testid="mcp-token-${record.id}"]`).innerText(), /E2E MCP Claude/);
+
+        await mcpPage.locator(`[data-testid="mcp-token-revoke-${record.id}"]`).click();
+        await mcpPage.waitForSelector(`[data-testid="mcp-token-${record.id}"][data-status="revoked"]`, { timeout: 8000 });
+        assert.match(await mcpPage.locator(`[data-testid="mcp-token-${record.id}"]`).innerText(), /Отозван/);
+        assert.equal(await mcpPage.locator(`[data-testid="mcp-token-revoke-${record.id}"]`).count(), 0, 'revoked token must not offer revoke again');
+
+        await mcpPage.setViewportSize({ width: 375, height: 812 });
+        const overflow = await mcpPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(overflow <= 1, `horizontal overflow ${overflow}px`);
+        await auditPage(mcpPage, entry, 'web-lk-mcp-settings');
+        await screenshot(mcpPage, entry, 'web-lk-mcp-settings');
+        assert.equal(mcpErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web ЛК MCP console errors: ${mcpErrors.join('; ')}`);
+        entry.evidence.push({ tokenId: record.id, rawTokenOneTime: true, rawTokenInStorage: false, reloadClearsToken: true, revoked: true, mobileOverflow: overflow });
+      } finally {
+        await mcpCtx.close();
+      }
+    });
+
+        await runner.run('P10-S02-LK-02', 'Web ЛК: экспорт напрямую с Owner; Owner unavailable показан явно', async () => {
       await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
       await lkPage.waitForSelector('[data-testid="lk-profile-p-laptop"]');
       const laptop = lkPage.locator('[data-testid="lk-profile-p-laptop"]');
@@ -979,7 +1126,49 @@ async function main() {
       await offlinePage.close();
     });
 
-    await runner.run('P10-TMA-A11Y', 'TMA: доступность, контраст, фокус, отсутствие горизонтальной прокрутки', async (entry) => {
+    await runner.run('P10-TMA-MCP', 'TMA: MCP-токен в шторке профиля — создание, показ один раз и отсутствие горизонтальной прокрутки', async (entry) => {
+      const mcpTmaCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      await mcpTmaCtx.route('https://telegram.org/**', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '/* isolated test stub */' }));
+      const mcpTmaPage = await mcpTmaCtx.newPage();
+      const mcpTmaErrors = attachPageDiagnostics(mcpTmaPage, entry, 'tma-mcp');
+      try {
+        await mcpTmaPage.goto(`${servers.tma}/?fixtures=1`);
+        await mcpTmaPage.waitForSelector('[data-testid="tma-home"]', { timeout: 10000 });
+        await mcpTmaPage.locator('.tma-avatar-btn').click();
+        const profileSheet = mcpTmaPage.getByRole('dialog');
+        await profileSheet.waitFor();
+        await profileSheet.locator('[data-testid="mcp-tokens-card"]').waitFor();
+        await profileSheet.locator('[data-testid="mcp-token-empty"]').waitFor();
+        await profileSheet.locator('[data-testid="mcp-token-name"]').fill('E2E TMA MCP');
+        await profileSheet.locator('[data-testid="mcp-token-create"]').click();
+        await profileSheet.locator('[data-testid="mcp-token-created"]').waitFor();
+        const rawToken = await profileSheet.locator('[data-testid="mcp-token-value"]').inputValue();
+        assert.ok(rawToken.startsWith('fx-mcp-'));
+        assert.match(await profileSheet.locator('[data-testid="mcp-token-created"]').innerText(), /показывается один раз/i);
+        const rawInStorage = await mcpTmaPage.evaluate((token) => {
+          const values = [];
+          for (let i = 0; i < localStorage.length; i += 1) values.push(localStorage.getItem(localStorage.key(i)) ?? '');
+          for (let i = 0; i < sessionStorage.length; i += 1) values.push(sessionStorage.getItem(sessionStorage.key(i)) ?? '');
+          return values.some((value) => value.includes(token));
+        }, rawToken);
+        assert.equal(rawInStorage, false, 'raw MCP token must not be stored in localStorage/sessionStorage');
+        const tmaState = await mcpTmaPage.evaluate(() => window.__avariFixture.state());
+        const record = tmaState.mcpTokens.find((token) => token.name === 'E2E TMA MCP');
+        assert.ok(record && record.id);
+        await profileSheet.locator(`[data-testid="mcp-token-${record.id}"]`).waitFor();
+        const overflow = await mcpTmaPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(overflow <= 1, `horizontal overflow ${overflow}px`);
+        const cardOverflow = await profileSheet.locator('[data-testid="mcp-tokens-card"]').evaluate((element) => element.scrollWidth - element.clientWidth);
+        assert.ok(cardOverflow <= 1, `MCP card horizontal overflow ${cardOverflow}px`);
+        await screenshot(mcpTmaPage, entry, 'tma-mcp');
+        assert.equal(mcpTmaErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `TMA MCP console errors: ${mcpTmaErrors.join('; ')}`);
+        entry.evidence.push({ tokenId: record.id, rawTokenOneTime: true, rawTokenInStorage: false, viewport: '390x844', overflow, cardOverflow });
+      } finally {
+        await mcpTmaCtx.close();
+      }
+    });
+
+        await runner.run('P10-TMA-A11Y', 'TMA: доступность, контраст, фокус, отсутствие горизонтальной прокрутки', async (entry) => {
       const overflow = await tmaPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.ok(overflow <= 1, `horizontal overflow ${overflow}px`);
       await tmaPage.locator('.tma-tabbar a[href="#home"]').click();

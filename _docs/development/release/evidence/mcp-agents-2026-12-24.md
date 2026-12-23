@@ -93,3 +93,41 @@
 - `gitleaks`: **SKIPPED** — не запускался; тестовые данные только синтетические (идентификаторы/конфигурации/PNG/токены), реальные адреса/секреты отсутствуют.
 - Реальный MCP-клиент, реальный Telegram, E2E на синтетическом Node и доставка через реальный `runtimeport` gate: **SKIPPED** — W5; W3 проверен unit/race/HTTP-тестами с fake gate, fake Telegram и локальным operator TLS-сервером.
 - Ограничения: экспортные артефакты процесс-локальные (теряются при рестарте Node, TTL 5 минут, max 64, не реплицируются); executing-действие после сбоя процесса между claim и finish не восстанавливается; UI/SDK (W4) и реальный клиент/E2E (W5) остаются следующими этапами.
+
+---
+
+## W4 (UI/SDK/fixtures MCP-токенов, `/mcp` в боте) — 2026-12-24
+
+- **Дата:** 2026-12-24.
+- **Ветка / базовый коммит:** `OstKost/mcp-agent-access` поверх `5142d91` (W3); изменения W4 — в коммите `feat(mcp): add token management UI, SDK and fixtures`.
+- **Окружение:** macOS (локальное рабочее дерево), Node/npm workspace, Vite production builds; fixtures — синтетические аккаунты/токены (`user@avari` bound, `admin@avari` bound, `sergey@avari` unbound), изолированные preview-серверы и Chrome; Go из `backend/go.mod` для bot-тестов. Реальные Telegram/Node/Collector/MCP-клиенты не использовались.
+- **Область:** W4 ADR-038 — SDK-типы `MCPTokenView`/`MCPTokenListResponse`/`MCPTokenCreateRequest`/`MCPTokenCreated` и методы `listMcpTokens`/`createMcpToken`/`revokeMcpToken` (`AuthSession` + обёртки `AvariClient`), классификация `403 telegram_required`; fixtures метаданных MCP-токенов без сырого значения/хеша (`fx-mcp-...` только в `201`, `GET/POST/DELETE /api/v1/self/mcp/tokens*`, `telegram_required`, scopes по роли, `204`/`404`, аудит `mcp_token_issue`/`mcp_token_revoke`, persist без сырого токена); общая карточка `McpTokensCard` (`@avari/ui-react`) с presets/scopes, одноразовым показом, копированием, списком/отзывом, статусами active/revoked/expired, `mcp-telegram-required`, security-note и a11y; интеграции в Web ЛК «Профиль», Web Admin «Настройки», TMA шторку «Профиль и настройки»; исправление overflow таблицы self-лимитов Web ЛК на 375 px; команда `/mcp` в Telegram-боте (без печати/создания токена, кнопка на `<web_lk_url>#settings` или стартовый URL); README/ADR/M14/уведомление v14/`client-contract-freeze.md`/реестры статусов. Публичный OpenAPI и backend-контракт W4 не менялись (маршруты/уведомление v14 добавлены W1).
+
+### Выполненные проверки W4
+
+| Команда (из корня, если не указано иное) | Результат |
+|---|---|
+| `npm run verify` | PASS: `eslint` 0 errors (11 существующих warnings), `tsc -b`, `npm run test` — SDK **46/46** (3 файла: registry 7, node-selector 6, client 33), UI **19/19** (2 файла: components 13, mcp 6), `build:apps` — admin/web-lk/tma production-сборки собраны |
+| `npm run e2e:fixtures` | PASS: **28/28**, 0 fail, 0 blocked (`tests/e2e/artifacts/fixtures-report.json`); новые сценарии `P10-LK-MCP`, `P10-S02-MCP`, `P10-TMA-MCP` и проверка `mcp-telegram-required` в `P10-LK-TELEGRAM` |
+| `npm run e2e:web` | PASS: **4 passed, 1 skipped** (`@live` внешний стенд пропущен без `WEB_LK_URL`/`E2E_USER_PASSWORD`) |
+| `cd backend && go test -race -count=1 ./internal/telegrambot ./cmd/avari-bot` | PASS: `internal/telegrambot` ok (1.306s, включает новые `TestMCPCommand*`/`TestSetMyCommandsIncludesMCP`), `cmd/avari-bot` без тестовых файлов |
+| `cd backend && go vet ./internal/telegrambot ./cmd/avari-bot` | PASS |
+| `git diff --check` | PASS (без пробельных ошибок) |
+
+Покрытые сценарии W4:
+- **SDK unit:** `classifyHttpError(403 telegram_required)` → `forbidden`/`code=telegram_required`/сообщение «Привяжите Telegram…», существующий `permission_denied` не изменён; user создаёт/листит/отзывает токен (`profiles:read`/`profiles:export`), валидация name/scopes, raw токен только в результате `createMcpToken` и отсутствует в `AuthSession.state`, recording storage/sessionStorage, fixture persist/state и аудите; повторный/чужой `DELETE` идемпотентность/`404`; unbound `sergey@avari` → `403 telegram_required`; admin scopes (`servers:read`/`operations:read`, `requests:read`/`requests:decide`) и отказ user-scope для admin / admin-scope для user; fixtures persist reload сохраняет только метаданные.
+- **UI unit (`McpTokensCard`):** unbound notice без формы/кнопки; создание с subset scopes и presets, одноразовая панель/readonly-поле/копирование/инструкция `/mcp/v1` + `Authorization: Bearer <token>`, отсутствие raw токена в storage/DOM списка; revoke очищает one-time панель и показывает «Отозван»; admin presets «Проверка серверов»/«Заявки»; loading/empty/revoked/expired/`last_used`/невалидная дата; ошибка загрузки с retry; ошибка создания `telegram_required` и валидация формы; a11y labels/roles.
+- **Fixtures E2E:**
+  - `P10-LK-MCP` (Web ЛК, `user@avari`): настройки → `mcp-tokens-card`, user scopes выбраны по умолчанию, preset, создание «E2E MCP Claude», `mcp-token-created`/`mcp-token-value` (`fx-mcp-...`), предупреждение «показывается один раз», инструкция подключения, сырой токен отсутствует в localStorage/sessionStorage/`__avariFixture.state()`, строка списка с именем/scopes/«Активен» без raw; reload → one-time панель/raw отсутствуют в DOM, метаданные в списке сохраняются; отзыв → статус «Отозван», кнопка отзыва исчезает; 375 px overflow 0; скриншот `web-lk-mcp-settings`/`web-lk-mcp-created`; console errors 0.
+  - `P10-S02-MCP` (Admin, `admin@avari`): настройки → карточка, presets «Проверка серверов»/«Заявки» (user preset/scopes отсутствуют), создание с серверным preset (`operations:read`,`servers:read`) и запросным (`requests:decide`,`requests:read`), разные raw-токены, raw отсутствует в storage, отзыв серверного токена → «Отозван»; скриншот `admin-mcp-tokens`; console errors 0.
+  - `P10-LK-TELEGRAM` (Web ЛК, `sergey@avari`, unbound): `mcp-telegram-required` с текстом «Telegram не привязан», форма/кнопка/поле создания отсутствуют.
+  - `P10-TMA-MCP` (TMA, fixtures user, 390×844): шторка профиля → карточка, создание «E2E TMA MCP», показ один раз, raw отсутствует в storage/fixture state, строка списка, page overflow 0 и overflow карточки 0; скриншот `tma-mcp`; console errors 0.
+- **Telegram-бот:** `/mcp` (и `/mcp@bot` в group) отвечает безопасным сообщением про Web ЛК/Web Admin и inline-подтверждения, не печатает Bot Token/токен; при `web_lk_url` кнопка «Open MCP settings» с безопасным URL join (`…?tab=profile#settings`), без `web_lk_url` — кнопка стартового URL без `web_app` (group-safe); `setMyCommands` содержит `start`/`url`/`mcp`, admin scope содержит `mcp`; существующие bot-тесты зелёные.
+
+### Пропущенные проверки и ограничения W4
+
+- Реальный E2E на синтетическом одно-/многоузловом `avari-node`, реальный Telegram-бот/клиенты и реальный MCP-клиент (Claude/ChatGPT/Cursor): **SKIPPED** — этап W5; fixtures проверяют только UI/состояния на синтетических данных и не доказывают готовность реального API/MCP-клиента.
+- `sh scripts/check-compatibility.sh "$BASE_API"` / `go test -race ./...` / `sh scripts/check-boundaries.sh`: **SKIPPED** в W4 — публичный OpenAPI, backend-контракт и Go-домены не менялись (кроме `internal/telegrambot/bot.go`/тестов, покрытых targeted race-тестом и `go vet`); oasdiff/buf в окружении отсутствуют.
+- `npm run e2e:web` live-smoke (`@live`): **SKIPPED** Playwright — внешний стенд не задан; 4 локальных сценария ключей Web ЛК прошли.
+- `gitleaks`: не запускался; использованы только синтетические идентификаторы/аккаунты/`fx-mcp-...` токены в fixtures/тестах, реальные адреса и секреты отсутствуют.
+- Ограничения W4: реальный сервер может вернуть `403 telegram_required` при расхождении локального `telegram_bound` — карточка показывает ошибку и предупреждение без формы; сырой MCP-токен живёт только в React-состоянии до reload/отзыва; подтверждения W2/W3 по-прежнему отправляет бот, UI не управляет pending-действиями; rate limit/метрики и release 1.3.0 остаются W5.

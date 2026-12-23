@@ -2,7 +2,17 @@ import { fromBase64Url, toBase64Url, utf8 } from './encoding';
 import { AvariError, isAvariError } from './errors';
 import type { HttpTransport } from './http';
 import type { KeyValueStorage } from './storage';
-import type { RegistrationAccepted, SelfAccountResponse, SessionGrant, SessionInfoResponse, SessionIssued, SessionState } from './types';
+import type {
+  MCPTokenCreated,
+  MCPTokenListResponse,
+  MCPTokenView,
+  RegistrationAccepted,
+  SelfAccountResponse,
+  SessionGrant,
+  SessionInfoResponse,
+  SessionIssued,
+  SessionState,
+} from './types';
 
 export interface AuthSessionOptions {
   cluster: string;
@@ -338,6 +348,73 @@ export class AuthSession {
 
   get connectedTelegram(): boolean {
     return this.state?.telegram_bound === true;
+  }
+
+  /**
+   * Lists metadata of MCP tokens owned by the authenticated account. The raw
+   * token value and its hash are never returned by the server here.
+   */
+  async listMcpTokens(): Promise<MCPTokenView[]> {
+    if (!this.state) throw new AvariError('unauthorized', 'Требуется вход');
+    const result = await this.options.transport.request<Partial<MCPTokenListResponse>>('GET', '/api/v1/self/mcp/tokens', {
+      authenticated: true,
+    });
+    if (!result || !Array.isArray(result.tokens)) {
+      throw new AvariError('unavailable', 'Некорректный ответ списка MCP-токенов');
+    }
+    return result.tokens.map((token) => ({
+      id: String(token.id),
+      name: String(token.name),
+      scopes: Array.isArray(token.scopes) ? token.scopes.map(String) : [],
+      created_at: String(token.created_at),
+      expires_at: String(token.expires_at),
+      ...(typeof token.revoked_at === 'string' ? { revoked_at: token.revoked_at } : {}),
+      ...(typeof token.last_used_at === 'string' ? { last_used_at: token.last_used_at } : {}),
+      active: token.active === true,
+    }));
+  }
+
+  /**
+   * Creates an MCP token for the authenticated account. The raw token is
+   * returned only in this call's result for one-time display; it is never
+   * written to session state, storage, drafts or logs.
+   */
+  async createMcpToken(input: { name: string; scopes: string[] }): Promise<MCPTokenCreated> {
+    if (!this.state) throw new AvariError('unauthorized', 'Требуется вход');
+    const name = typeof input?.name === 'string' ? input.name.trim() : '';
+    if (!name || [...name].length > 64 || hasControlChars(name)) {
+      throw new AvariError('invalid', 'Название токена должно быть от 1 до 64 символов и без управляющих символов');
+    }
+    const rawScopes = input?.scopes;
+    const scopes = Array.isArray(rawScopes) ? rawScopes.filter((scope): scope is string => typeof scope === 'string') : [];
+    if (!Array.isArray(rawScopes) || scopes.length === 0 || scopes.length !== rawScopes.length || new Set(scopes).size !== scopes.length) {
+      throw new AvariError('invalid', 'Выберите непустой набор допустимых прав MCP-токена');
+    }
+    const result = await this.options.transport.request<Partial<MCPTokenCreated>>('POST', '/api/v1/self/mcp/tokens', {
+      body: { name, scopes },
+      authenticated: true,
+    });
+    if (!result || typeof result.id !== 'string' || !result.id || typeof result.token !== 'string' || !result.token) {
+      throw new AvariError('unavailable', 'Некорректный ответ создания MCP-токена');
+    }
+    return {
+      id: result.id,
+      token: result.token,
+      name: typeof result.name === 'string' ? result.name : name,
+      scopes: Array.isArray(result.scopes) ? result.scopes.map(String) : scopes,
+      expires_at: typeof result.expires_at === 'string' ? result.expires_at : '',
+    };
+  }
+
+  /** Revokes one own MCP token immediately. Unknown/foreign tokens return 404. */
+  async revokeMcpToken(id: string): Promise<void> {
+    if (!this.state) throw new AvariError('unauthorized', 'Требуется вход');
+    if (typeof id !== 'string' || !id.trim()) {
+      throw new AvariError('invalid', 'Не указан идентификатор MCP-токена');
+    }
+    await this.options.transport.request<void>('DELETE', `/api/v1/self/mcp/tokens/${encodeURIComponent(id)}`, {
+      authenticated: true,
+    });
   }
 
   /** Updates the authenticated account's own display name. */

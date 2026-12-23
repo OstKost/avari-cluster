@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -280,6 +281,9 @@ func (b *Bot) handleUpdate(ctx context.Context, item update) {
 	case "trust", "requests", "approve", "reject":
 		b.handleAdminCommand(ctx, item.Message, command, args)
 		return
+	case "mcp":
+		b.handleMCPCommand(ctx, item.Message)
+		return
 	}
 	if command == "start" && strings.HasPrefix(args, "link_") {
 		b.handleLinkCommand(ctx, item.Message, strings.TrimPrefix(args, "link_"))
@@ -336,6 +340,48 @@ func (b *Bot) startMessageText() string {
 	}
 	text.WriteString("\n\nОткройте Mini App кнопкой ниже. Если основной хост недоступен, используйте резервный URL.")
 	return text.String()
+}
+
+func (b *Bot) mcpSettingsURL() string {
+	if b.cfg.WebLKURL == "" {
+		return ""
+	}
+	u, err := url.Parse(b.cfg.WebLKURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return b.cfg.WebLKURL
+	}
+	u.Fragment = "settings"
+	return u.String()
+}
+
+// handleMCPCommand explains where MCP tokens are created and how confirmations
+// work. The bot never creates, prints or receives long-lived MCP tokens.
+func (b *Bot) handleMCPCommand(ctx context.Context, msg *message) {
+	text := "Avari MCP-доступ\n\n" +
+		"MCP-токены создаются в разделе «Профиль и настройки» Web ЛК (для пользователей) или Web Admin (для администраторов). " +
+		"Токен показывается один раз и не отправляется ботом в чат.\n\n" +
+		"Подтверждения действий MCP приходят в этот чат с inline-кнопками «Подтвердить» и «Отклонить». " +
+		"Бот не создаёт и не печатает MCP-токены.\n\n" +
+		"MCP-клиент подключается к /mcp/v1 API Node с заголовком Authorization: Bearer <token>."
+	buttons := []inlineButton{{Text: "Открыть Mini App", URL: b.cfg.StartURL}}
+	if settingsURL := b.mcpSettingsURL(); settingsURL != "" {
+		buttons = []inlineButton{{Text: "Open MCP settings", URL: settingsURL}}
+	}
+	payload := map[string]any{
+		"chat_id":                  msg.Chat.ID,
+		"text":                     text,
+		"disable_web_page_preview": true,
+		"reply_markup":             inlineKeyboard{InlineKeyboard: [][]inlineButton{buttons}},
+	}
+	if err := b.sendMessage(ctx, payload); err != nil {
+		b.logger.Printf("telegram mcp reply failed: %v", err)
+		return
+	}
+	var userID int64
+	if msg.From != nil {
+		userID = msg.From.ID
+	}
+	b.logger.Printf("telegram command handled command=mcp user_id=%d", userID)
 }
 
 func (b *Bot) handleLinkCommand(ctx context.Context, msg *message, rawToken string) {
@@ -431,6 +477,7 @@ func (b *Bot) setMyCommands(ctx context.Context) error {
 		"commands": []map[string]string{
 			{"command": "start", "description": "Открыть Avari Cluster"},
 			{"command": "url", "description": "Стартовый URL Mini App"},
+			{"command": "mcp", "description": "MCP-токены и настройка"},
 		},
 	}
 	return b.call(ctx, "setMyCommands", payload, nil, defaultRequestTime)
@@ -444,6 +491,7 @@ func (b *Bot) setAdminCommands(ctx context.Context) {
 		{"command": "start", "description": "Открыть Avari Cluster"},
 		{"command": "url", "description": "Стартовый URL Mini App"},
 		{"command": "help", "description": "Справка"},
+		{"command": "mcp", "description": "MCP-токены и настройка"},
 		{"command": "trust", "description": "Статус trust checkpoint"},
 		{"command": "requests", "description": "Заявки на регистрацию"},
 		{"command": "approve", "description": "Одобрить заявку по ID"},

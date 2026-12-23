@@ -867,3 +867,169 @@ describe('v6 self-registration, approval and role assignment', () => {
     expect(fixture.controller.state().roles.accounts?.find((account) => account.actor_id === 'user-alexey')?.role).toBe('user');
   });
 });
+
+describe('MCP token management (W4)', () => {
+  class RecordingStorage extends MemoryStorage {
+    readonly writes: string[] = [];
+    override setItem(key: string, value: string): void {
+      this.writes.push(`${key}=${value}`);
+      super.setItem(key, value);
+    }
+  }
+
+  function makeTrackedClient(fixtureOptions: Parameters<typeof createFixtureFetch>[0] = {}) {
+    const fixture = createFixtureFetch({ persist: false, ...fixtureOptions });
+    const storage = new RecordingStorage();
+    const sessionStorage = new RecordingStorage();
+    const client = new AvariClient({
+      cluster: FIXTURE_CONFIG.cluster,
+      pinnedRegistryKeyHex: FIXTURE_CONFIG.pinnedRegistryKeyHex,
+      seedUrls: FIXTURE_CONFIG.seedUrls,
+      fetch: fixture.fetch,
+      storage,
+      sessionStorage,
+    });
+    return { client, fixture, storage, sessionStorage };
+  }
+
+  it('classifies 403 telegram_required without changing existing 403 codes', () => {
+    const error = classifyHttpError(403, { error: { code: 'telegram_required', message: 'telegram binding required' } });
+    expect(error.kind).toBe('forbidden');
+    expect(error.code).toBe('telegram_required');
+    expect(error.message).toContain('Привяжите Telegram');
+    expect(error.retryable).toBe(false);
+    expect(error.retryWithSameOperation).toBe(false);
+    const denied = classifyHttpError(403, { error: { code: 'permission_denied', message: 'permission denied', action: 'node:write' } });
+    expect(denied.kind).toBe('forbidden');
+    expect(denied.code).toBe('permission_denied');
+  });
+
+  it('creates, lists and revokes a user MCP token, returning the raw token only once and never persisting it', async () => {
+    const { client, fixture, storage, sessionStorage } = makeTrackedClient();
+    await client.connect();
+    await client.loginPassword('user@avari', 'user-pass');
+    expect(await client.listMcpTokens()).toEqual([]);
+
+    await expect(client.createMcpToken({ name: '   ', scopes: ['profiles:read'] })).rejects.toMatchObject({ kind: 'invalid' });
+    await expect(client.createMcpToken({ name: 'x'.repeat(65), scopes: ['profiles:read'] })).rejects.toMatchObject({ kind: 'invalid' });
+    await expect(client.createMcpToken({ name: 'Bad\nName', scopes: ['profiles:read'] })).rejects.toMatchObject({ kind: 'invalid' });
+    await expect(client.createMcpToken({ name: 'No scopes', scopes: [] })).rejects.toMatchObject({ kind: 'invalid' });
+    await expect(client.createMcpToken({ name: 'Dup scopes', scopes: ['profiles:read', 'profiles:read'] })).rejects.toMatchObject({ kind: 'invalid' });
+
+    const created = await client.createMcpToken({ name: '  Claude Desktop  ', scopes: ['profiles:export', 'profiles:read'] });
+    expect(created.id).toMatch(/^mcp-/);
+    expect(created.name).toBe('Claude Desktop');
+    expect(created.scopes).toEqual(['profiles:export', 'profiles:read']);
+    expect(created.token).toMatch(/^fx-mcp-/);
+    expect(created.expires_at).toBeTruthy();
+
+    const list = await client.listMcpTokens();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id: created.id, name: 'Claude Desktop', scopes: ['profiles:export', 'profiles:read'], active: true });
+    expect(list[0]).not.toHaveProperty('token');
+    expect(JSON.stringify(list)).not.toContain(created.token);
+
+    // Raw token is never part of session state, client storage or fixture state/audit.
+    expect(JSON.stringify(client.auth.session)).not.toContain(created.token);
+    expect(JSON.stringify(storage.writes)).not.toContain(created.token);
+    expect(JSON.stringify(sessionStorage.writes)).not.toContain(created.token);
+    expect(JSON.stringify(fixture.controller.state())).not.toContain(created.token);
+    expect(JSON.stringify(fixture.controller.state().mcpTokens)).not.toContain(created.token);
+    const audits = fixture.controller.state().audits.map((entry) => entry.action);
+    expect(audits).toContain('mcp_token_issue');
+    const issueCall = [...fixture.controller.calls].reverse().find((call) => call.method === 'POST' && call.url.endsWith('/api/v1/self/mcp/tokens'));
+    expect(issueCall?.body).toContain('"name":"Claude Desktop"');
+
+    // Role-incompatible scopes are rejected by fixtures/backend validation.
+    await expect(client.createMcpToken({ name: 'Admin scope', scopes: ['servers:read'] })).rejects.toMatchObject({ kind: 'invalid', code: 'invalid_request' });
+
+    await client.revokeMcpToken(created.id);
+    await client.revokeMcpToken(created.id);
+    const revoked = await client.listMcpTokens();
+    expect(revoked).toHaveLength(1);
+    expect(revoked[0]!.active).toBe(false);
+    expect(revoked[0]!.revoked_at).toBeTruthy();
+    expect(fixture.controller.state().audits.map((entry) => entry.action)).toContain('mcp_token_revoke');
+    await expect(client.revokeMcpToken('mcp-missing')).rejects.toMatchObject({ kind: 'not-found', code: 'not_found' });
+    await expect(client.revokeMcpToken('')).rejects.toMatchObject({ kind: 'invalid' });
+  });
+
+  it('blocks MCP token creation for an unbound active account with telegram_required', async () => {
+    const { client } = makeTrackedClient();
+    await client.connect();
+    await client.loginPassword('sergey@avari', 'synthetic-sergey-pass');
+    expect(client.auth.session?.telegram_bound).toBe(false);
+    await expect(client.createMcpToken({ name: 'Unbound', scopes: ['profiles:read'] })).rejects.toMatchObject({
+      kind: 'forbidden',
+      code: 'telegram_required',
+      status: 403,
+      message: 'Привяжите Telegram-аккаунт, чтобы создавать MCP-токены',
+    });
+    expect(await client.listMcpTokens()).toEqual([]);
+  });
+
+  it('supports admin scopes/presets backend validation and own-only revoke', async () => {
+    const { client, fixture } = makeTrackedClient();
+    await client.connect();
+    await client.loginPassword('admin@avari', 'admin-pass');
+
+    await expect(client.createMcpToken({ name: 'User scope on admin', scopes: ['profiles:read'] })).rejects.toMatchObject({ kind: 'invalid', code: 'invalid_request' });
+    const serverToken = await client.createMcpToken({ name: 'Servers', scopes: ['operations:read', 'servers:read'] });
+    expect(serverToken.scopes).toEqual(['operations:read', 'servers:read']);
+    const requestToken = await client.createMcpToken({ name: 'Requests', scopes: ['requests:decide', 'requests:read'] });
+    expect(requestToken.scopes).toEqual(['requests:decide', 'requests:read']);
+    const adminList = await client.listMcpTokens();
+    expect(adminList.map((token) => token.name)).toEqual(['Requests', 'Servers']);
+    expect(adminList.every((token) => token.active && token.scopes.length === 2)).toBe(true);
+
+    // Another actor cannot revoke the admin's token and cannot see it.
+    await client.logout();
+    await client.loginPassword('user@avari', 'user-pass');
+    expect(await client.listMcpTokens()).toEqual([]);
+    await expect(client.revokeMcpToken(serverToken.id)).rejects.toMatchObject({ kind: 'not-found', code: 'not_found' });
+    expect(fixture.controller.state().mcpTokens.find((token) => token.id === serverToken.id)?.revoked_at).toBeUndefined();
+  });
+
+  it('persists only token metadata across fixture reload and keeps raw out of localStorage', async () => {
+    const backing = new Map<string, string>();
+    const fakeLocalStorage = {
+      getItem: (key: string) => backing.get(key) ?? null,
+      setItem: (key: string, value: string) => { backing.set(key, value); },
+      removeItem: (key: string) => { backing.delete(key); },
+      clear: () => backing.clear(),
+      key: () => null,
+      get length() { return backing.size; },
+    };
+    const globalRecord = globalThis as typeof globalThis & { localStorage?: unknown };
+    const previous = globalRecord.localStorage;
+    globalRecord.localStorage = fakeLocalStorage;
+    try {
+      const firstFixture = createFixtureFetch({ persist: true });
+      const first = new AvariClient({
+        cluster: FIXTURE_CONFIG.cluster, pinnedRegistryKeyHex: FIXTURE_CONFIG.pinnedRegistryKeyHex, seedUrls: FIXTURE_CONFIG.seedUrls,
+        fetch: firstFixture.fetch, storage: new MemoryStorage(), sessionStorage: new MemoryStorage(),
+      });
+      await first.connect();
+      await first.loginPassword('user@avari', 'user-pass');
+      const created = await first.createMcpToken({ name: 'Persisted', scopes: ['profiles:read'] });
+      const serialized = JSON.stringify([...backing.entries()]);
+      expect(serialized).toContain(created.id);
+      expect(serialized).not.toContain(created.token);
+
+      const secondFixture = createFixtureFetch({ persist: true });
+      const second = new AvariClient({
+        cluster: FIXTURE_CONFIG.cluster, pinnedRegistryKeyHex: FIXTURE_CONFIG.pinnedRegistryKeyHex, seedUrls: FIXTURE_CONFIG.seedUrls,
+        fetch: secondFixture.fetch, storage: new MemoryStorage(), sessionStorage: new MemoryStorage(),
+      });
+      await second.connect();
+      await second.loginPassword('user@avari', 'user-pass');
+      const list = await second.listMcpTokens();
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({ id: created.id, name: 'Persisted', active: true });
+      expect(list[0]).not.toHaveProperty('token');
+    } finally {
+      if (previous === undefined) delete (globalRecord as { localStorage?: unknown }).localStorage;
+      else globalRecord.localStorage = previous;
+    }
+  });
+});

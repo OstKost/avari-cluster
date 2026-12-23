@@ -412,3 +412,98 @@ func TestStartDeepLinkErrorsAreSafe(t *testing.T) {
 		t.Fatalf("unexpected error text: %q", text)
 	}
 }
+
+func TestMCPCommandExplainsWebSettingsAndUsesSafeURLJoin(t *testing.T) {
+	fake, server := startFakeTelegram(t, testToken)
+	cfg := testConfig(server.URL)
+	cfg.WebLKURL = "https://lk.example.test/app?tab=profile"
+	bot, err := New(cfg, testToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot.now = func() time.Time { return time.Unix(10000, 0) }
+	bot.handleUpdate(context.Background(), update{UpdateID: 1, Message: &message{
+		Text: "/mcp", Date: 10000,
+		Chat: struct {
+			ID   int64  `json:"id"`
+			Type string `json:"type"`
+		}{ID: 42, Type: "private"},
+		From: &struct {
+			ID int64 `json:"id"`
+		}{ID: 4242},
+	}})
+	calls := fake.snapshot()
+	if len(calls) != 1 || calls[0].Method != "sendMessage" {
+		t.Fatalf("calls = %#v", calls)
+	}
+	text, _ := calls[0].Body["text"].(string)
+	for _, want := range []string{"Web ЛК", "Web Admin", "/mcp/v1", "inline", "не печатает"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("mcp text missing %q: %q", want, text)
+		}
+	}
+	if strings.Contains(text, testToken) {
+		t.Fatal("bot token leaked to /mcp message")
+	}
+	keyboard := calls[0].Body["reply_markup"].(map[string]any)["inline_keyboard"].([]any)
+	row := keyboard[0].([]any)
+	button := row[0].(map[string]any)
+	if button["text"] != "Open MCP settings" {
+		t.Fatalf("button text = %#v", button["text"])
+	}
+	if button["url"] != "https://lk.example.test/app?tab=profile#settings" {
+		t.Fatalf("mcp settings url = %#v", button["url"])
+	}
+}
+
+func TestMCPCommandFallsBackToStartURLAndWorksInGroup(t *testing.T) {
+	fake, server := startFakeTelegram(t, testToken)
+	bot, err := New(testConfig(server.URL), testToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot.now = func() time.Time { return time.Unix(10000, 0) }
+	bot.handleUpdate(context.Background(), update{UpdateID: 1, Message: &message{
+		Text: "/mcp@avari_test_bot", Date: 10000,
+		Chat: struct {
+			ID   int64  `json:"id"`
+			Type string `json:"type"`
+		}{ID: -500, Type: "group"},
+		From: &struct {
+			ID int64 `json:"id"`
+		}{ID: 4242},
+	}})
+	calls := fake.snapshot()
+	if len(calls) != 1 || calls[0].Method != "sendMessage" {
+		t.Fatalf("calls = %#v", calls)
+	}
+	keyboard := calls[0].Body["reply_markup"].(map[string]any)["inline_keyboard"].([]any)
+	button := keyboard[0].([]any)[0].(map[string]any)
+	if button["text"] != "Открыть Mini App" || button["url"] != bot.cfg.StartURL {
+		t.Fatalf("fallback button = %#v", button)
+	}
+	if _, hasWebApp := button["web_app"]; hasWebApp {
+		t.Fatalf("group-safe mcp button must not use web_app: %#v", button)
+	}
+}
+
+func TestSetMyCommandsIncludesMCP(t *testing.T) {
+	fake, server := startFakeTelegram(t, testToken)
+	bot, err := New(testConfig(server.URL), testToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bot.setMyCommands(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	calls := fake.snapshot()
+	if len(calls) != 1 || calls[0].Method != "setMyCommands" {
+		t.Fatalf("calls = %#v", calls)
+	}
+	raw, _ := json.Marshal(calls[0].Body["commands"])
+	for _, command := range []string{"start", "url", "mcp"} {
+		if !strings.Contains(string(raw), `"`+command+`"`) {
+			t.Fatalf("command list missing %s: %s", command, raw)
+		}
+	}
+}

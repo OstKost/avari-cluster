@@ -367,7 +367,7 @@ func TestAdminScopedCommandsAreRegistered(t *testing.T) {
 	}
 	for _, body := range scoped {
 		raw, _ := json.Marshal(body["commands"])
-		for _, command := range []string{"trust", "requests", "approve", "reject"} {
+		for _, command := range []string{"mcp", "trust", "requests", "approve", "reject"} {
 			if !strings.Contains(string(raw), `"`+command+`"`) {
 				t.Fatalf("admin command list missing %s: %s", command, raw)
 			}

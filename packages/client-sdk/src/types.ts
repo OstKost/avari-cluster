@@ -121,6 +121,34 @@ export interface TelegramLinkResponse {
   telegram_bound: boolean;
 }
 
+export interface MCPTokenView {
+  id: string;
+  name: string;
+  scopes: string[];
+  created_at: string;
+  expires_at: string;
+  revoked_at?: string;
+  last_used_at?: string;
+  active: boolean;
+}
+
+export interface MCPTokenListResponse {
+  tokens: MCPTokenView[];
+}
+
+export interface MCPTokenCreateRequest {
+  name: string;
+  scopes: string[];
+}
+
+export interface MCPTokenCreated {
+  id: string;
+  token: string;
+  name: string;
+  scopes: string[];
+  expires_at: string;
+}
+
 export type OperationStatus =
   | 'Draft'
   | 'Submitting'

@@ -19,6 +19,7 @@ npm run preview -w @avari/tma-user   # http://127.0.0.1:4175/
 - Анимированный слайдер активных подключений на главной: плавный `translate3d`-переход, свайп/драг, стрелки, точки, счётчик, клавиатура, `aria-live`/`inert` и `prefers-reduced-motion`.
 - Роль `admin` после проверки Telegram initData видит минимальный экран администратора: статус trust, новые заявки на регистрацию и сброс пароля (с типом заявки), одобрение/отклонение с обязательной причиной и последние решения. Полный Admin (роли, grants, billing, узлы) остаётся в Web Admin.
 - Только собственные профили (`/api/v1/self/profiles`), без административной навигации; создание собственного ключа при праве роли `self:profile:create`, черновик формы без секретов переживает reload и смену Node.
+- В шторке «Профиль и настройки» доступна карточка MCP-токенов (`McpTokensCard`): пользователь `user` создаёт токен с presets/scopes, видит его один раз и может отозвать; без привязки Telegram показывается предупреждение без формы; токен не попадает в storage, ширина 390 px без горизонтальной прокрутки. Административные MCP-токены создаются в Web Admin.
 - В шторке «Профиль и настройки» доступно редактирование собственного отображаемого имени (`PATCH /api/v1/self/account`, `updateAccountName`); логин, роль и ключи не меняются.
 - Экран «Получить конфигурацию» запрашивает её напрямую с Owner, показывает версию/размер/тип, копирование/скачивание и QR-код по явному действию «Показать QR-код» (с отказом при превышении ёмкости QR); Owner unavailable — явная ошибка, секреты не кешируются.
 - **Потеря API Node / FR-11:** индикатор API в шапке без постоянного селекта; баннер `role="alert"`, пометка данных как устаревших, «Повторить проверку» и подтверждаемое переключение на резервный Node. После переключения TMA повторно проверяет Telegram initData на новом Node (сессия Node-локальна; 401 → повторная проверка, 403 → отказ без автоповтора), сохраняя черновик и OperationID.
@@ -33,6 +34,6 @@ npm run preview -w @avari/tma-user   # http://127.0.0.1:4175/
 ## Проверки
 
 - `npm run typecheck`, `npm run build -w @avari/tma-user`
-- Fixtures E2E: `P10-S04-01`, `P10-12/P10-15`, `P10-05/P10-09/P10-14`, `P10-07/P10-15`, `P10-TMA-A11Y` (`node tests/e2e/run-fixtures.mjs`).
+- Fixtures E2E: `P10-S04-01`, `P10-12/P10-15`, `P10-05/P10-09/P10-14`, `P10-07/P10-15`, `P10-TMA-MCP` (MCP-токен в шторке профиля, показ один раз, 390 px без overflow), `P10-TMA-A11Y`, `P10-TMA-ADMIN` (`node tests/e2e/run-fixtures.mjs`, 28/28).
 - Реальный API: `P10-REAL-06`, `P10-REAL-07`, `P10-A11Y-REAL-TMA` — **pass** на `contracts/e06-v6` (CORS direct); реальное Telegram-окружение — release-time QA (не RC-блокер).
 - Реальный Telegram (iOS/Android/Desktop/Web/WebView, тестовый бот, `signature`/fallback `cmd/avari-auth`): **release-time QA (не RC-блокер, до прогона не pass)**; воспроизводимый чеклист и фикстуры — [_docs/development/release/tma-real-telegram-qa.md](../../_docs/development/release/tma-real-telegram-qa.md), `_docs/development/poc-010/fixtures/tma-real-qa-matrix.json`, `tma-real-qa-evidence.template.json`.

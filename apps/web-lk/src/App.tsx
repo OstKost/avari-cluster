@@ -8,6 +8,7 @@ import {
   ErrorState,
   Icon,
   LoginScreen,
+  McpTokensCard,
   Notice,
   OperationCard,
   Sheet,
@@ -1057,6 +1058,7 @@ function SettingsSection({
         telegramBotUsername={telegramBotUsername}
         fixtureMode={fixtureMode}
       />
+      <McpTokensCard client={client} fixtureMode={fixtureMode} />
       <section className="av-card lk-card-list">
         <h2 className="av-card__title">Учётная запись</h2>
         <form className="av-stack av-stack--sm" onSubmit={saveDisplayName}>

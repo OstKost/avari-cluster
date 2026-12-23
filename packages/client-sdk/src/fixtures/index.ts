@@ -61,6 +61,9 @@ const USER_ACTIONS = [
   'self:profile:read', 'self:profile:create', 'self:profile:export',
   'self:limit:read', 'self:balance:read', 'self:billing:pay', 'self:billing:snooze', 'operation:read', 'profile:read',
 ];
+const MCP_USER_SCOPES = ['profiles:read', 'profiles:write', 'profiles:export'];
+const MCP_ADMIN_SCOPES = ['servers:read', 'requests:read', 'requests:decide', 'operations:read'];
+const MCP_TOKEN_TTL_MS = 90 * 86400000;
 const CRITICAL_ACTIONS = new Set([
   'critical:create', 'critical:rotate', 'critical:export', 'critical:revoke',
   'node:write', 'cascade:write', 'request:decide', 'membership:write', 'trust:checkpoint',
@@ -91,6 +94,17 @@ interface FixtureOperation {
   createdAt: string;
 }
 
+interface FixtureMCPToken {
+  id: string;
+  actor_id: string;
+  name: string;
+  scopes: string[];
+  created_at: string;
+  expires_at: string;
+  revoked_at?: string;
+  last_used_at?: string;
+}
+
 interface FixtureState {
   profiles: Profile[];
   users: CatalogUser[];
@@ -114,6 +128,8 @@ interface FixtureState {
   grants: SessionGrant[];
   operations: Record<string, FixtureOperation>;
   audits: AuditEntry[];
+  /** MCP token metadata only; raw tokens are never persisted in fixtures. */
+  mcpTokens: FixtureMCPToken[];
   topupSeq: number;
 }
 
@@ -369,6 +385,7 @@ function initialState(): FixtureState {
     ],
     operations: {},
     audits: [],
+    mcpTokens: [],
     topupSeq: 300,
   };
 }
@@ -440,6 +457,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
   let state: FixtureState = loadState() ?? initialState();
   if (!state.passwordHashes) state.passwordHashes = {};
   if (!state.passwordResets) state.passwordResets = {};
+  if (!Array.isArray(state.mcpTokens)) state.mcpTokens = [];
   const sessionKey = 'avari.fixture.sessions.v1';
   const sessions = new Map<string, FixtureSession>();
   try {
@@ -1687,6 +1705,94 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       return jsonResponse({ entries, audit_id: entries[entries.length - 1]?.id });
     }
 
+    // MCP token management (session cookie + CSRF on mutations; no-store)
+    if (method === 'GET' && path === '/api/v1/self/mcp/tokens') {
+      if (!session) return authErrorResponse(401, 'unauthenticated', 'authentication required');
+      const now = Date.now();
+      const tokens = state.mcpTokens
+        .filter((token) => token.actor_id === session.actorId)
+        .slice()
+        .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0))
+        .map((token) => ({
+          id: token.id,
+          name: token.name,
+          scopes: [...token.scopes],
+          created_at: token.created_at,
+          expires_at: token.expires_at,
+          ...(token.revoked_at ? { revoked_at: token.revoked_at } : {}),
+          ...(token.last_used_at ? { last_used_at: token.last_used_at } : {}),
+          active: !token.revoked_at && Date.parse(token.expires_at) > now,
+        }));
+      return jsonResponse({ tokens });
+    }
+    if (method === 'POST' && path === '/api/v1/self/mcp/tokens') {
+      if (!session) return authErrorResponse(401, 'unauthenticated', 'authentication required');
+      const csrf = req.headers.get('X-Avari-CSRF');
+      if (!csrf || csrf !== session.csrf) return authErrorResponse(403, 'forbidden', 'invalid CSRF token');
+      const body = await parseBody(req);
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((key) => key !== 'name' && key !== 'scopes')) {
+        return authErrorResponse(400, 'invalid_request', 'invalid request');
+      }
+      const rawScopes = body.scopes;
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      if (!name || [...name].length > 64 || hasControlChars(name)) {
+        return authErrorResponse(400, 'invalid_request', 'invalid token name');
+      }
+      if (!Array.isArray(rawScopes) || rawScopes.length === 0 || rawScopes.some((scope) => typeof scope !== 'string')) {
+        return authErrorResponse(400, 'invalid_request', 'invalid token scopes');
+      }
+      const scopes = rawScopes as string[];
+      if (new Set(scopes).size !== scopes.length) {
+        return authErrorResponse(400, 'invalid_request', 'duplicate token scopes');
+      }
+      const account = findAccountByActor(session.actorId);
+      if (!account) return authErrorResponse(403, 'forbidden', 'account is not active');
+      if (account.status !== 'active') return authErrorResponse(403, 'forbidden', 'account is not active');
+      if (!(account.telegram_user_id && account.telegram_user_id > 0)) {
+        return authErrorResponse(403, 'telegram_required', 'telegram binding required');
+      }
+      const allowed = account.role === 'admin' ? MCP_ADMIN_SCOPES : MCP_USER_SCOPES;
+      if (scopes.some((scope) => !allowed.includes(scope))) {
+        return authErrorResponse(400, 'invalid_request', 'scope is not allowed for the current role');
+      }
+      const id = randomId('mcp');
+      const token = `fx-mcp-${randomId('raw')}`;
+      const canonicalScopes = [...scopes].sort();
+      const createdAt = iso();
+      const expiresAt = iso(MCP_TOKEN_TTL_MS);
+      state.mcpTokens.push({
+        id,
+        actor_id: session.actorId,
+        name,
+        scopes: canonicalScopes,
+        created_at: createdAt,
+        expires_at: expiresAt,
+      });
+      recordAudit(`mcp-token-${id}`, session.actorId, 'mcp_token_issue', id, 'Allowed', `audit-${randomId('x')}`);
+      saveState();
+      return jsonResponse({ id, token, name, scopes: canonicalScopes, expires_at: expiresAt }, 201);
+    }
+    const mcpTokenMatch = path.match(/^\/api\/v1\/self\/mcp\/tokens\/([^/]+)$/);
+    if (method === 'DELETE' && mcpTokenMatch) {
+      if (!session) return authErrorResponse(401, 'unauthenticated', 'authentication required');
+      const csrf = req.headers.get('X-Avari-CSRF');
+      if (!csrf || csrf !== session.csrf) return authErrorResponse(403, 'forbidden', 'invalid CSRF token');
+      let tokenId: string;
+      try {
+        tokenId = decodeURIComponent(mcpTokenMatch[1]!);
+      } catch {
+        return authErrorResponse(400, 'invalid_request', 'invalid token id');
+      }
+      if (!/^[A-Za-z0-9_-]{1,96}$/.test(tokenId)) return authErrorResponse(400, 'invalid_request', 'invalid token id');
+      const record = state.mcpTokens.find((item) => item.id === tokenId && item.actor_id === session.actorId);
+      if (!record) return authErrorResponse(404, 'not_found', 'MCP token not found');
+      if (!record.revoked_at) {
+        record.revoked_at = iso();
+        recordAudit(`mcp-token-${record.id}`, session.actorId, 'mcp_token_revoke', record.id, 'Allowed', `audit-${randomId('x')}`);
+        saveState();
+      }
+      return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+    }
     // Self resources
     if (method === 'GET' && path === '/api/v1/self/billing') {
       if (!session) return errorResponse(401, 'reauthentication required');

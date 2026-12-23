@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Notice, StatusBadge, ThemeSwitch, type ThemeName } from '@avari/ui-react';
+import { McpTokensCard, Notice, StatusBadge, ThemeSwitch, type ThemeName } from '@avari/ui-react';
 import { type NodeSelectorSnapshot } from '@avari/client-sdk';
 import { describeError, formatDate } from '../hooks';
 import { BILLING_ACTIONS_V7, OUT_OF_RELEASE_MUTATIONS, OUT_OF_RELEASE_SECTIONS, OWNER_SCOPE_DECISION, READ_ONLY_SECTIONS } from '../backend-limits';
@@ -135,6 +135,7 @@ export function SettingsPage({
             <span className="av-badge av-badge--info">{client.auth.hasPasskeyCredential ? 'Passkey зарегистрирован' : passkeyEnabled ? 'Passkey доступен' : 'Passkey недоступен'}</span>
           </div>
         </section>
+        <McpTokensCard client={client} fixtureMode={fixtureMode} className="mcp-card--full" />
         <section className="av-card av-stack" data-testid="backend-limitations" style={{ gridColumn: '1 / -1' }}>
           <h2 className="av-card__title">Admin-мутации и состав релиза (contracts/e06-v8 поверх v7/v6)</h2>
           <p className="av-help">

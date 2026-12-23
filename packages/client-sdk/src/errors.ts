@@ -144,6 +144,14 @@ export function classifyHttpError(status: number, body: unknown, context: { path
     if (code === 'account_not_bound') {
       return new AvariError('forbidden', 'Telegram-аккаунт не привязан к учётной записи', { status, code, retryable: false, retryWithSameOperation: false });
     }
+    if (code === 'telegram_required') {
+      return new AvariError('forbidden', 'Привяжите Telegram-аккаунт, чтобы создавать MCP-токены', {
+        status,
+        code,
+        retryable: false,
+        retryWithSameOperation: false,
+      });
+    }
     if (code === 'stale_trust' || text.includes('trust') || text.includes('fresh') || code === 'fresh_trust_required') {
       return new AvariError('stale-trust', 'Требуется свежий trust checkpoint (свежее доверие)', {
         status,
