@@ -95,13 +95,15 @@ func makeBundleArchive(t *testing.T, version string, extra map[string][]byte) []
 		"avari-runtime":         []byte("runtime-" + version),
 		"avari-collector":       []byte("collector-" + version),
 		"avari-probe":           []byte("probe-" + version),
+		"avari-auth":            []byte("auth-" + version),
+		"avari-bot":             []byte("bot-" + version),
 		"avari-cluster-updater": []byte("updater-" + version),
 	}
 	for k, v := range extra {
 		files[k] = v
 	}
 	var sums bytes.Buffer
-	for _, name := range []string{"avari-cluster-updater", "avari-collector", "avari-node", "avari-probe", "avari-runtime"} {
+	for _, name := range []string{"avari-auth", "avari-bot", "avari-cluster-updater", "avari-collector", "avari-node", "avari-probe", "avari-runtime"} {
 		data, ok := files[name]
 		if !ok {
 			continue
