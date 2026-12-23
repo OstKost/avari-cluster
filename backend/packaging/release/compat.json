@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "release": "0.1.0-rc.1",
+  "release": "0.1.0-rc.2",
   "components": [
     "avari-node",
     "avari-runtime",
@@ -64,6 +64,20 @@
       "upgrade": "verified-synthetic",
       "rollback": "verified-synthetic",
       "note": "Same-artifact install/rollback rehearsal on an isolated root."
+    },
+    {
+      "from": "0.1.0-rc.1",
+      "to": "0.1.0-rc.2",
+      "upgrade": "verified-synthetic",
+      "rollback": "verified-synthetic",
+      "note": "Isolated-root upgrade rehearsal 2026-12-23 on main rc.1 -> rc.2 bundle with unchanged Node storage schema 10; role-aware deploy and rollback scripts PASS. Evidence: _docs/development/release/evidence/rc2-patch-release-2026-12-23.md"
+    },
+    {
+      "from": "0.1.0-rc.2",
+      "to": "0.1.0-rc.1",
+      "upgrade": "not-verified",
+      "rollback": "verified-synthetic",
+      "note": "Rollback rc.2 -> rc.1 with unchanged Node storage schema 10 on isolated root; consistent pre-upgrade backup still required by runbook. Evidence: _docs/development/release/evidence/rc2-patch-release-2026-12-23.md"
     }
   ],
   "rollback_requires_backup": true

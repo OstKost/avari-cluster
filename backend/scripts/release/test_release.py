@@ -211,7 +211,11 @@ class ReleaseScriptsTest(unittest.TestCase):
         self.assertEqual(m["node_storage_schema"], 10)
         self.assertIn("awg", m["protocols"]["direct"])
         self.assertIn("mieru", m["protocols"]["double_hop"])
-        self.assertTrue(any(p["from"] == self.version and p["to"] == self.version for p in m["accepted_pairs"]))
+        release = m["release"]
+        self.assertTrue(any(
+            p["to"] == release and p["upgrade"] in ("verified", "verified-synthetic")
+            for p in m["accepted_pairs"]
+        ))
         self.assertTrue(any(p["from"] == "0.1.0-rc.0" and p["to"] == "0.1.0-rc.1" and p["upgrade"] == "verified" for p in m["accepted_pairs"]))
 
     def test_deploy_and_rollback_isolated_root(self):
@@ -260,8 +264,10 @@ class ReleaseScriptsTest(unittest.TestCase):
     def test_release_preflight_checks_compat_and_prints_owner_actions(self):
         script = SCRIPTS / "release_preflight.py"
         summary = self.tmp / "summary.md"
+        release = json.loads(COMPAT.read_text())["release"]
+        channel = "rc" if "-" in release else "stable"
         res = subprocess.run(
-            [sys.executable, "-B", str(script), "--version", self.version, "--channel", "rc",
+            [sys.executable, "-B", str(script), "--version", release, "--channel", channel,
              "--summary", str(summary)],
             text=True, capture_output=True,
         )
@@ -280,13 +286,13 @@ class ReleaseScriptsTest(unittest.TestCase):
         self.assertIn("compat.json", bad.stderr)
 
         wrong_channel = subprocess.run(
-            [sys.executable, "-B", str(script), "--version", self.version, "--channel", "stable"],
+            [sys.executable, "-B", str(script), "--version", release, "--channel", "stable"],
             text=True, capture_output=True,
         )
         self.assertNotEqual(wrong_channel.returncode, 0)
 
         missing_secret = subprocess.run(
-            [sys.executable, "-B", str(script), "--version", self.version,
+            [sys.executable, "-B", str(script), "--version", release,
              "--require-signing-key"],
             text=True, capture_output=True,
             env={k: v for k, v in os.environ.items() if k != "AVARI_RELEASE_SIGNING_KEY"},
@@ -300,17 +306,17 @@ class ReleaseScriptsTest(unittest.TestCase):
             "schema": 1,
             "node_storage_schema": 9,
             "accepted_pairs": [
-                {"from": "0.1.0-rc.1", "to": "0.1.0-rc.2", "upgrade": "verified", "rollback": "not-verified"}
+                {"from": "0.1.0-rc.8", "to": "0.1.0-rc.9", "upgrade": "verified", "rollback": "not-verified"}
             ],
         }))
         root = self.tmp / "root"
         out = self.run_script(
-            "upgrade.sh", "--from", "0.1.0-rc.1", "--to", "0.1.0-rc.2",
+            "upgrade.sh", "--from", "0.1.0-rc.8", "--to", "0.1.0-rc.9",
             "--bundle", str(self.bundle), "--compat", str(compat), "--root", str(root), "--dry-run",
         )
         self.assertIn("DRY-RUN", out.stderr)
         res = self.run_script(
-            "upgrade.sh", "--from", "0.1.0-rc.1", "--to", "0.1.0-rc.2",
+            "upgrade.sh", "--from", "0.1.0-rc.8", "--to", "0.1.0-rc.9",
             "--bundle", str(self.bundle), "--root", str(root), "--dry-run", check=False,
         )
         self.assertNotEqual(res.returncode, 0)
