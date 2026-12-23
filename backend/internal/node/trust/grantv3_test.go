@@ -152,6 +152,36 @@ func profilesCommandRotate() profiles.Command {
 	return profiles.Command{OperationID: "op2", ProfileID: "p1", OwnerID: "node-b", ExpectedVersion: 1, Kind: profiles.Rotate}
 }
 
+func TestLegacyRolesRemainCompatible(t *testing.T) {
+	for _, role := range []string{"web-admin", "desktop-admin"} {
+		if got := NormalizeRole(role); got != "admin" {
+			t.Fatalf("NormalizeRole(%q)=%q", role, got)
+		}
+		if !GrantRoleAllows(role, "create") || !GrantRoleAllows(role, "critical:rotate") {
+			t.Fatalf("legacy role %q lost admin grants", role)
+		}
+	}
+	pub, root, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(100, 0)
+	g := GrantV3{Typ: GrantV3Type, Cluster: "lab", GrantID: "g-legacy-role", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p1", Action: "critical:rotate", Role: "web-admin", NotBefore: now.Add(-time.Minute).Unix(), NotAfter: now.Add(time.Hour).Unix()}
+	token, err := SignGrantV3(root, g)
+	if err != nil {
+		t.Fatalf("sign legacy role grant: %v", err)
+	}
+	parsed, err := ParseGrantV3(token, pub, "lab")
+	if err != nil || parsed.Role != "web-admin" {
+		t.Fatalf("parse legacy role grant: %+v %v", parsed, err)
+	}
+	cmd := SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: "op-legacy", ActorID: "admin-1", GrantID: "g-legacy-role", Action: "critical:rotate", OwnerID: "node-b", ProfileID: "p1", ExpectedVersion: 1, PayloadSHA256: sha256Hex("{}")}
+	reg := &sessionRegistry{active: map[string]string{"g-legacy-role": token}, revoked: map[string]bool{}, fresh: true}
+	if _, err := VerifySessionCommand(context.Background(), reg, pub, "lab", token, cmd, now); err != nil {
+		t.Fatalf("legacy role session command rejected: %v", err)
+	}
+}
+
 func TestSessionCommandCreateMetadataVerification(t *testing.T) {
 	ctx := context.Background()
 	root, rootPriv, _ := ed25519.GenerateKey(rand.Reader)

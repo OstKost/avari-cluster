@@ -59,7 +59,8 @@ func NewSQLiteStore(db *sql.DB) (*SQLiteStore, error) {
 		created_at INTEGER NOT NULL,
 		last_seen INTEGER NOT NULL
 	);
-	CREATE INDEX IF NOT EXISTS auth_sessions_actor ON auth_sessions(actor_id);`); err != nil {
+	CREATE INDEX IF NOT EXISTS auth_sessions_actor ON auth_sessions(actor_id);
+	UPDATE auth_sessions SET role='admin' WHERE role IN ('web-admin','desktop-admin');`); err != nil {
 		return nil, fmt.Errorf("initialize auth schema: %w", err)
 	}
 	return &SQLiteStore{db: db}, nil

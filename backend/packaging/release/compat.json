@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "release": "1.2.0",
+  "release": "1.2.1",
   "components": [
     "avari-node",
     "avari-runtime",
@@ -166,6 +166,34 @@
       "upgrade": "not-verified",
       "rollback": "verified-synthetic",
       "note": "Rollback 1.2.0 -> 1.1.0 with unchanged Node storage schema 10 on isolated root; consistent pre-upgrade backup required by runbook. Evidence: _docs/development/release/evidence/1.2.0-release-2026-12-23.md"
+    },
+    {
+      "from": "1.1.0",
+      "to": "1.2.1",
+      "upgrade": "verified-synthetic",
+      "rollback": "verified-synthetic",
+      "note": "Hotfix 1.2.1 restores compatibility with legacy web-admin/desktop-admin grants and sessions stored on Rivendell; Node storage schema 10 unchanged. Evidence: _docs/development/release/evidence/1.2.1-release-2026-12-23.md"
+    },
+    {
+      "from": "1.2.0",
+      "to": "1.2.1",
+      "upgrade": "verified-synthetic",
+      "rollback": "verified-synthetic",
+      "note": "Hotfix 1.2.1 restores compatibility with legacy web-admin/desktop-admin grants and sessions stored on Rivendell; Node storage schema 10 unchanged. Evidence: _docs/development/release/evidence/1.2.1-release-2026-12-23.md"
+    },
+    {
+      "from": "1.2.1",
+      "to": "1.1.0",
+      "upgrade": "not-verified",
+      "rollback": "verified-synthetic",
+      "note": "Rollback 1.2.1 -> 1.1.0 with unchanged Node storage schema 10 on isolated root; consistent pre-upgrade backup required by runbook. Evidence: _docs/development/release/evidence/1.2.1-release-2026-12-23.md"
+    },
+    {
+      "from": "1.2.1",
+      "to": "1.2.0",
+      "upgrade": "not-verified",
+      "rollback": "verified-synthetic",
+      "note": "Rollback 1.2.1 -> 1.2.0 with unchanged Node storage schema 10 on isolated root; consistent pre-upgrade backup required by runbook. Evidence: _docs/development/release/evidence/1.2.1-release-2026-12-23.md"
     }
   ],
   "rollback_requires_backup": true
