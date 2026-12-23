@@ -1742,14 +1742,17 @@ paths:
       summary: MCP Streamable HTTP JSON-RPC endpoint (feature-flagged)
       description: >-
         Встроенный MCP-сервер avari-node (JSON-RPC 2.0: initialize,
-        notifications/initialized, tools/list, tools/call; ответы
-        application/json с Cache-Control no-store). Аутентификация — только
-        Bearer-токен из /api/v1/self/mcp/tokens; session cookie/CSRF/operator
-        mTLS не принимаются. При выключенном MCP.Enabled=false маршрут
-        возвращает 404. Лимит тела 256 KiB. В v1 доступны только read-only
-        инструменты get_me, list_profiles, get_profile, get_availability,
-        get_limits, get_operation, list_requests, get_request, list_nodes,
-        get_node, check_servers; write/export появились в следующих задачах.
+        notifications/initialized, ping, tools/list, tools/call, resources/list,
+        resources/read; ответы application/json с Cache-Control no-store).
+        Аутентификация — только Bearer-токен из /api/v1/self/mcp/tokens;
+        session cookie/CSRF/operator mTLS не принимаются. При выключенном
+        MCP.Enabled=false маршрут возвращает 404. Лимит тела 256 KiB. Манифест
+        v3: read-only инструменты get_me, list_profiles, get_profile,
+        get_availability, get_limits, get_operation, list_requests, get_request,
+        list_nodes, get_node, check_servers; prepare_create_profile,
+        prepare_approve_request, prepare_reject_request и prepare_export_profile
+        (подтверждение в Telegram; экспорт только файлом/QR через
+        resources/read или бота, без текста/ссылок в tools/call).
       security:
         - MCPBearer: []
       requestBody:

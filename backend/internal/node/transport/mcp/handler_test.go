@@ -112,6 +112,9 @@ func TestMCPHandlerAuthAndProtocol(t *testing.T) {
 	if _, ok := init.Capabilities["tools"]; !ok {
 		t.Fatalf("capabilities missing tools: %+v", init.Capabilities)
 	}
+	if _, ok := init.Capabilities["resources"]; !ok {
+		t.Fatalf("capabilities missing resources: %+v", init.Capabilities)
+	}
 	w = f.post(f.userToken, rpcBody(t, 2, "initialize", map[string]any{"protocolVersion": "unknown-version"}))
 	env = decodeRPC(t, w)
 	if !strings.Contains(string(env.Result), `"protocolVersion":"2025-03-26"`) {
@@ -433,7 +436,7 @@ func TestMCPAuditAndNoSecretLeakage(t *testing.T) {
 }
 
 func TestToolsManifestContract(t *testing.T) {
-	path := filepath.Join("..", "..", "..", "..", "api", "mcp", "tools-v2.json")
+	path := filepath.Join("..", "..", "..", "..", "api", "mcp", "tools-v3.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -457,7 +460,7 @@ func TestToolsManifestContract(t *testing.T) {
 	if !reflect.DeepEqual(fileJSON, codeJSON) {
 		t.Fatalf("manifest mismatch:\nfile=%s\ncode=%s", raw, generatedRaw)
 	}
-	if generated.Manifest != "avari-mcp-tools-v2" || generated.ProtocolVersion != "2025-03-26" {
+	if generated.Manifest != "avari-mcp-tools-v3" || generated.ProtocolVersion != "2025-03-26" {
 		t.Fatalf("manifest header: %+v", generated)
 	}
 	seen := map[string]bool{}
@@ -471,16 +474,35 @@ func TestToolsManifestContract(t *testing.T) {
 			t.Fatalf("invalid schema for %s: %+v", tool.Name, schema)
 		}
 	}
-	for _, name := range []string{"prepare_create_profile", "prepare_approve_request", "prepare_reject_request"} {
+	for _, name := range []string{"prepare_create_profile", "prepare_approve_request", "prepare_reject_request", "prepare_export_profile"} {
 		if !seen[name] {
-			t.Fatalf("manifest missing W2 tool %s", name)
+			t.Fatalf("manifest missing tool %s", name)
 		}
 	}
-	if seen["prepare_export_profile"] {
-		t.Fatal("W3 export tool must not be present in v2")
+	if !seen["prepare_export_profile"] {
+		t.Fatal("W3 export tool missing from v3 manifest")
 	}
-	if len(generated.Tools) != 14 {
+	if len(generated.Tools) != 15 {
 		t.Fatalf("unexpected tool count %d", len(generated.Tools))
+	}
+
+	// Historical v2 manifest remains available (W1+W2, 14 tools, no export).
+	v2Path := filepath.Join("..", "..", "..", "..", "api", "mcp", "tools-v2.json")
+	v2Raw, err := os.ReadFile(v2Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v2 mcptransport.ToolManifest
+	if err := json.Unmarshal(v2Raw, &v2); err != nil {
+		t.Fatal(err)
+	}
+	if v2.Manifest != "avari-mcp-tools-v2" || len(v2.Tools) != 14 {
+		t.Fatalf("historical v2 manifest: %+v", v2)
+	}
+	for _, tool := range v2.Tools {
+		if tool.Name == "prepare_export_profile" {
+			t.Fatal("W3 export tool present in historical v2 manifest")
+		}
 	}
 
 	// The historical v1 manifest remains available and read-only.

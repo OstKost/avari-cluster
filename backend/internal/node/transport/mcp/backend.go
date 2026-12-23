@@ -58,6 +58,7 @@ type Backend interface {
 	ListNodes(ctx context.Context) ([]httpapi.NodeView, error)
 	CheckServers(ctx context.Context, actorID string) (map[string]any, error)
 	PrepareCreateProfile(ctx context.Context, p Principal, input PrepareCreateProfileInput) (PendingActionView, error)
+	PrepareExportProfile(ctx context.Context, p Principal, profileID, operationID string) (PendingActionView, error)
 	PrepareApproveRequest(ctx context.Context, p Principal, requestID, operationID string) (PendingActionView, error)
 	PrepareRejectRequest(ctx context.Context, p Principal, requestID, reason, operationID string) (PendingActionView, error)
 }
@@ -553,6 +554,68 @@ func (b *NodeBackend) prepareRequestDecision(ctx context.Context, p Principal, r
 	action, err := b.Auth.Accounts.CreateMCPPendingAction(ctx, accounts.CreateMCPPendingActionInput{
 		ActorID: p.ActorID, TokenID: p.TokenID, OperationID: operationID,
 		Tool: tool, TargetID: requestID,
+		Params: encoded, ParamsDigest: mcpParamsDigest(encoded), Summary: summary,
+		TTL: accounts.MCPPendingActionTTL, Now: mcpNowTime(b),
+	})
+	if err != nil {
+		return PendingActionView{}, mapMCPPendingError(err)
+	}
+	return pendingActionView(action), nil
+}
+
+type mcpExportProfileParams struct {
+	OperationID string `json:"operation_id"`
+	Tool        string `json:"tool"`
+	ProfileID   string `json:"profile_id"`
+}
+
+// PrepareExportProfile validates the profile export intent and stores a
+// pending action. It does not run the runtime exporter and returns no
+// configuration, QR or connection link; execution happens only after Telegram
+// confirmation and produces a one-time file/QR artifact.
+func (b *NodeBackend) PrepareExportProfile(ctx context.Context, p Principal, profileID, operationID string) (PendingActionView, error) {
+	if b == nil || b.Auth == nil || b.Auth.Accounts == nil || b.Store == nil || b.NodeID == "" {
+		return PendingActionView{}, ErrUnavailable
+	}
+	if p.Role != "user" || !mcpaccess.HasScope(p.Scopes, mcpaccess.ScopeProfilesExport) ||
+		!trust.RoleAllows(p.Role, "self:profile:export") || p.TokenID == "" {
+		return PendingActionView{}, ErrForbidden
+	}
+	profileID = strings.TrimSpace(profileID)
+	if !validID(profileID) {
+		return PendingActionView{}, ErrInvalid
+	}
+	operationID = strings.TrimSpace(operationID)
+	if operationID == "" {
+		operationID = newMCPOperationID()
+	} else if !validID(operationID) {
+		return PendingActionView{}, ErrInvalid
+	}
+	if _, err := httpapi.ResolveExportableProfile(ctx, b.Store, b.NodeID, p.ActorID, profileID); err != nil {
+		switch {
+		case errors.Is(err, httpapi.ErrExportProfileNotFound):
+			return PendingActionView{}, ErrNotFound
+		case errors.Is(err, httpapi.ErrExportProfileNotEligible):
+			return PendingActionView{}, ErrConflict
+		default:
+			return PendingActionView{}, ErrUnavailable
+		}
+	}
+	params := mcpExportProfileParams{
+		OperationID: operationID, Tool: "prepare_export_profile", ProfileID: profileID,
+	}
+	encoded, err := json.Marshal(params)
+	if err != nil {
+		return PendingActionView{}, ErrUnavailable
+	}
+	name := profileID
+	if view, err := b.Store.ProfileView(ctx, profileID); err == nil && strings.TrimSpace(view.Name) != "" {
+		name = view.Name
+	}
+	summary := sanitizeMCPText(fmt.Sprintf("Экспортировать конфигурацию профиля «%s» (%s)", name, profileID), 512)
+	action, err := b.Auth.Accounts.CreateMCPPendingAction(ctx, accounts.CreateMCPPendingActionInput{
+		ActorID: p.ActorID, TokenID: p.TokenID, OperationID: operationID,
+		Tool: "prepare_export_profile", TargetID: profileID,
 		Params: encoded, ParamsDigest: mcpParamsDigest(encoded), Summary: summary,
 		TTL: accounts.MCPPendingActionTTL, Now: mcpNowTime(b),
 	})

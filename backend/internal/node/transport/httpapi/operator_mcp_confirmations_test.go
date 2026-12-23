@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,21 +18,69 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts"
 	"github.com/OstKost/avari-cluster/backend/internal/node/commands"
 	mcpaccess "github.com/OstKost/avari-cluster/backend/internal/node/mcp"
+	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
 	"github.com/OstKost/avari-cluster/backend/internal/node/transport/httpapi"
 	mcptransport "github.com/OstKost/avari-cluster/backend/internal/node/transport/mcp"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 )
 
+type fakeMCPExportGate struct {
+	mu       sync.Mutex
+	config   []byte
+	err      error
+	calls    int
+	onExport func()
+}
+
+func (g *fakeMCPExportGate) Export(_ context.Context, _ profiles.Profile) ([]byte, error) {
+	g.mu.Lock()
+	g.calls++
+	config := append([]byte(nil), g.config...)
+	err := g.err
+	hook := g.onExport
+	g.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return config, nil
+}
+
+func (g *fakeMCPExportGate) set(config []byte, err error) {
+	g.mu.Lock()
+	g.config = append([]byte(nil), config...)
+	g.err = err
+	g.onExport = nil
+	g.mu.Unlock()
+}
+
+func (g *fakeMCPExportGate) setHook(hook func()) {
+	g.mu.Lock()
+	g.onExport = hook
+	g.mu.Unlock()
+}
+
+func (g *fakeMCPExportGate) callCount() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.calls
+}
+
 type mcpConfirmationFixture struct {
-	t             *testing.T
-	f             *authFixture
-	adminStore    *admin.Store
-	backend       *mcptransport.NodeBackend
-	userToken     accounts.IssuedMCPToken
-	adminToken    accounts.IssuedMCPToken
-	allowFresh    bool
-	allowOperator bool
+	t               *testing.T
+	f               *authFixture
+	adminStore      *admin.Store
+	backend         *mcptransport.NodeBackend
+	userToken       accounts.IssuedMCPToken
+	userExportToken accounts.IssuedMCPToken
+	adminToken      accounts.IssuedMCPToken
+	artifacts       *mcpaccess.ExportArtifactStore
+	exportGate      *fakeMCPExportGate
+	allowFresh      bool
+	allowOperator   bool
 }
 
 func newMCPConfirmationFixture(t *testing.T) *mcpConfirmationFixture {
@@ -42,6 +91,10 @@ func newMCPConfirmationFixture(t *testing.T) *mcpConfirmationFixture {
 		t.Fatal(err)
 	}
 	userToken, err := f.store.IssueMCPToken(ctx, "user-1", "mcp-user", []string{mcpaccess.ScopeProfilesWrite}, 90*24*time.Hour, f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	userExportToken, err := f.store.IssueMCPToken(ctx, "user-1", "mcp-export", []string{mcpaccess.ScopeProfilesExport}, 90*24*time.Hour, f.now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,19 +120,23 @@ func newMCPConfirmationFixture(t *testing.T) *mcpConfirmationFixture {
 	f.auth.Submitter = service
 	fx := &mcpConfirmationFixture{
 		t: t, f: f, adminStore: adminStore,
-		userToken: userToken, adminToken: adminToken,
+		userToken: userToken, userExportToken: userExportToken, adminToken: adminToken,
+		artifacts:  mcpaccess.NewExportArtifactStore(mcpaccess.ExportArtifactTTL, mcpaccess.ExportArtifactMaxEntries),
+		exportGate: &fakeMCPExportGate{},
 		allowFresh: true, allowOperator: true,
 	}
 	fx.backend = &mcptransport.NodeBackend{
 		Store: f.storage, Admin: adminStore, Auth: f.auth, Registry: reg, Freshness: fresh,
 		NodeID: "node-a", ClusterID: "lab", Now: func() time.Time { return f.now },
 	}
-	if err := httpapi.RegisterOperatorMCPConfirmations(f.mux, f.auth, func(context.Context) error {
+	if err := httpapi.RegisterOperatorMCPConfirmationsWithOptions(f.mux, f.auth, func(context.Context) error {
 		if !fx.allowFresh {
 			return trust.ErrStale
 		}
 		return nil
-	}, func(*http.Request) bool { return fx.allowOperator }); err != nil {
+	}, func(*http.Request) bool { return fx.allowOperator }, httpapi.OperatorMCPOptions{
+		ExportGate: fx.exportGate, Artifacts: fx.artifacts,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	return fx
@@ -87,6 +144,10 @@ func newMCPConfirmationFixture(t *testing.T) *mcpConfirmationFixture {
 
 func (fx *mcpConfirmationFixture) userPrincipal() mcptransport.Principal {
 	return mcptransport.Principal{ActorID: "user-1", Role: "user", TokenID: fx.userToken.Record.ID, Scopes: []string{mcpaccess.ScopeProfilesWrite}, TelegramBound: true}
+}
+
+func (fx *mcpConfirmationFixture) exportPrincipal() mcptransport.Principal {
+	return mcptransport.Principal{ActorID: "user-1", Role: "user", TokenID: fx.userExportToken.Record.ID, Scopes: []string{mcpaccess.ScopeProfilesExport}, TelegramBound: true}
 }
 
 func (fx *mcpConfirmationFixture) adminPrincipal() mcptransport.Principal {

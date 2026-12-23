@@ -1,0 +1,459 @@
+{
+  "manifest": "avari-mcp-tools-v3",
+  "protocol_version": "2025-03-26",
+  "tools": [
+    {
+      "name": "get_me",
+      "description": "Return the authenticated actor id, role, Telegram binding flag and token scopes.",
+      "access": {
+        "admin": {
+          "scopes": [],
+          "actions": []
+        },
+        "user": {
+          "scopes": [],
+          "actions": []
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      }
+    },
+    {
+      "name": "list_profiles",
+      "description": "List profiles owned by the authenticated user, including pending self-service views.",
+      "access": {
+        "user": {
+          "scopes": [
+            "profiles:read"
+          ],
+          "actions": [
+            "self:profile:read"
+          ]
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_profile",
+      "description": "Return one profile owned by the authenticated user by profile_id.",
+      "access": {
+        "user": {
+          "scopes": [
+            "profiles:read"
+          ],
+          "actions": [
+            "self:profile:read"
+          ]
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "profile_id": {
+            "description": "Own profile identifier",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile_id"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_availability",
+      "description": "Return safe availability information for the local Owner node.",
+      "access": {
+        "user": {
+          "scopes": [
+            "profiles:read"
+          ],
+          "actions": [
+            "self:profile:read"
+          ]
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_limits",
+      "description": "Return safe effective account and role limits for the authenticated user.",
+      "access": {
+        "user": {
+          "scopes": [
+            "profiles:read"
+          ],
+          "actions": [
+            "self:profile:read"
+          ]
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_operation",
+      "description": "Return a safe operation status summary. Users see only their own operations; administrators may inspect any operation.",
+      "access": {
+        "admin": {
+          "scopes": [
+            "operations:read"
+          ],
+          "actions": [
+            "operation:read"
+          ]
+        },
+        "user": {
+          "scopes": [
+            "profiles:read"
+          ],
+          "actions": [
+            "self:profile:read"
+          ]
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "operation_id": {
+            "description": "Operation identifier",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "list_requests",
+      "description": "List registration and password-reset requests for administrators, optionally filtered by kind or status.",
+      "access": {
+        "admin": {
+          "scopes": [
+            "requests:read"
+          ],
+          "actions": [
+            "request:read"
+          ]
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "Optional request kind filter",
+            "enum": [
+              "registration",
+              "password_reset"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "description": "Optional request status filter",
+            "enum": [
+              "New",
+              "Approved",
+              "Rejected"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_request",
+      "description": "Return one registration or password-reset request by request_id without secrets.",
+      "access": {
+        "admin": {
+          "scopes": [
+            "requests:read"
+          ],
+          "actions": [
+            "request:read"
+          ]
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "Request identifier",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "list_nodes",
+      "description": "List safe node metadata known to the cluster without secrets.",
+      "access": {
+        "admin": {
+          "scopes": [
+            "servers:read"
+          ],
+          "actions": [
+            "node:read"
+          ]
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_node",
+      "description": "Return safe metadata for one node by node_id.",
+      "access": {
+        "admin": {
+          "scopes": [
+            "servers:read"
+          ],
+          "actions": [
+            "node:read"
+          ]
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "node_id": {
+            "description": "Node identifier",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "check_servers",
+      "description": "Return a read-only aggregate of node status, Collector monitoring availability and trust freshness.",
+      "access": {
+        "admin": {
+          "scopes": [
+            "servers:read"
+          ],
+          "actions": [
+            "node:read"
+          ]
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      }
+    },
+    {
+      "name": "prepare_export_profile",
+      "description": "Prepare export of an owned profile as a configuration file and QR artifact. Returns a pending action that must be confirmed in the bound Telegram chat; no configuration is generated or returned until confirmation.",
+      "access": {
+        "user": {
+          "scopes": [
+            "profiles:export"
+          ],
+          "actions": [
+            "self:profile:export"
+          ]
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "operation_id": {
+            "description": "Optional idempotency operation identifier",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "profile_id": {
+            "description": "Own profile identifier",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile_id"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "prepare_create_profile",
+      "description": "Prepare creation of a profile owned by the authenticated user. Returns a pending action that must be confirmed in the bound Telegram chat; no state changes until confirmation.",
+      "access": {
+        "user": {
+          "scopes": [
+            "profiles:write"
+          ],
+          "actions": [
+            "self:profile:create"
+          ]
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Profile display name",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "operation_id": {
+            "description": "Optional idempotency operation identifier",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "profile_id": {
+            "description": "Optional profile identifier",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "protocol": {
+            "description": "Canonical enabled runtime protocol id",
+            "enum": [
+              "awg",
+              "hy2",
+              "mieru"
+            ],
+            "type": "string"
+          },
+          "route": {
+            "description": "Profile route mode",
+            "enum": [
+              "Direct",
+              "Double Hop"
+            ],
+            "type": "string"
+          },
+          "server_id": {
+            "description": "Optional server/node identifier",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "protocol",
+          "route"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "prepare_approve_request",
+      "description": "Prepare approval of a pending registration or password-reset request. Returns a pending action requiring Telegram confirmation by the bound administrator.",
+      "access": {
+        "admin": {
+          "scopes": [
+            "requests:decide"
+          ],
+          "actions": [
+            "request:decide"
+          ]
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "operation_id": {
+            "description": "Optional idempotency operation identifier",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Pending request identifier",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "prepare_reject_request",
+      "description": "Prepare rejection of a pending registration or password-reset request with a mandatory reason. Returns a pending action requiring Telegram confirmation by the bound administrator.",
+      "access": {
+        "admin": {
+          "scopes": [
+            "requests:decide"
+          ],
+          "actions": [
+            "request:decide"
+          ]
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "operation_id": {
+            "description": "Optional idempotency operation identifier",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "reason": {
+            "description": "Mandatory rejection reason",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Pending request identifier",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "reason"
+        ],
+        "type": "object"
+      }
+    }
+  ]
+}

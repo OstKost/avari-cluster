@@ -33,6 +33,7 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/node/catalog"
 	"github.com/OstKost/avari-cluster/backend/internal/node/commands"
 	"github.com/OstKost/avari-cluster/backend/internal/node/coordination"
+	mcpaccess "github.com/OstKost/avari-cluster/backend/internal/node/mcp"
 	"github.com/OstKost/avari-cluster/backend/internal/node/ownerresult"
 	"github.com/OstKost/avari-cluster/backend/internal/node/runtime"
 	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
@@ -432,8 +433,10 @@ func run(ctx context.Context, c config) error {
 	if err := httpapi.RegisterClientRoutes(mux, clientAPI); err != nil {
 		return err
 	}
+	mcpArtifacts := mcpaccess.NewExportArtifactStore(mcpaccess.ExportArtifactTTL, mcpaccess.ExportArtifactMaxEntries)
 	if err := registerMCP(mux, c.MCP, mcptransport.Options{
 		Authenticate: mcptransport.TokenAuthenticator{Store: authSvc.Accounts, Now: time.Now}.Authenticate,
+		Resources:    mcpArtifacts,
 		Backend: &mcptransport.NodeBackend{
 			Store: store, Admin: adminStore, Auth: authSvc, Registry: reg,
 			Freshness: freshness, ClientAPI: clientAPI, NodeID: id, ClusterID: c.Cluster,
@@ -575,9 +578,9 @@ func run(ctx context.Context, c config) error {
 	}); err != nil {
 		return err
 	}
-	if err := httpapi.RegisterOperatorMCPConfirmations(mux, authSvc, freshness.RequireFresh, func(r *http.Request) bool {
+	if err := httpapi.RegisterOperatorMCPConfirmationsWithOptions(mux, authSvc, freshness.RequireFresh, func(r *http.Request) bool {
 		return auth.AuthorizeOperation(r.Context(), r, "") == nil
-	}); err != nil {
+	}, httpapi.OperatorMCPOptions{ExportGate: gate, Artifacts: mcpArtifacts}); err != nil {
 		return err
 	}
 	applyEvent := func(apply func(context.Context, string) error) http.HandlerFunc {

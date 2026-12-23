@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -492,13 +495,62 @@ func (b *Bot) call(ctx context.Context, method string, payload any, out any, tim
 	if err != nil {
 		return errors.New("encode request")
 	}
+	return b.callHTTP(ctx, method, "application/json", body, out, timeout)
+}
+
+type botMultipartFile struct {
+	Field       string
+	Filename    string
+	ContentType string
+	Data        []byte
+}
+
+// callMultipart uploads one file part with additional text fields to a
+// Telegram Bot API method. Request bytes and files are never logged.
+func (b *Bot) callMultipart(ctx context.Context, method string, fields map[string]string, file botMultipartFile, timeout time.Duration) error {
+	if file.Field == "" || file.Filename == "" || file.ContentType == "" || len(file.Data) == 0 || len(file.Data) > maxPrivateFileBytes {
+		return errors.New("invalid upload")
+	}
+	var buf bytes.Buffer
+	writer := multipart.NewWriter(&buf)
+	keys := make([]string, 0, len(fields))
+	for key := range fields {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if err := writer.WriteField(key, fields[key]); err != nil {
+			return errors.New("encode request")
+		}
+	}
+	header := make(textproto.MIMEHeader)
+	safeFilename := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(file.Filename)
+	header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="%s"; filename="%s"`, file.Field, safeFilename))
+	header.Set("Content-Type", file.ContentType)
+	part, err := writer.CreatePart(header)
+	if err != nil {
+		return errors.New("encode request")
+	}
+	if _, err := part.Write(file.Data); err != nil {
+		return errors.New("encode request")
+	}
+	if err := writer.Close(); err != nil {
+		return errors.New("encode request")
+	}
+	if buf.Len() > maxResponseBytes {
+		return errors.New("request too large")
+	}
+	return b.callHTTP(ctx, method, writer.FormDataContentType(), buf.Bytes(), nil, timeout)
+}
+
+func (b *Bot) callHTTP(ctx context.Context, method, contentType string, body []byte, out any, timeout time.Duration) error {
 	requestCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(requestCtx, http.MethodPost, b.cfg.APIBase+"/bot"+b.token+"/"+method, bytes.NewReader(body))
 	if err != nil {
 		return errors.New("build request")
 	}
-	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Content-Type", contentType)
 	request.Header.Set("Accept", "application/json")
 	response, err := b.client.Do(request)
 	if err != nil {

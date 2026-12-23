@@ -3,14 +3,18 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	mcpaccess "github.com/OstKost/avari-cluster/backend/internal/node/mcp"
 )
 
 const (
@@ -22,6 +26,9 @@ const (
 	rateLimitWindowSecs = 60
 	rateLimitRetryAfter = "60"
 	rateLimitMaxEntries = 4096
+	// JSON-RPC server error codes for MCP resources.
+	rpcResourceNotFound  = -32002
+	rpcResourceForbidden = -32003
 )
 
 var supportedProtocolVersions = map[string]bool{
@@ -42,11 +49,19 @@ type rpcResponse struct {
 	Error   *rpcError       `json:"error,omitempty"`
 }
 
+// ResourceStore serves process-local export artifacts for MCP resources.
+// Artifacts are actor-bound and consumed exactly once by resources/read.
+type ResourceStore interface {
+	List(actorID string, now time.Time) []mcpaccess.ExportArtifactMeta
+	Consume(actorID, id string, now time.Time) (mcpaccess.ExportArtifact, bool)
+}
+
 // Options wires the handler dependencies. Main composes real implementations;
 // tests may use fakes.
 type Options struct {
 	Authenticate func(ctx context.Context, rawToken string) (Principal, error)
 	Backend      Backend
+	Resources    ResourceStore
 	Audit        func(ctx context.Context, actorID, action, outcome, detail string) error
 	Now          func() time.Time
 	MaxBody      int64
@@ -64,6 +79,7 @@ type rateWindow struct {
 type Handler struct {
 	authenticate func(ctx context.Context, rawToken string) (Principal, error)
 	backend      Backend
+	resources    ResourceStore
 	audit        func(ctx context.Context, actorID, action, outcome, detail string) error
 	maxBody      int64
 	now          func() time.Time
@@ -93,6 +109,7 @@ func NewHandler(opts Options) (*Handler, error) {
 	return &Handler{
 		authenticate: opts.Authenticate,
 		backend:      opts.Backend,
+		resources:    opts.Resources,
 		audit:        opts.Audit,
 		maxBody:      maxBody,
 		now:          now,
@@ -337,6 +354,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.listTools(w, id, req.Params, principal)
 	case "tools/call":
 		h.callTool(w, r, id, req.Params, principal)
+	case "resources/list":
+		h.listResources(w, r, id, req.Params, principal)
+	case "resources/read":
+		h.readResource(w, r, id, req.Params, principal)
 	default:
 		writeRPCError(w, http.StatusOK, id, -32601, "method not found")
 	}
@@ -359,7 +380,7 @@ func (h *Handler) initialize(w http.ResponseWriter, id json.RawMessage, params j
 	}
 	writeRPCResult(w, id, map[string]any{
 		"protocolVersion": version,
-		"capabilities":    map[string]any{"tools": map[string]any{}},
+		"capabilities":    map[string]any{"tools": map[string]any{}, "resources": map[string]any{}},
 		"serverInfo":      map[string]any{"name": serverName, "version": serverVersion},
 	})
 }
@@ -454,4 +475,158 @@ func (h *Handler) callTool(w http.ResponseWriter, r *http.Request, id json.RawMe
 	}
 	h.recordAudit(r.Context(), p.ActorID, "mcp_tool_call", "Allowed", auditDetail(def.Name, target, ""))
 	writeRPCResult(w, id, toolResult(value))
+}
+
+func decodeResourcesListParams(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return true
+	}
+	var input struct {
+		Cursor string `json:"cursor"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&input); err != nil {
+		return false
+	}
+	if err := dec.Decode(new(any)); err != io.EOF {
+		return false
+	}
+	return input.Cursor == ""
+}
+
+func decodeResourceReadURIParams(raw json.RawMessage) (string, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || trimmed[0] != '{' {
+		return "", false
+	}
+	var input struct {
+		URI string `json:"uri"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&input); err != nil {
+		return "", false
+	}
+	if err := dec.Decode(new(any)); err != io.EOF {
+		return "", false
+	}
+	if input.URI == "" || len(input.URI) > 512 {
+		return "", false
+	}
+	return input.URI, true
+}
+
+func validResourceID(value string) bool {
+	if value == "" || len(value) > 128 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func parseExportResourceURI(uri string) (string, bool) {
+	const prefix = "avari://exports/"
+	if !strings.HasPrefix(uri, prefix) {
+		return "", false
+	}
+	id := strings.TrimPrefix(uri, prefix)
+	if !validResourceID(id) {
+		return "", false
+	}
+	return id, true
+}
+
+func (h *Handler) listResources(w http.ResponseWriter, r *http.Request, id json.RawMessage, params json.RawMessage, p Principal) {
+	if !decodeResourcesListParams(params) {
+		h.recordAudit(r.Context(), p.ActorID, "mcp_resource_call", "Denied", "method=resources/list reason=invalid_params")
+		writeRPCError(w, http.StatusOK, id, -32602, "invalid params")
+		return
+	}
+	if !exportResourceAllowed(p) {
+		h.recordAudit(r.Context(), p.ActorID, "mcp_resource_call", "Denied", "method=resources/list reason=forbidden")
+		writeRPCError(w, http.StatusOK, id, rpcResourceForbidden, "forbidden")
+		return
+	}
+	metas := []mcpaccess.ExportArtifactMeta{}
+	if h.resources != nil {
+		metas = h.resources.List(p.ActorID, h.now())
+	}
+	resources := make([]map[string]any, 0, len(metas))
+	for _, meta := range metas {
+		if !validResourceID(meta.ID) || !validResourceID(meta.ProfileID) {
+			continue
+		}
+		resources = append(resources, map[string]any{
+			"uri":         "avari://exports/" + meta.ID,
+			"name":        "export-" + meta.ProfileID,
+			"description": "Profile configuration file and QR code",
+			"mimeType":    "application/octet-stream",
+		})
+	}
+	h.recordAudit(r.Context(), p.ActorID, "mcp_resource_call", "Allowed", "method=resources/list count="+strconv.Itoa(len(resources)))
+	writeRPCResult(w, id, map[string]any{"resources": resources})
+}
+
+func zeroExportArtifact(artifact *mcpaccess.ExportArtifact) {
+	for i := range artifact.Config {
+		artifact.Config[i] = 0
+	}
+	for i := range artifact.QRPNG {
+		artifact.QRPNG[i] = 0
+	}
+}
+
+func (h *Handler) readResource(w http.ResponseWriter, r *http.Request, id json.RawMessage, params json.RawMessage, p Principal) {
+	uri, ok := decodeResourceReadURIParams(params)
+	if !ok {
+		h.recordAudit(r.Context(), p.ActorID, "mcp_resource_call", "Denied", "method=resources/read reason=invalid_params")
+		writeRPCError(w, http.StatusOK, id, -32602, "invalid params")
+		return
+	}
+	artifactID, ok := parseExportResourceURI(uri)
+	if !ok {
+		h.recordAudit(r.Context(), p.ActorID, "mcp_resource_call", "Denied", "method=resources/read reason=invalid_params")
+		writeRPCError(w, http.StatusOK, id, -32602, "invalid params")
+		return
+	}
+	if !exportResourceAllowed(p) {
+		h.recordAudit(r.Context(), p.ActorID, "mcp_resource_call", "Denied", "method=resources/read artifact_id="+artifactID+" reason=forbidden")
+		writeRPCError(w, http.StatusOK, id, rpcResourceForbidden, "forbidden")
+		return
+	}
+	if h.resources == nil {
+		h.recordAudit(r.Context(), p.ActorID, "mcp_resource_call", "Error", "method=resources/read artifact_id="+artifactID+" reason=unavailable")
+		writeRPCError(w, http.StatusOK, id, rpcResourceNotFound, "resource not found")
+		return
+	}
+	artifact, found := h.resources.Consume(p.ActorID, artifactID, h.now())
+	if !found || len(artifact.Config) == 0 {
+		zeroExportArtifact(&artifact)
+		h.recordAudit(r.Context(), p.ActorID, "mcp_resource_call", "Error", "method=resources/read artifact_id="+artifactID+" reason=not_found")
+		writeRPCError(w, http.StatusOK, id, rpcResourceNotFound, "resource not found")
+		return
+	}
+	contents := []map[string]any{{
+		"uri": uri, "mimeType": "application/octet-stream",
+		"blob": base64.StdEncoding.EncodeToString(artifact.Config),
+	}}
+	if artifact.QRAvailable && len(artifact.QRPNG) > 0 {
+		contents = append(contents, map[string]any{
+			"uri": uri + "#qr", "mimeType": "image/png",
+			"blob": base64.StdEncoding.EncodeToString(artifact.QRPNG),
+		})
+	}
+	detail := "method=resources/read artifact_id=" + artifactID + " profile_id=" + artifact.ProfileID +
+		" size=" + strconv.Itoa(artifact.Size) + " qr_available=" + strconv.FormatBool(artifact.QRAvailable)
+	zeroExportArtifact(&artifact)
+	h.recordAudit(r.Context(), p.ActorID, "mcp_resource_call", "Allowed", detail)
+	writeRPCResult(w, id, map[string]any{"contents": contents})
 }

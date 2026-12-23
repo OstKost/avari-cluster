@@ -46,6 +46,7 @@ type mcpFixture struct {
 	clientAPI *httpapi.ClientAPI
 	backend   mcptransport.Backend
 	handler   *mcptransport.Handler
+	artifacts *mcpaccess.ExportArtifactStore
 	mux       *http.ServeMux
 	auditMu   sync.Mutex
 	audit     []auditEvent
@@ -169,9 +170,11 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 		ClientAPI: f.clientAPI, NodeID: "node-a", ClusterID: "lab", Now: nowFunc,
 	}
 	f.backend = backend
+	f.artifacts = mcpaccess.NewExportArtifactStore(mcpaccess.ExportArtifactTTL, mcpaccess.ExportArtifactMaxEntries)
 	handler, err := mcptransport.NewHandler(mcptransport.Options{
 		Authenticate: mcptransport.TokenAuthenticator{Store: authStore, Now: nowFunc}.Authenticate,
 		Backend:      backend,
+		Resources:    f.artifacts,
 		Audit: func(_ context.Context, actorID, action, outcome, detail string) error {
 			f.auditMu.Lock()
 			f.audit = append(f.audit, auditEvent{ActorID: actorID, Action: action, Outcome: outcome, Detail: detail})

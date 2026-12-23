@@ -250,6 +250,24 @@ func parsePrepareCreateProfileArgs(raw json.RawMessage) (any, string, error) {
 	return args, target, nil
 }
 
+type prepareExportProfileArgs struct {
+	ProfileID   string `json:"profile_id"`
+	OperationID string `json:"operation_id"`
+}
+
+func parsePrepareExportProfileArgs(raw json.RawMessage) (any, string, error) {
+	var args prepareExportProfileArgs
+	if err := decodeStrictArgs(raw, &args); err != nil {
+		return nil, "", errors.New("invalid arguments")
+	}
+	args.ProfileID = strings.TrimSpace(args.ProfileID)
+	args.OperationID = strings.TrimSpace(args.OperationID)
+	if !validID(args.ProfileID) || !validOptionalID(args.OperationID) {
+		return nil, "", errors.New("invalid arguments")
+	}
+	return args, "profile_id=" + args.ProfileID, nil
+}
+
 type prepareApproveRequestArgs struct {
 	RequestID   string `json:"request_id"`
 	OperationID string `json:"operation_id"`
@@ -491,6 +509,27 @@ func newToolDefs() []toolDef {
 		},
 		{
 			ToolSpec: ToolSpec{
+				Name:        "prepare_export_profile",
+				Description: "Prepare export of an owned profile as a configuration file and QR artifact. Returns a pending action that must be confirmed in the bound Telegram chat; no configuration is generated or returned until confirmation.",
+				Access:      access("user", mcpaccess.ScopeProfilesExport, "self:profile:export"),
+				InputSchema: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"profile_id":   map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Own profile identifier"},
+						"operation_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Optional idempotency operation identifier"},
+					},
+					"required":             []string{"profile_id"},
+					"additionalProperties": false,
+				},
+			},
+			parse: parsePrepareExportProfileArgs,
+			call: func(ctx context.Context, b Backend, p Principal, args any) (any, error) {
+				in := args.(prepareExportProfileArgs)
+				return b.PrepareExportProfile(ctx, p, in.ProfileID, in.OperationID)
+			},
+		},
+		{
+			ToolSpec: ToolSpec{
 				Name:        "prepare_create_profile",
 				Description: "Prepare creation of a profile owned by the authenticated user. Returns a pending action that must be confirmed in the bound Telegram chat; no state changes until confirmation.",
 				Access:      access("user", mcpaccess.ScopeProfilesWrite, "self:profile:create"),
@@ -581,7 +620,7 @@ func toolAllowed(def toolDef, p Principal) bool {
 	return true
 }
 
-// ToolsManifest returns the versioned v2 tool contract derived from the same
+// ToolsManifest returns the versioned v3 tool contract derived from the same
 // registry used by tools/list.
 func ToolsManifest() ToolManifest {
 	defs := newToolDefs()
@@ -590,10 +629,15 @@ func ToolsManifest() ToolManifest {
 		tools = append(tools, def.ToolSpec)
 	}
 	return ToolManifest{
-		Manifest:        "avari-mcp-tools-v2",
+		Manifest:        "avari-mcp-tools-v3",
 		ProtocolVersion: protocolVersion,
 		Tools:           tools,
 	}
+}
+
+func exportResourceAllowed(p Principal) bool {
+	return p.Role == "user" && mcpaccess.HasScope(p.Scopes, mcpaccess.ScopeProfilesExport) &&
+		trust.RoleAllows(p.Role, "self:profile:export")
 }
 
 func findTool(defs []toolDef, name string) (toolDef, bool) {

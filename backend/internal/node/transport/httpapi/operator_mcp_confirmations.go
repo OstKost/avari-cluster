@@ -3,10 +3,12 @@ package httpapi
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +18,15 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 )
+
+// OperatorMCPOptions wires export execution into operator MCP confirmations.
+// When ExportGate or Artifacts is unset, approved export actions fail safely
+// with status=failed and no artifact.
+type OperatorMCPOptions struct {
+	ExportGate exporter
+	Artifacts  *mcpaccess.ExportArtifactStore
+	Profiles   ExportEligibilityStore
+}
 
 type operatorMCPDecision struct {
 	Decision       string `json:"decision"`
@@ -40,11 +51,24 @@ type storedRequestDecisionParams struct {
 	Reason      string `json:"reason,omitempty"`
 }
 
+type storedExportProfileParams struct {
+	OperationID string `json:"operation_id"`
+	Tool        string `json:"tool"`
+	ProfileID   string `json:"profile_id"`
+}
+
 // RegisterOperatorMCPConfirmations mounts the internal operator mTLS
 // endpoints used by avari-bot to poll pending MCP write confirmations and
 // return the bound Telegram user's decision. Sessions are not accepted here
 // even though the outer HTTPS server admits session cookies.
 func RegisterOperatorMCPConfirmations(mux *http.ServeMux, auth *AuthService, requireFresh func(context.Context) error, operatorAllowed func(*http.Request) bool) error {
+	return RegisterOperatorMCPConfirmationsWithOptions(mux, auth, requireFresh, operatorAllowed, OperatorMCPOptions{})
+}
+
+// RegisterOperatorMCPConfirmationsWithOptions is RegisterOperatorMCPConfirmations
+// with export execution dependencies (runtime export gate and process-local
+// one-time artifact store shared with MCP resources).
+func RegisterOperatorMCPConfirmationsWithOptions(mux *http.ServeMux, auth *AuthService, requireFresh func(context.Context) error, operatorAllowed func(*http.Request) bool, opts OperatorMCPOptions) error {
 	if mux == nil || auth == nil || auth.Accounts == nil || requireFresh == nil || operatorAllowed == nil {
 		return errors.New("operator mcp confirmation dependencies are required")
 	}
@@ -125,6 +149,8 @@ func RegisterOperatorMCPConfirmations(mux *http.ServeMux, auth *AuthService, req
 				executeMCPCreateProfile(w, r, auth, action)
 			case "prepare_approve_request", "prepare_reject_request":
 				executeMCPRequestDecision(w, r, auth, action, requireFresh)
+			case "prepare_export_profile":
+				executeMCPExportProfile(w, r, auth, action, opts)
 			default:
 				finishMCPActionFailure(w, r, auth, action, "failed", "unavailable", http.StatusServiceUnavailable, "unavailable", "action unavailable")
 			}
@@ -325,6 +351,142 @@ func executeMCPRequestDecision(w http.ResponseWriter, r *http.Request, auth *Aut
 		return
 	}
 	writeJSON(w, http.StatusOK, pendingActionResponse(updated))
+}
+
+func zeroExportBytes(data []byte) {
+	for i := range data {
+		data[i] = 0
+	}
+}
+
+func auditMCPExportArtifact(ctx context.Context, auth *AuthService, action accounts.MCPPendingAction, outcome, detail string) {
+	if auth == nil || auth.Accounts == nil {
+		return
+	}
+	if len(detail) > 512 {
+		detail = detail[:512]
+	}
+	_ = auth.Accounts.RecordAudit(ctx, accounts.AuditEvent{
+		ActorID: action.ActorID, Action: "mcp_export_artifact", Outcome: outcome, Detail: detail,
+	})
+}
+
+func failMCPExport(w http.ResponseWriter, r *http.Request, auth *AuthService, action accounts.MCPPendingAction, profileID, outcome, reason string, httpStatus int, code, message string) {
+	detail := "action_id=" + action.ID + " reason=" + reason + " outcome=" + outcome
+	if profileID != "" {
+		detail = "action_id=" + action.ID + " profile_id=" + profileID + " reason=" + reason + " outcome=" + outcome
+	}
+	auditMCPExportArtifact(r.Context(), auth, action, outcome, detail)
+	finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, reason, httpStatus, code, message)
+}
+
+func executeMCPExportProfile(w http.ResponseWriter, r *http.Request, auth *AuthService, action accounts.MCPPendingAction, opts OperatorMCPOptions) {
+	ctx := r.Context()
+	now := auth.now()
+	if _, _, err := recheckMCPActionActor(ctx, auth, action, "user", "self:profile:export", mcpaccess.ScopeProfilesExport, now); err != nil {
+		failMCPExport(w, r, auth, action, "", "Denied", "forbidden", http.StatusForbidden, "forbidden", "forbidden")
+		return
+	}
+	var params storedExportProfileParams
+	if err := json.Unmarshal([]byte(action.ParamsJSON), &params); err != nil ||
+		params.OperationID != action.OperationID || params.Tool != "prepare_export_profile" ||
+		params.ProfileID != action.TargetID || !validProfileID(params.ProfileID) {
+		failMCPExport(w, r, auth, action, "", "Denied", "invalid_request", http.StatusBadRequest, "invalid_request", "invalid prepared action")
+		return
+	}
+	var store ExportEligibilityStore
+	if opts.Profiles != nil {
+		store = opts.Profiles
+	} else if auth.Store != nil {
+		store = auth.Store
+	}
+	if store == nil || opts.ExportGate == nil || opts.Artifacts == nil {
+		failMCPExport(w, r, auth, action, params.ProfileID, "Error", "unavailable", http.StatusServiceUnavailable, "unavailable", "export unavailable")
+		return
+	}
+	profile, err := ResolveExportableProfile(ctx, store, auth.NodeID, action.ActorID, params.ProfileID)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrExportProfileNotFound):
+			failMCPExport(w, r, auth, action, params.ProfileID, "Denied", "not_found", http.StatusNotFound, "not_found", "not_found")
+		case errors.Is(err, ErrExportProfileNotEligible):
+			failMCPExport(w, r, auth, action, params.ProfileID, "Denied", "forbidden", http.StatusForbidden, "forbidden", "forbidden")
+		default:
+			failMCPExport(w, r, auth, action, params.ProfileID, "Error", "unavailable", http.StatusServiceUnavailable, "unavailable", "export unavailable")
+		}
+		return
+	}
+	config, err := opts.ExportGate.Export(ctx, profile)
+	if err != nil || len(config) == 0 || len(config) > maxExportConfigBytes {
+		zeroExportBytes(config)
+		failMCPExport(w, r, auth, action, params.ProfileID, "Error", "unavailable", http.StatusServiceUnavailable, "unavailable", "export unavailable")
+		return
+	}
+	// Re-check active eligibility after the runtime read, mirroring the Owner
+	// export endpoint; a profile changed or revoked mid-export never yields an
+	// artifact.
+	if _, err := ResolveExportableProfile(ctx, store, auth.NodeID, action.ActorID, params.ProfileID); err != nil {
+		zeroExportBytes(config)
+		if errors.Is(err, ErrExportProfileNotEligible) || errors.Is(err, ErrExportProfileNotFound) {
+			failMCPExport(w, r, auth, action, params.ProfileID, "Denied", "forbidden", http.StatusForbidden, "forbidden", "forbidden")
+		} else {
+			failMCPExport(w, r, auth, action, params.ProfileID, "Error", "unavailable", http.StatusServiceUnavailable, "unavailable", "export unavailable")
+		}
+		return
+	}
+	qrPNG, qrAvailable := generateExportQRPNG(config)
+	meta, err := opts.Artifacts.Put(mcpaccess.ExportArtifactInput{
+		ActorID: action.ActorID, ProfileID: params.ProfileID,
+		Filename: "avari-" + params.ProfileID + ".conf",
+		Config:   config, QRPNG: qrPNG, Now: now,
+	})
+	if err != nil {
+		zeroExportBytes(config)
+		zeroExportBytes(qrPNG)
+		failMCPExport(w, r, auth, action, params.ProfileID, "Error", "unavailable", http.StatusServiceUnavailable, "unavailable", "export unavailable")
+		return
+	}
+	configBase64 := base64.StdEncoding.EncodeToString(config)
+	qrBase64 := ""
+	if qrAvailable && len(qrPNG) > 0 {
+		qrBase64 = base64.StdEncoding.EncodeToString(qrPNG)
+	}
+	zeroExportBytes(config)
+	zeroExportBytes(qrPNG)
+	expiresAt := meta.ExpiresAt.UTC().Format(time.RFC3339)
+	resultJSON, err := json.Marshal(map[string]any{
+		"operation_id": action.OperationID, "status": "Applied", "tool": action.Tool,
+		"profile_id": params.ProfileID, "artifact_id": meta.ID, "filename": meta.Filename,
+		"size": meta.Size, "sha256": meta.SHA256, "qr_available": meta.QRAvailable, "expires_at": expiresAt,
+	})
+	if err != nil {
+		opts.Artifacts.Discard(action.ActorID, meta.ID)
+		failMCPExport(w, r, auth, action, params.ProfileID, "Error", "unavailable", http.StatusServiceUnavailable, "unavailable", "export unavailable")
+		return
+	}
+	updated, err := auth.Accounts.FinishMCPPendingAction(ctx, action.ID, accounts.MCPPendingStatusApplied, resultJSON, now)
+	if err != nil {
+		opts.Artifacts.Discard(action.ActorID, meta.ID)
+		auditMCPExportArtifact(ctx, auth, action, "Error",
+			"action_id="+action.ID+" profile_id="+params.ProfileID+" reason=finish_failed outcome=Error")
+		writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "confirmation unavailable")
+		return
+	}
+	detail := "action_id=" + action.ID + " profile_id=" + params.ProfileID + " artifact_id=" + meta.ID +
+		" size=" + strconv.Itoa(meta.Size) + " qr_available=" + strconv.FormatBool(meta.QRAvailable) +
+		" sha256=" + meta.SHA256 + " outcome=Allowed"
+	auditMCPExportArtifact(ctx, auth, action, "Allowed", detail)
+	body := pendingActionResponse(updated)
+	artifact := map[string]any{
+		"filename": meta.Filename, "config_base64": configBase64,
+		"qr_available": meta.QRAvailable, "size": meta.Size,
+		"sha256": meta.SHA256, "expires_at": expiresAt,
+	}
+	if meta.QRAvailable && qrBase64 != "" {
+		artifact["qr_png_base64"] = qrBase64
+	}
+	body["artifact"] = artifact
+	writeJSON(w, http.StatusOK, body)
 }
 
 func validProfileID(value string) bool {

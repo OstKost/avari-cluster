@@ -1,10 +1,17 @@
 package telegrambot
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"image/png"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -12,7 +19,10 @@ import (
 const (
 	maxMCPPendingConfirmations = 50
 	maxMCPPendingListBytes     = 128 << 10
-	maxMCPDecisionBytes        = 64 << 10
+	maxMCPDecisionBytes        = 128 << 10
+	maxMCPArtifactBase64Bytes  = 64 << 10
+	maxMCPExportConfigBytes    = 12000
+	maxMCPQRPNGBytes           = 64 << 10
 	mcpCallbackDataMaxBytes    = 64
 )
 
@@ -25,11 +35,125 @@ type pendingMCPConfirmation struct {
 	CreatedAt      string `json:"created_at"`
 }
 
+// mcpExportArtifact is the operator-only delivery payload for an approved
+// export confirmation. Contents are never logged, persisted or placed in chat
+// text; the bot only turns them into document/photo uploads.
+type mcpExportArtifact struct {
+	Filename     string `json:"filename"`
+	ConfigBase64 string `json:"config_base64"`
+	QRPNGBase64  string `json:"qr_png_base64,omitempty"`
+	QRAvailable  bool   `json:"qr_available"`
+	Size         int    `json:"size"`
+	SHA256       string `json:"sha256,omitempty"`
+	ExpiresAt    string `json:"expires_at,omitempty"`
+}
+
 type mcpDecisionResult struct {
-	ActionID    string          `json:"action_id"`
-	OperationID string          `json:"operation_id"`
-	Status      string          `json:"status"`
-	Result      json.RawMessage `json:"result,omitempty"`
+	ActionID    string             `json:"action_id"`
+	OperationID string             `json:"operation_id"`
+	Status      string             `json:"status"`
+	Result      json.RawMessage    `json:"result,omitempty"`
+	Artifact    *mcpExportArtifact `json:"artifact,omitempty"`
+}
+
+type decodedMCPExportArtifact struct {
+	ProfileID   string
+	Filename    string
+	Config      []byte
+	QRPNG       []byte
+	QRAvailable bool
+}
+
+func decodeStrictBase64(value string) ([]byte, error) {
+	if value == "" || strings.ContainsAny(value, " \t\r\n") {
+		return nil, errors.New("invalid base64")
+	}
+	return base64.StdEncoding.Strict().DecodeString(value)
+}
+
+func validMCPArtifactFilename(name string) (string, bool) {
+	if len(name) > 140 || !strings.HasPrefix(name, "avari-") || !strings.HasSuffix(name, ".conf") {
+		return "", false
+	}
+	profileID := strings.TrimSuffix(strings.TrimPrefix(name, "avari-"), ".conf")
+	if !validMCPActionID(profileID) {
+		return "", false
+	}
+	return profileID, true
+}
+
+func validMCPSHA256Hex(value string) bool {
+	if len(value) != 64 || strings.ToLower(value) != value {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
+}
+
+func zeroMCPArtifactBytes(artifact *decodedMCPExportArtifact) {
+	for i := range artifact.Config {
+		artifact.Config[i] = 0
+	}
+	for i := range artifact.QRPNG {
+		artifact.QRPNG[i] = 0
+	}
+}
+
+func decodeMCPExportArtifact(art *mcpExportArtifact) (decodedMCPExportArtifact, error) {
+	if art == nil {
+		return decodedMCPExportArtifact{}, errors.New("missing artifact")
+	}
+	profileID, ok := validMCPArtifactFilename(art.Filename)
+	if !ok {
+		return decodedMCPExportArtifact{}, errors.New("invalid filename")
+	}
+	if len(art.ConfigBase64) > maxMCPArtifactBase64Bytes {
+		return decodedMCPExportArtifact{}, errors.New("oversized config")
+	}
+	config, err := decodeStrictBase64(art.ConfigBase64)
+	if err != nil || len(config) == 0 || len(config) > maxMCPExportConfigBytes {
+		return decodedMCPExportArtifact{}, errors.New("invalid config")
+	}
+	fail := func() (decodedMCPExportArtifact, error) {
+		for i := range config {
+			config[i] = 0
+		}
+		return decodedMCPExportArtifact{}, errors.New("invalid artifact")
+	}
+	if art.Size != len(config) {
+		return fail()
+	}
+	if art.SHA256 != "" {
+		if !validMCPSHA256Hex(art.SHA256) {
+			return fail()
+		}
+		sum := sha256.Sum256(config)
+		if hex.EncodeToString(sum[:]) != art.SHA256 {
+			return fail()
+		}
+	}
+	var qr []byte
+	if art.QRAvailable {
+		if len(art.QRPNGBase64) == 0 || len(art.QRPNGBase64) > maxMCPArtifactBase64Bytes {
+			return fail()
+		}
+		qr, err = decodeStrictBase64(art.QRPNGBase64)
+		if err != nil || len(qr) == 0 || len(qr) > maxMCPQRPNGBytes {
+			return fail()
+		}
+		if _, err := png.DecodeConfig(bytes.NewReader(qr)); err != nil {
+			for i := range qr {
+				qr[i] = 0
+			}
+			return fail()
+		}
+	} else if art.QRPNGBase64 != "" {
+		return fail()
+	}
+	return decodedMCPExportArtifact{
+		ProfileID: profileID, Filename: art.Filename,
+		Config: config, QRPNG: qr, QRAvailable: art.QRAvailable,
+	}, nil
 }
 
 // mcpConfirmationService is the internal operator mTLS API used by the bot to
@@ -159,6 +283,16 @@ func (a *adminTrust) DecideMCPConfirmation(ctx context.Context, actionID, decisi
 	case "accepted", "applied", "rejected", "failed":
 	default:
 		return mcpDecisionResult{}, newAdminError(nil, "Node вернул неизвестный статус подтверждения.")
+	}
+	if out.Artifact != nil {
+		if decision != "approve" || out.Status != "applied" {
+			return mcpDecisionResult{}, newAdminError(nil, "Node вернул некорректный артефакт экспорта.")
+		}
+		decoded, derr := decodeMCPExportArtifact(out.Artifact)
+		if derr != nil {
+			return mcpDecisionResult{}, newAdminError(nil, "Node вернул некорректный артефакт экспорта.")
+		}
+		zeroMCPArtifactBytes(&decoded)
 	}
 	return out, nil
 }
@@ -329,7 +463,22 @@ func (b *Bot) handleCallbackQuery(ctx context.Context, cq *callbackQuery) {
 		b.logger.Printf("telegram mcp confirmation failed action_id=%s user_id=%d decision=%s reason=%q", actionID, userID, decision, sanitizeAdminText(reason, 200))
 		return
 	}
+	var artifact *decodedMCPExportArtifact
+	if decision == "approve" && result.Artifact != nil {
+		decoded, derr := decodeMCPExportArtifact(result.Artifact)
+		if derr != nil {
+			reason := "Node вернул некорректный артефакт экспорта."
+			b.answerCallbackQuery(ctx, cq.ID, "Ошибка")
+			b.replaceCallbackMessage(ctx, chatID, messageID, "⚠️ "+reason)
+			b.logger.Printf("telegram mcp artifact rejected action_id=%s user_id=%d reason=invalid_artifact", actionID, userID)
+			return
+		}
+		artifact = &decoded
+	}
 	replyText := mcpDecisionReply(actionID, decision, result)
+	if artifact != nil {
+		replyText = mcpExportDecisionReply(result)
+	}
 	short := "Готово"
 	if decision == "reject" || result.Status == "rejected" {
 		short = "Отклонено"
@@ -338,8 +487,71 @@ func (b *Bot) handleCallbackQuery(ctx context.Context, cq *callbackQuery) {
 	}
 	b.answerCallbackQuery(ctx, cq.ID, short)
 	b.replaceCallbackMessage(ctx, chatID, messageID, replyText)
+	if artifact != nil {
+		b.deliverMCPExport(ctx, chatID, actionID, artifact)
+		zeroMCPArtifactBytes(artifact)
+	}
 	b.logger.Printf("telegram mcp confirmation handled action_id=%s operation_id=%s user_id=%d decision=%s status=%s",
 		actionID, sanitizeAdminText(result.OperationID, 128), userID, decision, sanitizeAdminText(result.Status, 32))
+}
+
+func mcpExportDecisionReply(result mcpDecisionResult) string {
+	opID := sanitizeAdminText(result.OperationID, 128)
+	if opID == "" {
+		opID = sanitizeAdminText(result.ActionID, 128)
+	}
+	if result.Artifact != nil && result.Artifact.QRAvailable {
+		return "✅ Подтверждено: операция " + opID + " — файл конфигурации и QR отправлены в этот чат."
+	}
+	return "✅ Подтверждено: операция " + opID + " — файл конфигурации отправлен в этот чат."
+}
+
+func (b *Bot) sendSafeExportNotice(ctx context.Context, chatID int64, text string) {
+	if err := b.sendMessage(ctx, map[string]any{
+		"chat_id":                  chatID,
+		"text":                     sanitizeAdminText(text, 200),
+		"disable_web_page_preview": true,
+	}); err != nil {
+		b.logger.Printf("telegram mcp export notice failed: %s", publicAdminErrorMessage(err))
+	}
+}
+
+func (b *Bot) deliverMCPExport(ctx context.Context, chatID int64, actionID string, artifact *decodedMCPExportArtifact) {
+	if chatID == 0 || artifact == nil || len(artifact.Config) == 0 {
+		return
+	}
+	chat := strconv.FormatInt(chatID, 10)
+	documentFields := map[string]string{
+		"chat_id": chat,
+		"caption": sanitizeAdminText("Конфигурация профиля "+artifact.ProfileID, 200),
+	}
+	if err := b.callMultipart(ctx, "sendDocument", documentFields, botMultipartFile{
+		Field: "document", Filename: artifact.Filename, ContentType: "application/octet-stream", Data: artifact.Config,
+	}, defaultRequestTime); err != nil {
+		b.logger.Printf("telegram mcp export document failed action_id=%s: %s", sanitizeAdminText(actionID, 64), publicAdminErrorMessage(err))
+		b.sendSafeExportNotice(ctx, chatID, "Не удалось отправить файл конфигурации в этот чат.")
+		return
+	}
+	if !artifact.QRAvailable || len(artifact.QRPNG) == 0 {
+		b.sendSafeExportNotice(ctx, chatID, "QR недоступен для размера конфигурации; файл приложен.")
+		return
+	}
+	qrName := "avari-" + artifact.ProfileID + "-qr.png"
+	photoFields := map[string]string{"chat_id": chat, "caption": "QR-код конфигурации"}
+	if err := b.callMultipart(ctx, "sendPhoto", photoFields, botMultipartFile{
+		Field: "photo", Filename: qrName, ContentType: "image/png", Data: artifact.QRPNG,
+	}, defaultRequestTime); err != nil {
+		b.logger.Printf("telegram mcp export qr failed action_id=%s: %s", sanitizeAdminText(actionID, 64), publicAdminErrorMessage(err))
+		docFields := map[string]string{"chat_id": chat, "caption": "QR-код конфигурации"}
+		if derr := b.callMultipart(ctx, "sendDocument", docFields, botMultipartFile{
+			Field: "document", Filename: qrName, ContentType: "image/png", Data: artifact.QRPNG,
+		}, defaultRequestTime); derr != nil {
+			b.logger.Printf("telegram mcp export qr fallback failed action_id=%s: %s", sanitizeAdminText(actionID, 64), publicAdminErrorMessage(derr))
+			b.sendSafeExportNotice(ctx, chatID, "QR-код не удалось отправить; файл конфигурации отправлен.")
+			return
+		}
+		b.sendSafeExportNotice(ctx, chatID, "QR отправлен документом.")
+	}
 }
 
 func mcpDecisionReply(actionID, decision string, result mcpDecisionResult) string {

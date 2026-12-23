@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -513,6 +514,34 @@ func TestMCPOperatorClientAgainstFakeNode(t *testing.T) {
 			_, _ = w.Write([]byte(`{"error":{"code":"expired","message":"confirmation expired"}}`))
 			return
 		}
+		if decisionBodyID == "mcpact-Art1" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"action_id": decisionBodyID, "operation_id": "mcp-op-exp", "status": "applied",
+				"result": map[string]any{"status": "Applied", "filename": "avari-p-1.conf", "size": 16, "qr_available": false},
+				"artifact": map[string]any{
+					"filename": "avari-p-1.conf", "config_base64": base64.StdEncoding.EncodeToString([]byte("synthetic-config")),
+					"qr_available": false, "size": 16, "expires_at": "2026-12-24T12:05:00Z",
+				},
+			})
+			return
+		}
+		if decisionBodyID == "mcpact-BadArt1" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"action_id": decisionBodyID, "operation_id": "mcp-op-exp", "status": "applied",
+				"artifact": map[string]any{
+					"filename": "avari-p-1.conf", "config_base64": "not-valid-base64!!!",
+					"qr_available": false, "size": 3,
+				},
+			})
+			return
+		}
+		if decisionBodyID == "mcpact-Huge" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"action_id":"mcpact-Huge","operation_id":"mcp-op-exp","status":"applied","pad":"` + strings.Repeat("a", maxMCPDecisionBytes) + `"}`))
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"action_id": decisionBodyID, "operation_id": "mcp-op-1", "status": "accepted",
@@ -554,6 +583,19 @@ func TestMCPOperatorClientAgainstFakeNode(t *testing.T) {
 	}
 	if _, err := client.DecideMCPConfirmation(ctx, "mcpact-Gone", "approve", 4242); err == nil || !strings.Contains(err.Error(), "истёк") {
 		t.Fatalf("expired error: %v", err)
+	}
+	// Real operator client validates and returns export artifact payloads.
+	artResult, err := client.DecideMCPConfirmation(ctx, "mcpact-Art1", "approve", 4242)
+	if err != nil || artResult.Artifact == nil || artResult.Artifact.Filename != "avari-p-1.conf" ||
+		artResult.Artifact.QRAvailable || artResult.Artifact.Size != 16 ||
+		artResult.Status != "applied" {
+		t.Fatalf("artifact decision: %+v %v", artResult, err)
+	}
+	if _, err := client.DecideMCPConfirmation(ctx, "mcpact-BadArt1", "approve", 4242); err == nil || !strings.Contains(err.Error(), "некорректный артефакт") {
+		t.Fatalf("malformed artifact error: %v", err)
+	}
+	if _, err := client.DecideMCPConfirmation(ctx, "mcpact-Huge", "approve", 4242); err == nil || !strings.Contains(err.Error(), "слишком большой") {
+		t.Fatalf("oversized decision response error: %v", err)
 	}
 	// Validation errors are safe client errors without network calls.
 	if _, err := client.DecideMCPConfirmation(ctx, "bad id!", "approve", 4242); err == nil {

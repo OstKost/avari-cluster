@@ -228,24 +228,26 @@ mTLS не принимаются.
   `tools/call` дополнительно проверяются `trust.RoleAllows(role, action)` и
   владение объектом.
 - `POST /mcp/v1`: JSON-RPC 2.0 Streamable HTTP (`initialize` с
-  `protocolVersion: 2025-03-26`, notifications → `202`, `ping`, `tools/list`,
-  `tools/call`). Rate limit — in-memory fixed window 60 запросов/минуту на
-  `token_id` (fallback actor): HTTP `429 rate_limited` + `Retry-After: 60` +
-  аудит без токена. Актуальный манифест `api/mcp/tools-v2.json`
-  (`avari-mcp-tools-v2`, 14 инструментов; `tools-v1.json` — исторический
-  read-only): read-only `get_me` (любой валидный токен); `user`
-  (`profiles:read`): `list_profiles`, `get_profile`, `get_availability`,
-  `get_limits`, `get_operation` (только свои объекты); `admin`:
-  `list_requests`/`get_request` (`requests:read`), `list_nodes`/`get_node`/
-  `check_servers` (`servers:read`), `get_operation` (`operations:read`).
-  `check_servers` отражает Collector down/partial/stale и stale trust без
-  секретов и Collector-токена. Write-инструменты W2: `prepare_create_profile`
-  (`user`, `profiles:write`, `self:profile:create`; canonical protocol/route/name
-  и id), `prepare_approve_request`/`prepare_reject_request` (`admin`,
-  `requests:decide`, `request:decide`; reason обязателен для reject); они не
-  меняют состояние, а создают pending-действие в аддитивной `auth.db`
-  `auth_mcp_pending` (TTL 10 минут, digest параметров, идемпотентность по
-  `(actor_id, operation_id)`). Подтверждение — только operator mTLS endpoints
+  `protocolVersion: 2025-03-26`, `capabilities: {"tools":{},"resources":{}}`,
+  notifications → `202`, `ping`, `tools/list`, `tools/call`,
+  `resources/list`, `resources/read`). Rate limit — in-memory fixed window 60
+  запросов/минуту на `token_id` (fallback actor): HTTP `429 rate_limited` +
+  `Retry-After: 60` + аудит без токена. Актуальный манифест
+  `api/mcp/tools-v3.json` (`avari-mcp-tools-v3`, 15 инструментов;
+  `tools-v1.json`/`tools-v2.json` — исторические): read-only `get_me` (любой
+  валидный токен); `user` (`profiles:read`): `list_profiles`, `get_profile`,
+  `get_availability`, `get_limits`, `get_operation` (только свои объекты);
+  `admin`: `list_requests`/`get_request` (`requests:read`),
+  `list_nodes`/`get_node`/`check_servers` (`servers:read`), `get_operation`
+  (`operations:read`). `check_servers` отражает Collector down/partial/stale и
+  stale trust без секретов и Collector-токена. Write-инструменты W2:
+  `prepare_create_profile` (`user`, `profiles:write`, `self:profile:create`;
+  canonical protocol/route/name и id), `prepare_approve_request`/
+  `prepare_reject_request` (`admin`, `requests:decide`, `request:decide`;
+  reason обязателен для reject); они не меняют состояние, а создают
+  pending-действие в аддитивной `auth.db` `auth_mcp_pending` (TTL 10 минут,
+  digest параметров, идемпотентность по `(actor_id, operation_id)`).
+  Подтверждение — только operator mTLS endpoints
   `GET /admin/v1/mcp/confirmations/pending`, `POST .../{id}/notified` и
   `POST .../{id}/decision` (`{"decision":"approve"|"reject",
   "telegram_user_id":...}`), которые перепроверяют токен/роль/scope,
@@ -253,18 +255,38 @@ mTLS не принимаются.
   и исполняют действие существующим session/request pipeline. Telegram-бот
   (блок `mcp` в конфиге, см. `cmd/avari-bot/README.md`) опрашивает pending по
   operator mTLS и показывает inline-кнопки; бот не получает MCP-токены.
-  `prepare_export_profile` (W3), экспорт файлом/QR, UI/SDK (W4) и реальный
-  MCP-клиент (W5) не реализованы; user `rotate/revoke/block/unblock` не
-  экспонируются действующей политикой ролей.
+- Экспорт W3 (`profiles:export`, `self:profile:export`):
+  `prepare_export_profile` (`{profile_id, operation_id?}`) проверяет
+  владение/активность/подтверждённость профиля и создаёт pending-действие без
+  конфигурации/QR/ссылок. Approve экспортирует через runtime gate (лимит
+  12000 байт) в процесс-локальный одноразовый артефакт (`TTL 5 минут`,
+  max 64, память процесса; в БД/диск не пишется) с файлом
+  `avari-<profile_id>.conf` и PNG QR (`go-qrcode` 256 px; >2953 байт →
+  `qr_available:false`). Ответ подтверждения содержит `artifact:
+  {filename, config_base64, qr_png_base64?, qr_available, size, sha256?,
+  expires_at}` только оператору/боту; в `result_json`/аудите — только
+  метаданные и SHA-256 хеш. Бот отправляет файл документом и QR фото
+  (`sendDocument`/`sendPhoto` multipart, безопасные подписи, fallback
+  документом/сообщением; base64 валидируется строго). MCP resources
+  (bearer + `profiles:export` + `user`): `resources/list` отдаёт только свои
+  готовые артефакты `avari://exports/<id>`, `resources/read` одноразово
+  потребляет и возвращает только base64 `blob` конфигурации и (если есть)
+  QR `image/png`; чужой/истёкший/потреблённый → `-32002`, нет scope/роли →
+  `-32003`, неверные params → `-32602`. Доставка ботом артефакт не
+  потребляет. UI/SDK (W4) и реальный MCP-клиент/E2E (W5) не реализованы;
+  user `rotate/revoke/block/unblock` не экспонируются действующей политикой
+  ролей.
 - Аудит: `mcp_token_issue`, `mcp_token_revoke`, `mcp_tool_call` (actor, tool,
   `Allowed|Denied|Error`, безопасный detail/id или код ошибки),
-  `mcp_action_prepare`, `mcp_action_confirm`, `mcp_action_result` без сырого
-  токена, хеша, паролей и секретов.
+  `mcp_action_prepare`, `mcp_action_confirm`, `mcp_action_result`,
+  `mcp_resource_call`, `mcp_export_artifact` (profile_id/artifact_id/size/
+  qr_available/outcome и SHA-256 хеш конфигурации) без сырого токена, хеша,
+  паролей, содержимого конфигурации/QR и ссылок.
 - Проверки: `go test -race ./internal/node/mcp ./internal/node/auth/accounts
   ./internal/node/transport/httpapi ./internal/node/transport/mcp
-  ./cmd/avari-node`; `sh scripts/check-boundaries.sh`; `go test -race ./...`;
-  `go vet ./...`. Детали и ограничения: `_docs/development/mcp-agent-adr.md`,
-  `_docs/modules/M14-mcp-agent-access.md`,
+  ./internal/telegrambot ./cmd/avari-node`; `sh scripts/check-boundaries.sh`;
+  `go test -race ./...`; `go vet ./...`. Детали и ограничения:
+  `_docs/development/mcp-agent-adr.md`, `_docs/modules/M14-mcp-agent-access.md`,
   `_docs/development/release/e06-contract-v14-notice.md`.
 
 ## Наблюдаемость E07: Probe и Collector
