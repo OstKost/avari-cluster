@@ -105,15 +105,31 @@ def build_model(name: str, presets: dict, overrides: dict | None = None) -> dict
     return base
 
 
-def icon_inner(motif: str) -> str:
-    return ICONS.get(motif, ICONS["generic"]).strip()
+TOKENS = ("BG", "SURFACE", "SURFACE2", "ACCENT", "ACCENT_SOFT", "SECONDARY", "INK", "MUTED")
 
 
-def icon_svg(motif: str, css_class: str = "emblem__icon") -> str:
+def fill_tokens(text: str, palette: dict, style: str = "braces") -> str:
+    out = text
+    for key in TOKENS:
+        value = palette[key.lower()]
+        if style == "dunder":
+            out = out.replace(f"__{key}__", value)
+        else:
+            out = out.replace("{" + key + "}", value)
+    return out
+
+
+def icon_inner(motif: str, palette: dict) -> str:
+    art = ICONS.get(motif, ICONS["generic"])
+    raw = art["primary"] + art["accent"]
+    return fill_tokens(raw, palette)
+
+
+def icon_svg(motif: str, palette: dict, css_class: str = "emblem__icon") -> str:
     return (
-        f'<svg class="{css_class}" viewBox="0 0 64 64" fill="none" stroke="currentColor" '
-        f'stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-        f'{icon_inner(motif)}</svg>'
+        f'<svg class="{css_class}" viewBox="0 0 64 64" fill="none" '
+        f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        f'{icon_inner(motif, palette)}</svg>'
     )
 
 
@@ -122,18 +138,56 @@ def favicon_href(motif: str, palette: dict) -> str:
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
         f'<rect x="2" y="2" width="60" height="60" rx="15" fill="{palette["bg"]}" '
         f'stroke="{palette["accent"]}" stroke-opacity=".72" stroke-width="2"/>'
-        f'<g color="{palette["accent"]}" fill="none" stroke="{palette["accent"]}" '
-        f'stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">{icon_inner(motif)}</g>'
-        f'</svg>'
+        f'{icon_inner(motif, palette)}</svg>'
     )
     return "data:image/svg+xml," + quote(svg, safe="")
 
 
-def scene_svg(motif: str) -> str:
+def mix_hex(a: str, b: str, t: float) -> str:
+    a = a.lstrip("#")
+    b = b.lstrip("#")
+    if len(a) == 3:
+        a = "".join(ch * 2 for ch in a)
+    if len(b) == 3:
+        b = "".join(ch * 2 for ch in b)
+    if len(a) != 6 or len(b) != 6:
+        return a if t < .5 else b
+    try:
+        av = [int(a[i:i + 2], 16) for i in (0, 2, 4)]
+        bv = [int(b[i:i + 2], 16) for i in (0, 2, 4)]
+    except ValueError:
+        return a if t < .5 else b
+    out = [round(x + (y - x) * t) for x, y in zip(av, bv)]
+    return "#" + "".join(f"{v:02X}" for v in out)
+
+
+def scene_tokens(palette: dict) -> dict:
+    bg = palette["bg"]
+    surface = palette["surface"]
+    surface2 = palette["surface2"]
+    accent = palette["accent"]
+    secondary = palette["secondary"]
+    muted = palette["muted"]
+    # Cinematic contrast: deeper sky, warmer/lighter midground layers, bright rim light.
+    return {
+        "bg": mix_hex(bg, "#000000", .22),
+        "surface": mix_hex(surface2, secondary, .10),
+        "surface2": mix_hex(surface2, accent, .20),
+        "accent": accent,
+        "accent_soft": palette["accent_soft"],
+        "secondary": secondary,
+        "ink": palette["ink"],
+        "muted": mix_hex(muted, secondary, .18),
+    }
+
+
+def scene_svg(motif: str, palette: dict) -> str:
+    scene = SCENES.get(motif, SCENES["generic"])
+    scene = fill_tokens(scene, scene_tokens(palette), style="dunder")
     return (
         '<svg class="scene__svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" '
         'preserveAspectRatio="xMidYMid slice" aria-hidden="true">'
-        f'{SCENES.get(motif, SCENES["generic"])}</svg>'
+        f'{scene}</svg>'
     )
 
 
@@ -163,8 +217,8 @@ def render(model: dict, template: str) -> str:
         "{{SECONDARY}}": palette["secondary"],
         "{{INK}}": palette["ink"],
         "{{MUTED}}": palette["muted"],
-        "{{ICON_SVG}}": icon_svg(motif),
-        "{{SCENE_SVG}}": scene_svg(motif),
+        "{{ICON_SVG}}": icon_svg(motif, palette),
+        "{{SCENE_SVG}}": scene_svg(motif, palette),
         "{{FAVICON_HREF}}": favicon_href(motif, palette),
         "{{OPTIONAL_META}}": optional_html,
     }
@@ -183,7 +237,7 @@ def render_gallery(models: list[dict]) -> str:
         palette = model["palette"]
         cards.append(f'''
       <a class="card" href="{esc(model['slug'])}/index.html" style="--bg:{palette['bg']};--surface:{palette['surface']};--surface2:{palette['surface2']};--accent:{palette['accent']};--accent-soft:{palette['accent_soft']};--secondary:{palette['secondary']};--ink:{palette['ink']};--muted:{palette['muted']}">
-        <span class="card__icon" style="color:{palette['accent']}" aria-hidden="true">{icon_svg(model.get('motif', 'generic'), 'card__icon-svg')}</span>
+        <span class="card__icon" aria-hidden="true">{icon_svg(model.get('motif', 'generic'), palette, 'card__icon-svg')}</span>
         <span class="card__body">
           <span class="card__role">{esc(model['country'])} · {esc(model['role_ru'])}</span>
           <strong class="card__name">{esc(model['name'])}</strong>
@@ -219,7 +273,7 @@ def render_gallery(models: list[dict]) -> str:
   <header>
     <p class="eyebrow">Avari Cluster · node stubs</p>
     <h1>Заглушки узлов</h1>
-    <p>Один шаблон — индивидуальная палитра, монограмма и сюжет под имя каждого узла. Файлы статические, без внешних запросов и секретов.</p>
+    <p>Один шаблон — индивидуальная палитра, иконка и кинематографичная SVG-сцена под имя каждого узла. Файлы статические, без внешних запросов и секретов.</p>
   </header>
   <section class="grid">{''.join(cards)}
   </section>

@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="robots" content="noindex, nofollow">
   <title>Narsil · Avari Cluster</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%2260%22%20height%3D%2260%22%20rx%3D%2215%22%20fill%3D%22%230B141C%22%20stroke%3D%22%23E6B866%22%20stroke-opacity%3D%22.72%22%20stroke-width%3D%222%22%2F%3E%3Cg%20color%3D%22%23E6B866%22%20fill%3D%22none%22%20stroke%3D%22%23E6B866%22%20stroke-width%3D%222.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M14%2054%2050%2014l4%207-8%208-5%201-1%205-8%208-5%201-1%205-8%205z%22%20fill%3D%22currentColor%22%20fill-opacity%3D%22.14%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M14%2054%2050%2014l4%207-8%208-5%201-1%205-8%208-5%201-1%205-8%205M22%2046l20-20M26%2050l27-27%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M12%2020l3%206%206%201-4%205%201%207-6-3-6%203%201-7-4-5%206-1z%22%20fill%3D%22currentColor%22%20fill-opacity%3D%22.28%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M45%2042l7%207M49%2038l7%207%22%20stroke-opacity%3D%22.75%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%2260%22%20height%3D%2260%22%20rx%3D%2215%22%20fill%3D%22%230B141C%22%20stroke%3D%22%23E6B866%22%20stroke-opacity%3D%22.72%22%20stroke-width%3D%222%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M14%2050L48%2012l5%207-9%209-8%201-1%208-9%209-8%201z%22%20fill%3D%22%23F6F0E4%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M19%2055l12-7%204%204-12%207z%22%20fill%3D%22%23F6F0E4%22%2F%3E%0A%0A%20%20%3Cpath%20d%3D%22M22%2044l22-22M29%2051l22-22%22%20stroke%3D%22%23E6B866%22%20stroke-width%3D%222.6%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M12%2015l2.5%205.5%206%20.8-4.5%204%201.4%206-5.4-3.1-5.4%203.1%201.4-6-4.5-4%206-.8z%22%20fill%3D%22%23E6B866%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M44%2044l8%208M47%2040l8%208%22%20stroke%3D%22%23E6B866%22%20stroke-width%3D%223%22%2F%3E%0A%3C%2Fsvg%3E">
   <style>
     :root {
       --bg: #0B141C;
@@ -60,7 +60,8 @@
       inset: 0;
       z-index: 0;
       pointer-events: none;
-      opacity: .92;
+      opacity: 1;
+      filter: brightness(1.08) saturate(1.06);
     }
 
     .scene__svg {
@@ -75,8 +76,8 @@
       inset: 0;
       z-index: 1;
       pointer-events: none;
-      background: linear-gradient(90deg, var(--surface) 8%, transparent 76%);
-      opacity: .9;
+      background: linear-gradient(90deg, var(--surface) 0%, var(--surface) 30%, transparent 76%);
+      opacity: .92;
     }
 
     .frame::after {
@@ -85,7 +86,7 @@
       inset: 0;
       z-index: 1;
       pointer-events: none;
-      background: linear-gradient(180deg, rgba(0, 0, 0, .05) 0%, rgba(0, 0, 0, .42) 100%);
+      background: linear-gradient(180deg, rgba(0, 0, 0, .04) 0%, rgba(0, 0, 0, .34) 100%);
     }
 
     .topbar {
@@ -326,16 +327,57 @@
 <body>
   <main class="frame">
     <div class="scene" aria-hidden="true"><svg class="scene__svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-<rect width="1200" height="700" fill="var(--bg)"/>
-<path d="M0 520c240-80 480-110 710-50s330 90 490 40v190H0z" fill="var(--surface2)" opacity=".8"/>
-<path d="M0 610c310-80 580-80 790-10 170 56 280 50 410 10v90H0z" fill="var(--surface)" opacity=".9"/>
-<path d="M430 500 760 180l58 72-130 130-66 12-14 66-128 128-66 12-14 66-94 42z" fill="var(--surface)" stroke="var(--accent)" stroke-width="7" opacity=".9"/>
-<path d="M520 440 660 300M610 560 720 450" stroke="var(--secondary)" stroke-width="6" opacity=".55"/>
-<path d="M360 540 470 430M470 600l90-90M760 530l70 70M810 490l70 70" stroke="var(--muted)" stroke-width="5" opacity=".55"/>
-<path d="M950 170l12 26 28 4-20 20 5 28-25-14-25 14 5-28-20-20 28-4z" fill="var(--accent)" opacity=".75"/>
-<circle cx="950" cy="200" r="70" fill="var(--accent)" opacity=".08"/>
-<rect x="250" y="560" width="280" height="70" rx="10" fill="var(--surface2)" stroke="var(--accent)" stroke-width="4" opacity=".85"/>
-<path d="M290 610h200M330 640h120" stroke="var(--muted)" stroke-width="4" opacity=".5"/>
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#091016"/>
+  <stop offset=".52" stop-color="#2A3F51"/>
+  <stop offset="1" stop-color="#434A48"/>
+</linearGradient>
+<linearGradient id="mist" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#2A3F51" stop-opacity="0"/>
+  <stop offset="1" stop-color="#2A3F51" stop-opacity=".92"/>
+</linearGradient>
+<radialGradient id="glow" cx=".5" cy=".5" r=".5">
+  <stop offset="0" stop-color="#E6B866" stop-opacity=".55"/>
+  <stop offset=".45" stop-color="#E6B866" stop-opacity=".18"/>
+  <stop offset="1" stop-color="#E6B866" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="coolglow" cx=".5" cy=".5" r=".5">
+  <stop offset="0" stop-color="#BFD4E6" stop-opacity=".38"/>
+  <stop offset="1" stop-color="#BFD4E6" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="vignette" cx=".5" cy=".48" r=".72">
+  <stop offset=".55" stop-color="#000" stop-opacity="0"/>
+  <stop offset="1" stop-color="#000" stop-opacity=".62"/>
+</radialGradient>
+<linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#BFD4E6" stop-opacity=".28"/>
+  <stop offset="1" stop-color="#091016" stop-opacity=".9"/>
+</linearGradient>
+
+<linearGradient id="steel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F6F0E4"/><stop offset=".5" stop-color="#BFD4E6"/><stop offset="1" stop-color="#ACBDCD"/></linearGradient>
+<linearGradient id="shaft" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E6B866"/><stop offset="1" stop-color="#434A48"/></linearGradient>
+</defs>
+<rect width="1200" height="700" fill="url(#sky)"/>
+<g fill="#F6F0E4" opacity=".55"><circle cx="120" cy="90" r="1.8"/><circle cx="230" cy="56" r="1.2"/><circle cx="350" cy="130" r="2"/><circle cx="470" cy="70" r="1.3"/><circle cx="590" cy="120" r="1.6"/><circle cx="710" cy="48" r="1.2"/><circle cx="840" cy="110" r="1.8"/><circle cx="1030" cy="70" r="1.4"/><circle cx="1120" cy="150" r="1.8"/><circle cx="180" cy="210" r="1"/><circle cx="670" cy="210" r="1.2"/><circle cx="980" cy="230" r="1"/></g>
+<circle cx="930" cy="180" r="260" fill="url(#coolglow)"/>
+<circle cx="930" cy="180" r="44" fill="#F6F0E4" opacity=".16"/>
+<path d="M0 430c200-70 380-92 580-58 220 38 390 28 620-38v366H0z" fill="#434A48" opacity=".6"/>
+<path d="M0 520c260-54 470-52 680-8 190 40 340 40 520-12v200H0z" fill="#2A3F51" opacity=".95"/>
+<path d="M0 610c280-40 500-36 700 2s340 36 500 2v86H0z" fill="#091016" opacity=".8"/>
+<g transform="rotate(-22 600 430)">
+  <path d="M380 380h360l46 52-46 52H380z" fill="url(#steel)"/>
+  <path d="M380 380l-96 18 46 34-46 34 96 18z" fill="url(#shaft)"/>
+  <path d="M740 380l84 18-44 34 44 34-84 18z" fill="#ACBDCD" opacity=".55"/>
+  <path d="M506 380l16 104M560 380l8 104M620 380l-4 104M680 380l-12 104" stroke="#E6B866" stroke-width="4" opacity=".65"/>
+  <path d="M430 432h290" stroke="#F6F0E4" stroke-width="3" opacity=".5"/>
+</g>
+<path d="M620 230l8 17 19 3-14 13 4 19-17-10-17 10 4-19-14-13 19-3z" fill="#E6B866"/>
+<circle cx="628" cy="255" r="80" fill="url(#glow)"/>
+<g fill="#ACBDCD" opacity=".55"><path d="M390 600l90-40 16 26-86 46z"/><path d="M760 540l66 26-14 26-64-28z"/><path d="M920 590l74-28 12 28-72 30z"/><circle cx="530" cy="590" r="8"/><circle cx="840" cy="610" r="7"/></g>
+<path d="M250 590h340v94H250z" fill="#434A48" stroke="#E6B866" stroke-width="4"/>
+<path d="M310 630h210M340 660h140" stroke="#ACBDCD" stroke-width="4" opacity=".55"/>
+<rect width="1200" height="700" fill="url(#vignette)"/>
 </svg></div>
     <header class="topbar">
       <div class="brand" aria-label="Avari Cluster">
@@ -358,10 +400,14 @@
       </div>
 
       <div class="emblem" aria-hidden="true">
-        <div class="emblem__seal"><svg class="emblem__icon" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 54 50 14l4 7-8 8-5 1-1 5-8 8-5 1-1 5-8 5z" fill="currentColor" fill-opacity=".14"/>
-  <path d="M14 54 50 14l4 7-8 8-5 1-1 5-8 8-5 1-1 5-8 5M22 46l20-20M26 50l27-27"/>
-  <path d="M12 20l3 6 6 1-4 5 1 7-6-3-6 3 1-7-4-5 6-1z" fill="currentColor" fill-opacity=".28"/>
-  <path d="M45 42l7 7M49 38l7 7" stroke-opacity=".75"/></svg></div>
+        <div class="emblem__seal"><svg class="emblem__icon" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M14 50L48 12l5 7-9 9-8 1-1 8-9 9-8 1z" fill="#F6F0E4"/>
+  <path d="M19 55l12-7 4 4-12 7z" fill="#F6F0E4"/>
+
+  <path d="M22 44l22-22M29 51l22-22" stroke="#E6B866" stroke-width="2.6"/>
+  <path d="M12 15l2.5 5.5 6 .8-4.5 4 1.4 6-5.4-3.1-5.4 3.1 1.4-6-4.5-4 6-.8z" fill="#E6B866"/>
+  <path d="M44 44l8 8M47 40l8 8" stroke="#E6B866" stroke-width="3"/>
+</svg></div>
       </div>
     </section>
 
