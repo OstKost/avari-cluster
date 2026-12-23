@@ -55,21 +55,21 @@ interface NavItem {
   id: SectionId;
   label: string;
   icon: IconName;
-  grants?: string[];
+  permissions?: string[];
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'monitoring', label: 'Мониторинг', icon: 'monitor', grants: ['node:read', 'audit:read'] },
-  { id: 'requests', label: 'Заявки', icon: 'inbox', grants: ['request:read'] },
-  { id: 'users', label: 'Пользователи', icon: 'users', grants: ['user:read', 'user:write'] },
-  { id: 'trust', label: 'Доступ и доверие', icon: 'shield', grants: ['membership:read', 'trust:read', 'grant:read', 'membership:write'] },
-  { id: 'roles', label: 'Роли', icon: 'roles', grants: ['role:assign', 'user:read', 'user:write'] },
-  { id: 'profiles', label: 'Ключи и профили', icon: 'key', grants: ['profile:read', 'create', 'revoke', 'user:read'] },
-  { id: 'nodes', label: 'Узлы', icon: 'nodes', grants: ['node:read', 'node:write'] },
-  { id: 'cascades', label: 'Каскады', icon: 'route', grants: ['cascade:read', 'cascade:write'] },
-  { id: 'limits', label: 'Лимиты', icon: 'sliders', grants: ['limit:read', 'limit:write'] },
-  { id: 'billing', label: 'Биллинг', icon: 'wallet', grants: ['billing:read', 'billing:review', 'billing:adjust', 'billing:configure'] },
-  { id: 'operations', label: 'Операции и аудит', icon: 'archive', grants: ['operation:read', 'audit:read'] },
+  { id: 'monitoring', label: 'Мониторинг', icon: 'monitor', permissions: ['node:read', 'audit:read'] },
+  { id: 'requests', label: 'Заявки', icon: 'inbox', permissions: ['request:read'] },
+  { id: 'users', label: 'Пользователи', icon: 'users', permissions: ['user:read', 'user:write'] },
+  { id: 'trust', label: 'Доступ и доверие', icon: 'shield', permissions: ['membership:read', 'trust:read', 'grant:read', 'membership:write'] },
+  { id: 'roles', label: 'Роли', icon: 'roles', permissions: ['role:assign', 'user:read', 'user:write'] },
+  { id: 'profiles', label: 'Ключи и профили', icon: 'key', permissions: ['profile:read', 'create', 'revoke', 'user:read'] },
+  { id: 'nodes', label: 'Узлы', icon: 'nodes', permissions: ['node:read', 'node:write'] },
+  { id: 'cascades', label: 'Каскады', icon: 'route', permissions: ['cascade:read', 'cascade:write'] },
+  { id: 'limits', label: 'Лимиты', icon: 'sliders', permissions: ['limit:read', 'limit:write'] },
+  { id: 'billing', label: 'Биллинг', icon: 'wallet', permissions: ['billing:read', 'billing:review', 'billing:adjust', 'billing:configure'] },
+  { id: 'operations', label: 'Операции и аудит', icon: 'archive', permissions: ['operation:read', 'audit:read'] },
   { id: 'settings', label: 'Настройки', icon: 'sliders' },
 ];
 
@@ -135,7 +135,7 @@ export function App() {
   if (!loaded) {
     return (
       <div className="admin-loading">
-        <Skeleton label="Загрузка Web Admin" />
+        <Skeleton label="Загрузка Admin" />
       </div>
     );
   }
@@ -169,7 +169,7 @@ function AdminWorkspace({
   const lastOperationStates = useRef(new Map<string, string>());
 
   const session = state.session;
-  const isAdmin = session?.role === 'web-admin' || session?.role === 'desktop-admin';
+  const isAdmin = session?.role === 'admin';
   const authenticated = state.sessionAccepted && isAdmin;
 
   useEffect(() => {
@@ -208,7 +208,7 @@ function AdminWorkspace({
   }, []);
 
   const visibleNav = useMemo(() => {
-    return NAV_ITEMS.filter((item) => !item.grants || !session || client.hasGrant(item.grants));
+    return NAV_ITEMS.filter((item) => !item.permissions || !session || client.hasPermission(item.permissions));
   }, [session, state.tick, client]);
 
   useEffect(() => {
@@ -221,9 +221,9 @@ function AdminWorkspace({
     setAuthError(null);
     setLoginNotice(null);
     const nextSession = client.auth.session;
-    if (!nextSession || (nextSession.role !== 'web-admin' && nextSession.role !== 'desktop-admin')) {
+    if (!nextSession || nextSession.role !== 'admin') {
       await client.logout().catch(() => undefined);
-      setAuthError('Учётная запись не имеет роли web-admin для этого приложения.');
+      setAuthError('Учётная запись не имеет роли admin для этого приложения.');
       state.refresh();
       return;
     }
@@ -258,7 +258,7 @@ function AdminWorkspace({
           AcceptedLocally: { variant: 'warning', title: 'Команда принята локально', text: `Ожидает подтверждение (authority/Owner/runtime). OperationID ${operation.operationId} сохранён; статус и handoff доступны в карточке операции.` },
           Applying: { variant: 'warning', title: 'Операция применяется', text: `OperationID ${operation.operationId}. Ожидается подтверждение runtime.` },
           Conflict: { variant: 'danger', title: 'Конфликт версии или решения', text: `${operation.error ?? 'Данные изменены.'} Обновите данные перед повтором. OperationID ${operation.operationId}.` },
-          Forbidden: { variant: 'danger', title: 'Отказ прав', text: `${operation.error ?? 'Сервер отклонил действие.'} Автоматический повтор не выполняется.` },
+          Forbidden: { variant: 'danger', title: 'Недостаточно прав', text: `${operation.error ?? 'Сервер отклонил действие.'} Автоматический повтор не выполняется.` },
           StaleTrust: { variant: 'danger', title: 'Требуется свежий trust checkpoint', text: `${operation.error ?? 'Критическое действие отклонено сервером: доверие устарело.'} Получите новый checkpoint и повторите.` },
           Rejected: { variant: 'danger', title: 'Операция отклонена', text: operation.error ?? 'Узел-владелец отклонил операцию.' },
           AuthRequired: { variant: 'warning', title: 'Требуется повторный вход', text: 'Войдите повторно — операция продолжится с тем же OperationID.' },
@@ -302,7 +302,7 @@ function AdminWorkspace({
         ) : null}
         <LoginScreen
           client={client}
-          audience="web-admin"
+          audience="admin"
           fixtureMode={fixtureMode}
           notice={notice}
           telegramBotUsername={loaded.runtimeConfig?.telegramBotUsername}
@@ -346,19 +346,19 @@ function AdminWorkspace({
   };
 
   const semanticsFor = (item: NavItem) => {
-    if (!item.grants) return true;
-    return client.hasGrant(item.grants);
+    if (!item.permissions) return true;
+    return client.hasPermission(item.permissions);
   };
 
   return (
     <div className="ad-shell" data-admin-shell>
       <div className={`ad-sidebar-backdrop ${navOpen ? 'is-open' : ''}`.trim()} aria-hidden="true" onClick={() => setNavOpen(false)} />
-      <aside className={`ad-sidebar ${navOpen ? 'is-open' : ''}`.trim()} id="admin-sidebar" aria-label="Web Admin Avari Cluster">
-        <a className="av-brand ad-sidebar__brand" href="#monitoring" aria-label="Avari Cluster, Web Admin" onClick={(event) => { event.preventDefault(); navigate('monitoring'); }}>
+      <aside className={`ad-sidebar ${navOpen ? 'is-open' : ''}`.trim()} id="admin-sidebar" aria-label="Admin Avari Cluster">
+        <a className="av-brand ad-sidebar__brand" href="#monitoring" aria-label="Avari Cluster, Admin" onClick={(event) => { event.preventDefault(); navigate('monitoring'); }}>
           <span className="av-brand__mark" aria-hidden="true"><span className="av-brand__water" /></span>
           <span className="av-brand__text">
             <span className="av-brand__name">Avari<span className="av-brand__accent">.Keys</span></span>
-            <small>v2.0 · Web Admin</small>
+            <small>v2.0 · Admin</small>
           </span>
         </a>
         <div className="ad-sidebar__group">
@@ -375,11 +375,11 @@ function AdminWorkspace({
                   href={`#${item.id}`}
                   aria-current={section === item.id ? 'page' : undefined}
                   aria-disabled={disabled || undefined}
-                  title={limitation ? `${item.label}: ${limitation.detail}` : !allowed ? `Нет выданного grant для ${item.label}` : undefined}
+                  title={limitation ? `${item.label}: ${limitation.detail}` : !allowed ? `Недостаточно прав для раздела ${item.label}` : undefined}
                   onClick={(event) => {
                     if (!allowed) {
                       event.preventDefault();
-                      setResult({ variant: 'warning', title: 'Раздел недоступен', text: `Нет выданного grant для ${item.label}.` });
+                      setResult({ variant: 'warning', title: 'Раздел недоступен', text: `Недостаточно прав для раздела ${item.label}.` });
                       return;
                     }
                     if (limitation) {
@@ -509,8 +509,8 @@ function OutOfReleaseSection({ limitation }: { limitation: OutOfReleaseSectionIn
   );
 }
 
-export function forbidNotice(title = 'Отказ прав'): React.ReactNode {
-  return <Notice variant="danger" role="alert" title={title}>Сервер отклонил операцию для текущей роли или grant. Запрещённое действие не исполняется даже при прямом вызове API.</Notice>;
+export function forbidNotice(title = 'Недостаточно прав'): React.ReactNode {
+  return <Notice variant="danger" role="alert" title={title}>У текущей роли нет права на это действие. Запрещённое действие не исполняется даже при прямом вызове API.</Notice>;
 }
 
 export { IconSprite, Brand, StatusBadge };

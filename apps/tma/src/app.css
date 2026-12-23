@@ -24,3 +24,27 @@
 .tma-banner-slot .av-notice { margin: 0 16px 8px; }
 .tma-recovery-actions { display: grid; gap: 8px; }
 .tma-topbar__spacer { flex: 1 1 auto; }
+
+.tma-admin {
+  display: grid;
+  gap: 16px;
+  width: min(100%, 640px);
+  margin: 0 auto;
+  padding: max(16px, env(safe-area-inset-top)) 14px max(24px, env(safe-area-inset-bottom));
+}
+
+.tma-admin__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tma-admin__head h1 {
+  margin: 0 0 4px;
+  font-size: 1.35rem;
+}
+
+.tma-admin-request {
+  padding: 14px;
+}

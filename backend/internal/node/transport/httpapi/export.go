@@ -14,6 +14,7 @@ import (
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/session"
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
+	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 )
 
 type exportStore interface {
@@ -38,13 +39,9 @@ type profileUserReader interface {
 }
 
 // RegisterExport runs behind the operator mTLS guard. When an AuthService is
-// supplied, Web Admin/Web ЛК/TMA sessions may also request a direct Owner
+// supplied, Admin/Web ЛК/TMA sessions may also request a direct Owner
 // export with the same no-store/single-use challenge and ownership checks.
-func RegisterExport(mux *http.ServeMux, owner string, store exportStore, auth exportVerifier, gate exporter, sessions ...*AuthService) {
-	var sess *AuthService
-	if len(sessions) > 0 {
-		sess = sessions[0]
-	}
+func RegisterExport(mux *http.ServeMux, owner string, store exportStore, auth exportVerifier, gate exporter, sess *AuthService) {
 	var mu sync.Mutex
 	pending := map[string]challenge{}
 	active := func(ctx context.Context, p profiles.Profile) bool {
@@ -86,19 +83,16 @@ func RegisterExport(mux *http.ServeMux, owner string, store exportStore, auth ex
 				w.WriteHeader(403)
 				return
 			}
-			if !operatorTLS && !adminRole(sessionRole) && sess.Registry != nil {
-				ok, err := sess.Registry.HasActiveGrantForRole(r.Context(), sessionActor, sessionRole, "self:profile:export", sess.now())
-				if err != nil || !ok {
-					w.WriteHeader(403)
-					return
-				}
+			if !operatorTLS && !adminRole(sessionRole) && !trust.RoleAllows(sessionRole, "self:profile:export") {
+				w.WriteHeader(403)
+				return
 			}
 			if r.Header.Get("X-Avari-Owner") != owner {
 				w.WriteHeader(421)
 				return
 			}
 			allowedProfile := func(p profiles.Profile) bool {
-				if operatorTLS || sessionRole == "web-admin" || sessionRole == "desktop-admin" {
+				if operatorTLS || sessionRole == "admin" {
 					return true
 				}
 				reader, ok := store.(profileUserReader)

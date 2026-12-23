@@ -26,7 +26,7 @@ import {
 const tmpRoot = path.join(repoRoot, 'tests/e2e/.tmp/real-multinode');
 const CLUSTER = 'lab';
 const BOT_ID = 424242;
-const ADMIN = { actorId: 'admin-main', login: 'admin@lab.invalid', password: 'admin-synthetic-pass', role: 'web-admin' };
+const ADMIN = { actorId: 'admin-main', login: 'admin@lab.invalid', password: 'admin-synthetic-pass', role: 'admin' };
 const USER = { actorId: 'user-main', login: 'user@lab.invalid', password: 'user-synthetic-pass', role: 'user' };
 const NODES = [
   { id: 'node-a', port: 28643, grpc: 28644 },
@@ -186,7 +186,7 @@ function sleep(ms) {
 
 async function startFrontendServer({ certDir, config }) {
   const appDirs = [
-    ['/admin/', path.join(repoRoot, 'apps/web-admin/dist')],
+    ['/admin/', path.join(repoRoot, 'apps/admin/dist')],
     ['/lk/', path.join(repoRoot, 'apps/web-lk/dist')],
     ['/tma/', path.join(repoRoot, 'apps/tma/dist')],
   ];
@@ -340,7 +340,6 @@ async function startMultiNodeStack() {
           { ActorID: USER.actorId, Login: USER.login, PasswordHash: userHash, Role: USER.role, TelegramUserID: BOT_ID },
         ],
         TrustedOrigins: [FRONTEND_ORIGIN],
-        Registration: { AuthorityKeyFile: path.join(certDir, 'root.key'), GrantTTL: '720h' },
       },
     };
     const configPath = path.join(tmpRoot, `${node.id}.json`);
@@ -676,7 +675,7 @@ async function main() {
       });
     });
 
-    await runner.run('P10-MULTI-REAL-02', 'Web Admin на node-a: межузловая команда owner node-b автоматически доставлена через Peers → Applied; профиль node-a и Owner export', async (entry) => {
+    await runner.run('P10-MULTI-REAL-02', 'Admin на node-a: межузловая команда owner node-b автоматически доставлена через Peers → Applied; профиль node-a и Owner export', async (entry) => {
       await adminPage.locator('.ad-nav a[href="#profiles"]').click();
       await adminPage.waitForSelector('#profiles-title');
       await adminPage.getByRole('button', { name: 'Создать профиль' }).click();
@@ -797,7 +796,7 @@ async function main() {
       entry.evidence.push({ lkOperationId: state.lkOperationId, lkProfileId: state.lkProfileId, lkStatus, draftSaved: true, exportOwnerA: 'node-a' });
     });
 
-    await runner.run('P10-MULTI-REAL-04', 'Failover Web Admin: остановка node-a → подтверждаемое переключение на node-b → 401/повторный вход → OperationID/статус, Owner export и VPN-профиль', async (entry) => {
+    await runner.run('P10-MULTI-REAL-04', 'Failover Admin: остановка node-a → подтверждаемое переключение на node-b → 401/повторный вход → OperationID/статус, Owner export и VPN-профиль', async (entry) => {
       await stack.killNode('node-a', 'SIGKILL');
       await assert.rejects(() => httpsRequest({ port: NODES[0].port, path: '/live', certDir: stack.certDir, withClientCert: false }));
       await adminPage.locator('.ad-nav a[href="#profiles"]').click();
@@ -1022,16 +1021,16 @@ async function main() {
         await adminPage.waitForSelector('#roles-title');
         await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
         await adminPage.waitForSelector(`[data-testid="role-account-${v6.actorId}"]`);
-        await adminPage.locator(`#role-select-${v6.actorId}`).selectOption('web-admin');
+        await adminPage.locator(`#role-select-${v6.actorId}`).selectOption('admin');
         await adminPage.locator(`[data-testid="role-assign-${v6.actorId}"]`).click();
         const roleDialog = adminPage.locator('[data-testid="confirm-dialog"]');
         await roleDialog.waitFor();
         await roleDialog.locator('[data-testid="confirm-action"]').click();
         await adminPage.waitForSelector('[data-testid="confirm-dialog"]', { state: 'detached', timeout: 15000 });
-        await adminPage.waitForFunction((id) => document.querySelector(`[data-testid="role-account-${id}"]`)?.textContent?.includes('web-admin'), v6.actorId, { timeout: 10000 });
+        await adminPage.waitForFunction((id) => document.querySelector(`[data-testid="role-account-${id}"]`)?.textContent?.includes('admin'), v6.actorId, { timeout: 10000 });
         const afterRole = await adminPage.evaluate(async (nodeOrigin) => (await fetch(`${nodeOrigin}/api/v1/roles`, { credentials: 'include' })).json(), ORIGINS['node-b']);
         const promoted = afterRole.accounts.find((item) => item.actor_id === v6.actorId);
-        assert.equal(promoted?.role, 'web-admin');
+        assert.equal(promoted?.role, 'admin');
         assert.equal(promoted?.version, 2);
         assert.ok(v6Errors.filter((error) => !error.includes('Failed to load resource')).length === 0);
         await screenshot(v6Page, entry, 'real-multinode-lk-registered');
@@ -1265,7 +1264,7 @@ async function main() {
       });
     });
 
-    assert.deepEqual(adminErrors, [], `Web Admin console errors: ${adminErrors.join('; ')}`);
+    assert.deepEqual(adminErrors, [], `Admin console errors: ${adminErrors.join('; ')}`);
     assert.deepEqual(state.lkErrors, [], `Web LK console errors: ${state.lkErrors.join('; ')}`);
     await state.lkContext.close();
     await adminContext.close();
@@ -1279,7 +1278,7 @@ async function main() {
       commit: (() => { try { return run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
       contract_tag: 'contracts/e06-v8',
       contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v8'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
-      environment: 'local macOS isolated two real avari-node processes (shared synthetic PKI, mTLS Peers, signed discovery for two real node HTTPS origins, per-node fake Unix runtime, separate HTTPS static frontend origin; browser calls real node origins cross-origin via Node credentialed CORS, no CORS/API proxy; RTT determinism via Playwright route delay on node-b /api/v1/node only; synthetic accounts, Auth.Registration, grant v3/v5/v6/v7/v8, profiles/config/billing only)',
+      environment: 'local macOS isolated two real avari-node processes (shared synthetic PKI, mTLS Peers, signed discovery for two real node HTTPS origins, per-node fake Unix runtime, separate HTTPS static frontend origin; browser calls real node origins cross-origin via Node credentialed CORS, no CORS/API proxy; RTT determinism via Playwright route delay on node-b /api/v1/node only; synthetic accounts, grant v3/v5/v6/v7/v8, profiles/config/billing only)',
       backend_dir: process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend'),
     },
     note: 'Real two-node failover E2E on contracts/e06-v8 (full v6+v7+v8): signed discovery for two real node origins with Node CORS, RTT selection, automatic cross-node create delivery via Peers metadata, confirmable switch after node-a SIGKILL, 401 session probe on node-b, password reauthentication, preserved OperationID/status/draft, Owner export and VPN profile state, v6 self-registration -> pending login denied -> admin approve on node-b -> login -> create -> Applied -> Owner export -> role:assign promote, plus v8 admin mutations on node-b (limit:write, membership/grant/node handoff with authority signing, stale_trust 403/refresh, cascade create/switch, trust checkpoint handoff). No test-only CORS proxy; browser talks directly to real node origins.',

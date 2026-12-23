@@ -60,7 +60,7 @@ func TestVerifySignedCommandAndRevocation(t *testing.T) {
 	}
 	now := time.Unix(1700000000, 0)
 	cmd := profiles.Command{OperationID: "op", ProfileID: "p", OwnerID: "node-b", Protocol: "awg", Kind: profiles.Create}
-	grant := sign(t, rootPriv, "avari-grant-v2", []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 60, "desktop-admin"})
+	grant := sign(t, rootPriv, "avari-grant-v2", []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 60, "admin"})
 	command := sign(t, subjectPriv, "avari-command-v1", []any{"avari-command-v1", "cluster-a", "grant-1", "op", "p", "node-b", "awg", uint64(0), "create"})
 	envelope, _ := json.Marshal([]string{grant, command})
 	reg := &registry{allowed: true}
@@ -102,7 +102,7 @@ func TestVerifyRejectsWrongSignatureScopeTimeAndEncoding(t *testing.T) {
 	}
 	now := time.Unix(1700000000, 0)
 	cmd := profiles.Command{OperationID: "op", ProfileID: "p", OwnerID: "node-b", Protocol: "awg", Kind: profiles.Create}
-	grantPayload := []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 60, "desktop-admin"}
+	grantPayload := []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 60, "admin"}
 	commandPayload := []any{"avari-command-v1", "cluster-a", "grant-1", "op", "p", "node-b", "awg", uint64(0), "create"}
 	makeEnvelope := func(root, subject ed25519.PrivateKey, grant, command []any, grantType, commandType string) []byte {
 		g := sign(t, root, grantType, grant)
@@ -123,9 +123,9 @@ func TestVerifyRejectsWrongSignatureScopeTimeAndEncoding(t *testing.T) {
 		"wrong initiator":     makeEnvelope(rootPriv, otherPriv, grantPayload, commandPayload, "avari-grant-v2", "avari-command-v1"),
 		"wrong grant type":    makeEnvelope(rootPriv, subjectPriv, grantPayload, commandPayload, "avari-command-v1", "avari-command-v1"),
 		"wrong command type":  makeEnvelope(rootPriv, subjectPriv, grantPayload, commandPayload, "avari-grant-v2", "avari-grant-v2"),
-		"wrong scope":         makeEnvelope(rootPriv, subjectPriv, []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "other", "p", "create", now.Unix() - 10, now.Unix() + 60, "desktop-admin"}, commandPayload, "avari-grant-v2", "avari-command-v1"),
-		"expired":             makeEnvelope(rootPriv, subjectPriv, []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix(), "desktop-admin"}, commandPayload, "avari-grant-v2", "avari-command-v1"),
-		"not yet valid":       makeEnvelope(rootPriv, subjectPriv, []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() + 1, now.Unix() + 60, "desktop-admin"}, commandPayload, "avari-grant-v2", "avari-command-v1"),
+		"wrong scope":         makeEnvelope(rootPriv, subjectPriv, []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "other", "p", "create", now.Unix() - 10, now.Unix() + 60, "admin"}, commandPayload, "avari-grant-v2", "avari-command-v1"),
+		"expired":             makeEnvelope(rootPriv, subjectPriv, []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix(), "admin"}, commandPayload, "avari-grant-v2", "avari-command-v1"),
+		"not yet valid":       makeEnvelope(rootPriv, subjectPriv, []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() + 1, now.Unix() + 60, "admin"}, commandPayload, "avari-grant-v2", "avari-command-v1"),
 		"extra command field": makeEnvelope(rootPriv, subjectPriv, grantPayload, append(append([]any{}, commandPayload...), "extra"), "avari-grant-v2", "avari-command-v1"),
 		"bad envelope":        []byte(`{"grant":"x","command":"y"}`),
 		"trailing json":       append(append([]byte{}, valid...), []byte(" {}")...),
@@ -154,7 +154,7 @@ func TestSignedCommandRecheckedAgainstRegistryAfterRestart(t *testing.T) {
 	}
 	now := time.Unix(1700000000, 0)
 	cmd := profiles.Command{OperationID: "op", ProfileID: "p", OwnerID: "node-b", Protocol: "awg", Kind: profiles.Create}
-	grant := sign(t, rootPriv, "avari-grant-v2", []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 60, "desktop-admin"})
+	grant := sign(t, rootPriv, "avari-grant-v2", []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 60, "admin"})
 	command := sign(t, subjectPriv, "avari-command-v1", []any{"avari-command-v1", "cluster-a", "grant-1", "op", "p", "node-b", "awg", uint64(0), "create"})
 	envelope, err := json.Marshal([]string{grant, command})
 	if err != nil {
@@ -216,7 +216,7 @@ func TestAdmissionAuditBindsVerifiedSubjectHash(t *testing.T) {
 	}
 	now := time.Unix(1700000000, 0)
 	cmd := profiles.Command{OperationID: "op", ProfileID: "p", OwnerID: "node-b", Protocol: "awg", Kind: profiles.Create}
-	grant := sign(t, rootPriv, "avari-grant-v2", []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 60, "desktop-admin"})
+	grant := sign(t, rootPriv, "avari-grant-v2", []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 60, "admin"})
 	issue := sign(t, rootPriv, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(1), "issue", grant})
 	revoke := sign(t, rootPriv, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(2), "revoke", grant})
 	command := sign(t, subjectPriv, "avari-command-v1", []any{"avari-command-v1", "cluster-a", "grant-1", "op", "p", "node-b", "awg", uint64(0), "create"})

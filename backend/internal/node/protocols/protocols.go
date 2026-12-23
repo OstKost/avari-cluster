@@ -23,3 +23,16 @@ func Canonical(input string) (string, bool) {
 	}
 	return "", false
 }
+
+// Display returns the canonical human-readable name for a runtime protocol ID.
+func Display(runtimeID string) string {
+	switch runtimeID {
+	case "awg":
+		return "AmneziaWG"
+	case "hy2":
+		return "Hysteria 2"
+	case "mieru":
+		return "Mieru"
+	}
+	return runtimeID
+}

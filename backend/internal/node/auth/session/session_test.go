@@ -47,6 +47,22 @@ func TestPasswordHashAndVerify(t *testing.T) {
 	}
 }
 
+func TestValidatePasswordPolicy(t *testing.T) {
+	for _, valid := range []string{"abc123", "pass1word", "Пароль1", "a1bcde"} {
+		if err := ValidatePasswordPolicy(valid, "login"); err != nil {
+			t.Fatalf("valid password %q rejected: %v", valid, err)
+		}
+		if err := ValidatePasswordPolicy(valid, valid); err != nil {
+			t.Fatalf("login equality must not be required %q: %v", valid, err)
+		}
+	}
+	for _, weak := range []string{"", "short", "abc12", "abcdef", "123456", "     1", strings.Repeat("a1", 129)} {
+		if err := ValidatePasswordPolicy(weak, "login"); !errors.Is(err, ErrWeakPassword) {
+			t.Fatalf("weak password %q accepted: %v", weak, err)
+		}
+	}
+}
+
 func TestSessionLifecycle(t *testing.T) {
 	ctx := context.Background()
 	now := time.Unix(1_700_000_000, 0)
@@ -55,11 +71,11 @@ func TestSessionLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, csrf, issued, err := manager.Issue(ctx, "actor-1", "web-admin")
+	raw, csrf, issued, err := manager.Issue(ctx, "actor-1", "admin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if raw == "" || csrf == "" || issued.ActorID != "actor-1" || issued.Role != "web-admin" || issued.NodeID != "node-a" {
+	if raw == "" || csrf == "" || issued.ActorID != "actor-1" || issued.Role != "admin" || issued.NodeID != "node-a" {
 		t.Fatalf("unexpected issued session: %+v", issued)
 	}
 	if !VerifyCSRF(issued, csrf) || VerifyCSRF(issued, "wrong") {
@@ -156,7 +172,7 @@ func TestSQLiteStoreLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, csrf, _, err := manager.Issue(ctx, "actor-1", "web-admin")
+	raw, csrf, _, err := manager.Issue(ctx, "actor-1", "admin")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -49,31 +50,31 @@ var DefaultPasswordParams = PasswordParams{Memory: 64 * 1024, Iterations: 3, Thr
 // account password policy.
 var ErrWeakPassword = errors.New("password does not meet policy")
 
-// MinPasswordLength is the minimum password length for self-registration.
-const MinPasswordLength = 12
+// MinPasswordLength is the minimum password length for registration and
+// password reset requests.
+const MinPasswordLength = 6
 
-// ValidatePasswordPolicy enforces the first-release registration password
-// policy: 12..256 characters, no leading/trailing whitespace, at least one
-// letter and one non-letter character, and not equal to the login.
-func ValidatePasswordPolicy(password, login string) error {
-	if len(password) < MinPasswordLength || len(password) > 256 {
+// MaxPasswordLength is the maximum password length for new passwords.
+const MaxPasswordLength = 256
+
+// ValidatePasswordPolicy enforces the account password policy: 6..256
+// characters, at least one letter and at least one digit. The login argument
+// is kept for source compatibility with older callers and is not used.
+func ValidatePasswordPolicy(password, _ string) error {
+	length := utf8.RuneCountInString(password)
+	if length < MinPasswordLength || length > MaxPasswordLength {
 		return ErrWeakPassword
 	}
-	if strings.TrimSpace(password) != password {
-		return ErrWeakPassword
-	}
-	if login != "" && strings.EqualFold(password, login) {
-		return ErrWeakPassword
-	}
-	hasLetter, hasNonLetter := false, false
+	hasLetter, hasDigit := false, false
 	for _, r := range password {
 		if unicode.IsLetter(r) {
 			hasLetter = true
-		} else {
-			hasNonLetter = true
+		}
+		if unicode.IsDigit(r) {
+			hasDigit = true
 		}
 	}
-	if !hasLetter || !hasNonLetter {
+	if !hasLetter || !hasDigit {
 		return ErrWeakPassword
 	}
 	return nil

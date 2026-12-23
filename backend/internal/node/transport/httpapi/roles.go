@@ -58,7 +58,7 @@ func handleRoleAssignment(w http.ResponseWriter, r *http.Request, auth *AuthServ
 		return
 	}
 	role := strings.TrimSpace(payload.Role)
-	if role != "user" && role != "web-admin" {
+	if role != "user" && role != "admin" {
 		writeAuthError(w, http.StatusBadRequest, "invalid_role", "role is not assignable in this release")
 		return
 	}
@@ -104,7 +104,7 @@ func handleRoleAssignment(w http.ResponseWriter, r *http.Request, auth *AuthServ
 		case errors.Is(err, accounts.ErrVersionConflict):
 			writeAuthError(w, http.StatusConflict, "conflict", "role version conflict")
 		case errors.Is(err, accounts.ErrLastAdmin):
-			writeAuthError(w, http.StatusConflict, "last_web_admin", "cannot remove last active web-admin")
+			writeAuthError(w, http.StatusConflict, "last_admin", "cannot remove last active admin")
 		case errors.Is(err, accounts.ErrInactive):
 			writeAuthError(w, http.StatusConflict, "account_not_active", "account is not active")
 		case errors.Is(err, accounts.ErrNotFound):
@@ -125,7 +125,7 @@ func handleRoleAssignment(w http.ResponseWriter, r *http.Request, auth *AuthServ
 		Detail: "target=" + targetID + " role=" + updated.Role + " version=" + strconv.FormatInt(updated.RoleVersion, 10),
 	})
 	w.Header().Set("Location", "/api/v1/roles")
-	writeAuthJSON(w, http.StatusAccepted, map[string]any{
+	writeJSON(w, http.StatusAccepted, map[string]any{
 		"operation_id": input.Command.OperationID,
 		"status":       "Applied",
 		"role":         updated.Role,

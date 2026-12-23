@@ -10,7 +10,7 @@ import (
 	"fmt"
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
-	jose "github.com/go-jose/go-jose/v4"
+	"github.com/OstKost/avari-cluster/backend/internal/node/signing"
 )
 
 var ErrInvalidResult = errors.New("invalid signed owner result")
@@ -29,7 +29,7 @@ type Sink interface {
 
 type Publisher struct {
 	cluster, owner string
-	signer, pages  jose.Signer
+	key            ed25519.PrivateKey
 	source         Source
 }
 
@@ -37,15 +37,7 @@ func NewPublisher(cluster, owner string, private ed25519.PrivateKey, source Sour
 	if cluster == "" || owner == "" || len(private) != ed25519.PrivateKeySize || source == nil {
 		return nil, ErrInvalidResult
 	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: append(ed25519.PrivateKey(nil), private...)}, (&jose.SignerOptions{}).WithType("avari-owner-result-v1"))
-	if err != nil {
-		return nil, err
-	}
-	pages, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: append(ed25519.PrivateKey(nil), private...)}, (&jose.SignerOptions{}).WithType(snapshotType))
-	if err != nil {
-		return nil, err
-	}
-	return &Publisher{pages: pages, cluster: cluster, owner: owner, signer: signer, source: source}, nil
+	return &Publisher{cluster: cluster, owner: owner, key: append(ed25519.PrivateKey(nil), private...), source: source}, nil
 }
 
 // Get signs only decisions read from local Owner storage. Applied represents a
@@ -91,15 +83,7 @@ func (p *Publisher) Get(ctx context.Context, operationID string) (string, error)
 	} else if profile := result.Decision.Profile; profile != nil && profile.RotatedAt != 0 {
 		fields = append(fields, profile.RotatedAt)
 	}
-	payload, err := json.Marshal(fields)
-	if err != nil {
-		return "", err
-	}
-	signed, err := p.signer.Sign(payload)
-	if err != nil {
-		return "", err
-	}
-	return signed.CompactSerialize()
+	return signing.Sign(p.key, "avari-owner-result-v1", fields)
 }
 
 func validDigest(value string) bool {
@@ -132,15 +116,7 @@ func (v *Verifier) Verify(ctx context.Context, owner, operationID, token string)
 	if len(key) != ed25519.PublicKeySize {
 		return profiles.OwnerResult{}, ErrInvalidResult
 	}
-	signed, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.EdDSA})
-	if err != nil || len(signed.Signatures) != 1 {
-		return profiles.OwnerResult{}, ErrInvalidResult
-	}
-	header := signed.Signatures[0].Protected
-	if header.ExtraHeaders[jose.HeaderType] != "avari-owner-result-v1" || header.KeyID != "" || header.JSONWebKey != nil || header.Nonce != "" || len(header.ExtraHeaders) != 1 {
-		return profiles.OwnerResult{}, ErrInvalidResult
-	}
-	payload, err := signed.Verify(key)
+	payload, err := signing.Verify(token, "avari-owner-result-v1", key)
 	if err != nil {
 		return profiles.OwnerResult{}, ErrInvalidResult
 	}

@@ -101,7 +101,7 @@
     }
   ],
   "errors": [
-    {"id": "weak-password", "status": 400, "body": {"error": {"code": "weak_password", "message": "password does not meet policy: 12-256 characters, letters and at least one non-letter character"}}},
+    {"id": "weak-password", "status": 400, "body": {"error": {"code": "weak_password", "message": "password does not meet policy: 6-256 characters, at least one letter and one digit"}}},
     {"id": "invalid-login-or-name", "status": 400, "body": {"error": {"code": "invalid_request", "message": "invalid registration request"}}},
     {"id": "duplicate-login-generic", "status": 202, "body": {"status": "Pending"}, "notes": "Anti-enumeration: duplicate valid attempt returns the same generic Pending response and does not create a second account."},
     {"id": "rate-limited", "status": 429, "body": {"error": {"code": "rate_limited", "message": "too many registration attempts"}}},

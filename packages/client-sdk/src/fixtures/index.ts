@@ -98,6 +98,8 @@ interface FixtureState {
   requests: AccessRequest[];
   roles: RoleMatrix;
   passwords: Record<string, string>;
+  passwordHashes: Record<string, string>;
+  passwordResets: Record<string, { actorId: string; passwordDigest: string }>;
   limits: LimitRecord[];
   nodes: NodeInfo[];
   cascades: CascadeInfo[];
@@ -198,8 +200,8 @@ function initialUsers(): CatalogUser[] {
 
 function initialAccounts() {
   return [
-    { actor_id: 'admin-main', login: 'admin@avari', name: 'Администратор', role: 'web-admin', status: 'active', version: 1, self_registered: false },
-    { actor_id: 'user-alexey', login: 'user@avari', name: 'Алексей', role: 'user', status: 'active', version: 1, self_registered: false },
+    { actor_id: 'admin-main', login: 'admin@avari', name: 'Администратор', role: 'admin', status: 'active', version: 1, self_registered: false, telegram_user_id: 77 },
+    { actor_id: 'user-alexey', login: 'user@avari', name: 'Алексей', role: 'user', status: 'active', version: 1, self_registered: false, telegram_user_id: 42 },
     { actor_id: 'reg-marina', login: 'marina@avari', name: 'Марина', role: 'user', status: 'pending', version: 1, self_registered: true },
     { actor_id: 'reg-ilya', login: 'ilya@avari', name: 'Илья', role: 'user', status: 'pending', version: 1, self_registered: true },
     { actor_id: 'reg-nikita', login: 'nikita@avari', name: 'Никита', role: 'user', status: 'pending', version: 1, self_registered: true },
@@ -221,15 +223,21 @@ function initialPasswords(): Record<string, string> {
 }
 
 function initialRoles(): RoleMatrix {
+  const sharedServers = ['s1', 's2', 's3'];
   return {
     roles: [
-      { id: 'web-admin', name: 'Web Admin', description: 'Администратор Web Admin', servers: ['s1', 's2'], limits: {}, assignable: true },
-      { id: 'desktop-admin', name: 'Desktop Admin', description: 'Администратор Desktop (вне 1-го релиза)', servers: ['s1', 's2'], limits: {}, assignable: false },
-      { id: 'user', name: 'Пользователь', description: 'Web ЛК и TMA', servers: ['s1', 's2'], limits: {}, assignable: true },
+      { id: 'admin', name: 'Admin', description: 'Администратор', kind: 'access', servers: ['s1', 's2'], limits: {}, assignable: true },
+      { id: 'user', name: 'Пользователь', description: 'Web ЛК и TMA', kind: 'access', servers: ['s1', 's2'], limits: {}, assignable: true },
+      { id: 'standard', name: 'Стандарт', description: '6 ключей, общие серверы', kind: 'tariff', servers: sharedServers, limits: { keys: 6 }, assignable: false },
+      { id: 'premium', name: 'Премиум', description: '20 ключей, общие серверы', kind: 'tariff', servers: sharedServers, limits: { keys: 20 }, assignable: false },
+      { id: 'exclusive', name: 'Эксклюзив', description: 'Назначенные серверы', kind: 'tariff', servers: ['s4'], limits: { keys: 0 }, assignable: false },
+      { id: 'test', name: 'Тест', description: '1 профиль в каскаде, 7 дней', kind: 'tariff', servers: sharedServers, limits: { keys: 1 }, assignable: false },
     ],
     servers: [
       { id: 's1', name: 'Entry A' },
       { id: 's2', name: 'Exit B · Финляндия' },
+      { id: 's3', name: 'Exit C · Германия' },
+      { id: 's4', name: 'Exit D · Эксклюзив', exclusive: true, free: true },
     ],
     accounts: initialAccounts(),
     stale: false,
@@ -243,7 +251,7 @@ function initialState(): FixtureState {
     memberships: [
       { node_id: 'node-a', subject: 'node-a', role: 'Entry', status: 'Active', key_fingerprint: 'SHA256:fixture-a1', updated_at: iso(-86400000 * 8), last_seen: iso(-60000) },
       { node_id: 'node-b', subject: 'node-b', role: 'Exit', status: 'Active', key_fingerprint: 'SHA256:fixture-b2', updated_at: iso(-86400000 * 8), last_seen: iso(-120000) },
-      { actor_id: 'admin-main', subject: 'admin-main', role: 'web-admin', status: 'Active', key_fingerprint: 'SHA256:fixture-u1', updated_at: iso(-86400000 * 2), expires_at: iso(86400000 * 30) },
+      { actor_id: 'admin-main', subject: 'admin-main', role: 'admin', status: 'Active', key_fingerprint: 'SHA256:fixture-u1', updated_at: iso(-86400000 * 2), expires_at: iso(86400000 * 30) },
       { actor_id: 'operator-1', subject: 'operator-1', role: 'operator', status: 'Pending', key_fingerprint: 'SHA256:fixture-u2', updated_at: iso(-3600000) },
     ],
     requests: [
@@ -255,6 +263,8 @@ function initialState(): FixtureState {
     ],
     roles: initialRoles(),
     passwords: initialPasswords(),
+    passwordHashes: {},
+    passwordResets: {},
     limits: [
       { subject_type: 'role', subject: 'user', role: 'user', limit_key: 'profiles', value: 5, version: 1, updated_at: iso(-86400000) },
     ],
@@ -352,7 +362,7 @@ function initialState(): FixtureState {
       ],
     },
     grants: [
-      { grant_id: 'grant-admin-main', action: '*', role: 'web-admin', owner_id: undefined, not_before: Math.floor(Date.now() / 1000) - 3600, not_after: Math.floor(Date.now() / 1000) + 86400, trust_fresh: true },
+      { grant_id: 'grant-admin-main', action: '*', role: 'admin', owner_id: undefined, not_before: Math.floor(Date.now() / 1000) - 3600, not_after: Math.floor(Date.now() / 1000) + 86400, trust_fresh: true },
       { grant_id: 'grant-alexey-read', action: 'self:profile:read', role: 'user', not_after: Math.floor(Date.now() / 1000) + 86400, trust_fresh: true },
       { grant_id: 'grant-alexey-create', action: 'self:profile:create', role: 'user', not_after: Math.floor(Date.now() / 1000) + 86400, trust_fresh: true },
       { grant_id: 'grant-alexey-export', action: 'self:profile:export', role: 'user', not_after: Math.floor(Date.now() / 1000) + 86400, trust_fresh: true },
@@ -378,8 +388,8 @@ function errorResponse(status: number, error: string): Response {
   return jsonResponse({ error }, status);
 }
 
-function authErrorResponse(status: number, code: string, message: string): Response {
-  return jsonResponse({ error: { code, message } }, status);
+function authErrorResponse(status: number, code: string, message: string, action?: string): Response {
+  return jsonResponse({ error: { code, message, ...(action ? { action } : {}) } }, status);
 }
 
 function hasControlChars(value: string): boolean {
@@ -390,10 +400,9 @@ function hasControlChars(value: string): boolean {
   return false;
 }
 
-function passwordPolicyOk(login: string, password: string): boolean {
-  if (password.length < 12 || password.length > 256) return false;
-  if (password === login) return false;
-  return /\p{L}/u.test(password) && /[^\p{L}]/u.test(password);
+function passwordPolicyOk(password: string): boolean {
+  if (password.length < 6 || password.length > 256) return false;
+  return /\p{L}/u.test(password) && /\p{Nd}/u.test(password);
 }
 
 function digest(value: unknown): string {
@@ -429,6 +438,8 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
   const { persist = true } = options;
   let currentScenario: FixtureScenario = options.scenario ?? 'normal';
   let state: FixtureState = loadState() ?? initialState();
+  if (!state.passwordHashes) state.passwordHashes = {};
+  if (!state.passwordResets) state.passwordResets = {};
   const sessionKey = 'avari.fixture.sessions.v1';
   const sessions = new Map<string, FixtureSession>();
   try {
@@ -512,7 +523,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       not_after: nowSec + 86400,
       trust_fresh: true,
     });
-    if (role === 'web-admin' || role === 'desktop-admin') {
+    if (role === 'admin') {
       return ADMIN_ACTIONS.map((action) => make(`grant-admin-${action.replaceAll(':', '-')}`, action));
     }
     return USER_ACTIONS.map((action) => make(`grant-${actorId}-${action.replaceAll(':', '-')}`, action));
@@ -525,14 +536,22 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     return session;
   }
 
+  function permissionsForRole(role: string): string[] {
+    return [...(role === 'admin' ? ADMIN_ACTIONS : USER_ACTIONS)].sort();
+  }
+
   function sessionResponse(session: FixtureSession): Response {
+    const account = findAccountByActor(session.actorId);
     return jsonResponse({
       actor_id: session.actorId,
+      name: account?.name ?? '',
       role: session.role,
       csrf_token: session.csrf,
       node_id: session.nodeId,
       cluster: FIXTURE_CLUSTER,
+      permissions: permissionsForRole(session.role),
       grants: session.grants,
+      telegram_bound: Boolean(account?.telegram_user_id && account.telegram_user_id > 0),
     });
   }
 
@@ -547,7 +566,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
   }
 
   function actionAllowedByRole(role: string, action: string): boolean {
-    if (role === 'web-admin' || role === 'desktop-admin') return ADMIN_ACTIONS.includes(action) || action === 'self:profile:read';
+    if (role === 'admin') return ADMIN_ACTIONS.includes(action) || action === 'self:profile:read';
     return USER_ACTIONS.includes(action);
   }
 
@@ -571,12 +590,12 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     saveSessions();
   }
 
-  function parseCommand(body: any): { grant: string; command: any; payload: any } | null {
+  function parseCommand(body: any): { command: any; payload: any } | null {
     if (!body || typeof body !== 'object') return null;
     const command = body.command;
-    if (typeof body.grant !== 'string' || !body.grant || !command || typeof command !== 'object' || command.v !== 'avari-session-command-v1') return null;
+    if (!command || typeof command !== 'object' || command.v !== 'avari-session-command-v1') return null;
     if (typeof body.payload !== 'object' || body.payload === null) return null;
-    return { grant: body.grant, command, payload: body.payload };
+    return { command, payload: body.payload };
   }
 
   function kindForAction(action: string): 'profile' | 'catalog' | 'admin' | 'self' {
@@ -806,13 +825,13 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       const rawBody = await parseBody(req);
       const parsed = parseCommand(rawBody);
       if (!parsed) return errorResponse(400, 'invalid session command');
-      const { grant: grantToken, command, payload } = parsed;
+      const { command, payload } = parsed;
       if (command.actor_id !== session.actorId || command.cluster !== FIXTURE_CLUSTER) return errorResponse(403, 'forbidden');
-      const granted = session.grants.find((grant) => grant.grant_id === command.grant_id && grant.token === grantToken);
-      if (!granted) return errorResponse(403, 'forbidden');
+      if (command.role && command.role !== session.role) return errorResponse(403, 'forbidden');
       if (await sha256Text(JSON.stringify(payload)) !== command.payload_sha256) return errorResponse(403, 'payload digest mismatch');
-      if (!actionAllowedByRole(session.role, command.action)) return errorResponse(403, 'forbidden');
-      if (!session.grants.some((grant) => grant.action === command.action || grant.action === '*')) return errorResponse(403, 'forbidden');
+      if (!actionAllowedByRole(session.role, command.action)) {
+        return authErrorResponse(403, 'permission_denied', `permission denied: ${command.action}`);
+      }
       if (currentScenario === 'forbidden' && command.action !== 'self:profile:create') return errorResponse(403, 'forbidden');
       if ((currentScenario === 'stale-trust') && CRITICAL_ACTIONS.has(command.action)) {
         return authErrorResponse(403, 'stale_trust', 'fresh trust required');
@@ -1007,33 +1026,50 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     const decision = payload.decision;
     const reason = typeof payload.reason === 'string' ? payload.reason.trim() : '';
     if ((decision !== 'approve' && decision !== 'reject') || (decision === 'reject' && !reason) || (payload.role && payload.role !== 'user') || reason.length > 512) {
-      return authErrorResponse(400, 'invalid_request', 'invalid registration decision payload');
+      return authErrorResponse(400, 'invalid_request', 'invalid request decision payload');
     }
     const request = state.requests.find((item) => item.id === command.profile_id);
-    if (!request) return authErrorResponse(404, 'not_found', 'registration request not found');
+    if (!request) return authErrorResponse(404, 'not_found', 'request not found');
+    if (request.kind === 'password_reset' && payload.role) {
+      return authErrorResponse(400, 'invalid_request', 'invalid request decision payload');
+    }
     const targetStatus = decision === 'approve' ? 'Approved' : 'Rejected';
     if (request.status !== 'New') {
       if (request.status === targetStatus) return null;
-      return authErrorResponse(409, 'conflict', 'registration request already decided');
+      return authErrorResponse(409, 'conflict', 'request already decided');
     }
     request.status = targetStatus;
     request.decided_at = iso();
     request.decided_by = session.actorId;
     request.reason = reason || undefined;
-    const account = findAccountByActor(request.id);
-    if (account) {
-      account.status = decision === 'approve' ? 'active' : 'rejected';
-      account.role = 'user';
+    if (request.kind === 'password_reset') {
+      const pendingReset = state.passwordResets?.[request.id];
+      if (pendingReset) delete state.passwordResets[request.id];
+      if (decision === 'approve') {
+        if (!pendingReset) return authErrorResponse(409, 'conflict', 'password reset unavailable');
+        state.passwordHashes[pendingReset.actorId] = pendingReset.passwordDigest;
+        delete state.passwords[pendingReset.actorId];
+        revokeActorSessions(pendingReset.actorId);
+      }
+      const targetId = pendingReset?.actorId ?? request.id;
+      operation.targetId = targetId;
+      recordAudit(command.operation_id, session.actorId, 'password_reset_decided', targetId, targetStatus, operation.auditId);
+    } else {
+      const account = findAccountByActor(request.id);
+      if (account) {
+        account.status = decision === 'approve' ? 'active' : 'rejected';
+        account.role = 'user';
+      }
+      operation.targetId = request.id;
+      recordAudit(command.operation_id, session.actorId, 'registration_decided', request.id, targetStatus, operation.auditId);
     }
-    operation.targetId = request.id;
-    recordAudit(command.operation_id, session.actorId, 'registration_decided', request.id, targetStatus, operation.auditId);
     saveState();
     return null;
   }
 
   function applyRoleAssignment(command: any, payload: any, session: FixtureSession, operation: FixtureOperation): Response | null {
     const role = typeof payload.role === 'string' ? payload.role.trim() : '';
-    if (role !== 'user' && role !== 'web-admin') {
+    if (role !== 'user' && role !== 'admin') {
       return authErrorResponse(400, 'invalid_role', 'role is not assignable in this release');
     }
     const targetId = command.profile_id;
@@ -1046,9 +1082,9 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     const expected = Number(payload.expected_version ?? command.expected_version ?? 0);
     if (!expected) return authErrorResponse(400, 'invalid_request', 'expected_version required');
     if (Number(account.version) !== expected) return authErrorResponse(409, 'conflict', 'role version conflict');
-    if (account.role === 'web-admin' && role !== 'web-admin') {
-      const otherAdmins = (accounts() ?? []).filter((item) => item.actor_id !== targetId && item.role === 'web-admin' && item.status === 'active');
-      if (otherAdmins.length === 0) return authErrorResponse(409, 'last_web_admin', 'cannot remove last active web-admin');
+    if (account.role === 'admin' && role !== 'admin') {
+      const otherAdmins = (accounts() ?? []).filter((item) => item.actor_id !== targetId && item.role === 'admin' && item.status === 'active');
+      if (otherAdmins.length === 0) return authErrorResponse(409, 'last_admin', 'cannot remove last active admin');
     }
     if (account.role !== role) {
       account.role = role;
@@ -1070,7 +1106,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
           const current = state.memberships[index]!;
           state.memberships[index] = { ...current, status: payload.status ?? current.status, role: payload.role || current.role, note: payload.note ?? current.note, updated_at: iso(), version: (current.version ?? 1) + 1 };
         } else {
-          state.memberships.push({ actor_id: payload.subject, subject: payload.subject, role: payload.role || 'web-admin', status: payload.status ?? 'Pending', note: payload.note, updated_at: iso(), version: 1 });
+          state.memberships.push({ actor_id: payload.subject, subject: payload.subject, role: payload.role || 'admin', status: payload.status ?? 'Pending', note: payload.note, updated_at: iso(), version: 1 });
         }
         operation.targetId = payload.subject;
         break;
@@ -1288,17 +1324,45 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       if (!/^[A-Za-z0-9][A-Za-z0-9._@-]{2,127}$/.test(login) || password.length > 1024 || name.length > 128 || hasControlChars(name)) {
         return authErrorResponse(400, 'invalid_request', 'invalid registration request');
       }
-      if (!passwordPolicyOk(login, password)) {
-        return authErrorResponse(400, 'weak_password', 'password does not meet policy: 12-256 characters, letters and at least one non-letter character');
+      if (!passwordPolicyOk(password)) {
+        return authErrorResponse(400, 'weak_password', 'password does not meet policy: 6-256 characters, at least one letter and one digit');
       }
       if (findAccountByLogin(login)) {
         return jsonResponse({ status: 'Pending' }, 202);
       }
       const actorId = randomId('reg');
       accounts()?.push({ actor_id: actorId, login, name: name || undefined, role: 'user', status: 'pending', version: 1, self_registered: true });
-      state.passwords[actorId] = password;
+      state.passwordHashes[actorId] = digest(password);
       state.requests.unshift({ id: actorId, subject: name || login, username: login, name: name || undefined, kind: 'registration', status: 'New', created_at: iso(), requested_role: 'user' });
       saveState();
+      return jsonResponse({ status: 'Pending' }, 202);
+    }
+    if (method === 'POST' && path === '/api/v1/auth/password/reset') {
+      if (currentScenario === 'registration-rate-limited') {
+        return authErrorResponse(429, 'rate_limited', 'too many password reset attempts');
+      }
+      const body = await parseBody(req);
+      const login = String(body.login ?? '').trim();
+      const password = String(body.password ?? '');
+      if (!/^[A-Za-z0-9][A-Za-z0-9._@-]{2,127}$/.test(login) || password.length > 1024) {
+        return authErrorResponse(400, 'invalid_request', 'invalid password reset request');
+      }
+      if (!passwordPolicyOk(password)) {
+        return authErrorResponse(400, 'weak_password', 'password does not meet policy: 6-256 characters, at least one letter and one digit');
+      }
+      const account = findAccountByLogin(login);
+      if (account && account.status === 'active') {
+        const existing = state.requests.find((item) => item.kind === 'password_reset' && item.status === 'New' && state.passwordResets[item.id]?.actorId === account.actor_id);
+        if (existing) {
+          existing.created_at = iso();
+          state.passwordResets[existing.id] = { actorId: account.actor_id, passwordDigest: digest(password) };
+        } else {
+          const id = randomId('reset');
+          state.requests.unshift({ id, subject: account.name || account.login, username: account.login, name: account.name, kind: 'password_reset', status: 'New', created_at: iso() });
+          state.passwordResets[id] = { actorId: account.actor_id, passwordDigest: digest(password) };
+        }
+        saveState();
+      }
       return jsonResponse({ status: 'Pending' }, 202);
     }
     if (method === 'POST' && path === '/api/v1/auth/password/login') {
@@ -1307,7 +1371,10 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       if (!account) return errorResponse(401, 'invalid credentials');
       if (account.status === 'pending') return authErrorResponse(403, 'registration_pending', 'account registration is pending approval');
       if (account.status === 'rejected') return authErrorResponse(403, 'registration_rejected', 'account registration was rejected');
-      if (account.status !== 'active' || body.password !== state.passwords[account.actor_id]) return errorResponse(401, 'invalid credentials');
+      const password = String(body.password ?? '');
+      const hashed = state.passwordHashes[account.actor_id];
+      const matches = hashed ? hashed === digest(password) : password === state.passwords[account.actor_id];
+      if (account.status !== 'active' || !matches) return errorResponse(401, 'invalid credentials');
       const issued = issueSession(nodeId, account.actor_id, account.role);
       return jsonResponse({ actor_id: issued.actorId, role: issued.role, csrf_token: issued.csrf, node_id: nodeId, cluster: FIXTURE_CLUSTER });
     }
@@ -1318,6 +1385,10 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       if (initData.includes('expired')) return errorResponse(401, 'expired init data');
       if (initData.includes('invalid') || initData.includes('tampered')) return errorResponse(403, 'forbidden');
       if (!initData.includes('synthetic') && !initData.includes('fixture') && !initData.includes('valid')) return errorResponse(403, 'forbidden');
+      if (initData.includes('fixture-admin') || initData.includes('role-admin')) {
+        const adminIssued = issueSession(nodeId, 'admin-main', 'admin');
+        return jsonResponse({ actor_id: adminIssued.actorId, role: adminIssued.role, csrf_token: adminIssued.csrf, node_id: nodeId, cluster: FIXTURE_CLUSTER });
+      }
       const issued = issueSession(nodeId, 'user-alexey', 'user');
       return jsonResponse({ actor_id: issued.actorId, role: issued.role, csrf_token: issued.csrf, node_id: nodeId, cluster: FIXTURE_CLUSTER });
     }
@@ -1328,7 +1399,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       if (String(data.hash).includes('expired')) return authErrorResponse(401, 'invalid_telegram_data', 'telegram authorization expired');
       if (String(data.hash).includes('invalid')) return authErrorResponse(403, 'invalid_telegram_data', 'invalid telegram authorization');
       if (String(data.id) === '77') {
-        const issued = issueSession(nodeId, 'admin-main', 'web-admin');
+        const issued = issueSession(nodeId, 'admin-main', 'admin');
         return jsonResponse({ actor_id: issued.actorId, role: issued.role, csrf_token: issued.csrf, node_id: nodeId, cluster: FIXTURE_CLUSTER });
       }
       if (String(data.id) === '42') {
@@ -1372,6 +1443,54 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     if (method === 'GET' && path === '/api/v1/session') {
       return sessionResponse(session!);
     }
+    if (method === 'PATCH' && path === '/api/v1/self/account') {
+      if (!session) return authErrorResponse(401, 'unauthenticated', 'authentication required');
+      const csrf = req.headers.get('X-Avari-CSRF');
+      if (!csrf || csrf !== session.csrf) return authErrorResponse(403, 'forbidden', 'invalid CSRF token');
+      const body = await parseBody(req);
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 || typeof body.name !== 'string') {
+        return authErrorResponse(400, 'invalid_request', 'invalid request');
+      }
+      const name = body.name.trim();
+      if (utf8(name).length > 128 || hasControlChars(name)) return authErrorResponse(400, 'invalid_request', 'invalid name');
+      const current = findAccountByActor(session.actorId);
+      if (!current) return authErrorResponse(404, 'account_not_found', 'account not found');
+      current.name = name || undefined;
+      saveState();
+      return jsonResponse({ actor_id: session.actorId, name });
+    }
+    if (method === 'POST' && path === '/api/v1/self/telegram/link-token') {
+      if (!session) return authErrorResponse(401, 'unauthenticated', 'authentication required');
+      const csrf = req.headers.get('X-Avari-CSRF');
+      if (!csrf || csrf !== session.csrf) return authErrorResponse(403, 'forbidden', 'invalid CSRF token');
+      return jsonResponse({ token: `synthetic-link-${session.actorId}`, expires_at: iso(600000) });
+    }
+    if (method === 'POST' && path === '/api/v1/self/telegram/link') {
+      if (!session) return authErrorResponse(401, 'unauthenticated', 'authentication required');
+      const csrf = req.headers.get('X-Avari-CSRF');
+      if (!csrf || csrf !== session.csrf) return authErrorResponse(403, 'forbidden', 'invalid CSRF token');
+      const body = await parseBody(req);
+      const data = body.data && typeof body.data === 'object' ? body.data as Record<string, unknown> : null;
+      if (!data || !data.id || !data.hash || Object.keys(data).length > 16) {
+        return authErrorResponse(400, 'invalid_request', 'invalid request');
+      }
+      if (String(data.hash).includes('expired')) return authErrorResponse(401, 'invalid_telegram_data', 'telegram authorization expired');
+      if (String(data.hash).includes('invalid')) return authErrorResponse(403, 'invalid_telegram_data', 'invalid telegram authorization');
+      const telegramId = Number(data.id);
+      if (!Number.isInteger(telegramId) || telegramId <= 0) return authErrorResponse(403, 'invalid_telegram_data', 'invalid telegram authorization');
+      const current = findAccountByActor(session.actorId);
+      if (!current) return authErrorResponse(404, 'account_not_found', 'account not found');
+      if (current.telegram_user_id && current.telegram_user_id > 0) {
+        if (current.telegram_user_id === telegramId) return jsonResponse({ telegram_bound: true });
+        return authErrorResponse(409, 'telegram_already_bound', 'account already linked to another telegram account');
+      }
+      if (accounts()?.some((account) => account.telegram_user_id === telegramId)) {
+        return authErrorResponse(409, 'telegram_already_linked', 'telegram account already linked');
+      }
+      current.telegram_user_id = telegramId;
+      saveState();
+      return jsonResponse({ telegram_bound: true });
+    }
 
     // Operations status
     const opMatch = path.match(/^\/api\/v1\/operations\/([^/]+)$/);
@@ -1394,7 +1513,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     // Profiles
     if (method === 'GET' && path === '/api/v1/profiles') {
       if (!session) return errorResponse(401, 'reauthentication required');
-      if (session.role !== 'web-admin' && session.role !== 'desktop-admin') return errorResponse(403, 'forbidden');
+      if (session.role !== 'admin') return errorResponse(403, 'forbidden');
       return jsonResponse({ owner_id: nodeId, stale: false, profiles: state.profiles, synced_at: iso(-30000) });
     }
     if (method === 'POST' && path === '/api/v1/profiles') {
@@ -1449,7 +1568,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     // Catalog users
     if (method === 'GET' && path === '/api/v1/users') {
       if (!session) return errorResponse(401, 'reauthentication required');
-      if (session.role !== 'web-admin' && session.role !== 'desktop-admin') return errorResponse(403, 'forbidden');
+      if (session.role !== 'admin') return errorResponse(403, 'forbidden');
       const limit = Number(url.searchParams.get('limit') ?? '50');
       const after = url.searchParams.get('after');
       let users = [...state.users].sort((a, b) => a.id.localeCompare(b.id));
@@ -1490,12 +1609,12 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     if (method === 'POST' && /^\/api\/v1\/grants\/[^/]+\/revoke$/.test(path)) return handleMutation(req, nodeId, path, 'admin');
     if (method === 'GET' && path === '/api/v1/requests') {
       if (!session) return errorResponse(401, 'reauthentication required');
-      if (!session.grants.some((grant) => grant.action === 'request:read' || grant.action === '*')) return authErrorResponse(403, 'forbidden', 'forbidden');
+      if (!actionAllowedByRole(session.role, 'request:read')) return authErrorResponse(403, 'permission_denied', 'permission denied');
       return jsonResponse({ requests: state.requests });
     }
     if (method === 'GET' && path === '/api/v1/roles') {
       if (!session) return errorResponse(401, 'reauthentication required');
-      if (!session.grants.some((grant) => grant.action === 'user:read' || grant.action === 'role:assign' || grant.action === '*')) return authErrorResponse(403, 'forbidden', 'forbidden');
+      if (!actionAllowedByRole(session.role, 'user:read') && !actionAllowedByRole(session.role, 'role:assign')) return authErrorResponse(403, 'permission_denied', 'permission denied');
       return jsonResponse({ roles: state.roles.roles, servers: state.roles.servers, accounts: accounts(), stale: state.roles.stale ?? false });
     }
     if (method === 'PUT' && path === '/api/v1/roles/matrix') return handleMutation(req, nodeId, path, 'admin');
@@ -1521,14 +1640,14 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     if (method === 'POST' && /^\/api\/v1\/cascades\/[^/]+\/switch$/.test(path)) return handleMutation(req, nodeId, path, 'admin');
     if (method === 'GET' && path === '/api/v1/billing') {
       if (!session) return errorResponse(401, 'reauthentication required');
-      if (session.role !== 'web-admin' && session.role !== 'desktop-admin') return errorResponse(403, 'forbidden');
-      if (!session.grants.some((grant) => grant.action === 'billing:read' || grant.action === '*')) return errorResponse(403, 'forbidden');
+      if (session.role !== 'admin') return errorResponse(403, 'forbidden');
+      if (!actionAllowedByRole(session.role, 'billing:read')) return authErrorResponse(403, 'permission_denied', 'permission denied');
       return jsonResponse(billingAdminOverview(nodeId));
     }
     if (method === 'GET' && path === '/api/v1/billing/audit') {
       if (!session) return errorResponse(401, 'reauthentication required');
-      if (session.role !== 'web-admin' && session.role !== 'desktop-admin') return errorResponse(403, 'forbidden');
-      if (!session.grants.some((grant) => grant.action === 'billing:read' || grant.action === '*')) return errorResponse(403, 'forbidden');
+      if (session.role !== 'admin') return errorResponse(403, 'forbidden');
+      if (!actionAllowedByRole(session.role, 'billing:read')) return authErrorResponse(403, 'permission_denied', 'permission denied');
       return jsonResponse({ owner_id: nodeId, entries: billingAuditEntries() });
     }
     const billingPaymentMatch = path.match(/^\/api\/v1\/billing\/payments\/([^/]+)$/);
@@ -1538,11 +1657,11 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       if (!Number.isSafeInteger(id) || id <= 0) return errorResponse(400, 'invalid request');
       const payment = state.billing.payments.find((item) => item.id === id);
       if (!payment) return errorResponse(404, 'payment not found');
-      const admin = session.role === 'web-admin' || session.role === 'desktop-admin';
+      const admin = session.role === 'admin';
       if (admin) {
-        if (!session.grants.some((grant) => grant.action === 'billing:read' || grant.action === '*')) return errorResponse(403, 'forbidden');
+        if (!actionAllowedByRole(session.role, 'billing:read')) return authErrorResponse(403, 'permission_denied', 'permission denied');
       } else {
-        if (!session.grants.some((grant) => grant.action === 'self:balance:read' || grant.action === '*')) return errorResponse(403, 'forbidden');
+        if (!actionAllowedByRole(session.role, 'self:balance:read')) return authErrorResponse(403, 'permission_denied', 'permission denied');
         if (payment.actor_id !== session.actorId) return errorResponse(403, 'forbidden');
       }
       return jsonResponse(payment);
@@ -1572,12 +1691,12 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     if (method === 'GET' && path === '/api/v1/self/billing') {
       if (!session) return errorResponse(401, 'reauthentication required');
       if (session.role !== 'user') return errorResponse(403, 'forbidden');
-      if (!session.grants.some((grant) => grant.action === 'self:balance:read' || grant.action === '*')) return errorResponse(403, 'forbidden');
+      if (!actionAllowedByRole(session.role, 'self:balance:read')) return authErrorResponse(403, 'permission_denied', 'permission denied');
       return jsonResponse(billingStatusFor(session.actorId, nodeId));
     }
     if (method === 'GET' && path === '/api/v1/self/profiles') {
       if (!session) return errorResponse(401, 'reauthentication required');
-      if (currentScenario === 'self-read-forbidden') return errorResponse(403, 'forbidden');
+      if (currentScenario === 'self-read-forbidden') return authErrorResponse(403, 'permission_denied', 'permission denied', 'self:profile:read');
       return jsonResponse({ owner_id: nodeId, stale: false, profiles: ownProfiles(session.actorId), synced_at: iso(-30000) });
     }
     if (method === 'POST' && path === '/api/v1/self/profiles') {
@@ -1604,9 +1723,9 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
         checked_at: iso(-30000),
         stale: false,
         servers: [
-          { id: 'node-a', name: 'Entry A', country: 'Финляндия', exit: 'Direct', status: 'Available', at: iso(-30000), source: 'Local Probe' },
-          { id: 'node-b', name: 'Exit B', country: 'Финляндия', exit: 'Entry A → Exit B', status: 'Available', at: iso(-30000), source: 'Remote Probe' },
-          { id: 'node-c', name: 'Exit C', country: 'Германия', exit: 'Entry A → Exit C', status: 'Unavailable', at: iso(-300000), source: 'External Probe', reason: 'Нет ответа' },
+          { id: 'node-a', name: 'Entry A', role: 'Entry', country: 'Финляндия', exit: 'Direct', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru'], status: 'Available', at: iso(-30000), source: 'Local Probe' },
+          { id: 'node-b', name: 'Exit B', role: 'Exit', country: 'Финляндия', exit: 'Entry A → Exit B', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru'], status: 'Available', at: iso(-30000), source: 'Remote Probe' },
+          { id: 'node-c', name: 'Exit C', role: 'Exit', country: 'Германия', exit: 'Entry A → Exit C', protocols: ['AmneziaWG', 'Mieru'], status: 'Unavailable', at: iso(-300000), source: 'External Probe', reason: 'Нет ответа' },
         ],
       };
       return jsonResponse(availability);

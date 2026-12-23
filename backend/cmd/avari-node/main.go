@@ -69,12 +69,9 @@ type authConfig struct {
 	TrustedOrigins []string
 	TMA            *tmaConfig
 	Passkey        *passkeyConfig
-	Registration   *registrationConfig
-}
-
-type registrationConfig struct {
-	AuthorityKeyFile string
-	GrantTTL         string
+	// Registration is accepted for compatibility with v6 configs but ignored:
+	// role-based sessions do not use an authority key for registration.
+	Registration json.RawMessage
 }
 
 type accountConfig struct {
@@ -374,9 +371,6 @@ func run(ctx context.Context, c config) error {
 	}
 	defer authSvc.Accounts.Close()
 	authSvc.Store = store
-	if err := configureRegistration(c, reg, authSvc); err != nil {
-		return err
-	}
 	authSvc.Catalog = users
 	authSvc.Registry = reg
 	authSvc.Freshness = freshness
@@ -384,13 +378,12 @@ func run(ctx context.Context, c config) error {
 	authSvc.ClusterID = c.Cluster
 	authSvc.Admin = adminStore
 	authSvc.Profiles = store
-	authSvc.VerifyGrant = func(ctx context.Context, token string, cmd trust.SessionCommand, role string) error {
-		g, err := trust.VerifySessionCommand(ctx, freshness, rootPub, c.Cluster, token, cmd, time.Now())
-		if err != nil {
-			return err
-		}
-		if role != "" && g.Role != role {
+	authSvc.AuthorizeAction = func(ctx context.Context, role, action string) error {
+		if !trust.RoleAllows(role, action) {
 			return trust.ErrUnauthorized
+		}
+		if trust.IsCriticalGrantAction(action) {
+			return freshness.RequireFresh(ctx)
 		}
 		return nil
 	}
@@ -552,6 +545,11 @@ func run(ctx context.Context, c config) error {
 	}); err != nil {
 		return err
 	}
+	if err := httpapi.RegisterOperatorTelegramLink(mux, authSvc, func(r *http.Request) bool {
+		return auth.AuthorizeOperation(r.Context(), r, "") == nil
+	}); err != nil {
+		return err
+	}
 	applyEvent := func(apply func(context.Context, string) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Content-Type") != "application/jose" {
@@ -668,7 +666,11 @@ func run(ctx context.Context, c config) error {
 			return
 		}
 		if auth.AuthorizeOperation(r.Context(), r, "") != nil {
-			if !authSvc.AuthenticateSessionRequest(r) {
+			if strings.HasPrefix(r.URL.Path, "/api/v1/") {
+				if !authSvc.AuthorizeSessionRequest(w, r) {
+					return
+				}
+			} else if !authSvc.AuthenticateSessionRequest(r) {
 				w.WriteHeader(403)
 				return
 			}
@@ -813,35 +815,6 @@ func (r readAuthorizer) AuthorizeOperation(ctx context.Context, req *http.Reques
 		return nil
 	}
 	return trust.ErrUnauthorized
-}
-
-func configureRegistration(c config, reg *trust.SignedRegistry, svc *httpapi.AuthService) error {
-	if c.Auth == nil || c.Auth.Registration == nil || c.Auth.Registration.AuthorityKeyFile == "" {
-		return nil
-	}
-	der, err := readPEM(c.Auth.Registration.AuthorityKeyFile, "PRIVATE KEY")
-	if err != nil {
-		return err
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(der)
-	if err != nil {
-		return err
-	}
-	key, ok := parsed.(ed25519.PrivateKey)
-	if !ok || !key.Public().(ed25519.PublicKey).Equal(ed25519.PublicKey(c.Root)) {
-		return errors.New("registration authority key does not match cluster root")
-	}
-	ttl := 30 * 24 * time.Hour
-	if c.Auth.Registration.GrantTTL != "" {
-		ttl, err = time.ParseDuration(c.Auth.Registration.GrantTTL)
-		if err != nil || ttl < time.Second || ttl%time.Second != 0 {
-			return errors.New("invalid registration grant TTL")
-		}
-	}
-	svc.IssueBaselineGrants = func(ctx context.Context, actorID string, now time.Time) error {
-		return trust.IssueRegistrationBaselineGrants(ctx, reg, key, c.Cluster, actorID, now, ttl)
-	}
-	return nil
 }
 
 func buildAuthService(c config, path, nodeID string) (*httpapi.AuthService, error) {

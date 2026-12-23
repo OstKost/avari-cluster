@@ -69,6 +69,13 @@ func (r fixtureRegistry) CheckCritical(ctx context.Context, cluster, id, token s
 	return nil
 }
 
+func (r fixtureRegistry) RequireFresh(context.Context) error {
+	if !r.f.fresh {
+		return trust.ErrStale
+	}
+	return nil
+}
+
 func newAuthFixture(t *testing.T) *authFixture {
 	t.Helper()
 	now := time.Unix(1_700_000_000, 0)
@@ -81,13 +88,13 @@ func newAuthFixture(t *testing.T) *authFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Create(context.Background(), accounts.Account{ActorID: "admin-1", Login: "admin", PasswordHash: hash, Role: "web-admin"}); err != nil {
+	if err := store.Create(context.Background(), accounts.Account{ActorID: "admin-1", Login: "admin", PasswordHash: hash, Role: "admin"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Create(context.Background(), accounts.Account{ActorID: "user-1", Login: "user", PasswordHash: hash, Role: "user", TelegramUserID: 42}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Create(context.Background(), accounts.Account{ActorID: "locked-1", Login: "locked", PasswordHash: hash, Role: "web-admin"}); err != nil {
+	if err := store.Create(context.Background(), accounts.Account{ActorID: "locked-1", Login: "locked", PasswordHash: hash, Role: "admin"}); err != nil {
 		t.Fatal(err)
 	}
 	rootPub, rootPriv, _ := ed25519.GenerateKey(rand.Reader)
@@ -97,6 +104,15 @@ func newAuthFixture(t *testing.T) *authFixture {
 		t.Fatal(err)
 	}
 	auth := &httpapi.AuthService{Accounts: store, Sessions: mgr, Origins: map[string]struct{}{testOrigin: {}}, IdleTTL: 30 * time.Minute, Now: func() time.Time { return f.now }}
+	auth.AuthorizeAction = func(_ context.Context, role, action string) error {
+		if !trust.RoleAllows(role, action) {
+			return trust.ErrUnauthorized
+		}
+		if trust.IsCriticalGrantAction(action) && !f.fresh {
+			return trust.ErrStale
+		}
+		return nil
+	}
 	opStore, err := storage.Open(filepath.Join(t.TempDir(), "node.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -204,6 +220,49 @@ func TestPasswordLoginSessionCookieAndLogout(t *testing.T) {
 	}
 }
 
+func TestAuthorizeSessionRequestReturns401ForExpiredSessionAnd403ForCSRF(t *testing.T) {
+	f := newAuthFixture(t)
+	_, cookie, csrf := f.login("admin", "correct horse battery staple")
+	if cookie == nil || csrf == "" {
+		t.Fatal("login failed")
+	}
+	sessionRequest := func(method, path, body string, headers map[string]string, withCookie bool) (*httptest.ResponseRecorder, bool) {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		if withCookie {
+			req.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		ok := f.auth.AuthorizeSessionRequest(w, req)
+		return w, ok
+	}
+	// Missing cookie -> contract 401 AuthError, never an empty 403.
+	if w, ok := sessionRequest(http.MethodGet, "/api/v1/session", "", nil, false); ok || w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"code":"unauthenticated"`) {
+		t.Fatalf("missing session: ok=%v code=%d body=%s", ok, w.Code, w.Body.String())
+	}
+	// Valid session GET passes.
+	if w, ok := sessionRequest(http.MethodGet, "/api/v1/session", "", nil, true); !ok || w.Code != http.StatusOK {
+		t.Fatalf("valid session GET: ok=%v code=%d body=%s", ok, w.Code, w.Body.String())
+	}
+	// Trusted mutation still requires Origin and CSRF, with 403 errors.
+	if w, ok := sessionRequest(http.MethodPost, "/api/v1/session/commands", `{}`, map[string]string{"Content-Type": "application/json"}, true); ok || w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "untrusted origin") {
+		t.Fatalf("missing origin: ok=%v code=%d body=%s", ok, w.Code, w.Body.String())
+	}
+	if w, ok := sessionRequest(http.MethodPost, "/api/v1/session/commands", `{}`, map[string]string{"Content-Type": "application/json", "Origin": testOrigin}, true); ok || w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "invalid CSRF token") {
+		t.Fatalf("missing csrf: ok=%v code=%d body=%s", ok, w.Code, w.Body.String())
+	}
+	if w, ok := sessionRequest(http.MethodPost, "/api/v1/session/commands", `{}`, map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": csrf}, true); !ok || w.Code != http.StatusOK {
+		t.Fatalf("valid mutation: ok=%v code=%d body=%s", ok, w.Code, w.Body.String())
+	}
+	// Expired local session must surface as 401 for re-authentication.
+	f.now = f.now.Add(31 * time.Minute)
+	if w, ok := sessionRequest(http.MethodGet, "/api/v1/session", "", nil, true); ok || w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"code":"unauthenticated"`) {
+		t.Fatalf("expired session: ok=%v code=%d body=%s", ok, w.Code, w.Body.String())
+	}
+}
+
 func signTMA(t *testing.T, key ed25519.PrivateKey, botID int64, now time.Time, query string) string {
 	t.Helper()
 	return signTMAAs(t, key, botID, now, query, `{"id":42,"username":"alice"}`)
@@ -295,19 +354,19 @@ func TestTMALoginRoleUserAndAdminBindingIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	adminRaw := signTMAAs(t, priv, 123, f.now, "q-admin", `{"id":77,"username":"admin"}`)
-	if w := login(adminRaw); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "account_not_bound") {
-		t.Fatalf("TMA accepted admin-bound Telegram ID: %d %s", w.Code, w.Body.String())
+	if w := login(adminRaw); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"role":"admin"`) {
+		t.Fatalf("TMA admin login failed: %d %s", w.Code, w.Body.String())
 	}
 	// A user with a bound Telegram ID logs in normally.
 	if w := login(signTMA(t, priv, 123, f.now, "q-user-1")); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"role":"user"`) {
 		t.Fatalf("user TMA login failed: %d %s", w.Code, w.Body.String())
 	}
-	// Promoting the same account to web-admin changes its only role: TMA is denied.
-	if _, err := f.store.SetRole(ctx, "user-1", "web-admin", 1); err != nil {
+	// Promoting the same account to admin changes its only role and keeps TMA available.
+	if _, err := f.store.SetRole(ctx, "user-1", "admin", 1); err != nil {
 		t.Fatal(err)
 	}
-	if w := login(signTMA(t, priv, 123, f.now, "q-user-promoted")); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "account_not_bound") {
-		t.Fatalf("TMA accepted promoted web-admin account: %d %s", w.Code, w.Body.String())
+	if w := login(signTMA(t, priv, 123, f.now, "q-user-promoted")); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"role":"admin"`) {
+		t.Fatalf("TMA rejected promoted admin account: %d %s", w.Code, w.Body.String())
 	}
 	// Demoting the same Telegram-bound account back to user restores TMA access.
 	if _, err := f.store.SetRole(ctx, "user-1", "user", 2); err != nil {
@@ -359,7 +418,7 @@ func TestWebTelegramLogin(t *testing.T) {
 	if w := login(sign(42, "alice", f.now)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"role":"user"`) || len(w.Result().Cookies()) == 0 {
 		t.Fatalf("user telegram web login: %d %s", w.Code, w.Body.String())
 	}
-	if w := login(sign(77, "admin", f.now)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"role":"web-admin"`) {
+	if w := login(sign(77, "admin", f.now)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"role":"admin"`) {
 		t.Fatalf("admin telegram web login: %d %s", w.Code, w.Body.String())
 	}
 	if w := login(sign(99, "nobody", f.now)); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "account_not_bound") || len(w.Result().Cookies()) != 0 {
@@ -380,7 +439,204 @@ func TestWebTelegramLogin(t *testing.T) {
 	}
 }
 
-func TestSessionCommandsGrantV3AndAudit(t *testing.T) {
+func TestLinkTelegramSelf(t *testing.T) {
+	f := newAuthFixture(t)
+	if err := httpapi.RegisterClientRoutes(f.mux, &httpapi.ClientAPI{Auth: f.auth, Store: f.storage, NodeID: "node-a", ClusterID: "lab", Now: func() time.Time { return f.now }}); err != nil {
+		t.Fatal(err)
+	}
+	botToken := "synthetic-link-bot-token"
+	fkeyPub, fkey, _ := ed25519.GenerateKey(rand.Reader)
+	handler, err := tma.FallbackHandler(botToken, fkey, 5*time.Minute, 2*time.Minute, func() time.Time { return f.now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+	f.auth.Fallback = &tma.FallbackClient{URL: srv.URL, PublicKey: fkeyPub, MaxAge: 5 * time.Minute, Now: func() time.Time { return f.now }}
+	sign := func(id int64, authDate time.Time) map[string]string {
+		fields := map[string]string{
+			"id":         strconv.FormatInt(id, 10),
+			"first_name": "Test",
+			"username":   "link-user",
+			"auth_date":  strconv.FormatInt(authDate.Unix(), 10),
+		}
+		pairs := make([]string, 0, len(fields))
+		for k, v := range fields {
+			pairs = append(pairs, k+"="+v)
+		}
+		sort.Strings(pairs)
+		secret := sha256.Sum256([]byte(botToken))
+		mac := hmac.New(sha256.New, secret[:])
+		mac.Write([]byte(strings.Join(pairs, "\n")))
+		fields["hash"] = hex.EncodeToString(mac.Sum(nil))
+		return fields
+	}
+	link := func(data map[string]string, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(map[string]any{"data": data})
+		headers := map[string]string{"Content-Type": "application/json", "Origin": testOrigin}
+		if csrf != "" {
+			headers["X-Avari-CSRF"] = csrf
+		}
+		if cookie == nil {
+			return f.do(http.MethodPost, "/api/v1/self/telegram/link", string(raw), headers)
+		}
+		return f.do(http.MethodPost, "/api/v1/self/telegram/link", string(raw), headers, cookie)
+	}
+	sessionFor := func(cookie *http.Cookie) *httptest.ResponseRecorder {
+		return f.do(http.MethodGet, "/api/v1/session", "", nil, cookie)
+	}
+	_, adminCookie, adminCSRF := f.login("admin", "correct horse battery staple")
+	if adminCookie == nil {
+		t.Fatal("admin login failed")
+	}
+	if w := sessionFor(adminCookie); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"telegram_bound":false`) {
+		t.Fatalf("session before link: %d %s", w.Code, w.Body.String())
+	}
+	if w := link(sign(55, f.now), nil, adminCSRF); w.Code != http.StatusUnauthorized {
+		t.Fatalf("link without session: %d %s", w.Code, w.Body.String())
+	}
+	if w := link(sign(55, f.now), adminCookie, ""); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "invalid CSRF token") {
+		t.Fatalf("link without CSRF: %d %s", w.Code, w.Body.String())
+	}
+	tampered := sign(55, f.now)
+	tampered["first_name"] = "Mallory"
+	if w := link(tampered, adminCookie, adminCSRF); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "invalid_telegram_data") {
+		t.Fatalf("tampered link: %d %s", w.Code, w.Body.String())
+	}
+	if w := link(sign(55, f.now.Add(-10*time.Minute)), adminCookie, adminCSRF); w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "invalid_telegram_data") {
+		t.Fatalf("expired link: %d %s", w.Code, w.Body.String())
+	}
+	w := link(sign(55, f.now), adminCookie, adminCSRF)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"telegram_bound":true`) {
+		t.Fatalf("link telegram: %d %s", w.Code, w.Body.String())
+	}
+	if w := sessionFor(adminCookie); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"telegram_bound":true`) {
+		t.Fatalf("session after link: %d %s", w.Code, w.Body.String())
+	}
+	// Same Telegram ID to the same account is idempotent.
+	if w := link(sign(55, f.now), adminCookie, adminCSRF); w.Code != http.StatusOK {
+		t.Fatalf("idempotent link: %d %s", w.Code, w.Body.String())
+	}
+	// Another Telegram ID for the same account is rejected.
+	if w := link(sign(56, f.now), adminCookie, adminCSRF); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "telegram_already_bound") {
+		t.Fatalf("relink different telegram: %d %s", w.Code, w.Body.String())
+	}
+	// Same Telegram ID for another account is rejected across roles.
+	_, otherCookie, otherCSRF := f.login("locked", "correct horse battery staple")
+	if otherCookie == nil {
+		t.Fatal("second admin login failed")
+	}
+	if w := link(sign(55, f.now), otherCookie, otherCSRF); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "telegram_already_linked") {
+		t.Fatalf("duplicate telegram binding: %d %s", w.Code, w.Body.String())
+	}
+	// Without configured Telegram fallback the route fails explicitly.
+	f.auth.Fallback = nil
+	if w := link(sign(57, f.now), otherCookie, otherCSRF); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "telegram_login_unavailable") {
+		t.Fatalf("unavailable link: %d %s", w.Code, w.Body.String())
+	}
+	// Audit records outcomes without Telegram data or hashes.
+	events, err := f.store.Audit(context.Background(), 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sawAllowed := false
+	for _, event := range events {
+		if event.Action == "telegram_link" && event.Outcome == "Allowed" && event.ActorID == "admin-1" {
+			sawAllowed = true
+		}
+	}
+	if !sawAllowed {
+		t.Fatalf("telegram link audit missing: %+v", events)
+	}
+}
+
+func TestUpdateSelfAccountName(t *testing.T) {
+	f := newAuthFixture(t)
+	if err := httpapi.RegisterClientRoutes(f.mux, &httpapi.ClientAPI{Auth: f.auth, Store: f.storage, NodeID: "node-a", ClusterID: "lab", Now: func() time.Time { return f.now }}); err != nil {
+		t.Fatal(err)
+	}
+	_, cookie, csrf := f.login("user", "correct horse battery staple")
+	if cookie == nil || csrf == "" {
+		t.Fatal("user login failed")
+	}
+	if w := f.do(http.MethodGet, "/api/v1/session", "", nil, cookie); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":""`) {
+		t.Fatalf("session before rename: %d %s", w.Code, w.Body.String())
+	}
+	patch := func(body string, headers map[string]string, withCookie bool) *httptest.ResponseRecorder {
+		if withCookie {
+			return f.do(http.MethodPatch, "/api/v1/self/account", body, headers, cookie)
+		}
+		return f.do(http.MethodPatch, "/api/v1/self/account", body, headers)
+	}
+	validHeaders := map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": csrf}
+	if w := patch(`{"name":"Новое имя"}`, map[string]string{"Content-Type": "application/json", "Origin": testOrigin}, false); w.Code != http.StatusUnauthorized {
+		t.Fatalf("rename without session: %d %s", w.Code, w.Body.String())
+	}
+	if w := patch(`{"name":"Новое имя"}`, map[string]string{"Content-Type": "application/json", "X-Avari-CSRF": csrf}, true); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "untrusted origin") {
+		t.Fatalf("rename without origin: %d %s", w.Code, w.Body.String())
+	}
+	if w := patch(`{"name":"Новое имя"}`, map[string]string{"Content-Type": "application/json", "Origin": testOrigin}, true); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "invalid CSRF token") {
+		t.Fatalf("rename without CSRF: %d %s", w.Code, w.Body.String())
+	}
+	if w := patch(`{"name":"Новое имя"}`, map[string]string{"Content-Type": "text/plain", "Origin": testOrigin, "X-Avari-CSRF": csrf}, true); w.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("rename wrong media type: %d %s", w.Code, w.Body.String())
+	}
+	for _, body := range []string{`{}`, `{"name":"x","actor_id":"admin-1"}`, `{"name":nope}`, `{"name":123}`} {
+		if w := patch(body, validHeaders, true); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "invalid") {
+			t.Fatalf("invalid body %s: %d %s", body, w.Code, w.Body.String())
+		}
+	}
+	if w := patch(`{"name":"`+strings.Repeat("x", 129)+`"}`, validHeaders, true); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "invalid_request") {
+		t.Fatalf("long name: %d %s", w.Code, w.Body.String())
+	}
+	if w := patch(`{"name":"Bad\nName"}`, validHeaders, true); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "invalid_request") {
+		t.Fatalf("control char name: %d %s", w.Code, w.Body.String())
+	}
+	w := patch(`{"name":"  Новое имя  "}`, validHeaders, true)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"actor_id":"user-1"`) || !strings.Contains(w.Body.String(), `"name":"Новое имя"`) {
+		t.Fatalf("rename: %d %s", w.Code, w.Body.String())
+	}
+	if w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("rename cache header: %q", w.Header().Get("Cache-Control"))
+	}
+	if w := patch(`{"name":"Новое имя"}`, validHeaders, true); w.Code != http.StatusOK {
+		t.Fatalf("idempotent rename: %d %s", w.Code, w.Body.String())
+	}
+	if w := f.do(http.MethodGet, "/api/v1/session", "", nil, cookie); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":"Новое имя"`) {
+		t.Fatalf("session after rename: %d %s", w.Code, w.Body.String())
+	}
+	// The name change does not alter authentication identity or other accounts.
+	if w := f.do(http.MethodGet, "/api/v1/session", "", nil, cookie); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"actor_id":"user-1"`) {
+		t.Fatalf("actor changed: %d %s", w.Code, w.Body.String())
+	}
+	acc, err := f.store.FindByActor(context.Background(), "user-1")
+	if err != nil || acc.DisplayName != "Новое имя" {
+		t.Fatalf("stored display name: %+v %v", acc, err)
+	}
+	w = patch(`{"name":""}`, validHeaders, true)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":""`) {
+		t.Fatalf("clear name: %d %s", w.Code, w.Body.String())
+	}
+	// Audit records outcomes without leaking the name value.
+	events, err := f.store.Audit(context.Background(), 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sawAllowed := false
+	for _, event := range events {
+		if event.Action == "account_rename" && event.Outcome == "Allowed" && event.ActorID == "user-1" {
+			sawAllowed = true
+		}
+		if strings.Contains(event.Detail, "Новое имя") {
+			t.Fatalf("display name leaked into audit detail: %+v", event)
+		}
+	}
+	if !sawAllowed {
+		t.Fatalf("account rename audit missing: %+v", events)
+	}
+}
+
+func TestSessionCommandsRolePolicyAndAudit(t *testing.T) {
 	f := newAuthFixture(t)
 	_, cookie, csrf := f.login("admin", "correct horse battery staple")
 	if cookie == nil {
@@ -389,18 +645,12 @@ func TestSessionCommandsGrantV3AndAudit(t *testing.T) {
 	payload := `{"protocol":"awg"}`
 	sum := sha256.Sum256([]byte(payload))
 	digest := hex.EncodeToString(sum[:])
-	g := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-create", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-1", Action: "create", Role: "web-admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
-	token, err := trust.SignGrantV3(f.root, g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.active["g-create"] = token
-	body := func(grant string, cmd trust.SessionCommand, payload string) string {
-		raw, _ := json.Marshal(map[string]any{"grant": grant, "command": cmd, "payload": json.RawMessage(payload)})
+	cmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: "op-1", ActorID: "admin-1", Role: "admin", Action: "create", OwnerID: "node-b", ProfileID: "p-1", ExpectedVersion: 0, PayloadSHA256: digest}
+	body := func(cmd trust.SessionCommand, payload string) string {
+		raw, _ := json.Marshal(map[string]any{"command": cmd, "payload": json.RawMessage(payload)})
 		return string(raw)
 	}
-	cmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: "op-1", ActorID: "admin-1", GrantID: "g-create", Action: "create", OwnerID: "node-b", ProfileID: "p-1", ExpectedVersion: 0, PayloadSHA256: digest}
-	w := f.do(http.MethodPost, "/api/v1/session/commands", body(token, cmd, payload), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": csrf}, cookie)
+	w := f.do(http.MethodPost, "/api/v1/session/commands", body(cmd, payload), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": csrf}, cookie)
 	if w.Code != http.StatusAccepted || w.Header().Get("Location") != "/api/v1/operations/op-1" {
 		t.Fatalf("session command: %d %s", w.Code, w.Body.String())
 	}
@@ -412,43 +662,37 @@ func TestSessionCommandsGrantV3AndAudit(t *testing.T) {
 	bad := cmd
 	bad.OperationID = "op-2"
 	bad.ActorID = "admin-2"
-	w = f.do(http.MethodPost, "/api/v1/session/commands", body(token, bad, payload), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": csrf}, cookie)
+	w = f.do(http.MethodPost, "/api/v1/session/commands", body(bad, payload), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": csrf}, cookie)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("actor mismatch: %d", w.Code)
 	}
-	// Expired grant is rejected and changes no state.
-	expired := g
-	expired.GrantID = "g-expired"
-	expired.NotAfter = f.now.Add(-time.Second).Unix()
-	expiredToken, _ := trust.SignGrantV3(f.root, expired)
-	f.active["g-expired"] = expiredToken
-	expiredCmd := cmd
-	expiredCmd.OperationID = "op-3"
-	expiredCmd.GrantID = "g-expired"
-	w = f.do(http.MethodPost, "/api/v1/session/commands", body(expiredToken, expiredCmd, payload), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": csrf}, cookie)
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("expired grant: %d", w.Code)
+	// A user session cannot execute an admin-only action.
+	_, userCookie, userCSRF := f.login("user", "correct horse battery staple")
+	if userCookie == nil {
+		t.Fatal("user login failed")
 	}
-	if _, err := f.storage.Get(context.Background(), "op-3"); !errors.Is(err, storage.ErrNotFound) {
-		t.Fatalf("expired grant changed state: %v", err)
+	userCmd := cmd
+	userCmd.OperationID = "op-user-admin"
+	userCmd.ActorID = "user-1"
+	userCmd.Role = "user"
+	w = f.do(http.MethodPost, "/api/v1/session/commands", body(userCmd, payload), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": userCSRF}, userCookie)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"permission_denied"`) {
+		t.Fatalf("user admin action: %d %s", w.Code, w.Body.String())
 	}
 	// Critical action requires fresh trust and is rejected when stale.
-	crit := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-rotate", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-1", Action: "critical:rotate", Role: "web-admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
-	critToken, _ := trust.SignGrantV3(f.root, crit)
-	f.active["g-rotate"] = critToken
 	critPayload := `{}`
 	critSum := sha256.Sum256([]byte(critPayload))
-	critCmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: "op-4", ActorID: "admin-1", GrantID: "g-rotate", Action: "critical:rotate", OwnerID: "node-b", ProfileID: "p-1", ExpectedVersion: 1, PayloadSHA256: hex.EncodeToString(critSum[:])}
+	critCmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: "op-4", ActorID: "admin-1", Role: "admin", Action: "critical:rotate", OwnerID: "node-b", ProfileID: "p-1", ExpectedVersion: 1, PayloadSHA256: hex.EncodeToString(critSum[:])}
 	f.fresh = false
-	w = f.do(http.MethodPost, "/api/v1/session/commands", body(critToken, critCmd, critPayload), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": csrf}, cookie)
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("stale critical accepted: %d", w.Code)
+	w = f.do(http.MethodPost, "/api/v1/session/commands", body(critCmd, critPayload), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": csrf}, cookie)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"stale_trust"`) {
+		t.Fatalf("stale critical accepted: %d %s", w.Code, w.Body.String())
 	}
 	if _, err := f.storage.Get(context.Background(), "op-4"); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("stale critical changed state: %v", err)
 	}
 	f.fresh = true
-	w = f.do(http.MethodPost, "/api/v1/session/commands", body(critToken, critCmd, critPayload), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": csrf}, cookie)
+	w = f.do(http.MethodPost, "/api/v1/session/commands", body(critCmd, critPayload), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": csrf}, cookie)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("fresh critical rejected: %d %s", w.Code, w.Body.String())
 	}
@@ -458,7 +702,7 @@ func TestSessionCommandsGrantV3AndAudit(t *testing.T) {
 		t.Fatalf("audit: %v", err)
 	}
 	raw, _ := json.Marshal(audit)
-	for _, secret := range []string{"correct horse", cookie.Value, csrf, token, critToken} {
+	for _, secret := range []string{"correct horse", cookie.Value, csrf} {
 		if strings.Contains(string(raw), secret) {
 			t.Fatalf("secret leaked into audit: %s", secret)
 		}
@@ -485,7 +729,7 @@ func TestAuthOpenAPIContract(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		input := &openapi3filter.RequestValidationInput{Request: req, PathParams: params, Route: route}
+		input := &openapi3filter.RequestValidationInput{Request: req, PathParams: params, Route: route, Options: &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc}}
 		if validateReq {
 			if err := openapi3filter.ValidateRequest(ctx, input); err != nil {
 				t.Fatalf("request contract: %v", err)
@@ -498,6 +742,9 @@ func TestAuthOpenAPIContract(t *testing.T) {
 		}
 	}
 	f := newAuthFixture(t)
+	if err := httpapi.RegisterClientRoutes(f.mux, &httpapi.ClientAPI{Auth: f.auth, Store: f.storage, NodeID: "node-a", ClusterID: "lab", Now: func() time.Time { return f.now }}); err != nil {
+		t.Fatal(err)
+	}
 	loginBody := `{"login":"admin","password":"correct horse battery staple"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/password/login", strings.NewReader(loginBody))
 	req.Header.Set("Content-Type", "application/json")
@@ -517,6 +764,53 @@ func TestAuthOpenAPIContract(t *testing.T) {
 		t.Fatalf("bad login: %d", wb.Code)
 	}
 	validate(bad, `{"login":"admin","password":"wrong"}`, wb, true)
+
+	resetBody := `{"login":"user","password":"newpass1"}`
+	resetReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/password/reset", strings.NewReader(resetBody))
+	resetReq.Header.Set("Content-Type", "application/json")
+	resetReq.Header.Set("Origin", testOrigin)
+	resetOut := httptest.NewRecorder()
+	f.mux.ServeHTTP(resetOut, resetReq)
+	if resetOut.Code != http.StatusAccepted {
+		t.Fatalf("reset request: %d %s", resetOut.Code, resetOut.Body.String())
+	}
+	validate(resetReq, resetBody, resetOut, true)
+
+	var loginOut struct {
+		CSRF string `json:"csrf_token"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &loginOut); err != nil || loginOut.CSRF == "" {
+		t.Fatalf("login csrf: %v %s", err, w.Body.String())
+	}
+	var sessionCookie *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == session.CookieName {
+			sessionCookie = c
+		}
+	}
+	if sessionCookie == nil {
+		t.Fatal("login cookie missing")
+	}
+	renameBody := `{"name":"Администратор"}`
+	renameReq := httptest.NewRequest(http.MethodPatch, "/api/v1/self/account", strings.NewReader(renameBody))
+	renameReq.Header.Set("Content-Type", "application/json")
+	renameReq.Header.Set("Origin", testOrigin)
+	renameReq.Header.Set("X-Avari-CSRF", loginOut.CSRF)
+	renameReq.AddCookie(sessionCookie)
+	wr := httptest.NewRecorder()
+	f.mux.ServeHTTP(wr, renameReq)
+	if wr.Code != http.StatusOK {
+		t.Fatalf("rename: %d %s", wr.Code, wr.Body.String())
+	}
+	validate(renameReq, renameBody, wr, true)
+	sessionReq := httptest.NewRequest(http.MethodGet, "/api/v1/session", nil)
+	sessionReq.AddCookie(sessionCookie)
+	ws := httptest.NewRecorder()
+	f.mux.ServeHTTP(ws, sessionReq)
+	if ws.Code != http.StatusOK {
+		t.Fatalf("session: %d %s", ws.Code, ws.Body.String())
+	}
+	validate(sessionReq, "", ws, true)
 }
 
 func TestClientRoutesSessionProfilesAndSelf(t *testing.T) {
@@ -541,7 +835,7 @@ func TestClientRoutesSessionProfilesAndSelf(t *testing.T) {
 		t.Fatalf("probe with session: %d", w.Code)
 	}
 	// Create profile with extended payload via session command.
-	g := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-create", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-1", Action: "create", Role: "web-admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
+	g := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-create", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-1", Action: "create", Role: "admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
 	token, _ := trust.SignGrantV3(f.root, g)
 	f.active["g-create"] = token
 	payload := `{"name":"Laptop","protocol":"awg","route":"Direct","owner_id":"node-b","user_id":"user-1","profile_id":"p-1"}`
@@ -560,7 +854,7 @@ func TestClientRoutesSessionProfilesAndSelf(t *testing.T) {
 		t.Fatalf("profiles list: %d %s", w.Code, w.Body.String())
 	}
 	// Rotate keeps profile metadata for admin list and self routes.
-	rg := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-rotate-p1", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-1", Action: "critical:rotate", Role: "web-admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
+	rg := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-rotate-p1", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-1", Action: "critical:rotate", Role: "admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
 	rtoken, _ := trust.SignGrantV3(f.root, rg)
 	f.active["g-rotate-p1"] = rtoken
 	rpayload := `{}`
@@ -626,7 +920,7 @@ func TestSessionCreateRejectsDisabledVLESS(t *testing.T) {
 	}
 	payload := `{"name":"Old VLESS","protocol":"VLESS + REALITY","route":"Direct","owner_id":"node-b","profile_id":"p-vless"}`
 	sum := sha256.Sum256([]byte(payload))
-	g := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-vless", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-vless", Action: "create", Role: "web-admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
+	g := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-vless", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-vless", Action: "create", Role: "admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
 	token, err := trust.SignGrantV3(f.root, g)
 	if err != nil {
 		t.Fatal(err)
@@ -712,7 +1006,7 @@ func TestSessionCommandsBlockUnblockProfile(t *testing.T) {
 	}
 	send := func(action, opID string, version uint64, payload string, fresh bool) *httptest.ResponseRecorder {
 		f.t.Helper()
-		g := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-" + action + "-" + opID, ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-b", Action: action, Role: "web-admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
+		g := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-" + action + "-" + opID, ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-b", Action: action, Role: "admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
 		token, err := trust.SignGrantV3(f.root, g)
 		if err != nil {
 			t.Fatal(err)
@@ -786,13 +1080,13 @@ func (r *fakeClientRegistry) HasActiveGrant(_ context.Context, actorID, action s
 	return r.active[actorID+"|"+action], nil
 }
 
-func TestClientReadSlicesRequireGrantsAndReturnShapes(t *testing.T) {
+func TestClientReadSlicesUseRolePolicyAndReturnShapes(t *testing.T) {
 	f := newAuthFixture(t)
 	registry := &fakeClientRegistry{
 		active: map[string]bool{},
 		grants: []trust.GrantV3Record{
-			{GrantID: "g-1", Action: "membership:read", Role: "web-admin"},
-			{GrantID: "g-2", Action: "trust:read", Role: "web-admin"},
+			{GrantID: "g-1", Action: "membership:read", Role: "admin"},
+			{GrantID: "g-2", Action: "trust:read", Role: "admin"},
 		},
 		nodes: []trust.NodeRecord{{NodeID: "node-a", Subject: "node-a", Role: "node", Status: "Active", KeyFingerprint: "SHA256:abc"}},
 	}
@@ -803,33 +1097,38 @@ func TestClientReadSlicesRequireGrantsAndReturnShapes(t *testing.T) {
 	if cookie == nil {
 		t.Fatal("login failed")
 	}
-	if w := f.do(http.MethodGet, "/api/v1/membership", "", nil, cookie); w.Code != http.StatusForbidden {
-		t.Fatalf("membership without grant: %d %s", w.Code, w.Body.String())
+	_, userCookie, _ := f.login("user", "correct horse battery staple")
+	if userCookie == nil {
+		t.Fatal("user login failed")
 	}
-	registry.active["admin-1|membership:read"] = true
+	// Admin reads are allowed by role; user sessions get a clear permission_denied.
+	if w := f.do(http.MethodGet, "/api/v1/membership", "", nil, userCookie); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"permission_denied"`) {
+		t.Fatalf("user membership read: %d %s", w.Code, w.Body.String())
+	}
 	w := f.do(http.MethodGet, "/api/v1/membership", "", nil, cookie)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"key_fingerprint":"SHA256:abc"`) || !strings.Contains(w.Body.String(), `"node_id":"node-a"`) {
-		t.Fatalf("membership with grant: %d %s", w.Code, w.Body.String())
+		t.Fatalf("membership read: %d %s", w.Code, w.Body.String())
 	}
-	registry.active["admin-1|trust:read"] = true
 	w = f.do(http.MethodGet, "/api/v1/trust", "", nil, cookie)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"checkpoint_version":0`) || !strings.Contains(w.Body.String(), `"authority":"lab"`) {
 		t.Fatalf("trust read: %d %s", w.Code, w.Body.String())
 	}
-	registry.active["admin-1|grant:read"] = true
 	w = f.do(http.MethodGet, "/api/v1/grants", "", nil, cookie)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"g-1"`) || !strings.Contains(w.Body.String(), `"g-2"`) {
 		t.Fatalf("grants read: %d %s", w.Code, w.Body.String())
 	}
-	registry.active["admin-1|node:read"] = true
 	w = f.do(http.MethodGet, "/api/v1/nodes", "", nil, cookie)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"node-a"`) || !strings.Contains(w.Body.String(), `"role":"Owner"`) {
 		t.Fatalf("nodes read: %d %s", w.Code, w.Body.String())
 	}
-	registry.active["admin-1|user:read"] = true
 	w = f.do(http.MethodGet, "/api/v1/roles", "", nil, cookie)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"web-admin"`) || !strings.Contains(w.Body.String(), `"id":"user"`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"admin"`) || !strings.Contains(w.Body.String(), `"id":"user"`) {
 		t.Fatalf("roles read: %d %s", w.Code, w.Body.String())
+	}
+	// Session exposes role permissions.
+	w = f.do(http.MethodGet, "/api/v1/session", "", nil, cookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"permissions":[`) || !strings.Contains(w.Body.String(), `"profile:read"`) {
+		t.Fatalf("session permissions: %d %s", w.Code, w.Body.String())
 	}
 }
 
@@ -869,5 +1168,75 @@ func TestMonitoringOverviewProxiesCollector(t *testing.T) {
 	w = f.do(http.MethodGet, "/api/v1/monitoring/overview", "", nil, cookie)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"collector_available":false`) || strings.Contains(w.Body.String(), token) {
 		t.Fatalf("monitoring overview collector down: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestTelegramLinkTokenDeepLink(t *testing.T) {
+	f := newAuthFixture(t)
+	_, cookie, csrf := f.login("admin", "correct horse battery staple")
+	if cookie == nil {
+		t.Fatal("admin login failed")
+	}
+	headers := map[string]string{"Origin": testOrigin, "X-Avari-CSRF": csrf}
+	if w := f.do(http.MethodPost, "/api/v1/self/telegram/link-token", "", headers, cookie); w.Code != http.StatusOK {
+		t.Fatalf("issue token: %d %s", w.Code, w.Body.String())
+	}
+	// Re-request to capture a real token for the claim flow.
+	w := f.do(http.MethodPost, "/api/v1/self/telegram/link-token", "", headers, cookie)
+	if w.Code != http.StatusOK {
+		t.Fatalf("issue token: %d %s", w.Code, w.Body.String())
+	}
+	var issued struct {
+		Token     string `json:"token"`
+		ExpiresAt string `json:"expires_at"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &issued); err != nil || issued.Token == "" || issued.ExpiresAt == "" {
+		t.Fatalf("token response: %s", w.Body.String())
+	}
+	if w := f.do(http.MethodPost, "/api/v1/self/telegram/link-token", "", map[string]string{"Origin": testOrigin}, cookie); w.Code != http.StatusForbidden {
+		t.Fatalf("token without CSRF: %d %s", w.Code, w.Body.String())
+	}
+	mux := http.NewServeMux()
+	if err := httpapi.RegisterOperatorTelegramLink(mux, f.auth, func(*http.Request) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	claim := func(token string, telegramID int64) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(map[string]any{"token": token, "telegram_user_id": telegramID})
+		req := httptest.NewRequest(http.MethodPost, "/admin/v1/telegram/link/claim", strings.NewReader(string(raw)))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := claim(issued.Token, 77); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"telegram_bound":true`) {
+		t.Fatalf("claim link token: %d %s", rec.Code, rec.Body.String())
+	}
+	// The token is single-use.
+	if rec := claim(issued.Token, 77); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "link_token_invalid") {
+		t.Fatalf("reuse link token: %d %s", rec.Code, rec.Body.String())
+	}
+	// A token for an already-bound account with a different Telegram ID is consumed and rejected.
+	token2, _, err := f.store.IssueTelegramLinkToken(context.Background(), "admin-1", f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := claim(token2, 78); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "telegram_already_bound") {
+		t.Fatalf("conflicting claim: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := f.store.FindByTelegramID(context.Background(), 77); err != nil {
+		t.Fatalf("telegram binding missing after claim: %v", err)
+	}
+	acc, err := f.store.FindByActor(context.Background(), "admin-1")
+	if err != nil || acc.TelegramUserID != 77 {
+		t.Fatalf("unexpected account after claim: %+v %v", acc, err)
+	}
+	// Expired token returns 410 Gone.
+	token3, _, err := f.store.IssueTelegramLinkToken(context.Background(), "locked-1", f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(accounts.TelegramLinkTokenTTL + time.Minute)
+	if rec := claim(token3, 79); rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "link_token_expired") {
+		t.Fatalf("expired claim: %d %s", rec.Code, rec.Body.String())
 	}
 }

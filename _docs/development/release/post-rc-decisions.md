@@ -69,22 +69,28 @@
 - Закрытые каскады для admin/exclusive не создаются. Mithlond Admin Exit и
   Entmoot exclusive — Direct-only, вне публичных каскадов и discovery.
 - Entmoot остаётся Direct-only exclusive навсегда; публичные пользователи
-  Rivendell не получают туда профили автоматически.
-- Moria **не становится Entry**. Она остаётся почтовым сервером и после
-  Ubuntu PASS может выполнять вспомогательные роли Exit/Collector/Probe.
-  Второй Entry откладывается; возврат возможен только через отдельное решение
-  о remote runtime или пересмотр модели входа.
+  Rivendell не получают туда профили автоматически. Использование и
+  эксперименты на Entmoot явно разрешены владельцем 2026-12-23; это не меняет
+  его Direct-only/exclusive статус.
+- Moria **не становится Entry**. Она остаётся почтовым сервером и может
+  выполнять вспомогательные роли Exit/Collector/Probe. Второй Entry
+  откладывается; возврат возможен только через отдельное решение о remote
+  runtime или пересмотр модели входа.
 
 ## 5. Authority key
 
 - Root authority key остаётся только в offline-контуре оператора. На Rivendell
   и Mithlond его нет.
-- Rivendell использует делегированный registration key: подписанный root-ом
-  сертификат с ограничением на регистрацию/baseline grants, cluster, срок,
-  версию и отзыв. Потребители проверяют цепочку и область действия.
-- До реализации делегирования действуют компенсирующие меры и, при
-  необходимости, временное ограничение автоматической регистрации. Ротация
-  root выполняется только по отдельной церемонии при признаках компрометации.
+- Регистрация и одобрение self-registered аккаунтов больше не используют
+  authority key и подписанные baseline grants: approve даёт роль `user`, а
+  права определяются серверной политикой ролей (`trust.RoleAllows`).
+  `Auth.Registration` (`AuthorityKeyFile`/`GrantTTL`) принимается только для
+  совместимости старых конфигураций и игнорируется. Делегированный registration
+  key не реализуется как избыточный.
+- Root authority key по-прежнему нужен для offline-authority операций
+  (membership/node/admin events, legacy grants и checkpoint/trust-контур).
+  Ротация root выполняется только по отдельной церемонии при признаках
+  компрометации.
 
 ## 6. Обновления
 
@@ -99,10 +105,20 @@
 
 ## 7. Ubuntu и матрица поддержки
 
-- Ubuntu 24.04 и 26 квалифицируются отдельно по чек-листу (ядро/headers,
-  AmneziaWG/DKMS, nftables, systemd, порты, upgrade/rollback, reboot, soak).
-- До PASS Ubuntu-ноды не получают публичных Entry/Exit и не заявляются в
-  `compat.json`. После PASS матрица, runbook и evidence обновляются.
+- Ubuntu 24.04 и 26 **разрешены для использования**, включая публичные
+  Entry/Exit, auxiliary-роли и Entmoot (Direct-only exclusive). Абсолютный
+  запрет снят решением владельца 2026-12-23: обнаруженные ограничения
+  фиксируются в evidence и исправляются в процессе эксплуатации.
+- Чек-лист `ubuntu-qualification.md` (ядро/AmneziaWG/DKMS, nftables/порты,
+  systemd/права, Direct/каскады, upgrade/rollback, reboot, soak) остаётся
+  инструментом фиксации фактического состояния и известных ограничений, а не
+  блокирующим гейтом для запуска Ubuntu-серверов. Обязательные инварианты
+  безопасности (права, секреты, fail-closed, безусловный SSH 22/tcp)
+  сохраняются.
+- Фактическая проверка Ubuntu 26.04 amd64 на Entmoot: см.
+  [ubuntu-entmoot-2026-12-23.md](evidence/ubuntu-entmoot-2026-12-23.md)
+  (PASS/PASS* для Direct-only, upgrade/rollback, reboot, 180s soak; 24h soak
+  PENDING и остальные непроверенные пункты указаны в отчёте).
 - Moria может быть квалифицирована как почтовый сервер и auxiliary-нода; это не
   делает её Entry.
 
@@ -128,14 +144,14 @@
 | Admin/Entmoot Direct-only Exit | требуется серверная проверка доступа | — | после проверки | вне публичных каскадов и discovery |
 | `avari-backup` с `admin.db` | `cmd/avari-backup/archive.go` | `cmd/avari-backup` tests | требуется restore-учение | архив данных включает admin.db; Vault/TLS/конфиги — отдельный restore-kit |
 | Check-only updater | `packaging/systemd/avari-cluster-updater.service` | release tests | требуется canary-окно | таймер не применяет обновления |
-| Делегированный registration key | не реализовано | — | — | root на серверах запрещён; до реализации — компенсирующие меры |
-| Ubuntu 24.04/26 | не заявляется | qualification | до PASS | только после PASS и обновления `compat.json` |
+| Делегированный registration key | не требуется: одобрение регистрации роль-based без authority key; `Auth.Registration` игнорируется | unit/HTTP-тесты регистрации | — | не реализуется как избыточный; root на серверах не хранится |
+| Ubuntu 24.04/26 | qualification/evidence | [ubuntu-entmoot-2026-12-23.md](evidence/ubuntu-entmoot-2026-12-23.md) | Entmoot 26.04 amd64: 1.1.0 synthetic Direct-only, upgrade/rollback, reboot, 180s soak; 24h soak pending; 24.04 amd64 в эксплуатации | разрешено решением владельца 2026-12-23 для всех ролей, включая публичные Entry/Exit; ограничения исправляются в процессе |
 | VLESS + REALITY Direct | временно отключён во всех слоях; пакет и тесты сохранены | unit/HTTP/SDK/E2E fixtures; Linux runtime test скомпилирован | не используется | не заявляется до повторного включения и отдельной приёмки; см. [vless-disabled.md](vless-disabled.md) |
 
 ## 9. VLESS + REALITY
 
 Решение владельца 2026-12-23: VLESS работает плохо, поэтому временно
-отключён везде — backend validation/API, runtime, SDK, Web Admin, Web ЛК, TMA,
+отключён везде — backend validation/API, runtime, SDK, Admin, Web ЛК, TMA,
 `compat.json` и документация. Код `internal/vlessruntime` и его unit-тесты
 сохранены для возможного возврата. Детали и проверки —
 [vless-disabled.md](vless-disabled.md).

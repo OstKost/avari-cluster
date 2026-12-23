@@ -4,5 +4,6 @@
   "fallback_start_url": "https://tma-fallback.example.invalid/tma/",
   "menu_button_text": "Открыть Avari Keys",
   "poll_timeout_seconds": 25,
-  "max_update_age_seconds": 600
+  "max_update_age_seconds": 600,
+  "web_lk_url": "https://lk.example.invalid/"
 }

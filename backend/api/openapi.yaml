@@ -11,7 +11,7 @@ info:
     Получивший команду Node сохраняет её для передачи Owner.
     Результат Owner синхронизируется с принявшим Node. Подтверждённые карточки
     реплицируются с Owner проверяемыми страницами; при неизвестной актуальности
-    локальной реплики stale=true. Для Web Admin/Web ЛК/TMA первого релиза
+    локальной реплики stale=true. Для Admin/Web ЛК/TMA первого релиза
     сессия Node-локальна и передаётся cookie __Host-avari_session; команда
     дополняется CSRF-заголовком и avari-session-command-v1 с authority grant
     avari-grant-v3. Сервисные команды сохраняют avari-command-v1/avari-grant-v2.
@@ -88,10 +88,10 @@ paths:
       summary: Самостоятельная регистрация пользователя Web ЛК
       description: >-
         Публичная регистрация (логин, пароль, необязательное отображаемое имя).
-        Создаёт self-registered аккаунт в статусе Pending и заявку для Web Admin;
+        Создаёт self-registered аккаунт в статусе Pending и заявку для Admin;
         сессия, профили и grants не выдаются. Пароль хранится только как
-        Argon2id-хеш; действует политика пароля (12-256 символов, буквы и
-        не-буквенный символ), rate limit по логину и адресу, аудит без секретов,
+        Argon2id-хеш; действует политика пароля (6-256 символов, минимум одна
+        буква и одна цифра), rate limit по логину и адресу, аудит без секретов,
         проверка Origin/CORS как у auth. Для валидного запроса, включая дубликат
         логина, возвращается единый ответ 202 {"status":"Pending"} без
         раскрытия существования аккаунта. До одобрения вход отвечает 403
@@ -106,6 +106,46 @@ paths:
       responses:
         '202':
           description: Заявка на регистрацию принята в статусе Pending
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationAccepted'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/v1/auth/password/reset:
+    post:
+      operationId: resetPassword
+      summary: Заявка на сброс пароля пользователя
+      description: >-
+        Публичная заявка на сброс пароля (логин и новый пароль). Для активного
+        аккаунта сохраняется только Argon2id-хеш нового пароля в pending-заявке;
+        старый пароль остаётся действительным до одобрения администратором.
+        Одобрение заявки через request:decide заменяет пароль и отзывает все
+        сессии аккаунта; отклонение требует причину и удаляет предложенный хеш.
+        Действует политика пароля (6-256 символов, минимум одна буква и одна
+        цифра), rate limit по логину и адресу, проверка Origin/CORS как у auth,
+        аудит без секретов. Для валидного запроса, включая неизвестный или
+        неактивный логин, возвращается единый ответ 202 {"status":"Pending"}
+        без раскрытия существования аккаунта.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+      responses:
+        '202':
+          description: Заявка на сброс пароля принята в статусе Pending
           headers:
             Cache-Control:
               schema: {type: string, enum: [no-store]}
@@ -204,7 +244,7 @@ paths:
         Node проверяет подпись Telegram Login Widget через выделенный
         auth-сервис (HMAC Bot Token, без передачи токена на Node), auth_date и
         привязку Telegram user.id. При успехе выдаётся Node-локальная сессия;
-        роль проверяет соответствующее приложение (Web Admin или Web ЛК).
+        роль проверяет соответствующее приложение (Admin или Web ЛК).
       security: []
       requestBody:
         required: true
@@ -367,24 +407,24 @@ paths:
   /api/v1/session/commands:
     post:
       operationId: submitSessionCommand
-      summary: Принять команду Web Admin/Web ЛК/TMA в сессии
+      summary: Принять команду Admin/Web ЛК/TMA в сессии
       description: >-
         Требует Node-локальную сессию, CSRF-заголовок и доверенный Origin.
-        Authority grant avari-grant-v3 проверяется независимо на приёме и
-        Owner. Канонический запрос avari-session-command-v1 содержит
-        operation_id, actor_id, grant_id, action, owner_id, profile_id,
-        expected_version и payload_sha256. Ответ 202 означает локальный приём;
-        повтор с тем же operation_id и тем же payload идемпотентен, другое
-        содержимое даёт 409 Conflict. Для action request:decide (критический,
-        требует свежий trust) command.profile_id — id заявки регистрации,
-        command.owner_id — "cluster" (grant должен разрешать этот owner или
-        wildcard "*"), payload — RegistrationDecision; ответ 202 содержит
-        status Applied после немедленного approve/reject. Для action
-        role:assign (критический, требует свежий trust) command.profile_id —
-        actor_id целевого аккаунта, command.owner_id — "cluster", payload —
-        RoleAssignment; command.expected_version (или payload.expected_version)
-        — текущая версия роли аккаунта (optimistic concurrency); ответ 202
-        содержит status Applied, role и version.
+        Авторизация выполняется по роли сессии и единой политике действий
+        (per-action authority grants больше не требуются). Канонический запрос
+        avari-session-command-v1 содержит operation_id, actor_id, role, action,
+        owner_id, profile_id, expected_version и payload_sha256. Ответ 202
+        означает локальный приём; повтор с тем же operation_id и тем же payload
+        идемпотентен, другое содержимое даёт 409 Conflict. Для action
+        request:decide (критический, требует свежий trust) command.profile_id —
+        id заявки регистрации или сброса пароля из GET /api/v1/requests,
+        command.owner_id — "cluster", payload — RegistrationDecision; ответ 202
+        содержит status Applied после немедленного approve/reject. Для action role:assign (критический,
+        требует свежий trust) command.profile_id — actor_id целевого аккаунта,
+        command.owner_id — "cluster", payload — RoleAssignment;
+        command.expected_version (или payload.expected_version) — текущая версия
+        роли аккаунта (optimistic concurrency); ответ 202 содержит status
+        Applied, role и version.
       security:
         - SessionCookie: []
           CSRFHeader: []
@@ -431,27 +471,37 @@ paths:
   /api/v1/session:
     get:
       operationId: getSession
-      summary: Текущая Node-локальная сессия и выданные grants
+      summary: Текущая Node-локальная сессия и права роли
       security:
         - SessionCookie: []
       responses:
         '200':
-          description: Сессия и grants актора
+          description: Сессия и эффективные права роли
           content:
             application/json:
               schema:
                 type: object
                 additionalProperties: false
-                required: [actor_id, role, node_id, cluster, grants]
+                required: [actor_id, role, node_id, cluster, permissions]
                 properties:
                   actor_id: {$ref: '#/components/schemas/Identifier'}
-                  role: {type: string, enum: [web-admin, desktop-admin, user]}
+                  name: {type: string, maxLength: 128, description: "Отображаемое имя учётной записи; пустая строка, если не задано."}
+                  role: {type: string, enum: [admin, user]}
                   node_id: {$ref: '#/components/schemas/Identifier'}
                   cluster: {type: string, minLength: 1}
+                  permissions:
+                    type: array
+                    description: Действия, разрешённые текущей роли. Сервер повторно проверяет роль на каждом запросе.
+                    items: {type: string}
                   grants:
                     type: array
+                    deprecated: true
+                    description: Оставлено для диагностики/совместимости; не используется для авторизации.
                     items:
                       $ref: '#/components/schemas/SessionGrant'
+                  telegram_bound:
+                    type: boolean
+                    description: Привязан ли Telegram-аккаунт к текущей учётной записи (для входа через Telegram, уведомлений и TMA).
         '401':
           $ref: '#/components/responses/AuthUnauthorized'
   /api/v1/operations/session-probe:
@@ -467,7 +517,7 @@ paths:
   /api/v1/audit:
     get:
       operationId: listAuditSession
-      summary: Аудит операций для Web Admin/Web ЛК/TMA
+      summary: Аудит операций для Admin/Web ЛК/TMA
       security:
         - SessionCookie: []
       parameters:
@@ -495,6 +545,128 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/AuthUnauthorized'
+  /api/v1/self/telegram/link:
+    post:
+      operationId: linkTelegramSelf
+      summary: Привязать Telegram-аккаунт к текущей учётной записи
+      description: >-
+        Принимает данные Telegram Login Widget и проверяет подпись через
+        выделенный auth-сервис (HMAC Bot Token, без передачи токена на Node).
+        Требует Node-локальную сессию, доверенный Origin и X-Avari-CSRF.
+        Telegram user.id должен быть уникален между учётными записями; аккаунт
+        с уже привязанным другим Telegram ID получает 409 telegram_already_bound.
+        Повторная привязка того же Telegram ID к той же учётной записи
+        идемпотентна. Тело ответа содержит telegram_bound=true.
+      security:
+        - SessionCookie: []
+          CSRFHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TelegramLinkRequest'
+      responses:
+        '200':
+          description: Telegram-аккаунт привязан
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelegramLinkResponse'
+        '400':
+          $ref: '#/components/responses/AuthInvalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '404':
+          $ref: '#/components/responses/AuthNotFound'
+        '409':
+          $ref: '#/components/responses/AuthConflict'
+        '415':
+          $ref: '#/components/responses/AuthUnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/AuthUnavailable'
+  /api/v1/self/telegram/link-token:
+    post:
+      operationId: createTelegramLinkToken
+      summary: Создать одноразовый токен привязки Telegram через бота
+      description: >-
+        Создаёт одноразовый deep-link токен (TTL 10 минут) для текущей
+        аутентифицированной учётной записи. Токен передаётся боту в команде
+        /start link_<token>; бот подтверждает Telegram user.id и привязывает
+        его к аккаунту. Требует Node-локальную сессию, доверенный Origin и
+        X-Avari-CSRF. Хранится только SHA-256 хеш токена; предыдущие
+        неиспользованные токены аккаунта аннулируются.
+      security:
+        - SessionCookie: []
+          CSRFHeader: []
+      responses:
+        '200':
+          description: Токен создан
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expires_at]
+                properties:
+                  token: {type: string}
+                  expires_at: {type: string, format: date-time}
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '404':
+          $ref: '#/components/responses/AuthNotFound'
+        '500':
+          $ref: '#/components/responses/AuthUnavailable'
+  /api/v1/self/account:
+    patch:
+      operationId: updateSelfAccount
+      summary: Изменить отображаемое имя текущей учётной записи
+      description: >-
+        Меняет только display name аккаунта, определённого по Node-локальной
+        сессии; actor_id в теле не принимается. Требует доверенный Origin и
+        X-Avari-CSRF. Имя обрезается по краям, допускается пустая строка для
+        очистки, максимум 128 байт, без управляющих символов. Гранты и роль не
+        меняются. Повтор с тем же именем идемпотентен.
+      security:
+        - SessionCookie: []
+          CSRFHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SelfAccountUpdateRequest'
+      responses:
+        '200':
+          description: Имя обновлено
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SelfAccount'
+        '400':
+          $ref: '#/components/responses/AuthInvalid'
+        '401':
+          $ref: '#/components/responses/AuthUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '404':
+          $ref: '#/components/responses/AuthNotFound'
+        '415':
+          $ref: '#/components/responses/AuthUnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/AuthUnavailable'
   /api/v1/self/profiles:
     get:
       operationId: listOwnProfiles
@@ -557,7 +729,7 @@ paths:
   /api/v1/membership:
     get:
       operationId: listMembership
-      summary: Membership для Web Admin
+      summary: Membership для Admin
       security:
         - SessionCookie: []
       responses:
@@ -579,7 +751,7 @@ paths:
   /api/v1/trust:
     get:
       operationId: getTrust
-      summary: Состояние доверия для Web Admin
+      summary: Состояние доверия для Admin
       security:
         - SessionCookie: []
       responses:
@@ -614,7 +786,7 @@ paths:
   /api/v1/nodes:
     get:
       operationId: listNodes
-      summary: Узлы кластера для Web Admin
+      summary: Узлы кластера для Admin
       security:
         - SessionCookie: []
       responses:
@@ -637,7 +809,7 @@ paths:
   /api/v1/cascades:
     get:
       operationId: listCascades
-      summary: Каскады для Web Admin
+      summary: Каскады для Admin
       security:
         - SessionCookie: []
       responses:
@@ -666,13 +838,14 @@ paths:
   /api/v1/requests:
     get:
       operationId: listRequests
-      summary: Заявки на регистрацию для Web Admin
+      summary: Заявки на регистрацию и сброс пароля для Admin
       description: >-
         Требует активный grant request:read. Возвращает self-registered заявки
         (Pending -> status New, Active -> Approved, Rejected -> Rejected) с
         полями id, subject, username, name, kind="registration", status,
-        created_at, decided_at, decided_by, reason, requested_role="user".
-        Пароли/хеши и внутренние секреты не возвращаются.
+        created_at, decided_at, decided_by, reason, requested_role="user", а
+        также заявки на сброс пароля с kind="password_reset" (без
+        requested_role). Пароли/хеши и внутренние секреты не возвращаются.
       security:
         - SessionCookie: []
       responses:
@@ -696,13 +869,18 @@ paths:
   /api/v1/roles:
     get:
       operationId: getRoleMatrix
-      summary: Матрица ролей и аккаунты для Web Admin
+      summary: Матрица ролей и аккаунты для Admin
       description: >-
         Требует grant user:read или role:assign. Возвращает roles (id, name,
-        description, servers, limits, assignable; desktop-admin assignable=false
-        в первом релизе), servers и accounts (actor_id, login, name, role,
-        status, version — версия роли для optimistic concurrency,
-        self_registered). Пароли/хеши не возвращаются.
+        description, kind=access|tariff, servers, limits, assignable; роли
+        доступа admin и user assignable=true). Помимо ролей доступа
+        admin/user матрица содержит исходные тарифные роли
+        standard (Стандарт, keys=6), premium (Премиум, keys=20), exclusive
+        (Эксклюзив, назначенные серверы) и test (Тест, keys=1, 1 профиль на
+        7 дней) с kind=tariff и assignable=false. Также возвращает servers и
+        accounts (actor_id, login, name, role, status, version — версия роли
+        для optimistic concurrency, self_registered). Пароли/хеши не
+        возвращаются.
       security:
         - SessionCookie: []
       responses:
@@ -716,11 +894,14 @@ paths:
   /api/v1/limits:
     get:
       operationId: listLimits
-      summary: Лимиты ролей и пользователей для Web Admin
+      summary: Лимиты ролей и пользователей для Admin
       description: >-
         Требует активный grant limit:read. Возвращает версионированные лимиты
         (subject_type role|user, subject, role/user_id, limit_key, value,
-        version, updated_at, used для профильных ключей). Секретов не содержит.
+        version, updated_at, used для профильных ключей). Для limit:write
+        субъект-роль может быть исходной тарифной ролью
+        standard/premium/exclusive/test или ролью доступа
+        admin/user/operator. Секретов не содержит.
       security:
         - SessionCookie: []
       responses:
@@ -771,10 +952,10 @@ paths:
   /api/v1/billing:
     get:
       operationId: getBilling
-      summary: Биллинг-сводка Node для Web Admin (v7)
+      summary: Биллинг-сводка Node для Admin (v7)
       description: >-
         Возвращает Node-локальный журнал платежей, счётчики и настройки
-        (реквизиты/стоимость/период). Требует роль web-admin/desktop-admin и
+        (реквизиты/стоимость/период). Требует роль admin и
         grant billing:read. Поля summary.balance/currency/breakdown и topups
         сохранены для обратной совместимости с v5; фактические платежи — в
         payments, настройки — в settings.
@@ -847,9 +1028,9 @@ paths:
   /api/v1/billing/audit:
     get:
       operationId: listBillingAudit
-      summary: Аудит billing-событий Node (Web Admin)
+      summary: Аудит billing-событий Node (Admin)
       description: >-
-        Требует роль web-admin/desktop-admin и grant billing:read. События не
+        Требует роль admin и grant billing:read. События не
         содержат секретов, session/CSRF/grant токенов и текста заметок.
       security:
         - SessionCookie: []
@@ -875,7 +1056,7 @@ paths:
   /api/v1/monitoring/overview:
     get:
       operationId: getMonitoringOverview
-      summary: Сводка мониторинга для Web Admin
+      summary: Сводка мониторинга для Admin
       security:
         - SessionCookie: []
       responses:
@@ -1232,7 +1413,7 @@ paths:
   /api/v1/profiles:
     get:
       operationId: listProfiles
-      summary: Список профилей для Web Admin
+      summary: Список профилей для Admin
       security:
         - SessionCookie: []
       responses:
@@ -1304,7 +1485,7 @@ paths:
       operationId: rotateProfile
       summary: Принять команду ротации ключа профиля
       description: >-
-        Требуется grant critical:rotate для Desktop Admin. Запрос может оставаться в ожидании Owner и runtime.
+        Требуется grant critical:rotate для admin. Запрос может оставаться в ожидании Owner и runtime.
         JSON-поля имеют точные имена и не могут повторяться.
       parameters:
         - $ref: '#/components/parameters/ProfileId'
@@ -1487,7 +1668,7 @@ components:
       in: cookie
       name: __Host-avari_session
       description: >-
-        Node-локальная opaque-сессия Web Admin/Web ЛК/TMA. Не является
+        Node-локальная opaque-сессия Admin/Web ЛК/TMA. Не является
         глобальным bearer-токеном; после смены API Node требуется повторный вход.
     CSRFHeader:
       type: apiKey
@@ -1659,11 +1840,26 @@ components:
         password:
           type: string
           format: password
-          minLength: 12
+          minLength: 6
           maxLength: 256
         name:
           type: string
           maxLength: 128
+    PasswordResetRequest:
+      type: object
+      additionalProperties: false
+      required: [login, password]
+      properties:
+        login:
+          type: string
+          minLength: 3
+          maxLength: 128
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._@-]{2,127}$'
+        password:
+          type: string
+          format: password
+          minLength: 6
+          maxLength: 256
     RegistrationAccepted:
       type: object
       additionalProperties: false
@@ -1675,13 +1871,13 @@ components:
     RegistrationRequestView:
       type: object
       additionalProperties: false
-      required: [id, subject, kind, status, created_at, requested_role]
+      required: [id, subject, kind, status, created_at]
       properties:
         id: {$ref: '#/components/schemas/Identifier'}
         subject: {type: string, minLength: 1, maxLength: 128}
         username: {type: string, maxLength: 128}
         name: {type: string, maxLength: 128}
-        kind: {type: string, enum: [registration]}
+        kind: {type: string, enum: [registration, password_reset]}
         status: {type: string, enum: [New, Approved, Rejected]}
         created_at: {type: string, format: date-time}
         decided_at: {type: string, format: date-time}
@@ -1695,7 +1891,7 @@ components:
       properties:
         decision: {type: string, enum: [approve, reject]}
         reason: {type: string, maxLength: 512, description: Обязательна для reject}
-        role: {type: string, enum: [user], description: Самостоятельная регистрация всегда даёт роль user}
+        role: {type: string, enum: [user], description: Допустима только для заявки регистрации; самостоятельная регистрация всегда даёт роль user}
     RoleAssignment:
       type: object
       additionalProperties: false
@@ -1703,8 +1899,8 @@ components:
       properties:
         role:
           type: string
-          enum: [user, web-admin]
-          description: desktop-admin вне первого релиза и отклоняется сервером
+          enum: [user, admin]
+          description: Доступны только роли user и admin
         expected_version:
           type: integer
           minimum: 1
@@ -1718,7 +1914,7 @@ components:
         actor_id: {$ref: '#/components/schemas/Identifier'}
         login: {type: string, minLength: 1, maxLength: 128}
         name: {type: string, maxLength: 128}
-        role: {type: string, enum: [web-admin, desktop-admin, user]}
+        role: {type: string, enum: [admin, user]}
         status: {type: string, enum: [pending, active, rejected]}
         version: {type: integer, minimum: 1}
         self_registered: {type: boolean}
@@ -1740,6 +1936,40 @@ components:
           additionalProperties:
             type: string
             maxLength: 2048
+    TelegramLinkRequest:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          minProperties: 1
+          maxProperties: 16
+          additionalProperties:
+            type: string
+            maxLength: 2048
+    TelegramLinkResponse:
+      type: object
+      additionalProperties: false
+      required: [telegram_bound]
+      properties:
+        telegram_bound: {type: boolean}
+    SelfAccountUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 128
+          description: Отображаемое имя; пустая строка очищает имя.
+    SelfAccount:
+      type: object
+      additionalProperties: false
+      required: [actor_id, name]
+      properties:
+        actor_id: {$ref: '#/components/schemas/Identifier'}
+        name: {type: string, maxLength: 128}
     SessionIssued:
       type: object
       additionalProperties: false
@@ -1748,7 +1978,7 @@ components:
         actor_id: {$ref: '#/components/schemas/Identifier'}
         role:
           type: string
-          enum: [web-admin, desktop-admin, user]
+          enum: [admin, user]
         csrf_token: {type: string, minLength: 32, maxLength: 128}
     PasskeyChallenge:
       type: object
@@ -1783,19 +2013,22 @@ components:
         action:
           type: string
           enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, critical:revoke, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, billing:read, billing:adjust, billing:review, billing:configure, limit:read, limit:write, self:profile:read, self:profile:create, self:profile:export, self:balance:read, self:billing:pay, self:billing:snooze, self:limit:read, self:request:create, self:request:read]
-        role: {type: string, enum: [web-admin, desktop-admin, user]}
+        role: {type: string, enum: [admin, user]}
         not_before: {type: integer, minimum: 1}
         not_after: {type: integer, minimum: 1}
     SessionCommand:
       type: object
       additionalProperties: false
-      required: [v, cluster, operation_id, actor_id, grant_id, action, owner_id, profile_id, expected_version, payload_sha256]
+      required: [v, cluster, operation_id, actor_id, action, owner_id, profile_id, expected_version, payload_sha256]
       properties:
         v: {type: string, enum: [avari-session-command-v1]}
         cluster: {type: string, minLength: 1}
         operation_id: {$ref: '#/components/schemas/Identifier'}
         actor_id: {$ref: '#/components/schemas/Identifier'}
-        grant_id: {$ref: '#/components/schemas/Identifier'}
+        role: {type: string, enum: [admin, user]}
+        grant_id:
+          $ref: '#/components/schemas/Identifier'
+          deprecated: true
         action:
           type: string
           enum: [create, revoke, block, unblock, rotate, export, critical:create, critical:rotate, critical:export, critical:revoke, profile:read, profile:update, node:read, node:write, cascade:read, cascade:write, user:read, user:write, request:read, request:decide, membership:read, membership:write, trust:read, trust:checkpoint, grant:read, grant:issue, grant:revoke, role:assign, audit:read, operation:read, billing:read, billing:adjust, billing:review, billing:configure, limit:read, limit:write, self:profile:read, self:profile:create, self:profile:export, self:balance:read, self:billing:pay, self:billing:snooze, self:limit:read, self:request:create, self:request:read]
@@ -1806,9 +2039,13 @@ components:
     SessionCommandRequest:
       type: object
       additionalProperties: false
-      required: [grant, command, payload]
+      required: [command, payload]
       properties:
-        grant: {type: string, minLength: 1, maxLength: 65536}
+        grant:
+          type: string
+          maxLength: 65536
+          deprecated: true
+          description: Принимается для обратной совместимости старых клиентов и не используется для авторизации.
         command: {$ref: '#/components/schemas/SessionCommand'}
         payload:
           type: object
@@ -1948,6 +2185,7 @@ components:
           properties:
             code: {type: string}
             message: {type: string}
+            action: {type: string}
     UserId:
       type: string
       format: uuid

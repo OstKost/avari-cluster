@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/commands"
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
-	"github.com/OstKost/avari-cluster/backend/internal/node/protocols"
-	jose "github.com/go-jose/go-jose/v4"
+	"github.com/OstKost/avari-cluster/backend/internal/node/signing"
 )
 
 var ErrUnauthorized = errors.New("signed command is not authorized")
@@ -39,17 +39,17 @@ func New(cluster string, root ed25519.PublicKey, registry Registry, now func() t
 	return &Verifier{cluster: cluster, root: append(ed25519.PublicKey(nil), root...), registry: registry, now: now}, nil
 }
 
-// Verify checks two compact JWS objects, one for an authority grant and one
-// for the initiator's command. Each payload is a fixed-length JSON array, so
-// there are no duplicate object keys or cross-implementation canonicalization.
+// Verify checks a role-scoped session command envelope. Grant-bound legacy
+// command envelopes are rejected for mutations: the session role is the only
+// authority for commands.
 func (v *Verifier) Verify(ctx context.Context, cmd profiles.Command, envelope []byte) error {
 	_, err := v.VerifyActor(ctx, cmd, envelope)
 	return err
 }
 
 // VerifyActor returns the SHA-256 fingerprint of the verified initiating
-// subject only after checking both signatures, scope, validity, v2 role and
-// current registry, revocation and freshness state.
+// subject after checking the role policy, payload digest, command/payload
+// binding and fresh-trust requirement for critical actions.
 func (v *Verifier) VerifyActor(ctx context.Context, cmd profiles.Command, envelope []byte) ([32]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return [32]byte{}, err
@@ -57,7 +57,7 @@ func (v *Verifier) VerifyActor(ctx context.Context, cmd profiles.Command, envelo
 	if cmd.Validate() != nil {
 		return [32]byte{}, ErrUnauthorized
 	}
-	return v.verifyScoped(ctx, cmd, envelope)
+	return v.verifyScoped(ctx, cmd, envelope, true)
 }
 
 // VerifyExport authenticates a challenge without admitting a durable mutation.
@@ -69,11 +69,11 @@ func (v *Verifier) VerifyExport(ctx context.Context, owner, profile, nonce strin
 	if owner == "" || profile == "" || nonce == "" || version == 0 {
 		return ErrUnauthorized
 	}
-	_, err := v.verifyScoped(ctx, profiles.Command{OwnerID: owner, ProfileID: profile, OperationID: nonce, ExpectedVersion: version, Kind: "export"}, envelope)
+	_, err := v.verifyScoped(ctx, profiles.Command{OwnerID: owner, ProfileID: profile, OperationID: nonce, ExpectedVersion: version, Kind: "export"}, envelope, true)
 	return err
 }
 
-func (v *Verifier) verifyScoped(ctx context.Context, cmd profiles.Command, envelope []byte) ([32]byte, error) {
+func (v *Verifier) verifyScoped(ctx context.Context, cmd profiles.Command, envelope []byte, allowLegacyExport bool) ([32]byte, error) {
 	if len(envelope) == 0 || len(envelope) > 65536 {
 		return [32]byte{}, ErrUnauthorized
 	}
@@ -84,6 +84,15 @@ func (v *Verifier) verifyScoped(ctx context.Context, cmd profiles.Command, envel
 	if len(tokens) == 3 {
 		return v.verifySessionScoped(ctx, cmd, tokens)
 	}
+	if !allowLegacyExport {
+		return [32]byte{}, ErrUnauthorized
+	}
+	return v.verifyLegacyExport(ctx, cmd, tokens)
+}
+
+// verifyLegacyExport accepts the historical grant v2 + command proof used only
+// for direct Owner export over mTLS. It never admits a durable mutation.
+func (v *Verifier) verifyLegacyExport(ctx context.Context, cmd profiles.Command, tokens []string) ([32]byte, error) {
 	grant, err := parseGrant(tokens[0], v.root, false)
 	if err != nil {
 		return [32]byte{}, ErrUnauthorized
@@ -156,15 +165,11 @@ func (v *Verifier) verifyScoped(ctx context.Context, cmd profiles.Command, envel
 }
 
 func verifyJWS(compact, typ string, key ed25519.PublicKey) ([]byte, error) {
-	signed, err := jose.ParseSignedCompact(compact, []jose.SignatureAlgorithm{jose.EdDSA})
-	if err != nil || len(signed.Signatures) != 1 {
+	raw, err := signing.Verify(compact, typ, key)
+	if err != nil {
 		return nil, ErrUnauthorized
 	}
-	header := signed.Signatures[0].Protected
-	if header.ExtraHeaders[jose.HeaderType] != typ || header.KeyID != "" || header.JSONWebKey != nil || header.Nonce != "" || len(header.ExtraHeaders) != 1 {
-		return nil, ErrUnauthorized
-	}
-	return signed.Verify(key)
+	return raw, nil
 }
 
 func array(data []byte, length int) ([]json.RawMessage, bool) {
@@ -203,89 +208,58 @@ func (v *Verifier) verifySessionScoped(ctx context.Context, cmd profiles.Command
 	if tokens[2] == "" || len(tokens[2]) > 65536 {
 		return [32]byte{}, ErrUnauthorized
 	}
-	g, err := ParseGrantV3(tokens[0], v.root, v.cluster)
-	if err != nil {
-		return [32]byte{}, ErrUnauthorized
-	}
 	dec := json.NewDecoder(strings.NewReader(tokens[1]))
 	dec.DisallowUnknownFields()
 	var sc SessionCommand
-	if dec.Decode(&sc) != nil || dec.Decode(new(any)) == nil {
+	if dec.Decode(&sc) != nil || dec.Decode(new(any)) == nil || !validSessionCommand(sc) {
 		return [32]byte{}, ErrUnauthorized
+	}
+	role, roleScoped := strings.CutPrefix(tokens[0], "role:")
+	if roleScoped {
+		if !validSessionRole(role) || sc.Role != role || !RoleAllows(role, sc.Action) {
+			return [32]byte{}, ErrUnauthorized
+		}
+		if IsCriticalGrantAction(sc.Action) {
+			guard, ok := v.registry.(interface {
+				RequireFresh(context.Context) error
+			})
+			if !ok {
+				return [32]byte{}, ErrUnauthorized
+			}
+			if err := guard.RequireFresh(ctx); err != nil {
+				return [32]byte{}, err
+			}
+		}
+	} else {
+		g, err := ParseGrantV3(tokens[0], v.root, v.cluster)
+		if err != nil {
+			return [32]byte{}, ErrUnauthorized
+		}
+		if g.ActorID != sc.ActorID {
+			return [32]byte{}, ErrUnauthorized
+		}
 	}
 	sum := sha256.Sum256([]byte(tokens[2]))
 	if hex.EncodeToString(sum[:]) != sc.PayloadSHA256 {
 		return [32]byte{}, ErrUnauthorized
 	}
-	if sc.OperationID != cmd.OperationID || sc.OwnerID != cmd.OwnerID || sc.ProfileID != cmd.ProfileID || sc.ExpectedVersion != cmd.ExpectedVersion {
+	base := profiles.Command{
+		OperationID:     sc.OperationID,
+		ProfileID:       sc.ProfileID,
+		OwnerID:         sc.OwnerID,
+		ExpectedVersion: sc.ExpectedVersion,
+	}
+	built, err := commands.BuildProfileCommand(sc.Action, []byte(tokens[2]), base, sc.ActorID)
+	if err != nil || built != cmd {
 		return [32]byte{}, ErrUnauthorized
 	}
-	switch cmd.Kind {
-	case profiles.Create:
-		if sc.Action != "create" && sc.Action != "critical:create" && sc.Action != "self:profile:create" {
-			return [32]byte{}, ErrUnauthorized
+	if !roleScoped {
+		if _, err := VerifySessionCommand(ctx, v.registry, v.root, v.cluster, tokens[0], sc, v.now()); err != nil {
+			return [32]byte{}, err
 		}
-		var payload struct {
-			Protocol  string `json:"protocol"`
-			Name      string `json:"name"`
-			Route     string `json:"route"`
-			OwnerID   string `json:"owner_id"`
-			UserID    string `json:"user_id"`
-			ProfileID string `json:"profile_id"`
-			ServerID  string `json:"server_id"`
-		}
-		pd := json.NewDecoder(strings.NewReader(tokens[2]))
-		pd.DisallowUnknownFields()
-		if pd.Decode(&payload) != nil || pd.Decode(new(any)) == nil || payload.Protocol == "" || payload.Protocol != cmd.Protocol {
-			canonical, ok := protocols.Canonical(payload.Protocol)
-			if !ok || canonical != cmd.Protocol {
-				return [32]byte{}, ErrUnauthorized
-			}
-		}
-		if payload.OwnerID != "" && payload.OwnerID != cmd.OwnerID || payload.ProfileID != "" && payload.ProfileID != cmd.ProfileID || payload.Name != cmd.Name || payload.Route != cmd.Route || payload.ServerID != cmd.ServerID {
-			return [32]byte{}, ErrUnauthorized
-		}
-		if sc.Action == "self:profile:create" {
-			if cmd.UserID != sc.ActorID || payload.UserID != "" && payload.UserID != sc.ActorID {
-				return [32]byte{}, ErrUnauthorized
-			}
-		} else if payload.UserID != cmd.UserID {
-			return [32]byte{}, ErrUnauthorized
-		}
-	case profiles.Revoke:
-		if sc.Action != "revoke" && sc.Action != "critical:revoke" {
-			return [32]byte{}, ErrUnauthorized
-		}
-	case profiles.Rotate:
-		if sc.Action != "critical:rotate" && sc.Action != "rotate" {
-			return [32]byte{}, ErrUnauthorized
-		}
-	case profiles.Block, profiles.Unblock:
-		wantAction, wantAccess := "block", "blocked"
-		if cmd.Kind == profiles.Unblock {
-			wantAction, wantAccess = "unblock", "active"
-		}
-		if sc.Action != wantAction {
-			return [32]byte{}, ErrUnauthorized
-		}
-		var payload struct {
-			ProfileID string `json:"profile_id,omitempty"`
-			Access    string `json:"access"`
-		}
-		pd := json.NewDecoder(strings.NewReader(tokens[2]))
-		pd.DisallowUnknownFields()
-		if pd.Decode(&payload) != nil || pd.Decode(new(any)) == nil || payload.Access != wantAccess || payload.ProfileID != "" && payload.ProfileID != cmd.ProfileID {
-			return [32]byte{}, ErrUnauthorized
-		}
-	case "export":
-		if sc.Action != "critical:export" && sc.Action != "self:profile:export" {
-			return [32]byte{}, ErrUnauthorized
-		}
-	default:
-		return [32]byte{}, ErrUnauthorized
 	}
-	if _, err := VerifySessionCommand(ctx, v.registry, v.root, v.cluster, tokens[0], sc, v.now()); err != nil {
+	if err := ctx.Err(); err != nil {
 		return [32]byte{}, err
 	}
-	return sha256.Sum256([]byte(g.ActorID)), nil
+	return sha256.Sum256([]byte(sc.ActorID)), nil
 }

@@ -54,7 +54,7 @@ export interface SessionGrant {
   trust_fresh?: boolean;
 }
 
-export type SessionRole = 'web-admin' | 'desktop-admin' | 'user' | string;
+export type SessionRole = 'admin' | 'user' | string;
 
 export interface RegistrationRequest {
   login: string;
@@ -86,11 +86,18 @@ export interface SessionState {
   csrfToken: string;
   nodeId: string;
   cluster: string;
+  /** Effective server-provided actions for the session role. */
+  permissions: string[];
+  /** Legacy grant list kept for compatibility/diagnostics; not used for access checks. */
   grants: SessionGrant[];
   authenticated: boolean;
   /** Login used for password/passkey step-up; never the password itself. */
   login?: string;
   passkey_enrolled?: boolean;
+  /** Display name of the authenticated account (GET /api/v1/session). */
+  name?: string;
+  /** Whether a Telegram account is linked (GET /api/v1/session). */
+  telegram_bound?: boolean;
 }
 
 export interface SessionInfoResponse {
@@ -99,7 +106,19 @@ export interface SessionInfoResponse {
   csrf_token?: string;
   node_id?: string;
   cluster?: string;
+  permissions?: string[];
   grants?: SessionGrant[];
+  name?: string;
+  telegram_bound?: boolean;
+}
+
+export interface SelfAccountResponse {
+  actor_id: string;
+  name: string;
+}
+
+export interface TelegramLinkResponse {
+  telegram_bound: boolean;
 }
 
 export type OperationStatus =
@@ -264,6 +283,8 @@ export interface RoleDefinition {
   id: string;
   name: string;
   description?: string;
+  /** access — роль доступа аккаунта; tariff — исходная тарифная роль матрицы/лимитов. */
+  kind?: 'access' | 'tariff';
   servers: string[];
   limits?: Record<string, number | string | boolean>;
   assignable?: boolean;
@@ -277,10 +298,11 @@ export interface RoleAccount {
   status: string;
   version: number;
   self_registered: boolean;
+  telegram_user_id?: number;
 }
 
 export interface RoleAssignmentRequest {
-  role: 'user' | 'web-admin';
+  role: 'user' | 'admin';
 }
 
 export interface RoleMatrix {
@@ -502,7 +524,19 @@ export interface OwnProfile extends Profile {
 export interface OwnAvailability {
   checked_at: string;
   stale: boolean;
-  servers: { id: string; name: string; country?: string; exit?: string; status: 'Available' | 'Checking' | 'Unavailable'; at?: string; source?: string; reason?: string }[];
+  servers: {
+    id: string;
+    name: string;
+    country?: string;
+    exit?: string;
+    role?: string;
+    address?: string;
+    protocols?: string[];
+    status: 'Available' | 'Checking' | 'Unavailable';
+    at?: string;
+    source?: string;
+    reason?: string;
+  }[];
 }
 
 export interface ExportChallenge {

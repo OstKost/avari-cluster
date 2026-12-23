@@ -30,7 +30,7 @@
 |---|---|
 | Сквозной сценарий | Чистое развёртывание, выдача, экспорт с Owner, реальное подключение, обновление и отзыв |
 | Доступность и целостность | Партиция Owner, повтор и конфликт, рестарт, подтверждённая сходимость; отказ активного и всех Exit, split, отсутствие failback, потеря Collector |
-| Доверие и UX | Проверка матрицы прав и Hybrid Policy, аудит без секретов, критические сценарии Web/Desktop/TMA/Mobile и смены API, проверка доступности интерфейса; самостоятельная регистрация Web ЛК и одобрение заявки Web Admin (`contracts/e06-v6`) |
+| Доверие и UX | Проверка матрицы прав и Hybrid Policy, аудит без секретов, критические сценарии Web/Desktop/TMA/Mobile и смены API, проверка доступности интерфейса; самостоятельная регистрация Web ЛК и одобрение заявки Admin (`contracts/e06-v6`) |
 | Эксплуатация | Утверждённые SLO, пакет и версии Cluster/Gate, матрица OS/архитектур и протоколов, runbooks, upgrade, backup/restore (импорт пользователей не требуется — E08-S09 отменён; 30-дневные измерения POC-006 — post-RC) |
 | Выпуск | Утверждённые риски и блокеры, план контрольной выкладки и критерии остановки, ответственный за go/no-go |
 
@@ -54,17 +54,16 @@
 изоляция остаются post-RC.
 
 **22.12.2026:**
-1. **Самостоятельная регистрация Web ЛК, одобрение заявки в Web Admin и
+1. **Самостоятельная регистрация Web ЛК, одобрение заявки в Admin и
    назначение ролей (`role:assign`) возвращены в scope первого релиза
    (`contracts/e06-v6`):** регистрация создаёт Pending-аккаунт, вход до
    одобрения запрещён (`registration_pending`/`registration_rejected`),
    `GET /api/v1/requests` (`request:read`) и `request:decide` (критический
    grant + свежий trust) возвращены; approve даёт роль `user` и baseline
    grants `self:profile:read/create/export`, `self:limit:read`; `role:assign`
-   меняет роль существующего аккаунта `user ↔ web-admin` с optimistic
+   меняет роль существующего аккаунта `user ↔ admin` с optimistic
    concurrency, критическим grant/свежим trust, аудитом, запретом
-   self-change/last-admin, отзывом сессий и без эскалации (`desktop-admin`
-   вне релиза). **Координация 22.12.2026:** остальные admin-мутации также
+   self-change/last-admin, отзывом сессий и без эскалации. **Координация 22.12.2026:** остальные admin-мутации также
    в scope первого релиза отдельными потоками: billing/оплата в ЛК +
    минимальный billing review — Billing (`contracts/e06-v7`), а
    `membership:write`, `trust:checkpoint`, `grant:issue/revoke`, `node:write`,

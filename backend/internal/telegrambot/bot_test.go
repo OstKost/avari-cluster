@@ -330,3 +330,81 @@ func TestParseCommand(t *testing.T) {
 		}
 	}
 }
+
+type fakeLinkClaimer struct {
+	token string
+	user  int64
+	res   telegramLinkResult
+	err   error
+}
+
+func (f *fakeLinkClaimer) ClaimTelegramLink(_ context.Context, token string, userID int64) (telegramLinkResult, error) {
+	f.token = token
+	f.user = userID
+	return f.res, f.err
+}
+
+func TestStartDeepLinkLinksTelegramAccount(t *testing.T) {
+	fake, server := startFakeTelegram(t, testToken)
+	bot, err := New(testConfig(server.URL), testToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimer := &fakeLinkClaimer{res: telegramLinkResult{ActorID: "user-1", Login: "user@avari", Name: "Алексей", Role: "user"}}
+	bot.link = claimer
+	bot.now = func() time.Time { return time.Unix(10000, 0) }
+	token := "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
+	bot.handleUpdate(context.Background(), update{UpdateID: 1, Message: &message{
+		Text: "/start link_" + token, Date: 10000,
+		Chat: struct {
+			ID   int64  `json:"id"`
+			Type string `json:"type"`
+		}{ID: 42, Type: "private"},
+		From: &struct {
+			ID int64 `json:"id"`
+		}{ID: 4242},
+	}})
+	if claimer.token != token || claimer.user != 4242 {
+		t.Fatalf("claim = %q %d", claimer.token, claimer.user)
+	}
+	calls := fake.snapshot()
+	if len(calls) != 1 || calls[0].Method != "sendMessage" {
+		t.Fatalf("calls = %#v", calls)
+	}
+	text := calls[0].Body["text"].(string)
+	if !strings.Contains(text, "Алексей") || !strings.Contains(text, "пользователь") {
+		t.Fatalf("unexpected success text: %q", text)
+	}
+	if _, ok := calls[0].Body["reply_markup"]; !ok {
+		t.Fatal("success reply missing Mini App button")
+	}
+}
+
+func TestStartDeepLinkErrorsAreSafe(t *testing.T) {
+	fake, server := startFakeTelegram(t, testToken)
+	bot, err := New(testConfig(server.URL), testToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot.link = &fakeLinkClaimer{err: newAdminError(nil, "Ссылка привязки недействительна или уже использована. Получите новую ссылку в Web ЛК.")}
+	bot.now = func() time.Time { return time.Unix(10000, 0) }
+	token := "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
+	bot.handleUpdate(context.Background(), update{UpdateID: 1, Message: &message{
+		Text: "/start link_" + token, Date: 10000,
+		Chat: struct {
+			ID   int64  `json:"id"`
+			Type string `json:"type"`
+		}{ID: 42, Type: "private"},
+		From: &struct {
+			ID int64 `json:"id"`
+		}{ID: 4242},
+	}})
+	calls := fake.snapshot()
+	if len(calls) != 1 {
+		t.Fatalf("calls = %#v", calls)
+	}
+	text := calls[0].Body["text"].(string)
+	if !strings.Contains(text, "Не удалось привязать Telegram") || strings.Contains(text, token) {
+		t.Fatalf("unexpected error text: %q", text)
+	}
+}

@@ -42,6 +42,10 @@ describe('error matrix', () => {
     expect(classifyHttpError(409, { error: 'operation ID conflict' }).kind).toBe('conflict');
     expect(classifyHttpError(422, { error: 'rejected' }).kind).toBe('rejected');
     expect(classifyHttpError(429, { error: 'rate' }).kind).toBe('rate-limited');
+    const denied = classifyHttpError(403, { error: { code: 'permission_denied', message: 'permission denied', action: 'node:write' } });
+    expect(denied.kind).toBe('forbidden');
+    expect(denied.code).toBe('permission_denied');
+    expect(denied.message).toContain('node:write');
   });
 });
 
@@ -158,6 +162,72 @@ describe('canonical runtime protocol mapping', () => {
 });
 
 describe('AuthSession + Api (POC-010 P10-09/10/11/16)', () => {
+  it('clears a cached local session when the Node rejects session info (401/403) on startup', async () => {
+    for (const status of [401, 403]) {
+      const fixture = createFixtureFetch({ persist: false });
+      const sessionStorage = new MemoryStorage();
+      sessionStorage.setItem('auth.v1.' + FIXTURE_CONFIG.cluster, JSON.stringify({
+        actorId: 'admin-main',
+        role: 'admin',
+        csrfToken: 'x'.repeat(32),
+        nodeId: 'node-a',
+        cluster: FIXTURE_CONFIG.cluster,
+        permissions: [],
+        grants: [],
+        authenticated: true,
+      }));
+      const fetchWithRejectedSession: typeof fixture.fetch = async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/api/v1/session')) return new Response(null, { status });
+        return fixture.fetch(input, init);
+      };
+      const client = new AvariClient({
+        cluster: FIXTURE_CONFIG.cluster,
+        pinnedRegistryKeyHex: FIXTURE_CONFIG.pinnedRegistryKeyHex,
+        seedUrls: FIXTURE_CONFIG.seedUrls,
+        fetch: fetchWithRejectedSession,
+        storage: new MemoryStorage(),
+        sessionStorage,
+      });
+      await client.connect();
+      expect(client.auth.session).toBeNull();
+      expect(client.isSessionAccepted()).toBe(false);
+      expect(sessionStorage.getItem('auth.v1.' + FIXTURE_CONFIG.cluster)).toBeNull();
+    }
+  });
+
+  it('clears the session and notifies subscribers on 401 instead of keeping stale grants', async () => {
+    const fixture = createFixtureFetch({ persist: false });
+    const fetchWithExpiredSession: typeof fixture.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/self/profiles')) {
+        return new Response(JSON.stringify({ error: { code: 'unauthenticated', message: 'authentication required' } }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return fixture.fetch(input, init);
+    };
+    const client = new AvariClient({
+      cluster: FIXTURE_CONFIG.cluster,
+      pinnedRegistryKeyHex: FIXTURE_CONFIG.pinnedRegistryKeyHex,
+      seedUrls: FIXTURE_CONFIG.seedUrls,
+      fetch: fetchWithExpiredSession,
+      storage: new MemoryStorage(),
+      sessionStorage: new MemoryStorage(),
+    });
+    await client.connect();
+    await client.loginPassword('user@avari', 'user-pass');
+    let authChanges = 0;
+    client.subscribeAuth(() => { authChanges += 1; });
+    await expect(client.api.listOwnProfiles()).rejects.toMatchObject({ kind: 'unauthorized' });
+    expect(client.auth.session).toBeNull();
+    expect(authChanges).toBe(1);
+    // Pending local drafts/operations are preserved by design.
+    client.tracker.saveDraft({ id: 'draft-401', kind: 'self', action: 'self:profile:create', payload: { name: 'keep me' } });
+    expect(client.tracker.getDraft('draft-401')?.payload.name).toBe('keep me');
+  });
+
   it('logs in by password, loads grants, sends CSRF on mutations and logs out', async () => {
     const { client, fixture } = makeClient();
     const snapshot = await client.connect();
@@ -175,7 +245,9 @@ describe('AuthSession + Api (POC-010 P10-09/10/11/16)', () => {
     }
     await client.loginPassword('admin@avari', 'admin-pass');
     expect(client.isSessionAccepted()).toBe(true);
-    expect(client.auth.session?.role).toBe('web-admin');
+    expect(client.auth.session?.role).toBe('admin');
+    expect(client.auth.session?.permissions).toContain('profile:read');
+    expect(client.auth.session?.permissions).not.toContain('self:profile:create');
     expect(client.auth.csrfToken?.length).toBeGreaterThanOrEqual(32);
 
     const profiles = await client.api.listProfiles();
@@ -188,7 +260,11 @@ describe('AuthSession + Api (POC-010 P10-09/10/11/16)', () => {
       userId: 'user-alexey',
     });
     expect(operation.status).toBe('AcceptedLocally');
-    expect(fixture.controller.calls.some((call) => call.method === 'POST' && call.url.endsWith('/api/v1/session/commands') && call.status === 202)).toBe(true);
+    const commandCall = [...fixture.controller.calls].reverse().find((call) => call.method === 'POST' && call.url.endsWith('/api/v1/session/commands') && call.status === 202);
+    expect(commandCall).toBeDefined();
+    const commandBody = JSON.parse(commandCall!.body!) as { grant?: string; command: { role?: string } };
+    expect(commandBody.grant).toBeUndefined();
+    expect(commandBody.command.role).toBe('admin');
     await client.logout();
     expect(client.isSessionAccepted()).toBe(false);
     await expect(client.api.listProfiles()).rejects.toMatchObject({ kind: 'unauthorized' });
@@ -304,6 +380,8 @@ describe('AuthSession + Api (POC-010 P10-09/10/11/16)', () => {
     expect(own.profiles.every((profile) => profile.user_id === 'user-alexey')).toBe(true);
     await expect(client.api.getOwnProfile('p-work')).rejects.toMatchObject({ kind: 'forbidden' });
     await expect(client.api.listProfiles()).rejects.toMatchObject({ kind: 'forbidden' });
+    await expect(client.api.createProfile({ name: 'admin action from user', ownerId: 'node-a', protocol: 'AmneziaWG', route: 'Direct' }))
+      .rejects.toMatchObject({ kind: 'forbidden', code: 'permission_denied' });
   });
 
   it('manages limits, node metadata edits and cascades with operation tracking', async () => {
@@ -312,6 +390,14 @@ describe('AuthSession + Api (POC-010 P10-09/10/11/16)', () => {
     await client.loginPassword('admin@avari', 'admin-pass');
     const limits = await client.api.listLimits();
     expect(limits.some((item) => item.role === 'user' && item.limit_key === 'profiles')).toBe(true);
+    const tariffLimit = await client.api.writeLimit({ role: 'standard', limit_key: 'keys', value: 6 });
+    const tariffLimitFinal = await client.tracker.pollUntilTerminal(tariffLimit.operationId, { intervalMs: 1, timeoutMs: 30 });
+    expect(tariffLimitFinal.status).toBe('Applied');
+    expect((await client.api.listLimits()).find((item) => item.role === 'standard')?.value).toBe(6);
+    const adminLimit = await client.api.writeLimit({ role: 'admin', limit_key: 'keys', value: 100 });
+    const adminLimitFinal = await client.tracker.pollUntilTerminal(adminLimit.operationId, { intervalMs: 1, timeoutMs: 30 });
+    expect(adminLimitFinal.status).toBe('Applied');
+    expect((await client.api.listLimits()).find((item) => item.role === 'admin')?.value).toBe(100);
     const limitOp = await client.api.writeLimit({ role: 'user', limit_key: 'profiles', value: 3, expectedVersion: limits.find((item) => item.role === 'user')?.version ?? 0 });
     const limitFinal = await client.tracker.pollUntilTerminal(limitOp.operationId, { intervalMs: 1, timeoutMs: 30 });
     expect(limitFinal.status).toBe('Applied');
@@ -365,8 +451,62 @@ describe('AuthSession + Api (POC-010 P10-09/10/11/16)', () => {
     expect(user.role).toBe('user');
     expect(user.actorId).toBe('user-alexey');
     const admin = await client.loginTelegramWeb({ id: '77', first_name: 'Admin', auth_date: '1700000000', hash: 'synthetic-admin' });
-    expect(admin.role).toBe('web-admin');
+    expect(admin.role).toBe('admin');
     expect(admin.actorId).toBe('admin-main');
+  });
+
+  it('links a Telegram account in settings and surfaces session status', async () => {
+    const { client, fixture } = makeClient();
+    await client.connect();
+    await client.loginPassword('sergey@avari', 'synthetic-sergey-pass');
+    expect(client.auth.session?.telegram_bound).toBe(false);
+    let notifications = 0;
+    const unsubscribe = client.subscribeAuth(() => { notifications += 1; });
+    const linkToken = await client.createTelegramLinkToken();
+    expect(linkToken.token).toContain('synthetic-link-');
+    expect(linkToken.expires_at).toBeTruthy();
+    await expect(client.linkTelegramAccount({ id: '12345' })).rejects.toMatchObject({ kind: 'invalid' });
+    await expect(client.linkTelegramAccount({ id: '12345', hash: 'invalid' })).rejects.toMatchObject({ kind: 'forbidden', code: 'invalid_telegram_data' });
+    await expect(client.linkTelegramAccount({ id: '12345', hash: 'expired' })).rejects.toMatchObject({ kind: 'unauthorized', code: 'invalid_telegram_data' });
+    const linked = await client.linkTelegramAccount({ id: '12345', first_name: 'Sergey', auth_date: '1700000000', hash: 'synthetic' });
+    expect(linked.telegram_bound).toBe(true);
+    expect(client.auth.session?.telegram_bound).toBe(true);
+    expect(notifications).toBeGreaterThan(0);
+    const call = [...fixture.controller.calls].reverse().find((item) => item.method === 'POST' && item.url.endsWith('/api/v1/self/telegram/link'));
+    expect(call?.body).toContain('"id":"12345"');
+    expect(call?.body).not.toContain('X-Avari-CSRF');
+    await expect(client.linkTelegramAccount({ id: '12346', hash: 'synthetic' })).rejects.toMatchObject({ kind: 'conflict', code: 'telegram_already_bound' });
+    unsubscribe();
+    await client.logout();
+    await client.loginPassword('user@avari', 'user-pass');
+    expect(client.auth.session?.telegram_bound).toBe(true);
+  });
+
+  it('updates the own display name in settings and persists it in session', async () => {
+    const { client, fixture } = makeClient();
+    await client.connect();
+    await client.loginPassword('user@avari', 'user-pass');
+    expect(client.auth.session?.name).toBe('Алексей');
+    let notifications = 0;
+    const unsubscribe = client.subscribeAuth(() => { notifications += 1; });
+    await expect(client.updateAccountName('x'.repeat(129))).rejects.toMatchObject({ kind: 'invalid' });
+    await expect(client.updateAccountName('Bad\nName')).rejects.toMatchObject({ kind: 'invalid' });
+    const updated = await client.updateAccountName('  Алексей Новый  ');
+    expect(updated).toEqual({ actor_id: 'user-alexey', name: 'Алексей Новый' });
+    expect(client.auth.session?.name).toBe('Алексей Новый');
+    expect(notifications).toBeGreaterThan(0);
+    const call = [...fixture.controller.calls].reverse().find((item) => item.method === 'PATCH' && item.url.endsWith('/api/v1/self/account'));
+    expect(call?.body).toContain('"name":"Алексей Новый"');
+    expect(call?.body).not.toContain('user-alexey');
+    const account = fixture.controller.state().roles.accounts?.find((item) => item.actor_id === 'user-alexey');
+    expect(account?.name).toBe('Алексей Новый');
+    unsubscribe();
+    await client.logout();
+    await client.loginPassword('user@avari', 'user-pass');
+    expect(client.auth.session?.name).toBe('Алексей Новый');
+    const cleared = await client.updateAccountName('   ');
+    expect(cleared.name).toBe('');
+    expect(client.auth.session?.name).toBe('');
   });
 
   it('runs the billing slice in fixtures: user status/pay/snooze, admin review/configure/manual', async () => {
@@ -598,6 +738,63 @@ describe('v6 self-registration, approval and role assignment', () => {
     expect(own.profiles.some((profile) => profile.name === 'v6 key')).toBe(true);
   });
 
+  it('requests password reset, approves it, revokes sessions and enforces the 6+ letter+digit policy', async () => {
+    const { client, fixture } = makeClient();
+    await client.connect();
+    const makeUser = async () => {
+      const user = new AvariClient({
+        cluster: FIXTURE_CONFIG.cluster, pinnedRegistryKeyHex: FIXTURE_CONFIG.pinnedRegistryKeyHex, seedUrls: FIXTURE_CONFIG.seedUrls,
+        fetch: fixture.fetch, storage: new MemoryStorage(), sessionStorage: new MemoryStorage(),
+      });
+      await user.connect();
+      return user;
+    };
+    const user = await makeUser();
+    await user.loginPassword('user@avari', 'user-pass');
+    expect(user.auth.session?.actorId).toBe('user-alexey');
+
+    await expect(client.requestPasswordReset('user@avari', 'abcdef')).rejects.toMatchObject({ code: 'weak_password', kind: 'invalid' });
+    await expect(client.requestPasswordReset('user@avari', '123456')).rejects.toMatchObject({ code: 'weak_password', kind: 'invalid' });
+    await expect(client.requestPasswordReset('user@avari', 'short')).rejects.toMatchObject({ code: 'weak_password', kind: 'invalid' });
+    const accepted = await client.requestPasswordReset('user@avari', 'newpass1');
+    expect(accepted.status).toBe('Pending');
+    expect(JSON.stringify(fixture.controller.state())).not.toContain('newpass1');
+    // The old password still works before approval.
+    const oldLogin = await makeUser();
+    await oldLogin.loginPassword('user@avari', 'user-pass');
+
+    const admin = new AvariClient({
+      cluster: FIXTURE_CONFIG.cluster, pinnedRegistryKeyHex: FIXTURE_CONFIG.pinnedRegistryKeyHex, seedUrls: FIXTURE_CONFIG.seedUrls,
+      fetch: fixture.fetch, storage: new MemoryStorage(), sessionStorage: new MemoryStorage(),
+    });
+    await admin.connect();
+    await admin.loginPassword('admin@avari', 'admin-pass');
+    const requests = await admin.api.listRequests();
+    const reset = requests.find((request) => request.kind === 'password_reset' && request.status === 'New');
+    expect(reset).toMatchObject({ username: 'user@avari', kind: 'password_reset', status: 'New' });
+    expect(JSON.stringify(reset)).not.toContain('newpass1');
+    await expect(admin.api.decideRequest(reset!, 'reject')).rejects.toMatchObject({ code: 'invalid_request' });
+    const approved = await admin.api.decideRequest(reset!, 'approve');
+    expect(approved.status).toBe('Applied');
+
+    // The old password is invalid after approval; the new password works.
+    await expect(oldLogin.loginPassword('user@avari', 'user-pass')).rejects.toMatchObject({ kind: 'unauthorized' });
+    const relogin = await makeUser();
+    await relogin.loginPassword('user@avari', 'newpass1');
+    expect(relogin.auth.session?.actorId).toBe('user-alexey');
+
+    // Rejected reset keeps the current password and requires a reason.
+    await client.requestPasswordReset('user@avari', 'rejectpass2');
+    await admin.loginPassword('admin@avari', 'admin-pass');
+    const second = (await admin.api.listRequests()).find((request) => request.kind === 'password_reset' && request.status === 'New');
+    expect(second).toBeTruthy();
+    const rejected = await admin.api.decideRequest(second!, 'reject', { reason: 'synthetic reset reject' });
+    expect(rejected.status).toBe('Applied');
+    await expect(makeUser().then((u) => u.loginPassword('user@avari', 'rejectpass2'))).rejects.toMatchObject({ kind: 'unauthorized' });
+    const relogin2 = await makeUser();
+    await relogin2.loginPassword('user@avari', 'newpass1');
+  });
+
   it('rejects with mandatory reason and reports weak password, rate limit and rejected login', async () => {
     const { client, fixture } = makeClient();
     await client.connect();
@@ -629,21 +826,25 @@ describe('v6 self-registration, approval and role assignment', () => {
     });
   });
 
-  it('assigns user ↔ web-admin roles with optimistic concurrency and self-change guard', async () => {
+  it('assigns user ↔ admin roles with optimistic concurrency and self-change guard', async () => {
     const { client, fixture } = makeClient();
     await client.connect();
     await client.loginPassword('admin@avari', 'admin-pass');
     const matrix = await client.api.getRoleMatrix();
-    expect(matrix.roles.find((role) => role.id === 'desktop-admin')?.assignable).toBe(false);
+    expect(matrix.roles.filter((role) => role.id === 'admin')).toHaveLength(1);
+    expect(matrix.roles.find((role) => role.id === 'admin')).toMatchObject({ name: 'Admin', kind: 'access', assignable: true });
+    for (const [id, name, keys] of [['standard', 'Стандарт', 6], ['premium', 'Премиум', 20], ['exclusive', 'Эксклюзив', 0], ['test', 'Тест', 1]] as const) {
+      expect(matrix.roles.find((role) => role.id === id)).toMatchObject({ name, kind: 'tariff', assignable: false, limits: { keys } });
+    }
     const target = matrix.accounts!.find((account) => account.actor_id === 'user-alexey')!;
     expect(target.role).toBe('user');
 
-    const promoted = await client.api.assignRole(target, 'web-admin');
+    const promoted = await client.api.assignRole(target, 'admin');
     expect(promoted.status).toBe('Applied');
-    expect(promoted.result).toMatchObject({ role: 'web-admin', version: target.version + 1 });
+    expect(promoted.result).toMatchObject({ role: 'admin', version: target.version + 1 });
 
     const updated = (await client.api.getRoleMatrix()).accounts!.find((account) => account.actor_id === 'user-alexey')!;
-    expect(updated.role).toBe('web-admin');
+    expect(updated.role).toBe('admin');
     expect(updated.version).toBe(target.version + 1);
 
     // Stale version is a 409 conflict operation, not an automatic retry.
@@ -662,7 +863,7 @@ describe('v6 self-registration, approval and role assignment', () => {
     expect(selfChange.httpStatus).toBe(403);
     expect(selfChange.error).toContain('собственную роль');
 
-    await expect(client.api.assignRole(selfAccount, 'desktop-admin' as never)).rejects.toMatchObject({ code: 'invalid_role' });
+    await expect(client.api.assignRole(selfAccount, 'superadmin' as never)).rejects.toMatchObject({ code: 'invalid_role' });
     expect(fixture.controller.state().roles.accounts?.find((account) => account.actor_id === 'user-alexey')?.role).toBe('user');
   });
 });

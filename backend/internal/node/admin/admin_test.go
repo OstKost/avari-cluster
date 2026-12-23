@@ -176,7 +176,7 @@ func (g *fakeCascadeGate) ObserveCascade(_ context.Context, _ string) (*cascadep
 
 func TestMembershipSignedHandoffVersionAndRevocation(t *testing.T) {
 	e := newTestEnv(t)
-	payload := []byte(`{"subject":"admin-2","role":"web-admin","status":"Pending","note":"join"}`)
+	payload := []byte(`{"subject":"admin-2","role":"admin","status":"Pending","note":"join"}`)
 	op, created := e.createNamedOp("op-mem-1", "membership:write", "admin-1", "g-admin", "cluster", "admin-2", 0, payload)
 	if !created {
 		t.Fatal("operation not created")
@@ -223,7 +223,7 @@ func TestMembershipSignedHandoffVersionAndRevocation(t *testing.T) {
 	}
 	found := false
 	for _, m := range list {
-		if m.Subject == "admin-2" && m.Status == "Pending" && m.Role == "web-admin" && m.Version == 1 {
+		if m.Subject == "admin-2" && m.Status == "Pending" && m.Role == "admin" && m.Version == 1 {
 			found = true
 		}
 	}
@@ -239,12 +239,12 @@ func TestMembershipSignedHandoffVersionAndRevocation(t *testing.T) {
 		t.Fatalf("changed replay: %v", err)
 	}
 	// Stale expected version is rejected even with a signed event.
-	stalePayload := []byte(`{"subject":"admin-2","role":"web-admin","status":"Revoked"}`)
+	stalePayload := []byte(`{"subject":"admin-2","role":"admin","status":"Revoked"}`)
 	stale, _ := e.createNamedOp("op-mem-stale", "membership:write", "admin-1", "g-admin", "cluster", "admin-2", 0, stalePayload)
 	staleIn, _ := DecodeMembershipPayload(stale.Payload)
 	staleIn.AuthorityEvent = "not-required-for-version-check"
 	// Remove event to reach version check; use a real signed event matching version 2 but expected 0.
-	ev2 := MembershipEvent{Typ: MembershipEventType, Cluster: "lab", OperationID: "op-mem-stale", ActorID: "admin-1", Subject: "admin-2", Version: 2, Role: "web-admin", Status: "Revoked", IssuedAt: e.now.Unix(), Expires: e.now.Add(time.Minute).Unix()}
+	ev2 := MembershipEvent{Typ: MembershipEventType, Cluster: "lab", OperationID: "op-mem-stale", ActorID: "admin-1", Subject: "admin-2", Version: 2, Role: "admin", Status: "Revoked", IssuedAt: e.now.Unix(), Expires: e.now.Add(time.Minute).Unix()}
 	tok2, _ := SignMembershipEvent(e.root, ev2)
 	staleIn.AuthorityEvent = tok2
 	if err := e.store.HandleMembershipWrite(e.ctx, stale, staleIn); !errors.Is(err, ErrConflict) {
@@ -255,13 +255,13 @@ func TestMembershipSignedHandoffVersionAndRevocation(t *testing.T) {
 	if _, created := e.createNamedOp("op-admin2-pending", "node:write", "admin-2", "g-admin2", "cluster", "node-c", 0, otherPayload); !created {
 		t.Fatal("pending op for admin-2 not created")
 	}
-	revokePayload := []byte(`{"subject":"admin-2","role":"web-admin","status":"Revoked"}`)
+	revokePayload := []byte(`{"subject":"admin-2","role":"admin","status":"Revoked"}`)
 	revokeOp, created := e.createNamedOp("op-mem-revoke", "membership:write", "admin-1", "g-admin", "cluster", "admin-2", 1, revokePayload)
 	if !created {
 		t.Fatal("revoke op not created")
 	}
 	revokeIn, _ := DecodeMembershipPayload(revokeOp.Payload)
-	revokeEv := MembershipEvent{Typ: MembershipEventType, Cluster: "lab", OperationID: "op-mem-revoke", ActorID: "admin-1", Subject: "admin-2", Version: 2, Role: "web-admin", Status: "Revoked", IssuedAt: e.now.Unix(), Expires: e.now.Add(time.Minute).Unix()}
+	revokeEv := MembershipEvent{Typ: MembershipEventType, Cluster: "lab", OperationID: "op-mem-revoke", ActorID: "admin-1", Subject: "admin-2", Version: 2, Role: "admin", Status: "Revoked", IssuedAt: e.now.Unix(), Expires: e.now.Add(time.Minute).Unix()}
 	revokeToken, _ := SignMembershipEvent(e.root, revokeEv)
 	revokeIn.AuthorityEvent = revokeToken
 	if err := e.store.HandleMembershipWrite(e.ctx, revokeOp, revokeIn); err != nil {
@@ -370,7 +370,7 @@ func grantEvent(e *testEnv, action string, version uint64, grantID, grant string
 
 func TestGrantIssueRevokeHandoffAndPolicies(t *testing.T) {
 	e := newTestEnv(t)
-	payload := []byte(`{"actor_id":"admin-2","action":"membership:read","role":"web-admin","owner_id":"cluster"}`)
+	payload := []byte(`{"actor_id":"admin-2","action":"membership:read","role":"admin","owner_id":"cluster"}`)
 	in, err := DecodeGrantIssuePayload(payload)
 	if err != nil {
 		t.Fatal(err)
@@ -393,7 +393,7 @@ func TestGrantIssueRevokeHandoffAndPolicies(t *testing.T) {
 	}
 	grantToken, err := trust.SignGrantV3(e.root, trust.GrantV3{
 		Typ: trust.GrantV3Type, Cluster: "lab", GrantID: grantID, ActorID: "admin-2", OwnerID: "cluster", ProfileID: "*",
-		Action: "membership:read", Role: "web-admin", NotBefore: e.now.Add(-time.Minute).Unix(), NotAfter: in.NotAfter,
+		Action: "membership:read", Role: "admin", NotBefore: e.now.Add(-time.Minute).Unix(), NotAfter: in.NotAfter,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -441,19 +441,19 @@ func TestGrantIssueRevokeHandoffAndPolicies(t *testing.T) {
 		t.Fatalf("pending op not blocked by grant revoke: %+v", other)
 	}
 	// Unknown/already revoked grant conflicts or not found; self-admin escalation blocked.
-	if _, err := e.store.PrepareGrantIssue("op-self", "admin-1", "cluster", 0, &GrantIssueInput{ActorID: "admin-1", Action: "membership:read", Role: "web-admin"}); !errors.Is(err, ErrForbidden) {
+	if _, err := e.store.PrepareGrantIssue("op-self", "admin-1", "cluster", 0, &GrantIssueInput{ActorID: "admin-1", Action: "membership:read", Role: "admin"}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("self admin grant accepted: %v", err)
 	}
 	if _, err := e.store.PrepareGrantIssue("op-bad-role", "admin-1", "cluster", 0, &GrantIssueInput{ActorID: "user-9", Action: "create", Role: "user"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("invalid role/action accepted: %v", err)
 	}
-	if _, err := e.store.PrepareGrantIssue("op-bad-action", "admin-1", "cluster", 0, &GrantIssueInput{ActorID: "user-9", Action: "root:all", Role: "web-admin"}); !errors.Is(err, ErrInvalid) {
+	if _, err := e.store.PrepareGrantIssue("op-bad-action", "admin-1", "cluster", 0, &GrantIssueInput{ActorID: "user-9", Action: "root:all", Role: "admin"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("invalid action accepted: %v", err)
 	}
-	if _, err := e.store.PrepareGrantIssue("op-bad-ttl", "admin-1", "cluster", 0, &GrantIssueInput{ActorID: "user-9", Action: "membership:read", Role: "web-admin", NotAfter: e.now.Add(31 * 24 * time.Hour).Unix()}); !errors.Is(err, ErrInvalid) {
+	if _, err := e.store.PrepareGrantIssue("op-bad-ttl", "admin-1", "cluster", 0, &GrantIssueInput{ActorID: "user-9", Action: "membership:read", Role: "admin", NotAfter: e.now.Add(31 * 24 * time.Hour).Unix()}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("overlong TTL accepted: %v", err)
 	}
-	if _, err := e.store.PrepareGrantIssue("op-past", "admin-1", "cluster", 0, &GrantIssueInput{ActorID: "user-9", Action: "membership:read", Role: "web-admin", NotAfter: e.now.Add(-time.Second).Unix()}); !errors.Is(err, ErrInvalid) {
+	if _, err := e.store.PrepareGrantIssue("op-past", "admin-1", "cluster", 0, &GrantIssueInput{ActorID: "user-9", Action: "membership:read", Role: "admin", NotAfter: e.now.Add(-time.Second).Unix()}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("past TTL accepted: %v", err)
 	}
 	if err := e.store.HandleGrantRevoke(e.ctx, Operation{OperationID: "op-x", Status: StatusAccepted, TargetID: grantID}, GrantRevokeInput{GrantID: grantID}); !errors.Is(err, ErrConflict) {
@@ -632,6 +632,16 @@ func TestLimitWriteNormalizationAndEnforcementView(t *testing.T) {
 	staleOp, _ := e.createNamedOp("op-limit-stale", "limit:write", "admin-1", "g-admin", "cluster", target, 0, stalePayload)
 	if err := e.store.HandleLimitWrite(e.ctx, staleOp, stale); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale limit version accepted: %v", err)
+	}
+	for _, role := range []string{"standard", "premium", "exclusive", "test"} {
+		if _, _, err := e.store.ValidateLimitInput(LimitInput{Role: role, LimitKey: "keys", Value: ptrInt64(6)}); err != nil {
+			t.Fatalf("tariff limit role %q rejected: %v", role, err)
+		}
+	}
+	for _, role := range []string{"admin", "user", "operator"} {
+		if _, _, err := e.store.ValidateLimitInput(LimitInput{Role: role, LimitKey: "keys", Value: ptrInt64(6)}); err != nil {
+			t.Fatalf("access limit role %q rejected: %v", role, err)
+		}
 	}
 	for i, bad := range []LimitInput{
 		{Role: "user", LimitKey: "gpu", Value: ptrInt64(1)},

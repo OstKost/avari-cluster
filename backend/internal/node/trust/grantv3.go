@@ -11,12 +11,13 @@ import (
 	"regexp"
 	"time"
 
-	jose "github.com/go-jose/go-jose/v4"
+	"github.com/OstKost/avari-cluster/backend/internal/node/actions"
+	"github.com/OstKost/avari-cluster/backend/internal/node/signing"
 )
 
 const GrantV3Type = "avari-grant-v3"
 
-// GrantV3 is the authority-signed session actor grant for Web Admin, Web ЛК
+// GrantV3 is the authority-signed session actor grant for Admin, Web ЛК
 // and TMA. Wire format: compact JWS EdDSA with header typ avari-grant-v3 and
 // the JSON object below as payload.
 type GrantV3 struct {
@@ -39,7 +40,8 @@ type SessionCommand struct {
 	Cluster         string `json:"cluster"`
 	OperationID     string `json:"operation_id"`
 	ActorID         string `json:"actor_id"`
-	GrantID         string `json:"grant_id"`
+	Role            string `json:"role,omitempty"`
+	GrantID         string `json:"grant_id,omitempty"`
 	Action          string `json:"action"`
 	OwnerID         string `json:"owner_id"`
 	ProfileID       string `json:"profile_id"`
@@ -49,59 +51,14 @@ type SessionCommand struct {
 
 var grantIdentifier = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
-var validGrantActions = map[string]struct{}{
-	"create": {}, "revoke": {}, "block": {}, "unblock": {}, "rotate": {}, "export": {},
-	"critical:create": {}, "critical:rotate": {}, "critical:export": {}, "critical:revoke": {},
-	"profile:read": {}, "profile:update": {},
-	"node:read": {}, "node:write": {}, "cascade:read": {}, "cascade:write": {},
-	"user:read": {}, "user:write": {}, "request:read": {}, "request:decide": {},
-	"membership:read": {}, "membership:write": {}, "trust:read": {}, "trust:checkpoint": {},
-	"grant:read": {}, "grant:issue": {}, "grant:revoke": {}, "role:assign": {},
-	"audit:read": {}, "operation:read": {},
-	"billing:read": {}, "billing:adjust": {}, "billing:review": {}, "billing:configure": {}, "limit:read": {}, "limit:write": {},
-	"self:profile:read": {}, "self:profile:create": {}, "self:profile:export": {},
-	"self:balance:read": {}, "self:billing:pay": {}, "self:billing:snooze": {},
-	"self:limit:read": {}, "self:request:create": {}, "self:request:read": {},
-}
-
 // IsCriticalGrantAction reports whether the action requires a fresh trust
 // checkpoint, explicit UI confirmation and audit.
-func IsCriticalGrantAction(action string) bool {
-	switch action {
-	case "critical:create", "critical:rotate", "critical:export", "critical:revoke",
-		"block", "unblock", "node:write", "cascade:write", "request:decide",
-		"membership:write", "trust:checkpoint", "grant:issue", "grant:revoke",
-		"role:assign", "billing:adjust", "billing:review", "billing:configure", "limit:write":
-		return true
-	}
-	return false
-}
+func IsCriticalGrantAction(action string) bool { return actions.Critical(action) }
 
-func ValidGrantAction(action string) bool {
-	_, ok := validGrantActions[action]
-	return ok
-}
+func ValidGrantAction(action string) bool { return actions.Valid(action) }
 
 // GrantRoleAllows reports whether an authority-assigned role may hold action.
-func GrantRoleAllows(role, action string) bool {
-	if _, ok := validGrantActions[action]; !ok {
-		return false
-	}
-	switch role {
-	case "web-admin", "desktop-admin":
-		return !isUserOnlyAction(action)
-	case "user":
-		switch action {
-		case "self:profile:read", "self:profile:create", "self:profile:export",
-			"self:balance:read", "self:billing:pay", "self:billing:snooze",
-			"self:limit:read", "self:request:create", "self:request:read":
-			return true
-		}
-		return false
-	default:
-		return false
-	}
-}
+func GrantRoleAllows(role, action string) bool { return actions.RoleAllows(role, action) }
 
 func validGrantV3(g GrantV3) bool {
 	if g.Typ != GrantV3Type || g.Cluster == "" || len(g.Cluster) > 128 ||
@@ -123,35 +80,17 @@ func validGrantV3(g GrantV3) bool {
 	return GrantRoleAllows(g.Role, g.Action)
 }
 
-func isUserOnlyAction(action string) bool {
-	switch action {
-	case "self:profile:read", "self:profile:create", "self:profile:export",
-		"self:balance:read", "self:billing:pay", "self:billing:snooze",
-		"self:limit:read", "self:request:create", "self:request:read":
-		return true
-	}
-	return false
-}
-
 // SignGrantV3 creates a compact JWS EdDSA authority grant. It is used by the
 // offline membership CLI and synthetic tests.
 func SignGrantV3(key ed25519.PrivateKey, g GrantV3) (string, error) {
 	if len(key) != ed25519.PrivateKeySize || !validGrantV3(g) {
 		return "", ErrUnauthorized
 	}
-	payload, err := json.Marshal(g)
-	if err != nil {
-		return "", err
+	token, err := signing.Sign(key, GrantV3Type, g)
+	if errors.Is(err, signing.ErrInvalid) {
+		return "", ErrUnauthorized
 	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: key}, (&jose.SignerOptions{}).WithType(jose.ContentType(GrantV3Type)))
-	if err != nil {
-		return "", err
-	}
-	signed, err := signer.Sign(payload)
-	if err != nil {
-		return "", err
-	}
-	return signed.CompactSerialize()
+	return token, err
 }
 
 // GrantEventType is the authority-signed grant event envelope type used by
@@ -167,19 +106,7 @@ func SignGrantEvent(key ed25519.PrivateKey, cluster, grantID string, version uin
 	if !((action == "issue" && version == 1) || (action == "revoke" && version == 2)) {
 		return "", ErrUnauthorized
 	}
-	payload, err := json.Marshal([]any{GrantEventType, cluster, grantID, version, action, grant})
-	if err != nil {
-		return "", err
-	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: key}, (&jose.SignerOptions{}).WithType(jose.ContentType(GrantEventType)))
-	if err != nil {
-		return "", err
-	}
-	signed, err := signer.Sign(payload)
-	if err != nil {
-		return "", err
-	}
-	return signed.CompactSerialize()
+	return signing.Sign(key, GrantEventType, []any{GrantEventType, cluster, grantID, version, action, grant})
 }
 
 // ParseGrantV3 verifies the authority signature, type header, cluster and
@@ -208,11 +135,16 @@ func ParseGrantV3(token string, root ed25519.PublicKey, cluster string) (GrantV3
 func validSessionCommand(c SessionCommand) bool {
 	if c.V != "avari-session-command-v1" || c.Cluster == "" || len(c.Cluster) > 128 ||
 		!grantIdentifier.MatchString(c.OperationID) || !grantIdentifier.MatchString(c.ActorID) ||
-		!grantIdentifier.MatchString(c.GrantID) || !grantIdentifier.MatchString(c.OwnerID) ||
-		!grantIdentifier.MatchString(c.ProfileID) {
+		!grantIdentifier.MatchString(c.OwnerID) || !grantIdentifier.MatchString(c.ProfileID) {
 		return false
 	}
-	if _, ok := validGrantActions[c.Action]; !ok {
+	if c.GrantID != "" && !grantIdentifier.MatchString(c.GrantID) {
+		return false
+	}
+	if c.Role != "" && !validSessionRole(c.Role) {
+		return false
+	}
+	if !ValidGrantAction(c.Action) {
 		return false
 	}
 	if len(c.PayloadSHA256) != sha256.Size*2 {

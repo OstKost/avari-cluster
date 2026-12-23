@@ -41,7 +41,7 @@ CORS (test-only CORS proxy удалён); межузловой `create` дост
 `block`/`unblock` (`400 unsupported_action`), session-мутации и полные
 read-формы membership/trust/grants/roles/nodes/cascades/requests/billing/
 limits, прокси Collector для `/api/v1/monitoring/overview`, решение по Owner
-export при смене API Node. В реальном API Web Admin эти разделы/действие
+export при смене API Node. В реальном API Admin эти разделы/действие
 отключены/помечены `Недоступно` с пояснением, чтобы не показывать заглушки
 (`P10-REAL-09`); в `fixtures`-режиме они остаются только для демонстрации UI.
 
@@ -53,8 +53,8 @@ export при смене API Node. В реальном API Web Admin эти ра
 `GET /api/v1/requests` (`request:read`), approve/reject `request:decide`
 (причина отказа обязательна; approve → роль user + baseline grants),
 `GET /api/v1/roles` с `accounts[]`/`assignable` и `role:assign`
-(`user ↔ web-admin`, optimistic concurrency/expected_version, guards
-self/last-admin/conflict, отзыв сессий, без эскалации, desktop-admin вне
+(`user ↔ admin`, optimistic concurrency/expected_version, guards
+self/last-admin/conflict, отзыв сессий, без эскалации,
 1-го релиза). Реальный E2E: 1 узел **16/16** (`P10-REAL-12/13`), 2 узла
 **6/6** (`P10-MULTI-REAL-06`). Слои **v7** (Billing/Orca) и **v8** (Admin:
 `membership:write`, `trust:checkpoint`, `grant:issue/revoke`, `node:write`,
@@ -96,7 +96,7 @@ session-мутации `membership:write`, `trust:checkpoint`, `grant:issue`,
 `grant:revoke`, `role:assign`, `node:write`, `cascade:write`, `request:decide`,
 `billing:adjust`, `limit:write`. Read `/cascades`, `/requests`, `/billing` —
 пустые формы с grant-проверкой; `/limits` маршрутов нет; `/roles` read-only;
-`trust:checkpoint` остаётся operator mTLS. В Web Admin:
+`trust:checkpoint` остаётся operator mTLS. В Admin:
 Trust/Roles/Nodes read-only с disabled-мутациями и notice, Заявки/Каскады/
 Биллинг скрыты/помечены `Вне 1-го релиза` (без заглушек); панель ограничений в
 Настройках. Решением владельца 21.12.2026 этот scope (включая admin-мутации и
@@ -177,7 +177,7 @@ Content-Type: application/json
 Гранты `block`/`unblock` уже входят в `validGrantActions`, но handler
 `session_commands.go` отвергает действие до `Submit`.
 
-**Что уже использует клиент** (`client.api.blockProfile` в Web Admin):
+**Что уже использует клиент** (`client.api.blockProfile` в Admin):
 
 - `POST /api/v1/session/commands`;
 - `command.action`: `block` или `unblock`;
@@ -185,7 +185,7 @@ Content-Type: application/json
   `command.expected_version`: текущая версия профиля;
 - `payload` сейчас: `{"access":"blocked"}` для `block` и `{"access":"active"}`
   для `unblock` (клиент может принять `profile_id` в payload, если нужно);
-- grant action: `block` / `unblock`, роль `web-admin`/`desktop-admin`;
+- grant action: `block` / `unblock`, роль `admin`;
 - UI: критическое подтверждение с passkey step-up, строка действия в таблице
   профилей, ожидание `Applying → Applied`.
 
@@ -231,13 +231,13 @@ Content-Type: application/json
   actor_id?, subject, role?, status, key_fingerprint?, updated_at?,
   expires_at?, last_seen?}], "stale":false}`. Сейчас возвращаются только
   `node_id` и `status` (без `actor_id`, `subject`, `role`, отпечатков,
-  сроков), недостаточно для таблицы Web Admin.
+  сроков), недостаточно для таблицы Admin.
 - **Права:** `membership:write` (критический), `membership:read` (read).
 
 ### 2.2 Trust checkpoint
 
 - **Клиент:** `action:"trust:checkpoint"`, `owner_id:"cluster"`,
-  `profile_id:"-"`, payload `{}`; вызывается из Web Admin «Обновить доверие» /
+  `profile_id:"-"`, payload `{}`; вызывается из Admin «Обновить доверие» /
   «Обновить checkpoint» с passkey step-up.
 - **Ожидается:** `202`, затем `Applied` после того, как узел принял свежий
   подписанный checkpoint (или `Rejected`/ошибка, если подписанный снимок не
@@ -253,7 +253,7 @@ Content-Type: application/json
 
 - **Issue:** `action:"grant:issue"`, `owner_id`: `input.owner_id` (если задан,
   иначе `"cluster"`), `profile_id:"-"`, payload
-  `{"actor_id":"...","action":"...","role":"web-admin|user","owner_id?":"...",
+  `{"actor_id":"...","action":"...","role":"admin|user","owner_id?":"...",
   "profile_id?":"...","not_after?":<unix>}`.
   Ожидается `202 → Applied` выпущенного `avari-grant-v3` (JWS в
   `GET /api/v1/session`/`GET /api/v1/grants`), аудит, проверка
@@ -262,7 +262,7 @@ Content-Type: application/json
   "cluster"`, `profile_id:"-"`, payload `{"grant_id":"..."}`.
   Ожидается `202 → Applied`; отзыв действует на новые команды и ожидающие
   операции (перепроверка при Owner decision), grant получает `revoked:true`.
-- **Read `GET /api/v1/grants`:** секция Trust в Web Admin ожидает полный
+- **Read `GET /api/v1/grants`:** секция Trust в Admin ожидает полный
   список действующих grants (или явно область администратора); сейчас
   `ListGrantV3(s.ActorID,"")` возвращает только grants текущего актора/роли.
   Нужно вернуть все доступные администратору grants (с `grant_id, token?,
@@ -274,7 +274,7 @@ Content-Type: application/json
 
 - **Клиент:** `action:"role:assign"`, `owner_id:"cluster"`,
   `profile_id:"-"`, payload `{"roles":[{id,name,description?,servers:[...],
-  limits?:{...}}]}` (Web Admin отправляет изменённую матрицу ролей).
+  limits?:{...}}]}` (Admin отправляет изменённую матрицу ролей).
 - **Ожидается:** `202 → Applied`; `GET /api/v1/roles` возвращает
   `{"roles":[{id,name,description?,servers:[],limits?}],
   "servers":[{id,name,exclusive?,free?}],"stale":false}` и отражает
@@ -359,7 +359,7 @@ Content-Type: application/json
     role?, user_id?, limit_key, value}`) → `202 → Applied`, критический grant
     `limit:write`; либо явно исключить limit-действия из первого релиза и
     согласовать `validGrantActions`. Ни один UI-экран сейчас не вызывает
-    limit-мутацию, но grant-константы и Web Admin ожидают эти scope.
+    limit-мутацию, но grant-константы и Admin ожидают эти scope.
 
 ## 4. Monitoring overview и прокси Collector — **исправлено в v5**
 
@@ -385,7 +385,7 @@ token (`GET /api/v1/monitoring/status|connectivity|history|alerts`, probe
 ingest `POST /api/v1/monitoring/observations|heartbeat`), Node его не
 проксирует; session cookie Node не действует на Collector.
 
-**Что использует Web Admin** (`MonitoringPage`, E07-S05):
+**Что использует Admin** (`MonitoringPage`, E07-S05):
 
 - `GET /api/v1/monitoring/overview` с session cookie и grant (нужен
   `node:read`/`audit:read` или новый `monitoring:read` — согласовать).
@@ -535,5 +535,5 @@ cookie и корректно показывает `owner-unavailable/401` — д
   401 reauth, сохранение OperationID/статуса/черновика, Owner export). Логи и
   отчёт: `_docs/development/release/evidence/real-multinode-*`.
 - Passkey E2E: `P10-REAL-08` в `run-real.mjs` (Chromium CDP virtual
-  authenticator: регистрация, вход, step-up критического rotate в Web Admin,
+  authenticator: регистрация, вход, step-up критического rotate в Admin,
   регистрация/вход в Web ЛК).

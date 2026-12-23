@@ -4,12 +4,12 @@
 
 | Каталог | Назначение | Статус против реального API |
 |---|---|---|
-| [packages/client-sdk](../packages/client-sdk/README.md) | общий TS SDK: registry/RTT, сессия/CSRF, register/approval/role:assign v6, grant v3/v5/v6/v7/v8, billing v7, limits/admin v8, Operation Tracker, Owner export, passkey, fixtures POC-010 | unit 29/29 + fixtures 21/21 + реальный E2E pass на `contracts/e06-v8` (18/18 + 6/6) |
-| [apps/web-admin](web-admin/README.md) | Web Admin — основной полный админ-контур (E06-S02) | fixtures + A11Y + реальный E2E pass (`contracts/e06-v8`); v6 Заявки/Роли, v7 Биллинг, v8 Trust/Nodes/Каскады/Лимиты, block/unblock/Collector; скрытых разделов нет |
-| [apps/web-lk](web-lk/README.md) | Web ЛК — пользовательский кабинет | fixtures + A11Y + реальный E2E pass (`contracts/e06-v8`, включая публичную регистрацию/одобрение, billing v7, self-лимиты) |
+| [packages/client-sdk](../packages/client-sdk/README.md) | общий TS SDK: registry/RTT, сессия/CSRF, register/approval/role:assign v6, grant v3/v5/v6/v7/v8, billing v7, limits/admin v8, Operation Tracker, Owner export, passkey, Telegram-привязка, fixtures POC-010 | unit 39/39 + fixtures 22/22 + реальный E2E pass на `contracts/e06-v8` (18/18 + 6/6) |
+| [apps/admin](admin/README.md) | Admin — основной полный админ-контур (E06-S02) | fixtures + A11Y + реальный E2E pass (`contracts/e06-v8`); v6 Заявки/Роли, v7 Биллинг, v8 Trust/Nodes/Каскады/Лимиты, block/unblock/Collector; скрытых разделов нет |
+| [apps/web-lk](web-lk/README.md) | Web ЛК — пользовательский кабинет | fixtures + A11Y + реальный E2E pass (`contracts/e06-v8`, включая публичную регистрацию/одобрение, billing v7, self-лимиты, Telegram-привязку и модальное окно после входа) |
 | [apps/tma](tma/README.md) | TMA User — Telegram Mini App (E06-S04) | fixtures + A11Y + реальный E2E pass на v6 (Ed25519 initData, отказ 403); реальные Telegram-клиенты — **release-time QA** (не RC-блокер; [чеклист и фикстуры](../_docs/development/release/tma-real-telegram-qa.md)) |
 
-Общие React-компоненты (`@avari/ui-react`) и дизайн-система (`@avari/ui` 1.0.0, каталог `design-system/`) переиспользуются Web Admin, Web ЛК и TMA.
+Общие React-компоненты (`@avari/ui-react`) и дизайн-система (`@avari/ui` 1.0.0, каталог `design-system/`) переиспользуются Admin, Web ЛК и TMA.
 
 ## Быстрый старт
 
@@ -27,7 +27,7 @@ npm run e2e:real       # реальный avari-node (contracts/e06-v8): 18/18 (
 
 ## Границы первого релиза
 
-- Входят Web Admin, Web ЛК, TMA User и общий SDK (E06-S05).
+- Входят Admin, Web ЛК, TMA User и общий SDK (E06-S05).
 - Desktop Admin (E06-S03/S06) и Mobile Client (E06-S07) вынесены за первый релиз/бэклог.
-- v0.8 M19–M23 пользовательские экраны (usage, billing, self-service, support, AI assistant) не добавлялись; административный биллинг оставлен по явному требованию Web Admin.
+- v0.8 M19–M23 пользовательские экраны (usage, billing, self-service, support, AI assistant) не добавлялись; административный биллинг оставлен по явному требованию Admin.
 - Backend-контракты, OpenAPI, Proto и auth-схемы принадлежат потоку A (Release); клиентская ветка их не изменяет.

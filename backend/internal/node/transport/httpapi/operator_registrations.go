@@ -20,7 +20,7 @@ type operatorRegistrationDecision struct {
 // deciding self-registration requests. Calls must additionally prove operator
 // mTLS via operatorAllowed; sessions are not accepted on this route even
 // though the outer HTTPS server also admits session cookies. Decisions reuse
-// the same registration domain logic as Web Admin, require fresh trust and
+// the same registration domain logic as Admin, require fresh trust and
 // bind the actor into the account decision and audit trail.
 func RegisterOperatorRegistrations(mux *http.ServeMux, auth *AuthService, requireFresh func(context.Context) error, operatorAllowed func(*http.Request) bool) error {
 	if mux == nil || auth == nil || auth.Accounts == nil || requireFresh == nil || operatorAllowed == nil {
@@ -42,14 +42,14 @@ func RegisterOperatorRegistrations(mux *http.ServeMux, auth *AuthService, requir
 			writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "registrations unavailable")
 			return
 		}
-		writeAuthJSON(w, http.StatusOK, map[string]any{"requests": requests})
+		writeJSON(w, http.StatusOK, map[string]any{"requests": requests})
 	})
 	mux.HandleFunc("POST /admin/v1/registrations/{id}/decision", func(w http.ResponseWriter, r *http.Request) {
 		if !requireOperator(w, r) {
 			return
 		}
 		var input operatorRegistrationDecision
-		if !decodeAuthJSON(w, r, &input) {
+		if !decodeRequest(w, r, &input) {
 			return
 		}
 		requestID := r.PathValue("id")
@@ -86,14 +86,12 @@ func RegisterOperatorRegistrations(mux *http.ServeMux, auth *AuthService, requir
 				writeAuthError(w, http.StatusNotFound, "not_found", "registration request not found")
 			case errors.Is(err, errRegistrationConflict):
 				writeAuthError(w, http.StatusConflict, "conflict", "registration request already decided")
-			case errors.Is(err, errRegistrationIssuer):
-				writeAuthError(w, http.StatusServiceUnavailable, "registration_unavailable", "registration grant issuer unavailable")
 			default:
 				writeAuthError(w, http.StatusInternalServerError, "unavailable", "registration decision unavailable")
 			}
 			return
 		}
-		writeAuthJSON(w, http.StatusOK, map[string]any{"request": registrationView(updated)})
+		writeJSON(w, http.StatusOK, map[string]any{"request": registrationView(updated)})
 	})
 	return nil
 }

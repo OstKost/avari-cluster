@@ -20,7 +20,7 @@ if [ -n "$node_role" ]; then
   IFS=,
   for role in $node_role; do
     case "$role" in
-      web|web-lk|web-admin|web-mirror|exit|admin|collector|probe) ;;
+      web|web-lk|admin|web-mirror|exit|collector|probe) ;;
       *) IFS=$old_ifs; die "unknown node role: $role" ;;
     esac
   done

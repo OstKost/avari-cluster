@@ -30,7 +30,7 @@ func TestCatalogReadProof(t *testing.T) {
 	const typ = "avari-catalog-read-v1"
 	const event = "avari-grant-event-v1"
 	const target = "/api/v1/users?limit=1"
-	grant := sign(t, root, CatalogGrantType, []any{CatalogGrantType, "lab", "g", subject, "a", 1, "", "list", 10, 20, "desktop-admin"})
+	grant := sign(t, root, CatalogGrantType, []any{CatalogGrantType, "lab", "g", subject, "a", 1, "", "list", 10, 20, "admin"})
 	proof := func(k ed25519.PrivateKey) string {
 		return sign(t, k, typ, []any{typ, "lab", "b", "g", "nonce", "GET", target})
 	}

@@ -7,9 +7,10 @@ import {
   Skeleton,
   StatusBadge,
   type LoadedClient,
+  errorMessage,
+  useAsyncData,
 } from '@avari/ui-react';
 import type { BillingPayment, BillingStatus } from '@avari/client-sdk';
-import { useAsyncData } from './hooks';
 
 export function formatKopecks(kopecks: number, currency = 'RUB'): string {
   const value = Number.isFinite(kopecks) ? Math.trunc(kopecks) : 0;
@@ -52,10 +53,6 @@ function dateOnly(value?: string | null): string {
   return date.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : 'Неизвестная ошибка';
-}
-
 function PaymentHistoryItem({ payment }: { payment: BillingPayment }) {
   return (
     <article className="av-card av-card--glass" style={{ padding: 16 }} data-testid={`lk-payment-${payment.id}`}>
@@ -89,8 +86,8 @@ export function BillingSection({ client }: { client: LoadedClient['client'] }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ variant: 'success' | 'danger' | 'warning' | 'info'; title: string; text: string } | null>(null);
   const pendingPayment = data?.history.find((payment) => payment.status === 'pending') ?? null;
-  const canPay = client.hasGrant('self:billing:pay');
-  const canSnooze = client.hasGrant('self:billing:snooze');
+  const canPay = client.hasPermission('self:billing:pay');
+  const canSnooze = client.hasPermission('self:billing:snooze');
 
   const submitPayment = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -118,7 +115,7 @@ export function BillingSection({ client }: { client: LoadedClient['client'] }) {
       setNotice({ variant: 'success', title: 'Заявка отправлена', text: 'Платёж находится на проверке администратора. Статус обновится в истории.' });
       reload();
     } catch (cause) {
-      setNotice({ variant: 'danger', title: 'Не удалось отправить заявку', text: describe(cause) });
+      setNotice({ variant: 'danger', title: 'Не удалось отправить заявку', text: errorMessage(cause) });
     } finally {
       setBusy(false);
     }
@@ -137,7 +134,7 @@ export function BillingSection({ client }: { client: LoadedClient['client'] }) {
       setNotice({ variant: 'info', title: 'Напоминание отложено', text: 'Напоминание о взносе отложено на 3 дня.' });
       reload();
     } catch (cause) {
-      setNotice({ variant: 'danger', title: 'Не удалось отложить напоминание', text: describe(cause) });
+      setNotice({ variant: 'danger', title: 'Не удалось отложить напоминание', text: errorMessage(cause) });
     } finally {
       setBusy(false);
     }
@@ -157,7 +154,7 @@ export function BillingSection({ client }: { client: LoadedClient['client'] }) {
       </div>
 
       {error ? (
-        <ErrorState title="Не удалось загрузить биллинг" error={describe(error)} retry={reload} />
+        <ErrorState title="Не удалось загрузить биллинг" error={errorMessage(error)} retry={reload} />
       ) : null}
       {loading && !data ? <Skeleton label="Загрузка данных биллинга" /> : null}
 
@@ -261,7 +258,7 @@ export function BillingSection({ client }: { client: LoadedClient['client'] }) {
                     placeholder="Например: перевод по СБП в 12:30"
                   />
                 </div>
-                {!canPay ? <Notice variant="warning" title="Отправка недоступна">Нет выданного grant self:billing:pay.</Notice> : null}
+                {!canPay ? <Notice variant="warning" title="Отправка недоступна">Недостаточно прав для отправки подтверждения оплаты в текущей роли.</Notice> : null}
                 <div className="av-row">
                   <button type="submit" className="av-btn av-btn--primary av-btn--sm" disabled={!canPay || busy}>
                     {busy ? 'Отправляем…' : 'Отправить подтверждение оплаты'}

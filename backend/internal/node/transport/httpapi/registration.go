@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -16,10 +17,9 @@ import (
 var (
 	registrationLoginPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@-]{2,127}$`)
 	errRegistrationConflict  = errors.New("registration already decided")
-	errRegistrationIssuer    = errors.New("registration grant issuer unavailable")
 )
 
-// registrationRequestView is the Web Admin registration request projection.
+// registrationRequestView is the Admin registration request projection.
 // It matches the existing client AccessRequest shape (status New/Approved/
 // Rejected) without exposing password hashes or internal audit details.
 type registrationRequestView struct {
@@ -33,7 +33,7 @@ type registrationRequestView struct {
 	DecidedAt     string `json:"decided_at,omitempty"`
 	DecidedBy     string `json:"decided_by,omitempty"`
 	Reason        string `json:"reason,omitempty"`
-	RequestedRole string `json:"requested_role"`
+	RequestedRole string `json:"requested_role,omitempty"`
 }
 
 func registrationView(a accounts.Account) registrationRequestView {
@@ -73,6 +73,54 @@ func (a *AuthService) listRegistrationRequests(ctx context.Context) ([]registrat
 	return out, nil
 }
 
+func passwordResetView(r accounts.PasswordReset) registrationRequestView {
+	status := "New"
+	switch r.Status {
+	case accounts.PasswordResetApproved:
+		status = "Approved"
+	case accounts.PasswordResetRejected:
+		status = "Rejected"
+	}
+	subject := r.DisplayName
+	if subject == "" {
+		subject = r.Login
+	}
+	view := registrationRequestView{
+		ID: r.RequestID, Subject: subject, Username: r.Login, Name: r.DisplayName,
+		Kind: "password_reset", Status: status,
+		CreatedAt: time.Unix(r.CreatedAt, 0).UTC().Format(time.RFC3339),
+	}
+	if r.DecidedAt > 0 {
+		view.DecidedAt = time.Unix(r.DecidedAt, 0).UTC().Format(time.RFC3339)
+	}
+	view.DecidedBy = r.DecidedBy
+	view.Reason = r.DecisionReason
+	return view
+}
+
+// listRequests merges self-registration requests and password reset requests
+// for the shared Admin/TMA requests view. Passwords and hashes are never
+// projected.
+func (a *AuthService) listRequests(ctx context.Context) ([]registrationRequestView, error) {
+	registrations, err := a.Accounts.ListRegistrations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resets, err := a.Accounts.ListPasswordResets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]registrationRequestView, 0, len(registrations)+len(resets))
+	for _, account := range registrations {
+		out = append(out, registrationView(account))
+	}
+	for _, reset := range resets {
+		out = append(out, passwordResetView(reset))
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt > out[j].CreatedAt })
+	return out, nil
+}
+
 // registerPassword is the public self-registration endpoint. It always
 // returns the same generic Pending response for valid attempts, including
 // duplicate logins, to avoid account enumeration. No session is issued.
@@ -85,7 +133,7 @@ func (a *AuthService) registerPassword(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 		Name     string `json:"name"`
 	}
-	if !decodeAuthJSON(w, r, &input) {
+	if !decodeRequest(w, r, &input) {
 		return
 	}
 	login := strings.TrimSpace(input.Login)
@@ -103,13 +151,13 @@ func (a *AuthService) registerPassword(w http.ResponseWriter, r *http.Request) {
 	if err := session.ValidatePasswordPolicy(input.Password, login); err != nil {
 		a.limiter.fail(key)
 		_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{Action: "register", Outcome: "Denied", Detail: "weak_password"})
-		writeAuthError(w, http.StatusBadRequest, "weak_password", "password does not meet policy: 12-256 characters, letters and at least one non-letter character")
+		writeAuthError(w, http.StatusBadRequest, "weak_password", "password does not meet policy: 6-256 characters, at least one letter and one digit")
 		return
 	}
 	if _, err := a.Accounts.FindByLogin(r.Context(), login); err == nil {
 		a.limiter.fail(key)
 		_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{Action: "register", Outcome: "Denied", Detail: "duplicate"})
-		writeAuthJSON(w, http.StatusAccepted, map[string]string{"status": "Pending"})
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "Pending"})
 		return
 	} else if !errors.Is(err, accounts.ErrNotFound) {
 		writeAuthError(w, http.StatusInternalServerError, "unavailable", "registration unavailable")
@@ -125,7 +173,7 @@ func (a *AuthService) registerPassword(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, accounts.ErrConflict) {
 			a.limiter.fail(key)
 			_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{Action: "register", Outcome: "Denied", Detail: "duplicate"})
-			writeAuthJSON(w, http.StatusAccepted, map[string]string{"status": "Pending"})
+			writeJSON(w, http.StatusAccepted, map[string]string{"status": "Pending"})
 			return
 		}
 		writeAuthError(w, http.StatusInternalServerError, "unavailable", "registration unavailable")
@@ -133,7 +181,7 @@ func (a *AuthService) registerPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	a.limiter.success(key)
 	_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{ActorID: actorID, Action: "register", Outcome: "Pending"})
-	writeAuthJSON(w, http.StatusAccepted, map[string]string{"status": "Pending"})
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "Pending"})
 }
 
 // rejectInactiveAccount prevents pending/rejected self-registrations from
@@ -172,12 +220,6 @@ func (a *AuthService) decideRegistration(ctx context.Context, adminActor, reques
 		if acc.Status == accounts.StatusRejected {
 			return accounts.Account{}, errRegistrationConflict
 		}
-		if a.IssueBaselineGrants == nil {
-			return accounts.Account{}, errRegistrationIssuer
-		}
-		if err := a.IssueBaselineGrants(ctx, acc.ActorID, a.now()); err != nil {
-			return accounts.Account{}, errRegistrationIssuer
-		}
 		updated, err := a.Accounts.DecideRegistration(ctx, acc.ActorID, true, reason, adminActor)
 		if errors.Is(err, accounts.ErrConflict) {
 			return accounts.Account{}, errRegistrationConflict
@@ -203,4 +245,59 @@ func (a *AuthService) decideRegistration(ctx context.Context, adminActor, reques
 	default:
 		return accounts.Account{}, accounts.ErrInvalid
 	}
+}
+
+func (a *AuthService) decidePasswordReset(ctx context.Context, adminActor, requestID, decision, reason, role string) (accounts.PasswordReset, error) {
+	if requestID == "" || len(requestID) > 128 || adminActor == "" || (decision != "approve" && decision != "reject") {
+		return accounts.PasswordReset{}, accounts.ErrInvalid
+	}
+	if decision == "approve" && role != "" {
+		return accounts.PasswordReset{}, accounts.ErrInvalid
+	}
+	if decision == "reject" && reason == "" {
+		return accounts.PasswordReset{}, accounts.ErrInvalid
+	}
+	updated, changed, err := a.Accounts.DecidePasswordReset(ctx, requestID, decision == "approve", reason, adminActor)
+	if errors.Is(err, accounts.ErrConflict) || errors.Is(err, accounts.ErrInactive) {
+		return accounts.PasswordReset{}, errRegistrationConflict
+	}
+	if err != nil {
+		return accounts.PasswordReset{}, err
+	}
+	if decision == "approve" && changed {
+		if err := a.Sessions.RevokeActor(ctx, updated.ActorID); err != nil {
+			return accounts.PasswordReset{}, err
+		}
+	}
+	outcome := "Rejected"
+	if decision == "approve" {
+		outcome = "Approved"
+	}
+	_ = a.Accounts.RecordAudit(ctx, accounts.AuditEvent{ActorID: adminActor, Action: "password_reset_decided", Outcome: outcome, Detail: "request=" + updated.RequestID})
+	return updated, nil
+}
+
+// decideAnyRequest routes a decision to a self-registration request or a
+// password reset request by id. Registration request ids are actor ids and
+// password reset ids use a distinct reset- prefix.
+func (a *AuthService) decideAnyRequest(ctx context.Context, adminActor, requestID, decision, reason, role string) (registrationRequestView, error) {
+	acc, err := a.Accounts.FindByActor(ctx, requestID)
+	if err == nil {
+		if !acc.SelfRegistered {
+			return registrationRequestView{}, accounts.ErrNotFound
+		}
+		updated, err := a.decideRegistration(ctx, adminActor, requestID, decision, reason, role)
+		if err != nil {
+			return registrationRequestView{}, err
+		}
+		return registrationView(updated), nil
+	}
+	if !errors.Is(err, accounts.ErrNotFound) {
+		return registrationRequestView{}, err
+	}
+	updated, err := a.decidePasswordReset(ctx, adminActor, requestID, decision, reason, role)
+	if err != nil {
+		return registrationRequestView{}, err
+	}
+	return passwordResetView(updated), nil
 }

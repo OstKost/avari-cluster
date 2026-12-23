@@ -52,7 +52,7 @@ func TestExportChallengeConsumption(t *testing.T) {
 	for _, block := range []bool{false, true} {
 		f := &exportFixture{revokeOnRead: block}
 		mux := http.NewServeMux()
-		httpapi.RegisterExport(mux, "b", f, f, f)
+		httpapi.RegisterExport(mux, "b", f, f, f, nil)
 		const path = "/api/v1/profiles/p/config"
 		call := func(method, path, nonce, cert string) *httptest.ResponseRecorder {
 			r := httptest.NewRequest(method, "https://localhost"+path, nil)
@@ -122,7 +122,7 @@ func TestExportMutualTLSAndGrantRecheck(t *testing.T) {
 	pool.AddCert(leaf)
 	f := &exportFixture{denyAfterRead: true}
 	mux := http.NewServeMux()
-	httpapi.RegisterExport(mux, "b", f, f, f)
+	httpapi.RegisterExport(mux, "b", f, f, f, nil)
 	s := httptest.NewUnstartedServer(mux)
 	s.TLS = &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool}
 	s.StartTLS()
@@ -170,7 +170,7 @@ func TestExportBlockedProfileChallengeRejected(t *testing.T) {
 	f := &exportFixture{}
 	f.blocked.Store(true)
 	mux := http.NewServeMux()
-	httpapi.RegisterExport(mux, "b", f, f, f)
+	httpapi.RegisterExport(mux, "b", f, f, f, nil)
 	r := httptest.NewRequest(http.MethodPost, "https://localhost/api/v1/profiles/p/config/challenge", nil)
 	leaf := &x509.Certificate{Raw: []byte("client")}
 	r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}, VerifiedChains: [][]*x509.Certificate{{leaf}}}

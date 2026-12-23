@@ -10,7 +10,7 @@ import (
 )
 
 // RegistrationBaselineActions is the minimal self-service grant set issued
-// automatically when a self-registered user is approved in Web Admin.
+// automatically when a self-registered user is approved in Admin.
 // Self-registration always creates a role "user" account.
 var RegistrationBaselineActions = []string{
 	"self:profile:read",

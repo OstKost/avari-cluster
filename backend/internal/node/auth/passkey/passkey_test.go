@@ -53,7 +53,7 @@ func TestPasskeyRegistrationAndLoginES256(t *testing.T) {
 	}
 	defer store.Close()
 	now := time.Unix(1_700_000_000, 0)
-	if err := store.Create(ctx, accounts.Account{ActorID: "admin-1", Login: "admin", PasswordHash: "x", Role: "web-admin"}); err != nil {
+	if err := store.Create(ctx, accounts.Account{ActorID: "admin-1", Login: "admin", PasswordHash: "x", Role: "admin"}); err != nil {
 		t.Fatal(err)
 	}
 	m, err := New(store, "admin.test", []string{"https://admin.test"}, func() time.Time { return now })

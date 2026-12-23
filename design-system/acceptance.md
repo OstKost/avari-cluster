@@ -135,7 +135,7 @@
 
 ## Протокол приёмки Desktop Admin — 21.12.2026
 
-**Область:** [desktop.html](desktop.html), [desktop-spec.md](desktop-spec.md), `components/desktop.css`, `components/desktop.js`; общие `ui-kit.css`, `ui-kit.js`, `brand.css`, токены и темы. Web Admin, ЛК, TMA и их прототипы в этой задаче не переписывались; Desktop Admin не входит в протокол финальной приёмки от 21.12.2026 выше и проверен отдельно.
+**Область:** [desktop.html](desktop.html), [desktop-spec.md](desktop-spec.md), `components/desktop.css`, `components/desktop.js`; общие `ui-kit.css`, `ui-kit.js`, `brand.css`, токены и темы. Admin, ЛК, TMA и их прототипы в этой задаче не переписывались; Desktop Admin не входит в протокол финальной приёмки от 21.12.2026 выше и проверен отдельно.
 
 **Инструменты:** локальный HTTP-сервер (`python3 -m http.server`), headless Google Chrome 159 через CDP (Node WebSocket-клиент), DOM- и геометрические измерения, вычисленные стили, имитация клавиатуры, скриншоты. Временные скрипты и скриншоты хранятся вне репозитория.
 
@@ -170,7 +170,7 @@
 
 ### Известные ограничения и открытые зависимости
 
-- **Прототип, не продукт.** Desktop Admin вынесен за первый публичный релиз (21.12.2026, как и Mobile Client) и сохраняется как пост-релизный прототип; в первом релизе — Web Admin/Web ЛК и TMA. Нет реальной сети, клиентской оболочки (выбор Tauri v2 / Wails + Go, ADR-037, — пост-релизная задача), системных кнопок окна, drag-region, реальной сессии и повторной аутентификации после смены API-узла; все данные синтетические. Вход Web первого релиза — логин и пароль, passkey дополнительно; обязательный клиентский ключ/keychain не требуется.
+- **Прототип, не продукт.** Desktop Admin вынесен за первый публичный релиз (21.12.2026, как и Mobile Client) и сохраняется как пост-релизный прототип; в первом релизе — Admin/Web ЛК и TMA. Нет реальной сети, клиентской оболочки (выбор Tauri v2 / Wails + Go, ADR-037, — пост-релизная задача), системных кнопок окна, drag-region, реальной сессии и повторной аутентификации после смены API-узла; все данные синтетические. Вход Web первого релиза — логин и пароль, passkey дополнительно; обязательный клиентский ключ/keychain не требуется.
 - **FR-12.** Параметры пилота утверждены [ADR-037](../_docs/development/client-connection-adr.md) (таймаут 5 с, 2 последовательные проверки, cooldown 30 с, проверка нового узла до 10 с, свежесть доверия 300 с, автовозврат запрещён) и уточняются POC-010; таймеры прототипа (≈0,7 с переключение, ≈1,7 с применение) — демонстрационные. Статус ADR-020 в реестре решений — утверждено (ADR-037).
 - **Сохранение состояния.** Выбранный API-узел, режим FR-12, закрепление и журнал переключений живут в памяти страницы; тема сохраняется общим механизмом `package/core.js`. Перезагрузка сбрасывает демо-состояние.
 - **Состояния загрузки/ошибки списков.** Показаны основные состояния (пусто, нет результатов, ожидание, конфликт, устаревшие данные, частичная недоступность, подтверждённый результат); отдельный экран ошибки загрузки списка и skeleton в прототипе не вызываются и описаны в спецификации.
@@ -185,7 +185,7 @@
 
 **Область:** `design-system/package/` (`package.json`, `README.md`, `tokens.css`, `brand.css`, `core.css`, `index.css`, `core.js`, `admin.css`, `desktop.css`, `tma.css`, `mobile.css`, `example.html`), `design-system/handoff/` (`README.md`, `components-api.md`, `states.md`, `adaptation.md`, `screen-map.md`, `billing-boundary.md`), перевод прототипов `personal-cabinet.html`, `ui-kit.html`, `admin.html`, `admin-ui-kit.html`, `tma.html`, `desktop.html`, `mobile.html` на `package/core.js` и входы пакета, интеграция бренда `Avari.Keys v2.0` в `mobile.html`/`mobile.css`, синхронизация `README.md`, `MASTER.md`, `mobile-spec.md`, `desktop-spec.md`, `foundations/layout.md`, `acceptance.md`, `product-brief.md`.
 
-**Mobile Client не входит в принятую область:** `mobile.html` и `components/mobile.js` остаются черновиком в бэклоге (FR-13, E06-S07); в этой задаче синхронизированы только бренд, вход пакета `package/mobile.css` и документация. **Desktop Admin также вынесен за первый публичный релиз (21.12.2026)** и сохраняется как пост-релизный прототип: отдельный экран без ЛК, удобная оболочка Web Admin с теми же правами, разделами и входом (логин/пароль, passkey дополнительно), проверенная отдельным протоколом выше; выбор оболочки Tauri v2 / Wails + Go и FR-12 — после релиза.
+**Mobile Client не входит в принятую область:** `mobile.html` и `components/mobile.js` остаются черновиком в бэклоге (FR-13, E06-S07); в этой задаче синхронизированы только бренд, вход пакета `package/mobile.css` и документация. **Desktop Admin также вынесен за первый публичный релиз (21.12.2026)** и сохраняется как пост-релизный прототип: отдельный экран без ЛК, удобная оболочка Admin с теми же правами, разделами и входом (логин/пароль, passkey дополнительно), проверенная отдельным протоколом выше; выбор оболочки Tauri v2 / Wails + Go и FR-12 — после релиза.
 
 **Инструменты:** локальный HTTP-сервер (`python3 -m http.server`), headless Chromium через Playwright (Python), проверки DOM/вычисленных стилей/API; отдельно открыт `package/example.html` по `file://`. Временные скрипты — вне репозитория.
 
@@ -199,7 +199,7 @@
 | Ключевые сценарии после перевода | ЛК: темы, слайдер, фильтр вкладок, шторка деталей (`Escape` + возврат фокуса), кастомный/нативный select на `768px`, copy, демо-форма оплаты. Admin: разделы по hash, кастомный/нативный API-селект, темы. TMA: разделы, фильтр ключей, шторка профиля, offline-демо и шторка переключения API. Desktop: разделы, палитра `Ctrl+K`, тема. Mobile: бренд `.av-brand` с водой `av-brand-water`, фильтр профилей, переходы разделов, шторка экспорта и `Escape`; 0 ошибок консоли во всех сценариях |
 | Mobile-бренд | `.mb-brand.av-brand` содержит `.av-brand__mark`, `.av-brand__water`, слово `Avari.Keys` с акцентом `.Keys`, подпись `v2.0 · Mobile`; legacy-классы `mb-brand__text/name/accent/mark` и заглушка «A» удалены; `package/mobile.css` включает `index.css` |
 | Границы биллинга | В `package/` (`*.css`, `core.js`, `example.html`) и `handoff/` нет формул, округления, лимитов и параметров биллинга; `[data-pay-form]` — презентационный демо-хук без расчётов; `billing-model.md` не изменялся; граница зафиксирована в `handoff/billing-boundary.md` |
-| Документация | `package/README.md`, `handoff/README.md`, `components-api.md`, `states.md`, `adaptation.md`, `screen-map.md`, `billing-boundary.md` созданы; `README.md` и `MASTER.md` включают пакет, handoff и Mobile-черновик; `desktop-spec.md`, `MASTER.md`, `foundations/layout.md`, `acceptance.md`, `product-brief.md` зафиксировано: Web Admin — основной полный админ-контур, Desktop Admin и Mobile Client вынесены за первый публичный релиз; Desktop — пост-релизный прототип удобной оболочки Web Admin (выбор Tauri v2 / Wails + Go после релиза), без обязательного клиентского ключа/keychain; Web Admin — основной полный админ-контур, вход Web — логин/пароль, passkey дополнительно (ADR-037, редакция 21.12.2026) |
+| Документация | `package/README.md`, `handoff/README.md`, `components-api.md`, `states.md`, `adaptation.md`, `screen-map.md`, `billing-boundary.md` созданы; `README.md` и `MASTER.md` включают пакет, handoff и Mobile-черновик; `desktop-spec.md`, `MASTER.md`, `foundations/layout.md`, `acceptance.md`, `product-brief.md` зафиксировано: Admin — основной полный админ-контур, Desktop Admin и Mobile Client вынесены за первый публичный релиз; Desktop — пост-релизный прототип удобной оболочки Admin (выбор Tauri v2 / Wails + Go после релиза), без обязательного клиентского ключа/keychain; Admin — основной полный админ-контур, вход Web — логин/пароль, passkey дополнительно (ADR-037, редакция 21.12.2026) |
 
 ### Известные ограничения и открытые зависимости
 
@@ -208,3 +208,18 @@
 - **Mobile Client:** черновик в бэклоге, не входит в текущую приёмку; допущения по входу/привязке устройства, формату передачи конфигурации, secure storage и платформенным соглашениям остаются отдельной задачей (Security ADR, E06-S07-T01/T02).
 - **Биллинг:** формулы, округление, лимиты, стоимость серверов, перенос остатка и обработка платежей — отдельный поток; в дизайн-пакете только презентационные элементы оплаты.
 - **Среда проверки:** headless Chromium; safe-area/zoom по-прежнему проверяются эмуляцией (CDP/эквивалентные ширины `512/720px`), реальные iOS/Android/Telegram и системный масштаб клиентской оболочки Desktop не проверялись. Демо-данные синтетические; реальная сеть, аутентификация, VPN и платёжные интеграции вне прототипов.
+
+---
+
+## Обновление темы Fantasy — 23.12.2026
+
+**Область:** `themes/fantasy.css`, `tokens/semantic.json`, `tokens/primitives.json`, `tokens/tokens.css`, `experiments/accent-combinations.css`, `foundations/color.md`, `foundations/visual-direction.md`, `MASTER.md`, `brand.html`, `product-brief.md`.
+
+**Результат.** Тема Fantasy переведена на эльфийскую техно-фэнтези палитру Avari Keys: база `#06141B`, поверхности `#0A1D26` / `#0E2530` / `#102833`, текст `#F2F0E8`, основное действие и акцент — золото `#D9B96E` / `#F0D48D` с текстом `#06141B`, вторичный технический акцент и info — бирюза `#6EA8C4`, статусы — `#55C878` / `#E5B85C` / `#E27777`. Тёмная и светлая темы не менялись.
+
+**Фактические проверки:**
+
+- Все 67 семантических переменных заданы в `fantasy.css`; ссылки `semantic.json → primitives.json` разрешаются; JSON-токены валидны.
+- Контраст: все 9 текстовых/акцентных токенов на 8 поверхностях ≥ `4.5:1`; ключевые пары — основной текст на фоне `16.4:1`, вторичный на карточке `8.1:1`, приглушённый `5.3:1`, текст на основном действии `9.9:1`, ссылка `11.9:1`, фокус на фоне `12.9:1`.
+- Headless Chromium, 10 страниц дизайн-системы (`brand`, `style-tile`, `ui-kit`, `personal-cabinet`, `admin-ui-kit`, `admin`, `tma`, `desktop`, `mobile`, `package/example`) × 5 ширин (`320 / 375 / 768 / 1024 / 1440 px`) в теме fantasy — 50 комбинаций: горизонтальной прокрутки нет, на каждом экране один видимый `h1`, ошибок консоли 0; вычисленные `--color-bg-canvas = #06141B`, `--color-fx-hover = #D9B96E`, фон body `rgb(6, 20, 27)`.
+- `npm run verify`: `typecheck` пройден, тесты SDK 39/39 и UI 8/8, `build:apps` (Admin, Web ЛК, TMA) пройден; общий `npm run lint` остановлен существующей ошибкой `@typescript-eslint/no-unused-vars` в `tests/e2e/admin-v8-helpers.mjs:93` (`grantId`), не относящейся к изменению темы.

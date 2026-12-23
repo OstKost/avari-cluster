@@ -31,8 +31,8 @@ func TestSignedRolesOnAdmissionAndOwner(t *testing.T) {
 		role, action string
 		allowed      bool
 	}{
-		{"desktop-admin", "create", true}, {"web-admin", "create", true}, {"web-admin", "critical:create", false}, {"tma-user", "create", false}, {"mobile-user", "create", false}, {"administrator", "create", false}, {"legacy", "create", false},
-		{"web-admin", "revoke", true}, {"desktop-admin", "revoke", true},
+		{"admin", "create", true}, {"tma-user", "create", false}, {"mobile-user", "create", false}, {"administrator", "create", false}, {"legacy", "create", false},
+		{"admin", "revoke", true}, {"superadmin", "create", false},
 	} {
 		t.Run(tc.role+"-"+tc.action, func(t *testing.T) {
 			check := func(e error) {
@@ -127,84 +127,43 @@ func TestRoleMatrix(t *testing.T) {
 		role, action string
 		want         bool
 	}{
-		{"desktop-admin", "block", true},
-		{"desktop-admin", "unblock", true},
-		{"web-admin", "block", true},
-		{"web-admin", "unblock", true},
+		{"admin", "block", true},
+		{"admin", "unblock", true},
+		{"admin", "create", true},
+		{"admin", "critical:create", true},
+		{"admin", "revoke", true},
+		{"admin", "critical:export", true},
+		{"admin", "export", true},
+		{"admin", "critical:rotate", true},
+		{"admin", "rotate", true},
+		{"admin", "critical:revoke", true},
+		{"admin", "self:profile:read", false},
+		{"admin", "self:profile:create", false},
 		{"tma-user", "block", false},
 		{"tma-user", "unblock", false},
-		{"mobile-user", "block", false},
-		{"mobile-user", "unblock", false},
-		{"desktop-admin", "create", true},
-		{"desktop-admin", "critical:create", true},
-		{"desktop-admin", "revoke", true},
-		{"web-admin", "create", true},
-		{"web-admin", "critical:create", false},
-		{"web-admin", "revoke", true},
 		{"tma-user", "create", false},
 		{"tma-user", "critical:create", false},
 		{"tma-user", "revoke", false},
 		{"mobile-user", "create", false},
 		{"mobile-user", "critical:create", false},
-		{"mobile-user", "revoke", false},
 		{"", "create", false},
 		{"", "critical:create", false},
 		{"", "revoke", false},
 		{"unknown-role", "create", false},
 		{"unknown-role", "critical:create", false},
 		{"unknown-role", "revoke", false},
-		{"admin", "create", false},
-		{"admin", "critical:create", false},
-		{"admin", "revoke", false},
-		{"v1-desktop-admin", "create", false},
-		{"v1-desktop-admin", "critical:create", false},
-		{"v1-desktop-admin", "revoke", false},
-		{"desktop-admin:v1", "create", false},
-		{"desktop-admin:v1", "critical:create", false},
-		{"desktop-admin:v1", "revoke", false},
-		{"desktop-admin,web-admin", "create", false},
-		{"desktop-admin,web-admin", "critical:create", false},
-		{"desktop-admin,web-admin", "revoke", false},
-		{"desktop-admin", "", false},
-		{"web-admin", "", false},
+		{"superadmin", "create", false},
+		{"superadmin", "critical:create", false},
+		{"admin:v1", "create", false},
+		{"admin,user", "create", false},
+		{"admin", "", false},
 		{"tma-user", "", false},
-		{"mobile-user", "", false},
-		{"desktop-admin", "read", false},
-		{"web-admin", "read", false},
-		{"tma-user", "read", false},
-		{"mobile-user", "read", false},
-		{"desktop-admin", "delete", false},
-		{"web-admin", "delete", false},
-		{"tma-user", "delete", false},
-		{"mobile-user", "delete", false},
-		{"desktop-admin", "critical:delete", false},
-		{"web-admin", "critical:delete", false},
-		{"tma-user", "critical:delete", false},
-		{"mobile-user", "critical:delete", false},
-		{"desktop-admin", "critical:export", true},
-		{"desktop-admin", "export", false},
-		{"web-admin", "critical:export", false},
-		{"tma-user", "critical:export", false},
-		{"mobile-user", "critical:export", false},
-		{"desktop-admin", "critical:rotate", true},
-		{"desktop-admin", "rotate", false},
-		{"web-admin", "critical:rotate", false},
-		{"mobile-user", "critical:rotate", false},
-		{"tma-user", "critical:rotate", false},
-		{"desktop-admin", "critical:revoke", false},
-		{"web-admin", "critical:revoke", false},
-		{"tma-user", "critical:revoke", false},
-		{"mobile-user", "critical:revoke", false},
-		{"desktop-admin", "CREATE", false},
-		{"web-admin", "CREATE", false},
-		{"tma-user", "CREATE", false},
-		{"mobile-user", "CREATE", false},
-		{"desktop-admin", "create ", false},
-		{"web-admin", "create ", false},
-		{"tma-user", "create ", false},
-		{"mobile-user", "create ", false},
+		{"admin", "read", false},
+		{"admin", "delete", false},
+		{"admin", "critical:delete", false},
+		{"admin", "CREATE", false},
+		{"admin", "create ", false},
 		{"unknown-role", "delete", false},
-		{"v1-desktop-admin", "read", false},
 		{"", "", false},
 	} {
 		if got := permits(tc.role, tc.action); got != tc.want {
@@ -212,7 +171,6 @@ func TestRoleMatrix(t *testing.T) {
 		}
 	}
 }
-
 func TestGrantRoleParsing(t *testing.T) {
 	pub, root, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -224,13 +182,13 @@ func TestGrantRoleParsing(t *testing.T) {
 	}
 	const current = "avari-grant-v2"
 	const legacy = "avari-grant-v1"
-	fields := []any{current, "lab", "grant", subject, "owner", "profile", "critical:create", 1, 100, "desktop-admin"}
+	fields := []any{current, "lab", "grant", subject, "owner", "profile", "critical:create", 1, 100, "admin"}
 	token := sign(t, root, current, fields)
 	if _, err := parseGrant(token, pub[:31], false); !errors.Is(err, ErrUnauthorized) {
 		t.Fatal("invalid authority key accepted")
 	}
 	g, err := parseGrant(token, pub, false)
-	if err != nil || g.role != "desktop-admin" || g.action != "critical:create" || !g.subject.Equal(subject) || g.owner != "owner" || g.id != "grant" || g.profile != "profile" || g.cluster != "lab" || g.start != 1 || g.end != 100 {
+	if err != nil || g.role != "admin" || g.action != "critical:create" || !g.subject.Equal(subject) || g.owner != "owner" || g.id != "grant" || g.profile != "profile" || g.cluster != "lab" || g.start != 1 || g.end != 100 {
 		t.Fatalf("claims not preserved: %v", err)
 	}
 	reject := func(token string) {
@@ -244,7 +202,7 @@ func TestGrantRoleParsing(t *testing.T) {
 	reject(sign(t, other, current, fields))
 	reject(sign(t, root, current, fields[:9]))
 	reject(sign(t, root, legacy, fields[:9]))
-	for index, value := range []any{legacy, "", "", subject[:31], "", "", "unknown", 0, 1, "web-admin"} {
+	for index, value := range []any{legacy, "", "", subject[:31], "", "", "unknown", 0, 1, "unknown-role"} {
 		bad := append([]any(nil), fields...)
 		bad[index] = value
 		reject(sign(t, root, current, bad))

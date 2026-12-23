@@ -11,7 +11,7 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "build:sdk": "npm run build -w @avari/client-sdk",
-    "build:apps": "npm run build -w @avari/web-admin && npm run build -w @avari/web-lk && npm run build -w @avari/tma-user",
+    "build:apps": "npm run build -w @avari/admin && npm run build -w @avari/web-lk && npm run build -w @avari/tma-user",
     "typecheck": "tsc -b --pretty false",
     "lint": "eslint packages apps tests/e2e",
     "test": "npm run test -w @avari/client-sdk && npm run test -w @avari/ui-react",

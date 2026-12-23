@@ -63,7 +63,7 @@ func (s *Store) normalizeGrantIssue(op Operation, in *GrantIssueInput) error {
 		return ErrInvalid
 	}
 	// Never let a session mint administrative grants for itself.
-	if in.ActorID == op.ActorID && (in.Role == "web-admin" || in.Role == "desktop-admin") {
+	if in.ActorID == op.ActorID && in.Role == "admin" {
 		return ErrForbidden
 	}
 	if in.OwnerID == "" {

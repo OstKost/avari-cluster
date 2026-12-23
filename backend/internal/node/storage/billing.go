@@ -2,16 +2,15 @@ package storage
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/OstKost/avari-cluster/backend/internal/node/opstore"
 )
 
 var (
@@ -250,12 +249,7 @@ func validBillingCurrency(currency string) bool {
 		currency[1] >= 'A' && currency[1] <= 'Z' && currency[2] >= 'A' && currency[2] <= 'Z'
 }
 
-func billingDigest(kind string, fields ...string) string {
-	parts := append([]string{kind}, fields...)
-	raw, _ := json.Marshal(parts)
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
-}
+func billingDigest(kind string, fields ...string) string { return opstore.Digest(kind, fields...) }
 
 func billingTime(sec int64) time.Time { return time.Unix(sec, 0).UTC() }
 
@@ -286,7 +280,7 @@ func lookupBillingOperation(ctx context.Context, db billingDB, operationID strin
 }
 
 func replayBillingOperation(row billingOpRow, kind, actor, digest string) error {
-	if row.kind != kind || row.actor != actor || row.digest != digest {
+	if _, err := opstore.Replay(opstore.Entry{OperationID: "billing", Kind: row.kind, ActorID: row.actor, Digest: row.digest}, kind, actor, digest); err != nil {
 		return ErrBillingConflict
 	}
 	return nil

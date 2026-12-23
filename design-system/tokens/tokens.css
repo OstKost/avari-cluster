@@ -53,18 +53,21 @@
   --av-color-red-500: #F24C4C;
   --av-color-red-400: #FF6B6B;
 
-  --av-color-violet-900: #0D0916;
-  --av-color-violet-800: #181123;
-  --av-color-violet-700: #261D33;
-  --av-color-violet-600: #342845;
-  --av-color-violet-500: #4B3A61;
-  --av-color-violet-400: #8B6CFF;
+  --av-color-abyss-900: #06141B;
+  --av-color-abyss-800: #0A1D26;
+  --av-color-abyss-700: #102833;
+  --av-color-abyss-600: #14303D;
+  --av-color-abyss-500: #1C3945;
+  --av-color-abyss-400: #2C4955;
+  --av-color-abyss-300: #607C89;
+  --av-color-abyss-200: #A8B4B7;
+  --av-color-abyss-100: #F2F0E8;
 
-  --av-color-gold-600: #B98B38;
-  --av-color-gold-500: #D6A44A;
-  --av-color-gold-400: #E6B866;
-  --av-color-teal-500: #5FD0C4;
-  --av-color-teal-400: #8FE4DA;
+  --av-color-gold-700: #A98A48;
+  --av-color-gold-600: #C4A65E;
+  --av-color-gold-500: #D9B96E;
+  --av-color-gold-400: #F0D48D;
+  --av-color-gold-100: #FBF3E2;
 
   /* Brand mark — Avari Keys v2.0 (passes through dark, light and fantasy) */
   --color-brand-mark-tile-from: #0A3E68;

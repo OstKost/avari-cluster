@@ -1,35 +1,53 @@
-// Package accounts stores Web Admin/Web ЛК/TMA accounts, passkey credentials,
+// Package accounts stores Admin/Web ЛК/TMA accounts, passkey credentials,
 // one-time TMA replay markers and authentication audit events in Node-local
 // SQLite. It never stores raw passwords, session tokens or initData.
 package accounts
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
 )
 
 var (
-	ErrNotFound        = errors.New("account not found")
-	ErrConflict        = errors.New("account conflict")
-	ErrInvalid         = errors.New("invalid account input")
-	ErrReplay          = errors.New("tma init data replay")
-	ErrVersionConflict = errors.New("account version conflict")
-	ErrInactive        = errors.New("account is not active")
-	ErrLastAdmin       = errors.New("cannot remove last active web-admin")
-	ErrInvalidRole     = errors.New("role is not assignable in this release")
+	ErrNotFound              = errors.New("account not found")
+	ErrConflict              = errors.New("account conflict")
+	ErrInvalid               = errors.New("invalid account input")
+	ErrReplay                = errors.New("tma init data replay")
+	ErrVersionConflict       = errors.New("account version conflict")
+	ErrInactive              = errors.New("account is not active")
+	ErrLastAdmin             = errors.New("cannot remove last active admin")
+	ErrInvalidRole           = errors.New("role is not assignable in this release")
+	ErrLinkTokenInvalid      = errors.New("telegram link token invalid")
+	ErrLinkTokenExpired      = errors.New("telegram link token expired")
+	ErrTelegramAlreadyBound  = errors.New("account already linked to another telegram account")
+	ErrTelegramAlreadyLinked = errors.New("telegram account already linked")
 )
+
+// TelegramLinkTokenTTL is the lifetime of a one-time Telegram deep-link token.
+const TelegramLinkTokenTTL = 10 * time.Minute
 
 const (
 	StatusPending  = "pending"
 	StatusActive   = "active"
 	StatusRejected = "rejected"
+)
+
+const (
+	PasswordResetPending  = "pending"
+	PasswordResetApproved = "approved"
+	PasswordResetRejected = "rejected"
 )
 
 type Account struct {
@@ -46,6 +64,22 @@ type Account struct {
 	DecidedAt      int64
 	CreatedAt      int64
 	RoleVersion    int64
+}
+
+// PasswordReset is an administrator-approved password reset request. Only the
+// Argon2id hash of the proposed new password is stored while the request is
+// pending; the hash is cleared once an administrator decides the request.
+type PasswordReset struct {
+	RequestID      string
+	ActorID        string
+	Login          string
+	DisplayName    string
+	PasswordHash   string
+	Status         string
+	DecisionReason string
+	DecidedBy      string
+	DecidedAt      int64
+	CreatedAt      int64
 }
 
 type Passkey struct {
@@ -90,7 +124,7 @@ func Open(path string) (*Store, error) {
 		actor_id TEXT PRIMARY KEY NOT NULL,
 		login TEXT UNIQUE NOT NULL,
 		password_hash TEXT NOT NULL DEFAULT '',
-		role TEXT NOT NULL CHECK(role IN ('web-admin','desktop-admin','user')),
+		role TEXT NOT NULL CHECK(role IN ('admin','user')),
 		telegram_user_id INTEGER UNIQUE,
 		status TEXT NOT NULL DEFAULT 'active',
 		display_name TEXT NOT NULL DEFAULT '',
@@ -124,13 +158,37 @@ func Open(path string) (*Store, error) {
 	CREATE TABLE IF NOT EXISTS auth_tma_replays (
 		replay_key TEXT PRIMARY KEY NOT NULL,
 		expires_at INTEGER NOT NULL
-	);`); err != nil {
+	);
+	CREATE TABLE IF NOT EXISTS auth_telegram_link_tokens (
+		token_hash TEXT PRIMARY KEY NOT NULL,
+		actor_id TEXT NOT NULL REFERENCES auth_accounts(actor_id) ON DELETE CASCADE,
+		expires_at INTEGER NOT NULL,
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS auth_telegram_link_tokens_actor ON auth_telegram_link_tokens(actor_id);
+	CREATE TABLE IF NOT EXISTS auth_password_resets (
+		request_id TEXT PRIMARY KEY NOT NULL,
+		actor_id TEXT NOT NULL REFERENCES auth_accounts(actor_id) ON DELETE CASCADE,
+		password_hash TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+		decision_reason TEXT NOT NULL DEFAULT '',
+		decided_by TEXT NOT NULL DEFAULT '',
+		decided_at INTEGER NOT NULL DEFAULT 0,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS auth_password_resets_actor ON auth_password_resets(actor_id);
+	CREATE UNIQUE INDEX IF NOT EXISTS auth_password_resets_pending ON auth_password_resets(actor_id) WHERE status='pending';`); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("initialize auth schema: %w", err)
 	}
 	if err := migrateAccountColumns(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate auth schema: %w", err)
+	}
+	if err := migrateLegacyRoles(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate auth roles: %w", err)
 	}
 	return s, nil
 }
@@ -177,6 +235,64 @@ func migrateAccountColumns(db *sql.DB) error {
 	return nil
 }
 
+// migrateLegacyRoles collapses the old web-admin/desktop-admin account roles
+// into the single admin role. SQLite cannot alter a CHECK constraint in place,
+// so the accounts table is rebuilt once with foreign keys disabled and the
+// existing rows are preserved.
+func migrateLegacyRoles(db *sql.DB) error {
+	var schema string
+	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='auth_accounts'`).Scan(&schema); err != nil {
+		return err
+	}
+	if !strings.Contains(schema, "web-admin") && !strings.Contains(schema, "desktop-admin") {
+		return nil
+	}
+	if _, err := db.Exec(`PRAGMA foreign_keys=OFF`); err != nil {
+		return err
+	}
+	defer db.Exec(`PRAGMA foreign_keys=ON`)
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`CREATE TABLE auth_accounts_migrated (
+		actor_id TEXT PRIMARY KEY NOT NULL,
+		login TEXT UNIQUE NOT NULL,
+		password_hash TEXT NOT NULL DEFAULT '',
+		role TEXT NOT NULL CHECK(role IN ('admin','user')),
+		telegram_user_id INTEGER UNIQUE,
+		status TEXT NOT NULL DEFAULT 'active',
+		display_name TEXT NOT NULL DEFAULT '',
+		self_registered INTEGER NOT NULL DEFAULT 0,
+		decision_reason TEXT NOT NULL DEFAULT '',
+		decided_by TEXT NOT NULL DEFAULT '',
+		decided_at INTEGER NOT NULL DEFAULT 0,
+		role_version INTEGER NOT NULL DEFAULT 1,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO auth_accounts_migrated(
+		actor_id,login,password_hash,role,telegram_user_id,status,display_name,self_registered,
+		decision_reason,decided_by,decided_at,role_version,created_at,updated_at)
+		SELECT actor_id,login,password_hash,
+			CASE WHEN role IN ('web-admin','desktop-admin') THEN 'admin' ELSE role END,
+			telegram_user_id,status,display_name,self_registered,decision_reason,decided_by,decided_at,
+			role_version,created_at,updated_at
+		FROM auth_accounts`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DROP TABLE auth_accounts`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`ALTER TABLE auth_accounts_migrated RENAME TO auth_accounts`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) Close() error { return s.db.Close() }
 
 func validAccount(a Account) bool {
@@ -191,7 +307,7 @@ func validAccount(a Account) bool {
 		return false
 	}
 	return a.ActorID != "" && len(a.ActorID) <= 128 && a.Login != "" && len(a.Login) <= 128 &&
-		(a.Role == "web-admin" || a.Role == "desktop-admin" || a.Role == "user") &&
+		(a.Role == "admin" || a.Role == "user") &&
 		len(a.DisplayName) <= 128 && len(a.DecisionReason) <= 512 && len(a.DecidedBy) <= 128
 }
 
@@ -234,7 +350,7 @@ func (s *Store) CreatePending(ctx context.Context, a Account) error {
 	return s.Create(ctx, a)
 }
 
-// ListRegistrations returns self-registered accounts for Web Admin approval.
+// ListRegistrations returns self-registered accounts for Admin approval.
 func (s *Store) ListRegistrations(ctx context.Context) ([]Account, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+accountColumns+`
 		FROM auth_accounts WHERE self_registered=1 ORDER BY created_at DESC, actor_id`)
@@ -253,7 +369,7 @@ func (s *Store) ListRegistrations(ctx context.Context) ([]Account, error) {
 	return out, rows.Err()
 }
 
-// ListAccounts returns all auth accounts for the Web Admin roles view.
+// ListAccounts returns all auth accounts for the Admin roles view.
 // Callers must project only non-secret fields.
 func (s *Store) ListAccounts(ctx context.Context) ([]Account, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+accountColumns+`
@@ -274,11 +390,11 @@ func (s *Store) ListAccounts(ctx context.Context) ([]Account, error) {
 }
 
 // SetRole changes an existing active account role with optimistic concurrency.
-// Only user and web-admin are assignable in the first release. Removing the
-// last active web-admin is rejected.
+// Only user and admin are assignable in the first release. Removing the
+// last active admin is rejected.
 func (s *Store) SetRole(ctx context.Context, actorID, newRole string, expectedVersion uint64) (Account, error) {
-	if actorID == "" || len(actorID) > 128 || expectedVersion == 0 || (newRole != "user" && newRole != "web-admin") {
-		if newRole != "user" && newRole != "web-admin" {
+	if actorID == "" || len(actorID) > 128 || expectedVersion == 0 || (newRole != "user" && newRole != "admin") {
+		if newRole != "user" && newRole != "admin" {
 			return Account{}, ErrInvalidRole
 		}
 		return Account{}, ErrInvalid
@@ -308,9 +424,9 @@ func (s *Store) SetRole(ctx context.Context, actorID, newRole string, expectedVe
 		}
 		return a, nil
 	}
-	if a.Role == "web-admin" && newRole != "web-admin" {
+	if a.Role == "admin" && newRole != "admin" {
 		var other int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM auth_accounts WHERE role='web-admin' AND status='active' AND actor_id<>?`, actorID).Scan(&other); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM auth_accounts WHERE role='admin' AND status='active' AND actor_id<>?`, actorID).Scan(&other); err != nil {
 			return Account{}, err
 		}
 		if other == 0 {
@@ -384,6 +500,165 @@ func (s *Store) DecideRegistration(ctx context.Context, actorID string, approve 
 	return a, nil
 }
 
+const passwordResetColumns = `r.request_id,r.actor_id,a.login,a.display_name,r.password_hash,r.status,r.decision_reason,r.decided_by,r.decided_at,r.created_at`
+
+func scanPasswordResetRow(row rowScanner) (PasswordReset, error) {
+	var r PasswordReset
+	err := row.Scan(&r.RequestID, &r.ActorID, &r.Login, &r.DisplayName, &r.PasswordHash, &r.Status, &r.DecisionReason, &r.DecidedBy, &r.DecidedAt, &r.CreatedAt)
+	return r, err
+}
+
+// CreatePasswordReset stores a pending password reset request for an active
+// account. A new request from the same account replaces the proposed hash of
+// an existing pending request instead of creating a duplicate.
+func (s *Store) CreatePasswordReset(ctx context.Context, actorID, hash string) (PasswordReset, error) {
+	if actorID == "" || len(actorID) > 128 || hash == "" {
+		return PasswordReset{}, ErrInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return PasswordReset{}, err
+	}
+	defer tx.Rollback()
+	var status string
+	err = tx.QueryRowContext(ctx, `SELECT status FROM auth_accounts WHERE actor_id=?`, actorID).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return PasswordReset{}, ErrNotFound
+	}
+	if err != nil {
+		return PasswordReset{}, err
+	}
+	if status != StatusActive {
+		return PasswordReset{}, ErrInactive
+	}
+	now := time.Now().Unix()
+	var requestID string
+	err = tx.QueryRowContext(ctx, `SELECT request_id FROM auth_password_resets WHERE actor_id=? AND status=?`, actorID, PasswordResetPending).Scan(&requestID)
+	switch {
+	case err == nil:
+		if _, err := tx.ExecContext(ctx, `UPDATE auth_password_resets SET password_hash=?,decision_reason='',decided_by='',decided_at=0,created_at=?,updated_at=? WHERE request_id=? AND status=?`,
+			hash, now, now, requestID, PasswordResetPending); err != nil {
+			return PasswordReset{}, err
+		}
+	case errors.Is(err, sql.ErrNoRows):
+		requestID = "reset-" + rand.Text()
+		if _, err := tx.ExecContext(ctx, `INSERT INTO auth_password_resets(request_id,actor_id,password_hash,status,created_at,updated_at) VALUES(?,?,?,?,?,?)`,
+			requestID, actorID, hash, PasswordResetPending, now, now); err != nil {
+			return PasswordReset{}, err
+		}
+	default:
+		return PasswordReset{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return PasswordReset{}, err
+	}
+	return s.FindPasswordReset(ctx, requestID)
+}
+
+func (s *Store) FindPasswordReset(ctx context.Context, requestID string) (PasswordReset, error) {
+	if requestID == "" || len(requestID) > 128 {
+		return PasswordReset{}, ErrInvalid
+	}
+	r, err := scanPasswordResetRow(s.db.QueryRowContext(ctx, `SELECT `+passwordResetColumns+`
+		FROM auth_password_resets r JOIN auth_accounts a ON a.actor_id=r.actor_id
+		WHERE r.request_id=?`, requestID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return PasswordReset{}, ErrNotFound
+	}
+	if err != nil {
+		return PasswordReset{}, err
+	}
+	return r, nil
+}
+
+// ListPasswordResets returns password reset requests for the Admin requests
+// view, newest first. Callers must project only non-secret fields.
+func (s *Store) ListPasswordResets(ctx context.Context) ([]PasswordReset, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+passwordResetColumns+`
+		FROM auth_password_resets r JOIN auth_accounts a ON a.actor_id=r.actor_id
+		ORDER BY r.created_at DESC, r.request_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PasswordReset
+	for rows.Next() {
+		r, err := scanPasswordResetRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// DecidePasswordReset approves or rejects a pending password reset request.
+// Approval atomically replaces the account password hash; the proposed hash is
+// cleared for both terminal decisions. Repeating the same decision is
+// idempotent; the opposite decision returns ErrConflict.
+func (s *Store) DecidePasswordReset(ctx context.Context, requestID string, approve bool, reason, decidedBy string) (PasswordReset, bool, error) {
+	if requestID == "" || len(requestID) > 128 || decidedBy == "" || len(decidedBy) > 128 || len(reason) > 512 {
+		return PasswordReset{}, false, ErrInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return PasswordReset{}, false, err
+	}
+	defer tx.Rollback()
+	reset, err := scanPasswordResetRow(tx.QueryRowContext(ctx, `SELECT `+passwordResetColumns+`
+		FROM auth_password_resets r JOIN auth_accounts a ON a.actor_id=r.actor_id
+		WHERE r.request_id=?`, requestID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return PasswordReset{}, false, ErrNotFound
+	}
+	if err != nil {
+		return PasswordReset{}, false, err
+	}
+	target := PasswordResetRejected
+	if approve {
+		target = PasswordResetApproved
+	}
+	if reset.Status == target {
+		if err := tx.Commit(); err != nil {
+			return PasswordReset{}, false, err
+		}
+		return reset, false, nil
+	}
+	if reset.Status != PasswordResetPending {
+		return PasswordReset{}, false, ErrConflict
+	}
+	var accountStatus string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM auth_accounts WHERE actor_id=?`, reset.ActorID).Scan(&accountStatus); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return PasswordReset{}, false, ErrNotFound
+		}
+		return PasswordReset{}, false, err
+	}
+	if accountStatus != StatusActive {
+		return PasswordReset{}, false, ErrInactive
+	}
+	now := time.Now().Unix()
+	if approve {
+		if _, err := tx.ExecContext(ctx, `UPDATE auth_accounts SET password_hash=?,updated_at=? WHERE actor_id=?`,
+			reset.PasswordHash, now, reset.ActorID); err != nil {
+			return PasswordReset{}, false, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE auth_password_resets SET password_hash='',status=?,decision_reason=?,decided_by=?,decided_at=?,updated_at=? WHERE request_id=? AND status=?`,
+		target, reason, decidedBy, now, now, requestID, PasswordResetPending); err != nil {
+		return PasswordReset{}, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return PasswordReset{}, false, err
+	}
+	reset.PasswordHash = ""
+	reset.Status = target
+	reset.DecisionReason = reason
+	reset.DecidedBy = decidedBy
+	reset.DecidedAt = now
+	return reset, true, nil
+}
+
 func (s *Store) SetPasswordHash(ctx context.Context, actorID, hash string) error {
 	if actorID == "" || hash == "" {
 		return ErrInvalid
@@ -396,6 +671,32 @@ func (s *Store) SetPasswordHash(ctx context.Context, actorID, hash string) error
 		return ErrNotFound
 	}
 	return nil
+}
+
+// UpdateDisplayName changes the non-unique display name of an existing
+// account. Empty names are allowed and mean "no display name"; callers project
+// a fallback (login/actor_id) in their own responses.
+func (s *Store) UpdateDisplayName(ctx context.Context, actorID, name string) error {
+	if actorID == "" || len(actorID) > 128 || len(name) > 128 || containsControl(name) {
+		return ErrInvalid
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE auth_accounts SET display_name=?,updated_at=? WHERE actor_id=?`, name, time.Now().Unix(), actorID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func containsControl(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 const accountColumns = `actor_id,login,password_hash,role,COALESCE(telegram_user_id,0),status,display_name,self_registered,decision_reason,decided_by,decided_at,role_version,created_at`
@@ -422,6 +723,117 @@ func (s *Store) FindByTelegramID(ctx context.Context, id int64) (Account, error)
 	}
 	return scanAccount(s.db.QueryRowContext(ctx, `SELECT `+accountColumns+`
 		FROM auth_accounts WHERE telegram_user_id=?`, id))
+}
+
+// IssueTelegramLinkToken creates a single-use deep-link token for the
+// authenticated account. Only the SHA-256 hash is stored; previous unused
+// tokens of the same account are invalidated.
+func (s *Store) IssueTelegramLinkToken(ctx context.Context, actorID string, now time.Time) (string, time.Time, error) {
+	if actorID == "" {
+		return "", time.Time{}, ErrInvalid
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	var exists int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM auth_accounts WHERE actor_id=?`, actorID).Scan(&exists); err != nil || exists == 0 {
+		if err != nil {
+			return "", time.Time{}, err
+		}
+		return "", time.Time{}, ErrNotFound
+	}
+	rawBytes := make([]byte, 32)
+	if _, err := rand.Read(rawBytes); err != nil {
+		return "", time.Time{}, fmt.Errorf("generate telegram link token: %w", err)
+	}
+	raw := base64.RawURLEncoding.EncodeToString(rawBytes)
+	hash := sha256.Sum256([]byte(raw))
+	expiresAt := now.UTC().Add(TelegramLinkTokenTTL)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM auth_telegram_link_tokens WHERE actor_id=?`, actorID); err != nil {
+		return "", time.Time{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO auth_telegram_link_tokens(token_hash,actor_id,expires_at,created_at) VALUES(?,?,?,?)`,
+		hex.EncodeToString(hash[:]), actorID, expiresAt.Unix(), now.UTC().Unix()); err != nil {
+		return "", time.Time{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", time.Time{}, err
+	}
+	return raw, expiresAt, nil
+}
+
+// ClaimTelegramLinkToken consumes a deep-link token for a Telegram user ID
+// supplied by the trusted bot. The token is always consumed on first use.
+// Repeating the claim for the same already-bound Telegram ID is idempotent;
+// binding another account's Telegram ID is rejected without changing state.
+func (s *Store) ClaimTelegramLinkToken(ctx context.Context, raw string, telegramID int64, now time.Time) (Account, error) {
+	if raw == "" || len(raw) > 128 || telegramID <= 0 {
+		return Account{}, ErrInvalid
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	hash := sha256.Sum256([]byte(raw))
+	tokenHash := hex.EncodeToString(hash[:])
+	var actorID string
+	var expiresAt int64
+	var found bool
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Account{}, err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT actor_id,expires_at FROM auth_telegram_link_tokens WHERE token_hash=?`, tokenHash).Scan(&actorID, &expiresAt)
+	if err == nil {
+		found = true
+		if _, delErr := tx.ExecContext(ctx, `DELETE FROM auth_telegram_link_tokens WHERE token_hash=?`, tokenHash); delErr != nil {
+			tx.Rollback()
+			return Account{}, delErr
+		}
+		if commitErr := tx.Commit(); commitErr != nil {
+			return Account{}, commitErr
+		}
+	} else {
+		tx.Rollback()
+		if !errors.Is(err, sql.ErrNoRows) {
+			return Account{}, err
+		}
+	}
+	if !found {
+		return Account{}, ErrLinkTokenInvalid
+	}
+	if expiresAt <= now.UTC().Unix() {
+		return Account{}, ErrLinkTokenExpired
+	}
+	acc, err := s.FindByActor(ctx, actorID)
+	if err != nil {
+		return Account{}, err
+	}
+	if acc.Status != StatusActive {
+		return Account{}, ErrInactive
+	}
+	if acc.TelegramUserID > 0 {
+		if acc.TelegramUserID == telegramID {
+			return acc, nil
+		}
+		return Account{}, ErrTelegramAlreadyBound
+	}
+	if existing, err := s.FindByTelegramID(ctx, telegramID); err == nil && existing.ActorID != actorID {
+		return Account{}, ErrTelegramAlreadyLinked
+	} else if err != nil && !errors.Is(err, ErrNotFound) {
+		return Account{}, err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE auth_accounts SET telegram_user_id=?,updated_at=? WHERE actor_id=?`, telegramID, now.UTC().Unix(), actorID); err != nil {
+		if isUnique(err) {
+			return Account{}, ErrTelegramAlreadyLinked
+		}
+		return Account{}, err
+	}
+	return s.FindByActor(ctx, actorID)
 }
 
 func (s *Store) BindTelegram(ctx context.Context, actorID string, telegramID int64) error {

@@ -12,7 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
-	jose "github.com/go-jose/go-jose/v4"
+	"github.com/OstKost/avari-cluster/backend/internal/node/signing"
 	_ "modernc.org/sqlite"
 )
 
@@ -235,11 +235,7 @@ func (r *SignedRegistry) ApplySigned(ctx context.Context, event string) error {
 	if len(event) == 0 || len(event) > 65536 {
 		return ErrUnauthorized
 	}
-	parsed, err := jose.ParseSignedCompact(event, []jose.SignatureAlgorithm{jose.EdDSA})
-	if err != nil || len(parsed.Signatures) != 1 {
-		return ErrUnauthorized
-	}
-	if parsed.Signatures[0].Protected.ExtraHeaders[jose.HeaderType] == "avari-node-event-v1" {
+	if signing.Type(event) == "avari-node-event-v1" {
 		return r.ApplyMembership(ctx, event)
 	}
 	return r.ApplyGrantEvent(ctx, event)
@@ -380,7 +376,7 @@ func (r *SignedRegistry) GrantActive(ctx context.Context, cluster, grantID, sign
 
 // GrantHistory returns all signed grant events in insertion order. It is used
 // by the operator mTLS export route to synchronize the offline issuer journal
-// after Node-side approval issues baseline grants.
+// with the Node trust registry.
 func (r *SignedRegistry) GrantHistory(ctx context.Context) ([]string, error) {
 	rows, err := r.db.QueryContext(ctx, "SELECT event_jws FROM grant_events ORDER BY rowid")
 	if err != nil {

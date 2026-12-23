@@ -76,7 +76,7 @@
 | Контур | Где искать состояния |
 |---|---|
 | Web ЛК | `personal-cabinet.html` / `ui-kit.html`: загрузка/пусто/ошибка карточек ключей, pending, draft, archived, шторки config/pending/details/pay, статус оплаты `[data-pay-status]`; `states` в `ui-kit.html` |
-| Web Admin | `admin.html` / `admin-ui-kit.html`: зоны мониторинга, заявки, пользователи (поиск «Ничего не найдено»), роли (подтверждение матрицы), ключи/профили (pending/draft/archived), операции/биллинг, результат в `[data-result-notice]` |
+| Admin | `admin.html` / `admin-ui-kit.html`: зоны мониторинга, заявки, пользователи (поиск «Ничего не найдено»), роли (подтверждение матрицы), ключи/профили (pending/draft/archived), операции/биллинг, результат в `[data-result-notice]` |
 | TMA | `tma.html`: загрузка/обновление мониторинга, фильтр ключей и пустой фильтр, черновик сверх лимита, архив, offline/восстановление, ожидание Owner, результат переключения/оплаты; см. [tma-spec.md](../tma-spec.md) |
 | Desktop Admin | `desktop.html`: loading кнопок/проверок, пустые фильтры, ошибка/конфликт операции, pending/Conflict, stale/offline, устаревшее доверие, подтверждённый результат `.dt-result`; см. [desktop-spec.md](../desktop-spec.md) |
 | Mobile Client (черновик) | `mobile.html`: ready/loading/done/owner-down, пустой/архив/ожидание, offline/восстановление, вход/ошибка поля; см. [mobile-spec.md](../mobile-spec.md) |

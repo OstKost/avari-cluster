@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path/filepath"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/opstore"
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	_ "modernc.org/sqlite"
 )
@@ -23,10 +24,10 @@ type Status string
 
 // AcceptedLocally confirms persistence on this node only.
 const (
-	AcceptedLocally Status = "AcceptedLocally"
-	Applying        Status = "Applying"
-	Applied         Status = "Applied"
-	Conflict        Status = "Conflict"
+	AcceptedLocally Status = Status(opstore.AcceptedLocally)
+	Applying        Status = Status(opstore.Applying)
+	Applied         Status = Status(opstore.Applied)
+	Conflict        Status = Status(opstore.Conflict)
 )
 
 type Operation struct {

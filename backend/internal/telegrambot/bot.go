@@ -95,6 +95,7 @@ type Bot struct {
 	client *http.Client
 	now    func() time.Time
 	admin  trustAdminService
+	link   telegramLinkClaimer
 }
 
 // New validates the configuration and token and returns a bot. The logger is
@@ -117,6 +118,21 @@ func New(cfg Config, token string, logger *log.Logger) (*Bot, error) {
 		}
 		admin = svc
 	}
+	var link telegramLinkClaimer
+	if cfg.Link != nil {
+		svc, err := newAdminTrust(AdminConfig{
+			NodeURL:               cfg.Link.NodeURL,
+			ServerName:            cfg.Link.ServerName,
+			CAFile:                cfg.Link.CAFile,
+			OperatorCertFile:      cfg.Link.OperatorCertFile,
+			OperatorKeyFile:       cfg.Link.OperatorKeyFile,
+			RequestTimeoutSeconds: cfg.Link.RequestTimeoutSeconds,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("telegram link configuration: %w", err)
+		}
+		link = svc
+	}
 	return &Bot{
 		cfg:    cfg,
 		token:  token,
@@ -124,6 +140,7 @@ func New(cfg Config, token string, logger *log.Logger) (*Bot, error) {
 		client: &http.Client{},
 		now:    time.Now,
 		admin:  admin,
+		link:   link,
 	}, nil
 }
 
@@ -206,8 +223,12 @@ func (b *Bot) handleUpdate(ctx context.Context, item update) {
 	}
 	command, args := parseCommandArgs(item.Message.Text)
 	switch command {
-	case "trust", "trust_refresh", "requests", "approve", "reject":
+	case "trust", "requests", "approve", "reject":
 		b.handleAdminCommand(ctx, item.Message, command, args)
+		return
+	}
+	if command == "start" && strings.HasPrefix(args, "link_") {
+		b.handleLinkCommand(ctx, item.Message, strings.TrimPrefix(args, "link_"))
 		return
 	}
 	switch command {
@@ -215,15 +236,20 @@ func (b *Bot) handleUpdate(ctx context.Context, item update) {
 	default:
 		return
 	}
-	keyboard := inlineKeyboard{InlineKeyboard: [][]inlineButton{{
-		{Text: "Открыть Mini App", WebApp: &webAppInfo{URL: b.cfg.StartURL}},
-	}}}
+	buttons := []inlineButton{{Text: "Открыть Mini App", WebApp: &webAppInfo{URL: b.cfg.StartURL}}}
 	if b.cfg.FallbackStartURL != "" && b.cfg.FallbackStartURL != b.cfg.StartURL {
-		keyboard.InlineKeyboard[0] = append(keyboard.InlineKeyboard[0], inlineButton{
+		buttons = append(buttons, inlineButton{
 			Text: "Резервный URL",
 			URL:  b.cfg.FallbackStartURL,
 		})
 	}
+	if b.cfg.WebLKURL != "" {
+		buttons = append(buttons, inlineButton{
+			Text: "Личный кабинет",
+			URL:  b.cfg.WebLKURL,
+		})
+	}
+	keyboard := inlineKeyboard{InlineKeyboard: [][]inlineButton{buttons}}
 	payload := map[string]any{
 		"chat_id":                  item.Message.Chat.ID,
 		"text":                     b.startMessageText(),
@@ -250,8 +276,66 @@ func (b *Bot) startMessageText() string {
 		text.WriteString("\nРезервный URL: ")
 		text.WriteString(b.cfg.FallbackStartURL)
 	}
+	if b.cfg.WebLKURL != "" {
+		text.WriteString("\nЛичный кабинет: ")
+		text.WriteString(b.cfg.WebLKURL)
+	}
 	text.WriteString("\n\nОткройте Mini App кнопкой ниже. Если основной хост недоступен, используйте резервный URL.")
 	return text.String()
+}
+
+func (b *Bot) handleLinkCommand(ctx context.Context, msg *message, rawToken string) {
+	if msg.Chat.Type != "private" || msg.From == nil || msg.From.ID <= 0 {
+		return
+	}
+	send := func(text string) {
+		if err := b.sendMessage(ctx, map[string]any{
+			"chat_id":                  msg.Chat.ID,
+			"text":                     text,
+			"disable_web_page_preview": true,
+		}); err != nil {
+			b.logger.Printf("telegram link reply failed: %v", err)
+		}
+	}
+	if b.link == nil {
+		send("Привязка Telegram через бота не настроена на этом сервере. Откройте Web ЛК и привяжите аккаунт в разделе «Профиль».")
+		return
+	}
+	token := rawToken
+	if fields := strings.Fields(rawToken); len(fields) > 0 {
+		token = fields[0]
+	}
+	if !linkTokenPattern.MatchString(token) {
+		send("Ссылка привязки некорректна. Получите новую ссылку в Web ЛК.")
+		return
+	}
+	result, err := b.link.ClaimTelegramLink(ctx, token, msg.From.ID)
+	if err != nil {
+		b.logger.Printf("telegram link claim failed user_id=%d", msg.From.ID)
+		send("Не удалось привязать Telegram.\n\n" + publicAdminErrorMessage(err))
+		return
+	}
+	label := result.Name
+	if label == "" {
+		label = result.Login
+	}
+	role := "пользователь"
+	if result.Role == "admin" {
+		role = "администратор"
+	}
+	keyboard := inlineKeyboard{InlineKeyboard: [][]inlineButton{{
+		{Text: "Открыть Mini App", WebApp: &webAppInfo{URL: b.cfg.StartURL}},
+	}}}
+	if err := b.sendMessage(ctx, map[string]any{
+		"chat_id":                  msg.Chat.ID,
+		"text":                     "Telegram привязан к аккаунту " + label + " (" + role + "). Откройте Mini App кнопкой ниже.",
+		"disable_web_page_preview": true,
+		"reply_markup":             keyboard,
+	}); err != nil {
+		b.logger.Printf("telegram link success reply failed: %v", err)
+		return
+	}
+	b.logger.Printf("telegram link handled user_id=%d actor_id=%s", msg.From.ID, result.ActorID)
 }
 
 func parseCommand(text string) string {
@@ -307,7 +391,6 @@ func (b *Bot) setAdminCommands(ctx context.Context) {
 		{"command": "url", "description": "Стартовый URL Mini App"},
 		{"command": "help", "description": "Справка"},
 		{"command": "trust", "description": "Статус trust checkpoint"},
-		{"command": "trust_refresh", "description": "Обновить trust checkpoint"},
 		{"command": "requests", "description": "Заявки на регистрацию"},
 		{"command": "approve", "description": "Одобрить заявку по ID"},
 		{"command": "reject", "description": "Отклонить заявку с причиной"},

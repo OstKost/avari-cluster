@@ -1,4 +1,4 @@
-import { AvariApi, forbiddenGrant, selectGrant, type MutationContext } from './api';
+import { AvariApi, forbiddenPermission, type MutationContext } from './api';
 import { AuthSession } from './auth';
 import { buildSessionCommand, randomId, sessionCommandBody } from './command';
 import { AvariError, isAvariError } from './errors';
@@ -82,6 +82,7 @@ export class AvariClient {
       storage: localStorage,
       getActiveNodeId: () => this.selector.getSelected()?.id ?? null,
       now: config.now,
+      onUnauthorized: () => this.auth.clear(),
     });
     this.ownerExport = new OwnerExportClient({ transport: this.http, selector: this.selector });
     this.api = new AvariApi(this);
@@ -107,6 +108,10 @@ export class AvariClient {
     return this.tracker.subscribe(listener);
   }
 
+  subscribeAuth(listener: () => void): () => void {
+    return this.auth.subscribe(listener);
+  }
+
   subscribeDrafts(listener: () => void): () => void {
     return this.tracker.subscribeDrafts(listener);
   }
@@ -122,6 +127,12 @@ export class AvariClient {
     const selected = this.selector.getSelected();
     if (!selected) throw new AvariError('no-trusted-nodes', 'Нет активного API Node');
     return this.auth.registerPassword(login, password, name);
+  }
+
+  async requestPasswordReset(login: string, password: string) {
+    const selected = this.selector.getSelected();
+    if (!selected) throw new AvariError('no-trusted-nodes', 'Нет активного API Node');
+    return this.auth.requestPasswordReset(login, password);
   }
 
   async loginPassword(login: string, password: string) {
@@ -150,6 +161,18 @@ export class AvariClient {
 
   async logout(): Promise<void> {
     await this.auth.logout();
+  }
+
+  async linkTelegramAccount(data: Record<string, string>) {
+    return this.auth.linkTelegramAccount(data);
+  }
+
+  async createTelegramLinkToken() {
+    return this.auth.createTelegramLinkToken();
+  }
+
+  async updateAccountName(name: string) {
+    return this.auth.updateAccountName(name);
   }
 
   async registerPasskey(displayName?: string): Promise<{ credential_id: string }> {
@@ -185,7 +208,11 @@ export class AvariClient {
         if (error.kind === 'network' || error.kind === 'unavailable') {
           await this.selector.reportFailure(error);
         } else if (error.kind === 'unauthorized' && options.authenticated !== false) {
-          // Keep the local draft/operation context; the UI asks to reauthenticate.
+          // Contract: 401 means the Node-local session is missing or expired.
+          // Keep the local draft/operation context, but clear the cached session
+          // so the UI returns to the login screen instead of showing stale
+          // grants/forbidden errors.
+          this.auth.clear();
         }
       }
       throw error;
@@ -195,32 +222,27 @@ export class AvariClient {
   async mutate(context: MutationContext): Promise<OperationRecord> {
     const session = this.auth.session;
     if (!session?.authenticated) throw new AvariError('unauthorized', 'Требуется вход');
-    const target = { ownerId: context.ownerId, profileId: context.targetId };
-    const selected = selectGrant(session, context.action, target, (action, scope) => this.auth.findGrant(action, scope));
-    if (!selected) throw forbiddenGrant(context.action);
+    const requested = Array.isArray(context.action) ? context.action : [context.action];
+    const action = requested.find((item) => this.auth.hasPermission(item));
+    if (!action) throw forbiddenPermission(requested);
     const operationId = context.operationId ?? randomId();
     const payload = context.payload ?? {};
     const payloadJson = JSON.stringify(payload);
-    const grantToken = selected.grant.token;
-    if (!grantToken) {
-      throw new AvariError('forbidden', 'Сервер не выдал JWS grant v3 для действия ' + selected.action, { code: 'grant_token_missing' });
-    }
     const command = await buildSessionCommand({
       session,
       operationId,
-      grantId: selected.grant.grant_id,
-      action: selected.action,
+      action,
       ownerId: context.ownerId ?? 'owner',
       targetId: context.targetId ?? '-',
       expectedVersion: context.expectedVersion ?? 0,
       payload,
       payloadJson,
     });
-    const body = sessionCommandBody(command, { grant: grantToken, payload });
+    const body = sessionCommandBody(command, { payload });
     return this.tracker.submit({
       operationId,
       kind: context.kind,
-      action: selected.action,
+      action,
       title: context.title,
       targetId: context.targetId,
       ownerId: context.ownerId,
@@ -229,9 +251,8 @@ export class AvariClient {
     });
   }
 
-  hasGrant(action: string | string[], target: { ownerId?: string; profileId?: string } = {}): boolean {
-    const actions = Array.isArray(action) ? action : [action];
-    return actions.some((item) => !!this.auth.findGrant(item, target));
+  hasPermission(action: string | string[]): boolean {
+    return this.auth.hasPermission(action);
   }
 
   async confirmSwitch(nodeId: string): Promise<NodeSwitchResult> {

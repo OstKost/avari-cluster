@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="design-system/package/index.css">
 <script defer src="design-system/package/core.js"></script>
 
-<!-- Web Admin -->
+<!-- Admin -->
 <link rel="stylesheet" href="design-system/package/admin.css">
 
 <!-- TMA -->
@@ -60,17 +60,17 @@ ui.destroy(); // снять слушатели и вернуть нативны�
 | `index.css` | базовый вход: `tokens.css` + `brand.css` + `core.css` |
 | `core.js` | публичный API `window.AvariUI`: темы, шторки, селекты, вкладки, слайдер, иконки, segmented, copy, toast |
 | `example.html` | демо только на входах пакета |
-| `admin.css` | вход Web Admin: `index.css` + `../components/admin.css` |
+| `admin.css` | вход Admin: `index.css` + `../components/admin.css` |
 | `desktop.css` | вход Desktop Admin: `index.css` + `../components/desktop.css` |
 | `tma.css` | вход Telegram Mini App: `index.css` + `../components/tma.css` |
 | `mobile.css` | вход Mobile Client (черновик): `index.css` + `../components/mobile.css` |
 
-Контроллеры паттернов остаются reference-реализациями в `../components/`: `admin.js` (Web Admin), `desktop.js` (Desktop Admin), `tma.js` (TMA), `mobile.js` (Mobile-черновик). Они используют `window.AvariUI` (`openSheet`, `closeSheet`, `syncActiveIcons`) и документированы в [handoff/components-api.md](../handoff/components-api.md).
+Контроллеры паттернов остаются reference-реализациями в `../components/`: `admin.js` (Admin), `desktop.js` (Desktop Admin), `tma.js` (TMA), `mobile.js` (Mobile-черновик). Они используют `window.AvariUI` (`openSheet`, `closeSheet`, `syncActiveIcons`) и документированы в [handoff/components-api.md](../handoff/components-api.md).
 
 ## Ядро и паттерны
 
 - **Ядро (`index.css` + `core.js`)** — переиспользуемые компоненты и поведения: темы, бренд, кнопки, поля, селекты (кастомный listbox на `≥ 768px`, нативный `select` на `< 768px`), вкладки/фильтры, segmented, switch, шторки с фокус-трапом, слайдер подключений, анимированные иконки навигации, copy, toast, состояния `loading / empty / error / stale`.
-- **Паттерны (`admin.css`, `desktop.css`, `tma.css`, `mobile.css` + соответствующие JS)** — оболочки и сценарии конкретных контуров. Они не добавляют бизнес-правила в ядро и не заменяют токены. Desktop Admin вынесен за первый публичный релиз (пост-релизный прототип удобной desktop-оболочки Web Admin с теми же правами и входом, без ЛК); Mobile Client также вне первого релиза (черновик в бэклоге).
+- **Паттерны (`admin.css`, `desktop.css`, `tma.css`, `mobile.css` + соответствующие JS)** — оболочки и сценарии конкретных контуров. Они не добавляют бизнес-правила в ядро и не заменяют токены. Desktop Admin вынесен за первый публичный релиз (пост-релизный прототип удобной desktop-оболочки Admin с теми же правами и входом, без ЛК); Mobile Client также вне первого релиза (черновик в бэклоге).
 - **Биллинг** — вне пакета. Пакет содержит только презентационные элементы оплаты (сумма, `₮`, баланс, прогресс-структура, шторка оплаты). Формулы, округление, лимиты, стоимость серверов, перенос остатка и обработка платежей — отдельный поток; см. [handoff/billing-boundary.md](../handoff/billing-boundary.md) и [../billing-model.md](../billing-model.md).
 
 ## Публичный API `window.AvariUI`

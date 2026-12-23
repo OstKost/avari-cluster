@@ -5,10 +5,11 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from 'react';
 import { Icon, type IconName } from './icons';
-import { isAvariError } from '@avari/client-sdk';
+import { isAvariError, protocolDisplayName } from '@avari/client-sdk';
 import type {
   AuditEntry,
   AvariClient,
@@ -176,7 +177,7 @@ const STATUS_LABELS: Record<string, { label: string; variant: 'success' | 'warni
   Conflict: { label: 'Конфликт версии', variant: 'danger' },
   Failed: { label: 'Ошибка', variant: 'danger' },
   Rejected: { label: 'Отклонено', variant: 'danger' },
-  Forbidden: { label: 'Отказ прав', variant: 'danger' },
+  Forbidden: { label: 'Недостаточно прав', variant: 'danger' },
   StaleTrust: { label: 'Требуется актуальное доверие', variant: 'danger' },
   AuthRequired: { label: 'Требуется повторный вход', variant: 'warning' },
   Revoked: { label: 'Отозван', variant: 'neutral' },
@@ -389,6 +390,7 @@ export function useClientState(client: AvariClient) {
   const [operations, setOperations] = useState<OperationRecord[]>(() => client.tracker.list());
   const [drafts, setDrafts] = useState(() => client.tracker.listDrafts());
   const [tick, setTick] = useState(0);
+  const [authTick, setAuthTick] = useState(0);
   const refresh = useCallback(() => setTick((value) => value + 1), []);
   useEffect(() => {
     const unsubSelector = client.subscribeSelector((next) => setSnapshot(next));
@@ -398,17 +400,19 @@ export function useClientState(client: AvariClient) {
     const unsubDrafts = client.subscribeDrafts(() => {
       setDrafts(client.tracker.listDrafts());
     });
+    const unsubAuth = client.subscribeAuth(() => setAuthTick((value) => value + 1));
     return () => {
       unsubSelector();
       unsubOps();
       unsubDrafts();
+      unsubAuth();
     };
   }, [client]);
   const session = client.auth.session;
   const sessionAccepted = client.isSessionAccepted();
   return useMemo(
     () => ({ snapshot, operations, drafts, session, sessionAccepted, refresh, tick }),
-    [snapshot, operations, drafts, session, sessionAccepted, refresh, tick],
+    [snapshot, operations, drafts, session, sessionAccepted, refresh, tick, authTick],
   );
 }
 
@@ -604,7 +608,7 @@ export function OperationCard({
   };
 
   const terminal = ['Applied', 'Rejected', 'Conflict', 'Forbidden', 'StaleTrust'].includes(operation.status);
-  const canAudit = client.auth.hasGrant('audit:read');
+  const canAudit = client.auth.hasPermission('audit:read');
   return (
     <article className="av-card operation-card" data-testid={`operation-${operation.operationId}`} data-status={operation.status}>
       <div className="av-row av-between">
@@ -791,7 +795,7 @@ export function ConfigExportSheet({
   );
 }
 
-type RegistrationMode = 'login' | 'register' | 'pending';
+type RegistrationMode = 'login' | 'register' | 'pending' | 'reset' | 'reset-pending';
 
 function hasControlChars(value: string): boolean {
   for (const char of value) {
@@ -801,6 +805,16 @@ function hasControlChars(value: string): boolean {
   return false;
 }
 
+function validatePassword(password: string): string | null {
+  if (password.length < 6 || password.length > 256) {
+    return 'Пароль должен быть 6–256 символов';
+  }
+  if (!/\p{L}/u.test(password) || !/\p{Nd}/u.test(password)) {
+    return 'Пароль должен содержать минимум одну букву и одну цифру';
+  }
+  return null;
+}
+
 function validateRegistration(login: string, password: string, name: string): string | null {
   if (!/^[A-Za-z0-9][A-Za-z0-9._@-]{2,127}$/.test(login)) {
     return 'Логин: 3–128 символов, латинские буквы/цифры и символы . _ @ -';
@@ -808,16 +822,7 @@ function validateRegistration(login: string, password: string, name: string): st
   if (name.length > 128 || hasControlChars(name)) {
     return 'Имя должно быть не длиннее 128 символов и без управляющих символов';
   }
-  if (password.length < 12 || password.length > 256) {
-    return 'Пароль должен быть 12–256 символов';
-  }
-  if (!/\p{L}/u.test(password) || !/[^\p{L}]/u.test(password)) {
-    return 'Пароль должен содержать буквы и хотя бы один не-буквенный символ';
-  }
-  if (password === login) {
-    return 'Пароль не должен совпадать с логином';
-  }
-  return null;
+  return validatePassword(password);
 }
 
 export function LoginScreen({
@@ -830,7 +835,7 @@ export function LoginScreen({
   telegramBotUsername,
 }: {
   client: AvariClient;
-  audience: 'web-admin' | 'web-lk';
+  audience: 'admin' | 'web-lk';
   fixtureMode: boolean;
   notice?: string | null;
   onSuccess: () => void;
@@ -843,6 +848,8 @@ export function LoginScreen({
   const [regLogin, setRegLogin] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regName, setRegName] = useState('');
+  const [resetLogin, setResetLogin] = useState('');
+  const [resetPassword, setResetPassword] = useState('');
   const [pendingLogin, setPendingLogin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -943,6 +950,37 @@ export function LoginScreen({
     }
   };
 
+  const submitPasswordReset = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    setErrorKind(null);
+    const trimmedLogin = resetLogin.trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9._@-]{2,127}$/.test(trimmedLogin)) {
+      setError('Логин: 3–128 символов, латинские буквы/цифры и символы . _ @ -');
+      setErrorKind('invalid');
+      return;
+    }
+    const validation = validatePassword(resetPassword);
+    if (validation) {
+      setError(validation);
+      setErrorKind('invalid');
+      return;
+    }
+    setBusy(true);
+    try {
+      await client.requestPasswordReset(trimmedLogin, resetPassword);
+      setLogin(trimmedLogin);
+      setPendingLogin(trimmedLogin);
+      setResetPassword('');
+      setMode('reset-pending');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Не удалось отправить заявку на сброс пароля');
+      setErrorKind(isAvariError(cause) ? cause.kind : null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const passkey = async () => {
     setBusy(true);
     setPasskeyError(null);
@@ -959,7 +997,7 @@ export function LoginScreen({
   return (
     <main className="login-shell" data-testid="login-screen">
       <div className="av-card av-card--glass login-card">
-        <Brand caption={audience === 'web-admin' ? 'v2.0 · Админка' : 'v2.0 · Личный кабинет'} />
+        <Brand caption={audience === 'admin' ? 'v2.0 · Админка' : 'v2.0 · Личный кабинет'} />
         {mode === 'pending' ? (
           <>
             <div>
@@ -973,6 +1011,77 @@ export function LoginScreen({
             <button type="button" className="av-btn av-btn--primary" onClick={() => { setMode('login'); setError(null); setErrorKind(null); }} data-testid="pending-back">
               Вернуться ко входу
             </button>
+          </>
+        ) : mode === 'reset-pending' ? (
+          <>
+            <div>
+              <p className="av-eyebrow">Безопасность учётной записи</p>
+              <h1>Заявка на сброс пароля</h1>
+              <p className="av-secondary">Новый пароль начнёт действовать только после одобрения администратора.</p>
+            </div>
+            <Notice variant="success" role="status" title="Ожидает одобрения" testId="password-reset-pending">
+              Заявка на сброс пароля для логина <strong>{pendingLogin}</strong> отправлена. До одобрения администратором действует текущий пароль; после одобрения все активные сессии будут завершены.
+            </Notice>
+            <button type="button" className="av-btn av-btn--primary" onClick={() => { setMode('login'); setError(null); setErrorKind(null); }} data-testid="reset-pending-back">
+              Вернуться ко входу
+            </button>
+          </>
+        ) : mode === 'reset' ? (
+          <>
+            <div>
+              <p className="av-eyebrow">Безопасность учётной записи</p>
+              <h1>Сброс пароля</h1>
+              <p className="av-secondary">Укажите логин и новый пароль. Заявку проверит и одобрит администратор.</p>
+            </div>
+            {fixtureMode ? (
+              <Notice variant="warning" title="Режим fixtures — не свидетельство готовности">
+                Данные синтетические. Сброс пароля создаёт синтетическую заявку в fixtures.
+              </Notice>
+            ) : null}
+            {snapshot.state === 'offline' ? (
+              <Notice variant="danger" role="alert" title="Нет доступного доверенного API Node" actions={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => client.connect().catch(() => undefined)}>Повторить проверку</button>}>
+                Проверьте сеть или выберите другой известный адрес из доверенного registry.
+              </Notice>
+            ) : null}
+            <form className="av-stack" onSubmit={submitPasswordReset} noValidate>
+              <div className="av-field">
+                <label htmlFor="reset-login">Логин</label>
+                <input
+                  id="reset-login"
+                  className="av-input"
+                  name="login"
+                  autoComplete="username"
+                  value={resetLogin}
+                  onChange={(event) => setResetLogin(event.target.value)}
+                  aria-invalid={error ? 'true' : undefined}
+                  required
+                  data-testid="reset-login"
+                />
+              </div>
+              <div className="av-field">
+                <label htmlFor="reset-password">Новый пароль</label>
+                <input
+                  id="reset-password"
+                  className="av-input"
+                  name="password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={resetPassword}
+                  onChange={(event) => setResetPassword(event.target.value)}
+                  aria-invalid={error ? 'true' : undefined}
+                  required
+                  data-testid="reset-password"
+                />
+                <p className="av-note">6–256 символов, минимум одна буква и одна цифра. Текущий пароль действует до одобрения администратором.</p>
+              </div>
+              {error ? <Notice variant="danger" role="alert" title="Заявка не отправлена" testId="reset-error">{error}</Notice> : null}
+              <button type="submit" className="av-btn av-btn--primary" disabled={busy} data-testid="reset-submit">
+                {busy ? 'Отправляем…' : 'Отправить заявку'}
+              </button>
+              <button type="button" className="av-btn av-btn--ghost" onClick={() => { setMode('login'); setError(null); setErrorKind(null); }} data-testid="reset-back">
+                Вернуться ко входу
+              </button>
+            </form>
           </>
         ) : mode === 'register' ? (
           <>
@@ -1020,7 +1129,7 @@ export function LoginScreen({
                   required
                   data-testid="register-password"
                 />
-                <p className="av-note">12–256 символов, буквы и хотя бы один не-буквенный символ; пароль не равен логину.</p>
+                <p className="av-note">6–256 символов, минимум одна буква и одна цифра.</p>
               </div>
               <div className="av-field">
                 <label htmlFor="register-name">Имя (необязательно)</label>
@@ -1046,13 +1155,13 @@ export function LoginScreen({
         ) : (
           <>
             <div>
-              <p className="av-eyebrow">{audience === 'web-admin' ? 'Административный контур' : 'Пользовательский кабинет'}</p>
-              <h1>{audience === 'web-admin' ? 'Вход в Web Admin' : 'Вход в личный кабинет'}</h1>
+              <p className="av-eyebrow">{audience === 'admin' ? 'Административный контур' : 'Пользовательский кабинет'}</p>
+              <h1>{audience === 'admin' ? 'Вход в Admin' : 'Вход в личный кабинет'}</h1>
               <p className="av-secondary">Логин и пароль, Telegram или passkey — дополнительный способ входа после настройки.</p>
             </div>
             {fixtureMode ? (
               <Notice variant="warning" title="Режим fixtures — не свидетельство готовности">
-                Данные синтетические. Для приёмки используйте реальный API Node. Демо-доступ: {audience === 'web-admin' ? 'admin@avari / admin-pass' : 'user@avari / user-pass'}.
+                Данные синтетические. Для приёмки используйте реальный API Node. Демо-доступ: {audience === 'admin' ? 'admin@avari / admin-pass' : 'user@avari / user-pass'}.
               </Notice>
             ) : null}
             {notice ? <Notice variant="warning" role="status" title="Контекст сохранён">{notice}</Notice> : null}
@@ -1112,6 +1221,14 @@ export function LoginScreen({
                 Зарегистрироваться
               </button>
             ) : null}
+            <button
+              type="button"
+              className="av-btn av-btn--ghost"
+              onClick={() => { setMode('reset'); setResetLogin(login); setResetPassword(''); setError(null); setErrorKind(null); }}
+              data-testid="show-reset"
+            >
+              Забыли пароль?
+            </button>
             <div className="av-stack av-stack--sm">
               <div className="login-telegram" data-testid="telegram-login">
                 {telegramBotUsername && !fixtureMode ? (
@@ -1157,6 +1274,342 @@ export function AppShellError({ message, onRetry }: { message: string; onRetry?:
         <ErrorState title="Ошибка подключения" error={message} retry={onRetry} />
       </div>
     </main>
+  );
+}
+
+export type ArchitectureNodeStatus = 'available' | 'unavailable' | 'checking' | 'unknown';
+
+export interface ArchitectureNode {
+  id: string;
+  name: string;
+  role?: string;
+  address?: string;
+  status: ArchitectureNodeStatus;
+  statusLabel?: string;
+  /** Installed protocols/services on the server. */
+  installed?: string[];
+  profiles?: number;
+  rttMs?: number | null;
+  error?: string;
+  source?: string;
+  meta?: string;
+}
+
+const ARCHITECTURE_STARS = Array.from({ length: 46 }, (_, index) => {
+  const seed = (index * 9301 + 49297) % 233280;
+  const x = (seed / 233280) * 1000;
+  const y = (((index * 4241 + 19381) % 233280) / 233280) * 420;
+  const r = 0.7 + ((index * 7) % 10) * 0.14;
+  const o = 0.16 + ((index * 13) % 10) * 0.06;
+  return { x, y, r, o, bright: index % 3 === 0 };
+});
+
+function architectureMonogram(name: string): string {
+  const tokens = name.trim().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  if (tokens.length >= 2) return `${tokens[0]![0]!}${tokens[1]![0]!}`.toUpperCase();
+  const single = tokens[0] ?? name.trim();
+  return (single.slice(0, 2) || '?').toUpperCase();
+}
+
+function architectureStatusLabel(node: ArchitectureNode): string {
+  if (node.statusLabel) return node.statusLabel;
+  switch (node.status) {
+    case 'available':
+      return 'Доступен';
+    case 'unavailable':
+      return 'Недоступен';
+    case 'checking':
+      return 'Проверка';
+    default:
+      return 'Статус неизвестен';
+  }
+}
+
+function architectureInstalled(node: ArchitectureNode): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of node.installed ?? []) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const label = protocolDisplayName(trimmed);
+    if (!seen.has(label)) {
+      seen.add(label);
+      out.push(label);
+    }
+  }
+  return out;
+}
+
+function ArchitectureInstalledList({ items }: { items: string[] }) {
+  if (items.length === 0) {
+    return <span className="av-arch__muted">Данные об установленном ПО не переданы</span>;
+  }
+  return (
+    <ul className="av-arch__installed">
+      {items.slice(0, 5).map((item, index) => (
+        <li key={`${item}-${index}`}>
+          <i aria-hidden="true" data-tone={index % 5} />
+          <span>{item}</span>
+        </li>
+      ))}
+      {items.length > 5 ? <li className="av-arch__installed-more">ещё {items.length - 5}</li> : null}
+    </ul>
+  );
+}
+
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(media.matches);
+    update();
+    media.addEventListener?.('change', update);
+    return () => media.removeEventListener?.('change', update);
+  }, []);
+  return reduced;
+}
+
+export function ClusterArchitecture({
+  title = 'Архитектура',
+  subtitle,
+  clusterName,
+  nodes,
+  testId = 'cluster-architecture',
+}: {
+  title?: string;
+  subtitle?: string;
+  clusterName?: string;
+  nodes: ArchitectureNode[];
+  testId?: string;
+}) {
+  const headingId = useId();
+  const tooltipDomId = `${useId()}-tooltip`;
+  const reducedMotion = usePrefersReducedMotion();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+
+  const availableCount = nodes.filter((node) => node.status === 'available').length;
+  const unavailableCount = nodes.filter((node) => node.status === 'unavailable').length;
+  const checkingCount = nodes.filter((node) => node.status === 'checking' || node.status === 'unknown').length;
+  const initialActiveId = (nodes.find((node) => node.status === 'available') ?? nodes[0])?.id ?? null;
+  const selected = nodes.find((node) => node.id === selectedId)?.id ?? null;
+  const activeId = hoveredId ?? focusedId ?? selected ?? initialActiveId;
+  const activeNode = nodes.find((node) => node.id === activeId) ?? nodes[0] ?? null;
+  const tooltipNode = (hoveredId ? nodes.find((node) => node.id === hoveredId) : null)
+    ?? (focusedId ? nodes.find((node) => node.id === focusedId) : null)
+    ?? null;
+
+  const viewWidth = 1000;
+  const stageHeight = Math.max(420, nodes.length * 76 + 88);
+  const nodeX = 124;
+  const hubX = 448;
+  const hubY = stageHeight / 2;
+  const panelX = 632;
+  const padY = 68;
+  const yFor = (index: number) => (nodes.length <= 1 ? hubY : padY + (index * (stageHeight - padY * 2)) / (nodes.length - 1));
+  const nodePath = (y: number) => `M ${nodeX + 28} ${y} C 300 ${y} 280 ${hubY} ${hubX - 36} ${hubY}`;
+  const outputPath = `M ${hubX + 36} ${hubY} Q 560 ${hubY - 16} ${panelX} ${hubY}`;
+  const stageStyle = { '--av-arch-height': `${stageHeight}px` } as CSSProperties;
+
+  const activeInstalled = activeNode ? architectureInstalled(activeNode) : [];
+  const activeStatus = activeNode ? architectureStatusLabel(activeNode) : '';
+  const activeMetaRows = activeNode
+    ? ([
+        activeNode.role ? ['Роль', activeNode.role] : null,
+        activeNode.address ? ['Адрес', activeNode.address] : null,
+        activeNode.meta ? ['Локация', activeNode.meta] : null,
+        activeNode.rttMs != null ? ['API RTT', `${activeNode.rttMs} мс`] : null,
+        activeNode.profiles != null ? ['Профили', String(activeNode.profiles)] : null,
+        activeNode.source ? ['Источник', activeNode.source] : null,
+      ].filter(Boolean) as string[][])
+    : [];
+
+  return (
+    <section className="av-architecture" aria-labelledby={headingId} data-testid={testId}>
+      <header className="av-arch__head">
+        <div className="av-arch__head-text">
+          <p className="av-eyebrow">{clusterName ? `Кластер · ${clusterName}` : 'Кластер'}</p>
+          <h2 className="av-arch__title" id={headingId}>{title}</h2>
+          {subtitle ? <p className="av-arch__sub">{subtitle}</p> : null}
+        </div>
+        <div className="av-arch__summary" aria-label="Сводка по нодам">
+          <span className="av-badge av-badge--success"><span className="av-badge__dot" aria-hidden="true" />Доступно: {availableCount}</span>
+          {unavailableCount > 0 ? (
+            <span className="av-badge av-badge--danger"><span className="av-badge__dot" aria-hidden="true" />Недоступно: {unavailableCount}</span>
+          ) : null}
+          {checkingCount > 0 ? (
+            <span className="av-badge av-badge--warning"><span className="av-badge__dot" aria-hidden="true" />Проверка: {checkingCount}</span>
+          ) : null}
+          <span className="av-badge av-badge--neutral">Всего нод: {nodes.length}</span>
+        </div>
+      </header>
+
+      {nodes.length === 0 ? (
+        <div className="av-arch__empty">
+          <Icon name="nodes" />
+          <strong>Ноды кластера не найдены</strong>
+          <p>В ответе API нет серверов для отображения архитектуры.</p>
+        </div>
+      ) : (
+        <div className="av-arch__stage" style={stageStyle}>
+          <span className="av-arch__caption">
+            {clusterName ? `Кластер ${clusterName}` : 'Текущий кластер'} · {availableCount} из {nodes.length} доступно
+          </span>
+          <svg className="av-arch__stars" viewBox="0 0 1000 420" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+            {ARCHITECTURE_STARS.map((star, index) => (
+              <circle
+                key={index}
+                cx={star.x}
+                cy={star.y}
+                r={star.r * 0.72}
+                opacity={star.o * 0.9}
+                className={star.bright ? 'av-arch__star av-arch__star--bright' : 'av-arch__star'}
+              />
+            ))}
+          </svg>
+          <svg
+            className="av-arch__network"
+            viewBox={`0 0 ${viewWidth} ${stageHeight}`}
+            preserveAspectRatio="none"
+            aria-hidden="true"
+            focusable="false"
+          >
+            {nodes.map((node, index) => {
+              const y = yFor(index);
+              const path = nodePath(y);
+              const isActive = node.id === activeNode?.id;
+              const offline = node.status === 'unavailable';
+              const checking = node.status === 'checking' || node.status === 'unknown';
+              const classes = [
+                'av-arch__path',
+                isActive ? 'is-active' : '',
+                offline ? 'is-offline' : '',
+                checking ? 'is-checking' : '',
+              ].filter(Boolean).join(' ');
+              return (
+                <g key={node.id}>
+                  <path d={path} className={classes} />
+                  {!reducedMotion && isActive && node.status === 'available'
+                    ? [0, 0.3, 0.6].map((offset) => (
+                        <circle key={offset} r="3.4" className="av-arch__flow-dot">
+                          <animateMotion path={path} dur="2.4s" begin={`-${offset * 2.4}s`} repeatCount="indefinite" />
+                        </circle>
+                      ))
+                    : null}
+                </g>
+              );
+            })}
+            <path d={outputPath} className="av-arch__path av-arch__path--out" />
+            {!reducedMotion
+              ? [0, 0.33, 0.66].map((offset) => (
+                  <circle key={offset} r="3.8" className="av-arch__flow-dot av-arch__flow-dot--out">
+                    <animateMotion path={outputPath} dur="2.2s" begin={`-${offset * 2.2}s`} repeatCount="indefinite" />
+                  </circle>
+                ))
+              : null}
+          </svg>
+
+          <ul className="av-arch__nodes" aria-label="Ноды кластера">
+            {nodes.map((node, index) => {
+              const y = yFor(index);
+              const statusText = architectureStatusLabel(node);
+              const installed = architectureInstalled(node);
+              const isActive = node.id === activeNode?.id;
+              const showTooltip = tooltipNode?.id === node.id;
+              const tooltipAlign = index === 0 ? 'start' : index === nodes.length - 1 ? 'end' : 'middle';
+              const nodeStyle = {
+                '--av-node-x': `${(nodeX / viewWidth) * 100}%`,
+                '--av-node-y': `${(y / stageHeight) * 100}%`,
+              } as CSSProperties;
+              return (
+                <li
+                  key={node.id}
+                  className={`av-arch__node${isActive ? ' is-active' : ''}`}
+                  data-status={node.status}
+                  data-testid={`architecture-item-${node.id}`}
+                  style={nodeStyle}
+                >
+                  <button
+                    type="button"
+                    className="av-arch__node-btn"
+                    data-status={node.status}
+                    data-testid={`architecture-node-${node.id}`}
+                    aria-label={`${node.name}: ${statusText}${node.role ? `, роль ${node.role}` : ''}`}
+                    aria-pressed={node.id === (selected ?? initialActiveId)}
+                    aria-describedby={showTooltip ? tooltipDomId : undefined}
+                    onMouseEnter={() => setHoveredId(node.id)}
+                    onMouseLeave={() => setHoveredId((current) => (current === node.id ? null : current))}
+                    onFocus={() => setFocusedId(node.id)}
+                    onBlur={() => setFocusedId((current) => (current === node.id ? null : current))}
+                    onClick={() => setSelectedId(node.id)}
+                  >
+                    <span aria-hidden="true">{architectureMonogram(node.name)}</span>
+                  </button>
+                  <span className="av-arch__node-meta" aria-hidden="true">
+                    <strong className="av-arch__node-name">{node.name}</strong>
+                    <span className="av-arch__status"><i aria-hidden="true" />{statusText}</span>
+                  </span>
+                  {showTooltip ? (
+                    <span
+                      role="tooltip"
+                      id={tooltipDomId}
+                      className={`av-arch__tooltip av-arch__tooltip--${tooltipAlign}`}
+                      data-testid={`architecture-tooltip-${node.id}`}
+                    >
+                      <span className="av-arch__tooltip-head">
+                        <strong>{node.name}</strong>
+                        <span className="av-arch__badge" data-status={node.status}><i aria-hidden="true" />{statusText}</span>
+                      </span>
+                      {(node.role || node.address) ? (
+                        <span className="av-arch__tooltip-meta">{[node.role, node.address].filter(Boolean).join(' · ')}</span>
+                      ) : null}
+                      <span className="av-arch__tooltip-label">Установлено на сервере</span>
+                      <ArchitectureInstalledList items={installed} />
+                      {node.error ? <span className="av-arch__tooltip-error">{node.error}</span> : null}
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="av-arch__hub" aria-hidden="true">
+            <span className="av-arch__orbits">
+              <span className="av-arch__orbit av-arch__orbit--1" />
+              <span className="av-arch__orbit av-arch__orbit--2" />
+              <span className="av-arch__orbit av-arch__orbit--3" />
+            </span>
+            <span className="av-arch__bars"><i /><i /><i /><i /></span>
+            <span className="av-arch__hub-label">{clusterName ?? 'Кластер'}</span>
+          </div>
+
+          {activeNode ? (
+            <aside className="av-arch__panel" aria-label="Выбранная нода" data-testid="architecture-panel">
+              <div className="av-arch__panel-head">
+                <i aria-hidden="true" />
+                <span>Установлено на сервере</span>
+              </div>
+              <div className="av-arch__panel-title">
+                <strong>{activeNode.name}</strong>
+                <span className="av-arch__badge" data-status={activeNode.status}><i aria-hidden="true" />{activeStatus}</span>
+              </div>
+              <ArchitectureInstalledList items={activeInstalled} />
+              {activeMetaRows.length > 0 ? (
+                <div className="av-arch__panel-meta">
+                  {activeMetaRows.slice(0, 4).map(([label, value]) => (
+                    <div key={label}><span>{label}</span><strong className={label === 'Адрес' ? 'av-mono' : undefined}>{value}</strong></div>
+                  ))}
+                </div>
+              ) : null}
+              {activeNode.error ? <p className="av-arch__panel-error">{activeNode.error}</p> : null}
+              <p className="av-arch__panel-hint">Наведите или сфокусируйте ноду на схеме, чтобы увидеть её подсказку.</p>
+            </aside>
+          ) : null}
+        </div>
+      )}
+    </section>
   );
 }
 

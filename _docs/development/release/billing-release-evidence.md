@@ -25,7 +25,7 @@ register→approve→login→billing; реальный E2E `P10-REAL-13` под�
 связку на `avari-node` (baseline grants, `GET /api/v1/self/billing` → `due`,
 session-команда `self:billing:pay` → `200 Applied`, заявка видна в
 `GET /api/v1/billing`). Клиентские UI-формы v6 (регистрация в Web ЛК, раздел
-«Заявки» Web Admin) остаются обязанностью потока B; в этой ветке проверен
+«Заявки» Admin) остаются обязанностью потока B; в этой ветке проверен
 серверный контракт и billing-клиенты.
 
 ## Реализованный vertical slice
@@ -56,9 +56,9 @@ session-команда `self:billing:pay` → `200 Applied`, заявка вид
 - Web ЛК: раздел «Оплата» (статус due/paid/pending/snoozed, рекомендованные
   сумма/период/даты/дни, реквизиты, snooze, отправка подтверждения, история,
   XSS-безопасный вывод, loading/error/empty, a11y).
-- Web Admin: раздел «Биллинг» (список заявок, confirm/reject с причиной,
+- Admin: раздел «Биллинг» (список заявок, confirm/reject с причиной,
   ручная запись платежа, настройка реквизитов/суммы/периода, история, аудит);
-  снят из `Вне 1-го релиза`; Web ЛК/Web Admin/SDK fixtures обновлены.
+  снят из `Вне 1-го релиза`; Web ЛК/Admin/SDK fixtures обновлены.
 - OpenAPI обновлён (новые paths/schemas, enums действий, `200` session
   commands, AuthError-ответы) с сохранением v5-полей `/api/v1/billing`
   (`summary.balance/currency/breakdown`, `topups`).
@@ -77,8 +77,8 @@ session-команда `self:billing:pay` → `200 Applied`, заявка вид
 | Web lint | `npm run lint` | **PASS** (0 errors, 10 warnings fast-refresh/exhaustive-deps) | billing-web-checks.log |
 | SDK unit tests | `npm run test:sdk` | **PASS 25/25** (включая новый billing fixture flow) | billing-web-checks.log |
 | UI unit tests | `npm run test:ui` | **PASS 5/5** | billing-web-checks.log |
-| Production builds | `npm run build:apps` | **PASS** (web-admin, web-lk, tma) | billing-web-checks.log |
-| Fixtures E2E | `npm run e2e:fixtures` | **PASS 19/19** (включая `P10-S02-05`, `P10-S02-07` Web Admin billing, `P10-S02-LK-03` Web ЛК billing, XSS-as-text, a11y) | [billing-fixtures-summary.log](evidence/billing-fixtures-summary.log), [billing-fixtures-report.json](evidence/billing-fixtures-report.json), [billing-fixtures-run.log](evidence/billing-fixtures-run.log) |
+| Production builds | `npm run build:apps` | **PASS** (admin, web-lk, tma) | billing-web-checks.log |
+| Fixtures E2E | `npm run e2e:fixtures` | **PASS 19/19** (включая `P10-S02-05`, `P10-S02-07` Admin billing, `P10-S02-LK-03` Web ЛК billing, XSS-as-text, a11y) | [billing-fixtures-summary.log](evidence/billing-fixtures-summary.log), [billing-fixtures-report.json](evidence/billing-fixtures-report.json), [billing-fixtures-run.log](evidence/billing-fixtures-run.log) |
 | Реальный E2E, 1 узел | `npm run e2e:real:single` | **PASS 16/16** на реальном `avari-node`: `P10-REAL-12` billing, `P10-REAL-13` register→approve→login→billing, плюс все прежние сценарии | [billing-real-api-summary.log](evidence/billing-real-api-summary.log), [billing-real-api-report.json](evidence/billing-real-api-report.json), [billing-real-api-run.log](evidence/billing-real-api-run.log), [billing-real-node.log](evidence/billing-real-node.log) |
 | Реальный E2E, 2 узла | `npm run e2e:real:multinode` | **PASS 5/5** (регрессия failover/Peers/OperationID/export) | [billing-real-multinode-summary.log](evidence/billing-real-multinode-summary.log), [billing-real-multinode-report.json](evidence/billing-real-multinode-report.json), [billing-real-multinode-run.log](evidence/billing-real-multinode-run.log) |
 | Release scripts | `python3 -B backend/scripts/release/test_release.py` | **PASS 5/5** (compat schema 10; `bash -n upgrade.sh` ok) | [billing-release-script-tests.log](evidence/billing-release-script-tests.log) |
@@ -96,7 +96,7 @@ session-команда `self:billing:pay` → `200 Applied`, заявка вид
 синтетические PKI/аккаунты `admin-main`/`user-main`, реальный HTTPS origin
 узла + credentialed CORS, без proxy):
 
-1. Web Admin по паролю → раздел «Биллинг»; настройка реквизитов/суммы/периода
+1. Admin по паролю → раздел «Биллинг»; настройка реквизитов/суммы/периода
    (`250 ₽` / 30 дней, СБП телефон/банк/комментарий) критической session
    командой `billing:configure` с grant v3 + fresh trust; проверено
    `GET /api/v1/billing` (`settings`, `summary`).
@@ -112,11 +112,11 @@ session-команда `self:billing:pay` → `200 Applied`, заявка вид
 5. Повтор точного сохранённого тела session-команды с тем же `operation_id`
    → `200 Applied`, тот же `payment_id`, в истории 1 запись (дубля нет);
    тот же `operation_id` с изменённым payload → `409 conflict`.
-6. Web Admin видит pending-заявку `user-main`; подтверждает (`billing:review`)
+6. Admin видит pending-заявку `user-main`; подтверждает (`billing:review`)
    → в истории `confirmed`, период задан; Web ЛК показывает `paid`,
    `days_remaining=30`, snooze очищен.
-7. Вторая заявка `100 ₽` → pending; Web Admin отклоняет с причиной
-   «Не найден перевод» → `rejected` с причиной в истории Web Admin и Web ЛК;
+7. Вторая заявка `100 ₽` → pending; Admin отклоняет с причиной
+   «Не найден перевод» → `rejected` с причиной в истории Admin и Web ЛК;
    оплаченный период сохраняется (`status=paid`).
 8. Ручная запись (`billing:adjust`) для `admin-main` на `100 ₽` → `source=admin`,
    `status=confirmed`; пользователь `user-main` получает `403` на
@@ -127,12 +127,12 @@ session-команда `self:billing:pay` → `200 Applied`, заявка вид
    `payment_recorded_admin`; в аудите нет `<script>`, заметок («ошибочный
    перевод», «ручная запись») и CSRF-токена.
 10. `auditPage` (доступность/контраст/фокус/без overflow) на реальных
-    Web ЛК и Web Admin billing-экранах; консоль без ошибок.
+    Web ЛК и Admin billing-экранах; консоль без ошибок.
 
 Скриншоты: [billing-real-web-lk-billing.png](evidence/billing-real-web-lk-billing.png),
-[billing-real-web-admin-billing.png](evidence/billing-real-web-admin-billing.png);
+[billing-real-admin-billing.png](evidence/billing-real-admin-billing.png);
 fixtures: [billing-fixtures-web-lk-billing.png](evidence/billing-fixtures-web-lk-billing.png),
-[billing-fixtures-web-admin-billing.png](evidence/billing-fixtures-web-admin-billing.png).
+[billing-fixtures-admin-billing.png](evidence/billing-fixtures-admin-billing.png).
 
 ### Связка v6 → v7 (`P10-REAL-13`, 1 узел)
 
@@ -142,7 +142,7 @@ authority key = synthetic root, `GrantTTL: 1h`):
 1. `POST /api/v1/auth/register` новым логином/паролем/именем → `202
    {"status":"Pending"}`, без Set-Cookie/сессии.
 2. Вход до одобрения → `403 registration_pending`.
-3. Web Admin (grant `request:read`/`request:decide` с owner wildcard) видит
+3. Admin (grant `request:read`/`request:decide` с owner wildcard) видит
    заявку в `GET /api/v1/requests` (`kind:"registration"`, `status:"New"`,
    `requested_role:"user"`, без пароля/хеша) и одобряет через критическую
    session-команду `request:decide` (fresh trust) → `202 Applied`.
@@ -153,12 +153,12 @@ authority key = synthetic root, `GrantTTL: 1h`):
 5. `GET /api/v1/self/billing` нового пользователя → `200`, `status:"due"`;
    session-команда `self:billing:pay` с baseline grant → `200 Applied`,
    `GET /api/v1/self/billing` → `pending` + история; платёж виден в
-   `GET /api/v1/billing` Web Admin.
+   `GET /api/v1/billing` Admin.
 
 ## Ограничения и оставшиеся шаги
 
 - **Клиентские UI v6** (форма самостоятельной регистрации Web ЛК, раздел
-  «Заявки» Web Admin) остаются в потоке B (`feat/client-release`): эта ветка
+  «Заявки» Admin) остаются в потоке B (`feat/client-release`): эта ветка
   владеет billing-срезом и синхронизированным v6 backend/OpenAPI; серверная
   связка register→approve→login→billing проверена `P10-REAL-13`.
 - **VM upgrade 9→10**: локальные миграция/rollback-тесты и

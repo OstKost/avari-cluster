@@ -47,7 +47,7 @@ async function waitForUrl(url, timeoutMs = 30000) {
 
 export async function startPreviewServers() {
   const specs = [
-    { name: 'admin', workspace: '@avari/web-admin', port: 4173 },
+    { name: 'admin', workspace: '@avari/admin', port: 4173 },
     { name: 'lk', workspace: '@avari/web-lk', port: 4174 },
     { name: 'tma', workspace: '@avari/tma-user', port: 4175 },
   ];

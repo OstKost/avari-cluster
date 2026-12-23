@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 	"unicode"
 )
 
@@ -41,35 +40,10 @@ func (b *Bot) handleAdminCommand(ctx context.Context, msg *message, command, arg
 		text.WriteString("Кластер: " + b.cfg.Admin.Cluster + "\n")
 		text.WriteString("Node: " + b.cfg.Admin.NodeID + "\n")
 		if !status.Fresh {
-			text.WriteString("\nОбновите checkpoint командой /trust_refresh.")
+			text.WriteString("\nОбновите checkpoint через Admin (Trust) или offline CLI.")
 		}
 		b.sendAdminReply(ctx, msg.Chat.ID, text.String())
 		b.logger.Printf("telegram admin command handled command=trust user_id=%d fresh=%t", userID, status.Fresh)
-	case "trust_refresh":
-		result, err := b.admin.Refresh(ctx)
-		if err != nil {
-			reason := publicAdminErrorMessage(err)
-			b.sendAdminReply(ctx, msg.Chat.ID, "❌ Не удалось обновить trust: "+reason)
-			b.logger.Printf("telegram admin command failed command=trust_refresh user_id=%d reason=%q", userID, reason)
-			return
-		}
-		cluster := result.Cluster
-		if cluster == "" {
-			cluster = b.cfg.Admin.Cluster
-		}
-		nodeID := result.NodeID
-		if nodeID == "" {
-			nodeID = b.cfg.Admin.NodeID
-		}
-		ttl := result.TTL
-		if ttl <= 0 {
-			ttl = time.Duration(b.cfg.Admin.CheckpointTTLSeconds) * time.Second
-		}
-		expires := result.ExpiresAt.UTC().Format(time.RFC3339)
-		text := fmt.Sprintf("✅ Trust checkpoint обновлён и принят Node.\nКластер: %s\nNode: %s\nСобытий grants синхронизировано: %d\nДействует до: %s (TTL %s)\n\nПроверить: /trust",
-			cluster, nodeID, result.Events, expires, ttl.String())
-		b.sendAdminReply(ctx, msg.Chat.ID, text)
-		b.logger.Printf("telegram admin command handled command=trust_refresh user_id=%d events=%d", userID, result.Events)
 	case "requests":
 		b.handleAdminRequests(ctx, msg, userID)
 	case "approve", "reject":
@@ -141,12 +115,6 @@ func (b *Bot) handleAdminDecision(ctx context.Context, msg *message, userID int6
 		b.logger.Printf("telegram admin command failed command=%s user_id=%d phase=resolve reason=%q", decision, userID, reasonText)
 		return
 	}
-	if _, err := b.admin.Refresh(ctx); err != nil {
-		reasonText := publicAdminErrorMessage(err)
-		b.sendAdminReply(ctx, msg.Chat.ID, "❌ Не удалось обновить trust перед решением по заявке: "+reasonText)
-		b.logger.Printf("telegram admin command failed command=%s user_id=%d phase=refresh_before reason=%q", decision, userID, reasonText)
-		return
-	}
 	actor := fmt.Sprintf("telegram:%d", userID)
 	decided, err := b.admin.DecideRegistration(ctx, req.ID, decision, reason, actor)
 	if err != nil {
@@ -176,21 +144,6 @@ func (b *Bot) handleAdminDecision(ctx context.Context, msg *message, userID int6
 	fmt.Fprintf(&text, "ID: %s", decided.ID)
 	if decision == "reject" {
 		fmt.Fprintf(&text, "\nПричина: %s", sanitizeAdminText(reason, 256))
-	}
-	if decision == "approve" {
-		result, err := b.admin.Refresh(ctx)
-		if err != nil {
-			reasonText := publicAdminErrorMessage(err)
-			fmt.Fprintf(&text, "\n\n⚠️ Trust checkpoint не обновлён автоматически: %s\nВыполните /trust_refresh перед следующим критическим действием.", reasonText)
-			b.logger.Printf("telegram admin command failed command=approve user_id=%d phase=refresh_after reason=%q", userID, reasonText)
-		} else {
-			ttl := result.TTL
-			if ttl <= 0 {
-				ttl = time.Duration(b.cfg.Admin.CheckpointTTLSeconds) * time.Second
-			}
-			fmt.Fprintf(&text, "\n\n✅ Trust checkpoint обновлён: событий grants %d, действует до %s (TTL %s).",
-				result.Events, result.ExpiresAt.UTC().Format(time.RFC3339), ttl.String())
-		}
 	}
 	b.sendAdminReply(ctx, msg.Chat.ID, text.String())
 	b.logger.Printf("telegram admin command handled command=%s user_id=%d request_id=%s", decision, userID, decided.ID)

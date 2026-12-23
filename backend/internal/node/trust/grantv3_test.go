@@ -65,7 +65,7 @@ func TestGrantV3RegistryAndSessionCommand(t *testing.T) {
 	}
 	defer reg.Close()
 	now := time.Unix(1_700_000_000, 0)
-	g := GrantV3{Typ: GrantV3Type, Cluster: "lab", GrantID: "g1", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p1", Action: "create", Role: "web-admin", NotBefore: now.Add(-time.Minute).Unix(), NotAfter: now.Add(time.Hour).Unix()}
+	g := GrantV3{Typ: GrantV3Type, Cluster: "lab", GrantID: "g1", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p1", Action: "create", Role: "admin", NotBefore: now.Add(-time.Minute).Unix(), NotAfter: now.Add(time.Hour).Unix()}
 	token, err := SignGrantV3(rootPriv, g)
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestSessionCommandCriticalFreshnessAndVerifierEnvelope(t *testing.T) {
 	ctx := context.Background()
 	root, rootPriv, _ := ed25519.GenerateKey(rand.Reader)
 	now := time.Unix(1_700_000_000, 0)
-	g := GrantV3{Typ: GrantV3Type, Cluster: "lab", GrantID: "g2", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p1", Action: "critical:rotate", Role: "web-admin", NotBefore: now.Add(-time.Minute).Unix(), NotAfter: now.Add(time.Hour).Unix()}
+	g := GrantV3{Typ: GrantV3Type, Cluster: "lab", GrantID: "g2", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p1", Action: "critical:rotate", Role: "admin", NotBefore: now.Add(-time.Minute).Unix(), NotAfter: now.Add(time.Hour).Unix()}
 	token, _ := SignGrantV3(rootPriv, g)
 	reg := &sessionRegistry{active: map[string]string{"g2": token}, revoked: map[string]bool{}, fresh: false}
 	payload := `{}`
@@ -156,7 +156,7 @@ func TestSessionCommandCreateMetadataVerification(t *testing.T) {
 	ctx := context.Background()
 	root, rootPriv, _ := ed25519.GenerateKey(rand.Reader)
 	now := time.Unix(1_700_000_000, 0)
-	g := GrantV3{Typ: GrantV3Type, Cluster: "lab", GrantID: "g-meta", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-meta", Action: "create", Role: "web-admin", NotBefore: now.Add(-time.Minute).Unix(), NotAfter: now.Add(time.Hour).Unix()}
+	g := GrantV3{Typ: GrantV3Type, Cluster: "lab", GrantID: "g-meta", ActorID: "admin-1", OwnerID: "node-b", ProfileID: "p-meta", Action: "create", Role: "admin", NotBefore: now.Add(-time.Minute).Unix(), NotAfter: now.Add(time.Hour).Unix()}
 	token, err := SignGrantV3(rootPriv, g)
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestHasActiveGrantAndNodeProjection(t *testing.T) {
 	}
 	defer reg.Close()
 	now := time.Unix(1_700_000_000, 0)
-	g := GrantV3{Typ: GrantV3Type, Cluster: "lab", GrantID: "g-read", ActorID: "admin-1", OwnerID: "*", ProfileID: "*", Action: "membership:read", Role: "web-admin", NotBefore: now.Add(-time.Minute).Unix(), NotAfter: now.Add(time.Hour).Unix()}
+	g := GrantV3{Typ: GrantV3Type, Cluster: "lab", GrantID: "g-read", ActorID: "admin-1", OwnerID: "*", ProfileID: "*", Action: "membership:read", Role: "admin", NotBefore: now.Add(-time.Minute).Unix(), NotAfter: now.Add(time.Hour).Unix()}
 	token, err := SignGrantV3(rootPriv, g)
 	if err != nil {
 		t.Fatal(err)

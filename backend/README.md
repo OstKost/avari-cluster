@@ -98,7 +98,7 @@ curl --fail --silent --show-error --unix-socket /run/avari-runtime/runtime.sock.
 
 На основном сокете Node запрос `POST /runtime/v1/profile-count` с телом `{}` возвращает HTTP 200 и одно неотрицательное целое JSON. Суммируются активные и отозванные записи подключённых адаптеров, без журнала операций. При недоступности подсчёта сервер возвращает 503, диагностический сокет отвечает 403. Для `-verify-runtime` сначала обновите runtime. При отсутствии метода у старой сборки проверка завершается ошибкой. [Условия проверки](packaging/systemd/README.md).
 
-## Аутентификация Web Admin/Web ЛК/TMA (E06)
+## Аутентификация Admin/Web ЛК/TMA (E06)
 
 Маршруты аутентификации подключены в `cmd/avari-node/main.go` и используют
 Node-локальную SQLite `auth.db` (аккаунты, passkeys, аудит входов, одноразовые
@@ -107,6 +107,20 @@ TMA replay-маркеры) и `sessions.db` (хеши opaque-сессий). Па
 `go run ./cmd/avari-auth -hash-password` (пароль читается из stdin). Секреты,
 пароли, session/CSRF-токены и initData не пишутся в логи и аудит.
 
+- `POST /api/v1/auth/register` — публичная самостоятельная регистрация
+  (`{login,password,name?}`), создаёт Pending-аккаунт без сессии; пароль
+  хранится только как Argon2id-хеш, политика 6–256 символов, минимум одна
+  буква и одна цифра; дубликат/невалидный вход не раскрывает существование
+  аккаунта (`202 Pending` / `400`), действует rate limit.
+- `POST /api/v1/auth/password/reset` — публичная заявка на сброс пароля
+  (`{login,password}`): для активного логина сохраняет только Argon2id-хеш
+  нового пароля в pending-заявке `auth_password_resets`; старый пароль
+  действует до одобрения администратором. Валидный запрос (включая
+  неизвестный/неактивный логин) получает generic `202 {"status":"Pending"}`;
+  rate limit, Origin/CORS и аудит без секретов. `GET /api/v1/requests` отдаёт
+  заявки сброса с `kind:"password_reset"`; `request:decide` approve заменяет
+  пароль и отзывает все сессии аккаунта, reject требует причину и сохраняет
+  текущий пароль; предложенный хеш очищается после любого решения.
 - `POST /api/v1/auth/password/login` — вход по логину/паролю, rate limit по
   аккаунту и адресу, cookie `__Host-avari_session` (`Secure`, `HttpOnly`,
   `SameSite=Lax`, `Path=/`), ответ `{actor_id, role, csrf_token}`.
@@ -115,7 +129,7 @@ TMA replay-маркеры) и `sessions.db` (хеши opaque-сессий). Па
   При отсутствии `signature` используется только выделенный fallback-сервис
   `cmd/avari-auth` (HMAC Bot Token, подписанное Ed25519 краткоживущее
   подтверждение); неверная `signature` не вызывает downgrade.
-- `POST /api/v1/auth/telegram/web` — вход в Web Admin/Web ЛК через Telegram
+- `POST /api/v1/auth/telegram/web` — вход в Admin/Web ЛК через Telegram
   Login Widget (`data` — поля callback с `id`, `auth_date`, `hash` и профилем).
   Node отправляет данные во внутренний `cmd/avari-auth` (`HMAC-SHA256(bot_token)`
   и проверка `auth_date`), получает краткоживущее Ed25519-подтверждение и
@@ -123,6 +137,21 @@ TMA replay-маркеры) и `sessions.db` (хеши opaque-сессий). Па
   приложение. Bot Token на Node не хранится. Username бота для виджета
   передаётся в `avari-config.json` полем `telegramBotUsername`; домен виджета
   должен быть добавлен у @BotFather командой `/setdomain`.
+- `POST /api/v1/self/telegram/link` — привязка Telegram-аккаунта к текущей
+  учётной записи из настроек: session cookie + `X-Avari-CSRF` + доверенный
+  `Origin`, body `{data}` — callback Telegram Login Widget. Подпись и
+  `auth_date` проверяются тем же fallback `cmd/avari-auth` (HMAC Bot Token на
+  Node не хранится). Telegram ID уникален между аккаунтами: повторная привязка
+  другого ID к аккаунту — `409 telegram_already_bound`, чужого уже занятого ID
+  — `409 telegram_already_linked`, повтор того же ID идемпотентен; аудит
+  `telegram_link` без данных виджета. `GET /api/v1/session` возвращает
+  `telegram_bound` для экрана настроек и модального окна после входа, а
+  также `name` (отображаемое имя аккаунта).
+- `PATCH /api/v1/self/account` — изменение собственного отображаемого имени:
+  session cookie + `X-Avari-CSRF` + доверенный `Origin`, body `{name}` (trim,
+  до 128 байт, без управляющих символов, пустая строка очищает имя), ответ
+  `{actor_id, name}`. `actor_id`, логин, роль и права не меняются; аудит
+  `account_rename` не содержит значение имени.
 - `cmd/avari-bot` — минимальный Telegram-бот TMA: читает Bot Token из файла
   `0600`, настраивает Menu Button `web_app` на доверенный `startUrl` и отвечает
   на `/start`/`/url` основной и резервной ссылкой с inline-кнопкой. Только
@@ -137,11 +166,18 @@ TMA replay-маркеры) и `sessions.db` (хеши opaque-сессий). Па
   проверка счётчика). Регистрация passkey для авторизованной сессии —
   `/api/v1/auth/passkey/register/challenge` и `/api/v1/auth/passkey/register`.
 - `POST /api/v1/session/commands` — команда Web/TMA в авторизованной сессии:
-  cookie + `X-Avari-CSRF` + trusted `Origin`, authority grant `avari-grant-v3`
-  и канонический `avari-session-command-v1` с `payload_sha256`. Сервер сверяет
-  `actor_id` сессии, grant, роль/scope, срок, отзыв и свежесть критического
-  действия; отказ не меняет состояние, а OperationID остаётся стабильным
-  (повтор того же payload идемпотентен, другой payload — `409 Conflict`).
+  cookie + `X-Avari-CSRF` + trusted `Origin` и канонический
+  `avari-session-command-v1` с `role`, `actor_id`, `payload_sha256`. Сервер
+  авторизует действие по роли сессии через `trust.RoleAllows`; критические
+  действия требуют свежий trust checkpoint. Отказ `permission_denied` содержит
+  `action`, состояние не меняется, а OperationID остаётся стабильным (повтор
+  того же payload идемпотентен, другой payload — `409 Conflict`). Поле `grant`
+  принимается только для совместимости старых клиентов и не участвует в
+  проверке прав.
+- Session-wrapper для `/api/v1/` возвращает `401 {"error":{"code":"unauthenticated"}}`
+  при отсутствии/истечении сессии и `403` для недоверенного `Origin` или
+  неверного `X-Avari-CSRF`; пустой `403` без тела для невалидной сессии не
+  используется, чтобы клиенты не принимали истёкшую сессию за отказ grant.
 - В конфигурации `avari-node` блок `Auth` задаёт `Accounts` (ActorID, Login,
   PasswordHash, Role, TelegramUserID), `TrustedOrigins`, `TMA` (BotID,
   PublicKey, MaxAge, FallbackURL, FallbackPublicKey) и `Passkey` (RPID,
@@ -149,9 +185,9 @@ TMA replay-маркеры) и `sessions.db` (хеши opaque-сессий). Па
   аккаунтов/доверенных origin.
 - Один Telegram ID (`telegram_user_id UNIQUE`) привязан не более чем к одному
   аккаунту; повторная привязка к другому аккаунту возвращает `ErrConflict`.
-  TMA-вход разрешён только аккаунту с ролью `user`; аккаунт `web-admin` с
+  TMA-вход разрешён только аккаунту с ролью `user`; аккаунт `admin` с
   привязанным Telegram ID получает `403 account_not_bound`. `role:assign`
-  меняет единственную роль аккаунта: после повышения до `web-admin` вход в TMA
+  меняет единственную роль аккаунта: после повышения до `admin` вход в TMA
   запрещён, после понижения обратно в `user` снова доступен.
 
 Проверки E06:
@@ -281,18 +317,24 @@ go test -race -v ./internal/importusers
 - `GET /api/v1/requests` (`request:read`) отдаёт заявки `New/Approved/Rejected`;
   `POST /api/v1/session/commands` action `request:decide` (критический grant +
   свежий trust) выполняет approve/reject (`202 {"status":"Applied"}`).
-  Approve даёт роль `user` и автоматические baseline grants
-  `self:profile:read`, `self:profile:create`, `self:profile:export`,
-  `self:limit:read`; для выдачи нужна конфигурация
-  `Auth.Registration.AuthorityKeyFile` (Ed25519 PKCS#8, 0600, совпадает с
-  `Root`) и опциональный `GrantTTL`.
+  Approve даёт роль `user`; права роли (`self:profile:*`, `self:limit:read`,
+  billing) действуют автоматически по `trust.RoleAllows` без baseline grants
+  и без authority key. Блок `Auth.Registration`
+  (`AuthorityKeyFile`/`GrantTTL`) принимается для совместимости старых
+  конфигураций и игнорируется.
 - Назначение ролей: `GET /api/v1/roles` отдаёт `accounts[]` (`version`) и
   `roles[].assignable`; `POST /api/v1/session/commands` action `role:assign`
   (критический grant + свежий trust, `command.profile_id=actor_id`,
-  `expected_version`, payload `{"role":"user"|"web-admin"}`) меняет роль
+  `expected_version`, payload `{"role":"user"|"admin"}`) меняет роль
   существующего аккаунта, отзывает сессии цели, запрещает self-change и
-  снятие последнего web-admin, не допускает эскалации/старых grants;
-  `desktop-admin` отклоняется. Billing в v6 не добавлялся.
+  снятие последнего admin, не допускает эскалации/старых grants;
+  неизвестная роль отклоняется. В справочной матрице `roles[]` также
+  возвращаются исходные тарифные роли `standard` (Стандарт, 6 ключей),
+  `premium` (Премиум, 20 ключей), `exclusive` (Эксклюзив, назначенные
+  серверы) и `test` (Тест, 1 профиль на 7 дней) с `kind:"tariff"` и
+  `assignable:false`; `limit:write` принимает эти роли как субъекты лимитов
+  наряду с `admin`/`user`/`operator`. Billing в v6 не
+  добавлялся.
 - Тесты: `go test -race ./internal/node/transport/httpapi -run 'TestRegistration|TestRoleAssign'`.
   Контракт: `contracts/e06-v6`, уведомление B —
   `_docs/development/release/e06-contract-v6-notice.md`.
@@ -320,24 +362,25 @@ go test -race ./internal/updater ./cmd/avari-cluster-updater
 Подключено в `cmd/avari-node/main.go`:
 `GET /api/v1/node`, `GET /api/v1/discovery` (проверенный подписанный registry из
 `Discovery` конфигурации или `POST /admin/v1/discovery`), `GET /api/v1/session`
-(actor/role/node/cluster/grants), `GET /api/v1/operations/session-probe`,
+(actor/role/node/cluster/permissions; `grants` — deprecated для диагностики), `GET /api/v1/operations/session-probe`,
 `GET /api/v1/profiles`, `GET /api/v1/self/profiles[/{id}]`,
 `GET /api/v1/self/availability`, `GET /api/v1/audit?operation_id=`,
 `GET /api/v1/users[/{id}]` (session admin или прежний signed catalog),
 `GET /api/v1/{membership,trust,grants,nodes,cascades,requests,roles,billing,monitoring/overview}`.
 
-`POST /api/v1/session/commands` принимает `{grant, command, payload}`; расширенный
+`POST /api/v1/session/commands` принимает `{command, payload}` (legacy `grant` игнорируется); расширенный
 payload профиля `{protocol, name?, route?, owner_id?, user_id?, profile_id?,
 server_id?}` поддержан для `create`/`critical:create`/`self:profile:create`;
 `revoke`/`critical:revoke`, `rotate`/`critical:rotate` и `user:write`
 (каталог через session) также поддержаны. Owner export
 `/api/v1/profiles/{id}/config/{challenge,}` работает по session cookie
-(web-admin/desktop-admin — любой профиль, user — только свой) и по прежнему
+(admin — любой профиль, user — только свой) и по прежнему
 operator mTLS+proof.
 
 Конфигурация стенда: `Auth.TrustedOrigins`, `Auth.Accounts` (Argon2id-хеш через
-`go run ./cmd/avari-auth -hash-password`), `Grants` (события
-`avari-membership issue-session-grant`), `Discovery` (подписанный registry).
+`go run ./cmd/avari-auth -hash-password`), `Discovery` (подписанный registry).
+Точечные `Grants` (события `avari-membership issue-session-grant`) больше не
+требуются для обычной работы и остаются legacy/диагностическим контуром.
 Подробности и ограничения: `_docs/development/release/e06-contract-freeze.md`
 (ревизия v2). Проверки: `go test -race ./internal/node/transport/httpapi
 ./internal/node/trust ./cmd/avari-node`.

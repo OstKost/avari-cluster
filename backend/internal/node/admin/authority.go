@@ -11,8 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/protocols"
+	"github.com/OstKost/avari-cluster/backend/internal/node/signing"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
-	jose "github.com/go-jose/go-jose/v4"
 )
 
 const (
@@ -84,37 +85,15 @@ type GrantEventInfo struct {
 }
 
 func signJWS(key ed25519.PrivateKey, typ string, payload any) (string, error) {
-	if len(key) != ed25519.PrivateKeySize || typ == "" || payload == nil {
+	token, err := signing.Sign(key, typ, payload)
+	if errors.Is(err, signing.ErrInvalid) {
 		return "", ErrInvalid
 	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return "", err
-	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: key}, (&jose.SignerOptions{}).WithType(jose.ContentType(typ)))
-	if err != nil {
-		return "", err
-	}
-	signed, err := signer.Sign(raw)
-	if err != nil {
-		return "", err
-	}
-	return signed.CompactSerialize()
+	return token, err
 }
 
 func verifyJWS(compact, typ string, key ed25519.PublicKey) ([]byte, error) {
-	if len(compact) == 0 || len(compact) > 65536 || len(key) != ed25519.PublicKeySize || typ == "" {
-		return nil, trust.ErrUnauthorized
-	}
-	signed, err := jose.ParseSignedCompact(compact, []jose.SignatureAlgorithm{jose.EdDSA})
-	if err != nil || len(signed.Signatures) != 1 {
-		return nil, trust.ErrUnauthorized
-	}
-	header := signed.Signatures[0].Protected
-	if header.ExtraHeaders[jose.HeaderType] != typ || header.KeyID != "" || header.JSONWebKey != nil || header.Nonce != "" || len(header.ExtraHeaders) != 1 {
-		return nil, trust.ErrUnauthorized
-	}
-	raw, err := signed.Verify(key)
+	raw, err := signing.Verify(compact, typ, key)
 	if err != nil {
 		return nil, trust.ErrUnauthorized
 	}
@@ -122,12 +101,7 @@ func verifyJWS(compact, typ string, key ed25519.PublicKey) ([]byte, error) {
 }
 
 func headerTypeWithoutVerify(compact string) string {
-	signed, err := jose.ParseSignedCompact(compact, []jose.SignatureAlgorithm{jose.EdDSA})
-	if err != nil || len(signed.Signatures) != 1 {
-		return ""
-	}
-	v, _ := signed.Signatures[0].Protected.ExtraHeaders[jose.HeaderType].(string)
-	return v
+	return signing.Type(compact)
 }
 
 // SignMembershipEvent is used by authority tooling and tests only. The private
@@ -306,7 +280,7 @@ func validMembershipStatus(status string) bool {
 
 func validMembershipRole(subject, nodeID, role string) bool {
 	switch role {
-	case "web-admin", "desktop-admin", "user", "operator":
+	case "admin", "user", "operator":
 		return nodeID == ""
 	case "node", "Entry", "Exit", "Owner":
 		return nodeID != "" || role == "node" || role == "Entry" || role == "Exit" || role == "Owner"
@@ -332,18 +306,12 @@ func ValidNodeAccess(access string) bool {
 
 // nodeProtocols lists protocols accepted in node metadata. VLESS + REALITY is
 // temporarily disabled everywhere (owner decision 2026-12-23).
-var nodeProtocols = map[string]string{
-	"amneziawg":  "AmneziaWG",
-	"awg":        "AmneziaWG",
-	"hysteria 2": "Hysteria 2",
-	"hysteria2":  "Hysteria 2",
-	"hy2":        "Hysteria 2",
-	"mieru":      "Mieru",
-}
-
 func NormalizeProtocol(protocol string) (string, bool) {
-	v, ok := nodeProtocols[strings.ToLower(strings.TrimSpace(protocol))]
-	return v, ok
+	rt, ok := protocols.Canonical(protocol)
+	if !ok {
+		return "", false
+	}
+	return protocols.Display(rt), true
 }
 
 func ValidProtocols(protocols []string) bool {

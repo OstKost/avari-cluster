@@ -23,7 +23,7 @@
 ## Что документы описывали неверно/неполно (исправлено в этом baseline-коммите)
 
 1. В baseline отсутствовали утверждённые ADR-036 (Data Plane каскадов, OQ-12 A1) и ADR-037 (Client Connection, OQ-08 B), план POC-010 и fixtures. Добавлены из `develop`/`wip/v08-local` в релизном объёме; v0.8-разделы не переносились.
-2. `_docs/v0.7/decisions.md` не содержал статусов OQ-08 (закрыт B), OQ-12 (закрыт A1), уточнения OQ-02/OQ-14 (Web Admin/Web ЛК/TMA в первом релизе; Desktop/Mobile — после релиза) и ADR-036/037. Актуализировано.
+2. `_docs/v0.7/decisions.md` не содержал статусов OQ-08 (закрыт B), OQ-12 (закрыт A1), уточнения OQ-02/OQ-14 (Admin/Web ЛК/TMA в первом релизе; Desktop/Mobile — после релиза) и ADR-036/037. Актуализировано.
 3. `_docs/v0.7/poc.md` утверждал, что VLESS-коммит disabled, хотя E04-S06 VLESS+REALITY реализован и принят в baseline (тесты/VM-сценарий). Формулировка исправлена; POC-012 остаётся исторической проверкой совместимости профилей вне первого релиза (OQ-13).
 4. Документы release/ ссылались на `local-reports.md` с «неопубликованными изменениями поверх fffc2cc», тогда как код и тесты уже в baseline. Ссылки переведены на `backend/README.md`; evidence-раздел ведётся в `_docs/development/release/evidence.md`.
 5. `_docs/development/security-adr.md` не содержал утверждённого протокола сессии/паролей/CSRF/grant v3/TMA initData. Добавлен релизный раздел (без v0.8-биллинга).

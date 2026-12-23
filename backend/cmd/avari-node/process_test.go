@@ -197,11 +197,11 @@ func TestDistributedReplay(t *testing.T) {
 		}
 		return output
 	}
-	regular := issueGrant("g", "p", "web-admin", "create")
+	regular := issueGrant("g", "p", "admin", "create")
 	grant := regular.Grant
-	g := issueGrant("export", "p", "desktop-admin", "critical:export")
-	rotation := issueGrant("rotate", "p", "desktop-admin", "critical:rotate")
-	removal := issueGrant("remove", "p", "web-admin", "revoke")
+	g := issueGrant("export", "p", "admin", "critical:export")
+	rotation := issueGrant("rotate", "p", "admin", "critical:rotate")
+	removal := issueGrant("remove", "p", "admin", "revoke")
 	nodes[0].Grants = []string{regular.Event, g.Event, rotation.Event, removal.Event}
 	for _, event := range nodes[0].Grants {
 		invoke("record-grant", "-event", write("event.jws", []byte(event)))
@@ -596,7 +596,7 @@ func TestDistributedReplay(t *testing.T) {
 	}
 	replicated := false
 	readUsers(usersPath, "", 403)
-	for _, role := range []string{"web-admin", "desktop-admin"} {
+	for _, role := range []string{"admin"} {
 		for _, action := range []string{"list", "get"} {
 			id := role + "-" + action
 			target := usersPath + "?limit=1"
@@ -633,7 +633,7 @@ func TestDistributedReplay(t *testing.T) {
 	const createGrantID = "catalog-create"
 	const createOperation = "catalog-create-op"
 	var createGrant issued
-	check(json.Unmarshal([]byte(invoke("issue-catalog-grant", "-grant", createGrantID, "-node", "c", "-catalog-epoch", "2", "-role", "web-admin", "-scope", "create", "-subject", subjectPath, "-ttl", "10m")), &createGrant))
+	check(json.Unmarshal([]byte(invoke("issue-catalog-grant", "-grant", createGrantID, "-node", "c", "-catalog-epoch", "2", "-role", "admin", "-scope", "create", "-subject", subjectPath, "-ttl", "10m")), &createGrant))
 	catalogSignature := sign(user, "avari-catalog-command-v1", createGrantID, createOperation, "c", 2, "create", "", 0, "Boris")
 	sensitive = append(sensitive, []byte(createGrant.Grant), []byte(catalogSignature))
 	command := marshal(map[string]any{"owner_id": "c", "catalog_epoch": 2, "operation_id": createOperation, "name": "Boris", "envelope": marshal([]string{createGrant.Grant, catalogSignature})})
@@ -647,7 +647,7 @@ func TestDistributedReplay(t *testing.T) {
 	post(2, usersPath, "application/json", command, 202)
 	request(2, operationPath+"?kind=catalog", 200, `"status":"Applied"`)
 	var verifyGrant issued
-	check(json.Unmarshal([]byte(invoke("issue-catalog-grant", "-grant", "post-create-list", "-node", "c", "-catalog-epoch", "2", "-role", "web-admin", "-scope", "list", "-subject", subjectPath, "-ttl", "10m")), &verifyGrant))
+	check(json.Unmarshal([]byte(invoke("issue-catalog-grant", "-grant", "post-create-list", "-node", "c", "-catalog-epoch", "2", "-role", "admin", "-scope", "list", "-subject", subjectPath, "-ttl", "10m")), &verifyGrant))
 	sensitive = append(sensitive, []byte(verifyGrant.Grant))
 	post(1, "/admin/v1/grants", "application/jose", []byte(verifyGrant.Event), 204)
 	reader = 1

@@ -9,8 +9,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/signing"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
-	jose "github.com/go-jose/go-jose/v4"
 )
 
 const (
@@ -136,19 +136,7 @@ func (c *Catalog) PublishPage(ctx context.Context, after, head int64, limit int,
 	if !page.valid(limit) {
 		return "", ErrInvalid
 	}
-	payload, err := json.Marshal(signedCatalogPage{Cluster: c.cluster, Limit: limit, Page: page})
-	if err != nil {
-		return "", err
-	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: key}, (&jose.SignerOptions{}).WithType(catalogPageType))
-	if err != nil {
-		return "", err
-	}
-	signed, err := signer.Sign(payload)
-	if err != nil {
-		return "", err
-	}
-	return signed.CompactSerialize()
+	return signing.Sign(key, catalogPageType, signedCatalogPage{Cluster: c.cluster, Limit: limit, Page: page})
 }
 
 func ownerKey(ctx context.Context, tx *sql.Tx, owner string) (ed25519.PublicKey, error) {
@@ -191,15 +179,7 @@ func (c *Catalog) ImportPage(ctx context.Context, token string, limit int) error
 	if err != nil {
 		return err
 	}
-	msg, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.EdDSA})
-	if err != nil || len(msg.Signatures) != 1 {
-		return trust.ErrUnauthorized
-	}
-	h := msg.Signatures[0].Protected
-	if h.ExtraHeaders[jose.HeaderType] != catalogPageType || len(h.ExtraHeaders) != 1 || h.KeyID != "" || h.JSONWebKey != nil || h.Nonce != "" {
-		return trust.ErrUnauthorized
-	}
-	raw, err := msg.Verify(pub)
+	raw, err := signing.Verify(token, catalogPageType, pub)
 	if err != nil {
 		return trust.ErrUnauthorized
 	}

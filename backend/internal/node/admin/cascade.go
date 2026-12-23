@@ -11,6 +11,7 @@ import (
 	"time"
 
 	cascadepkg "github.com/OstKost/avari-cluster/backend/internal/cascade"
+	"github.com/OstKost/avari-cluster/backend/internal/node/protocols"
 )
 
 type CascadeGate interface {
@@ -86,28 +87,14 @@ func DecodeCascadePayload(raw []byte) (CascadeInput, error) {
 }
 
 func runtimeProtocol(in string) (string, string, bool) {
-	switch strings.ToLower(strings.TrimSpace(in)) {
-	case "amneziawg", "awg":
-		return "awg", "AmneziaWG", true
-	case "hysteria 2", "hysteria2", "hy2":
-		return "hy2", "Hysteria 2", true
-	case "mieru":
-		return "mieru", "Mieru", true
+	rt, ok := protocols.Canonical(in)
+	if !ok {
+		return "", "", false
 	}
-	return "", "", false
+	return rt, protocols.Display(rt), true
 }
 
-func displayProtocol(rt string) string {
-	switch rt {
-	case "awg":
-		return "AmneziaWG"
-	case "hy2":
-		return "Hysteria 2"
-	case "mieru":
-		return "Mieru"
-	}
-	return rt
-}
+func displayProtocol(rt string) string { return protocols.Display(rt) }
 
 func decodePolicy(raw json.RawMessage) (cascadepkg.Policy, error) {
 	var p cascadepkg.Policy

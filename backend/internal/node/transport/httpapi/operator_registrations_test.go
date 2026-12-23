@@ -13,7 +13,7 @@ import (
 )
 
 func TestOperatorRegistrationListAndDecision(t *testing.T) {
-	f, reg, _ := newRegistrationFixture(t)
+	f, _, _ := newRegistrationFixture(t)
 	operatorAllowed := false
 	fresh := false
 	if err := httpapi.RegisterOperatorRegistrations(f.mux, f.auth, func(context.Context) error {
@@ -81,7 +81,7 @@ func TestOperatorRegistrationListAndDecision(t *testing.T) {
 	if resp := decide(ids["approve@lab.invalid"], `{"decision":"reject","actor":"telegram:1001"}`); resp.Code != http.StatusBadRequest {
 		t.Fatalf("reject without reason: %d %s", resp.Code, resp.Body.String())
 	}
-	if resp := decide(ids["approve@lab.invalid"], `{"decision":"approve","role":"web-admin"}`); resp.Code != http.StatusBadRequest {
+	if resp := decide(ids["approve@lab.invalid"], `{"decision":"approve","role":"admin"}`); resp.Code != http.StatusBadRequest {
 		t.Fatalf("unknown role field accepted: %d %s", resp.Code, resp.Body.String())
 	}
 	if resp := decide(ids["approve@lab.invalid"], `{"decision":"approve","actor":"bad actor"}`); resp.Code != http.StatusBadRequest {
@@ -94,10 +94,6 @@ func TestOperatorRegistrationListAndDecision(t *testing.T) {
 	acc, err = f.store.FindByActor(context.Background(), ids["approve@lab.invalid"])
 	if err != nil || acc.Status != "active" || acc.Role != "user" || acc.DecidedBy != "telegram:1001" {
 		t.Fatalf("approved account: %+v %v", acc, err)
-	}
-	grants, err := reg.ListGrantV3(context.Background(), ids["approve@lab.invalid"], "")
-	if err != nil || len(grants) == 0 {
-		t.Fatalf("baseline grants after operator approve: %d %v", len(grants), err)
 	}
 
 	if resp := decide(ids["approve@lab.invalid"], `{"decision":"reject","reason":"late reject"}`); resp.Code != http.StatusConflict {

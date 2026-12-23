@@ -16,6 +16,7 @@ export interface OperationTrackerOptions {
   storage: KeyValueStorage;
   getActiveNodeId: () => string | null;
   now?: () => number;
+  onUnauthorized?: () => void;
 }
 
 export interface SubmitOperationInput {
@@ -221,6 +222,7 @@ export class OperationTracker {
       return this.upsert(updated);
     } catch (error) {
       const mapped = statusFromError(error);
+      if (mapped.status === 'AuthRequired') this.options.onUnauthorized?.();
       const updated: OperationRecord = {
         ...sending,
         status: mapped.status,
@@ -270,6 +272,7 @@ export class OperationTracker {
       return this.upsert(updated);
     } catch (error) {
       const mapped = statusFromError(error);
+      if (mapped.status === 'AuthRequired') this.options.onUnauthorized?.();
       if (isAvariError(error) && error.status === 422) {
         return this.upsert({
           ...record,

@@ -24,7 +24,7 @@ cookie + `X-Avari-CSRF` + доверенный `Origin`, `grant` v3, крити�
 
 Payload (strict):
 `{subject, role, status: "Active|Pending|Revoked|Expired", node_id?, note?, expires_at?, authority_event?}`.
-Роль валидируется по типу субъекта (actor: `web-admin|desktop-admin|user|operator`;
+Роль валидируется по типу субъекта (actor: `admin|user|operator`;
 node: `node|Entry|Exit|Owner`), `expected_version` — оптимистичная версия
 membership, повтор с тем же телом идемпотентен, другое тело — `409 Conflict`.
 Без `authority_event` операция остаётся `AcceptedLocally`, в `result` возвращён
@@ -153,12 +153,12 @@ version,policy_version,policy?,exits[{id,name,priority,enabled,status}]`.
 - `request:decide`, регистрация/одобрение заявок и `role:assign` приходят из
   полного `contracts/e06-v6`; клиентский срез потока B реализовал UI заявок
   (роль `user` и baseline grants, обязательная причина отклонения) и UI
-  назначения ролей (`user ↔ web-admin`, `desktop-admin` вне 1-го релиза),
+  назначения ролей (`user ↔ admin`),
   подтверждено реальным E2E (`P10-REAL-14/15`, `P10-MULTI-REAL-06`).
 - Биллинг v7 (`self:billing:pay/snooze`, `billing:review/adjust/configure`,
   `/self/billing`, `/billing`, `/billing/payments/{id}`, `/billing/audit`)
   сохранён без изменений контракта; `billing:adjust` больше не возвращает
-  `unsupported_action`. `GET /api/v1/billing` и UI Web Admin/Web ЛК «Оплата»
+  `unsupported_action`. `GET /api/v1/billing` и UI Admin/Web ЛК «Оплата»
   работают в v7-срезе; v8 добавляет к ним limits/self-limits.
 - Вне scope: `expires_at`/предел длительной изоляции (post-RC), Desktop
   Admin/Mobile Client, v0.8 M19–M23, импорт Avari Keys, реальный TMA QA/POC-006.

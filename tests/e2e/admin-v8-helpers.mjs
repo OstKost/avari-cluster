@@ -85,22 +85,18 @@ export async function sendAdminSessionCommand(page, {
   profileId = '-',
   expectedVersion = 0,
   operationId,
-  grantId,
 }) {
   const payloadText = JSON.stringify(payload);
   const digest = sha256Hex(payloadText);
   return page.evaluate(async ({
-    nodeOrigin, cluster, csrf, action, payload, digest, ownerId, profileId, expectedVersion, operationId, grantId,
+    nodeOrigin, cluster, csrf, action, payload, digest, ownerId, profileId, expectedVersion, operationId,
   }) => {
     const sessionRes = await fetch(`${nodeOrigin}/api/v1/session`, { credentials: 'include' });
     const session = await sessionRes.json();
-    const grant = session.grants?.find((item) => (!grantId || item.grant_id === grantId) && item.action === action && !item.revoked && (!item.owner_id || item.owner_id === '*' || item.owner_id === ownerId));
-    if (!grant) return { status: 0, body: { error: { code: 'grant_not_found', message: 'grant not found' } } };
     const body = {
-      grant: grant.token,
       command: {
         v: 'avari-session-command-v1', cluster, operation_id: operationId,
-        actor_id: session.actor_id, grant_id: grant.grant_id, action,
+        actor_id: session.actor_id, role: session.role, action,
         owner_id: ownerId, profile_id: profileId, expected_version: expectedVersion,
         payload_sha256: digest,
       },
@@ -113,6 +109,6 @@ export async function sendAdminSessionCommand(page, {
     });
     return { status: response.status, body: await response.json().catch(() => null) };
   }, {
-    nodeOrigin, cluster, csrf, action, payload, digest, ownerId, profileId, expectedVersion, operationId, grantId,
+    nodeOrigin, cluster, csrf, action, payload, digest, ownerId, profileId, expectedVersion, operationId,
   });
 }

@@ -9,7 +9,7 @@ export interface SessionCommand {
   cluster: string;
   operation_id: string;
   actor_id: string;
-  grant_id: string;
+  role: string;
   action: string;
   owner_id: string;
   profile_id: string;
@@ -22,7 +22,6 @@ export interface BuildSessionCommandInput {
   /** Exact JSON text of payload; when omitted JSON.stringify(payload) is used. */
   payloadJson?: string;
   operationId: string;
-  grantId: string;
   action: string;
   ownerId?: string;
   targetId?: string;
@@ -52,7 +51,6 @@ export async function buildSessionCommand(input: BuildSessionCommandInput): Prom
   if (!input.operationId || !/^[A-Za-z0-9_-]{1,128}$/.test(input.operationId)) {
     throw new AvariError('invalid', 'Некорректный OperationID');
   }
-  if (!input.grantId) throw new AvariError('forbidden', 'Нет действующего grant для действия');
   const cluster = session.cluster;
   const actorId = session.actorId;
   const ownerId = input.ownerId ?? 'owner';
@@ -65,7 +63,7 @@ export async function buildSessionCommand(input: BuildSessionCommandInput): Prom
     cluster,
     operation_id: input.operationId,
     actor_id: actorId,
-    grant_id: input.grantId,
+    role: session.role,
     action: input.action,
     owner_id: ownerId,
     profile_id: target,
@@ -76,5 +74,5 @@ export async function buildSessionCommand(input: BuildSessionCommandInput): Prom
 
 /** Wire body of POST /api/v1/session/commands (OpenAPI SessionCommandRequest). */
 export function sessionCommandBody(command: SessionCommand, fields: Record<string, unknown> = {}): Record<string, unknown> {
-  return { grant: fields.grant ?? '', command, payload: fields.payload ?? {} };
+  return { command, payload: fields.payload ?? {} };
 }

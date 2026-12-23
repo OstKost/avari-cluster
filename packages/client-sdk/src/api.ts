@@ -61,7 +61,6 @@ export interface MutationContext {
 export interface ApiClientLike {
   auth: {
     session: import('./types').SessionState | null;
-    findGrant: (action: string, target?: { ownerId?: string; profileId?: string }) => SessionGrant | null;
   };
   mutate: (context: MutationContext) => Promise<OperationRecord>;
   request: <T>(method: string, path: string, options?: import('./http').HttpRequestOptions) => Promise<T>;
@@ -85,7 +84,7 @@ export class AvariApi {
     return response.entries ?? response.items ?? [];
   }
 
-  // ---------- Profiles (Web Admin) ----------
+  // ---------- Profiles (Admin) ----------
 
   async listProfiles(): Promise<ProfileListResponse> {
     const response = await this.client.request<ProfileListResponse | { profiles?: Profile[]; stale?: boolean; owner_id?: string }>(
@@ -161,7 +160,7 @@ export class AvariApi {
     });
   }
 
-  // ---------- Users catalog (Web Admin) ----------
+  // ---------- Users catalog (Admin) ----------
 
   async listUsers(after?: string, limit = 100): Promise<UserPageResponse> {
     const query = new URLSearchParams();
@@ -324,16 +323,21 @@ export class AvariApi {
     if (input.role && input.role !== 'user') {
       throw new AvariError('invalid', 'При одобрении регистрации допустима только роль user', { code: 'invalid_request' });
     }
+    const isReset = request.kind === 'password_reset';
+    if (isReset && input.role) {
+      throw new AvariError('invalid', 'Сброс пароля не назначает роль', { code: 'invalid_request' });
+    }
     const payload: Record<string, unknown> = { decision };
     if (input.role) payload.role = input.role;
     if (reason) payload.reason = reason;
     const label = request.name ?? request.username ?? request.subject;
+    const subject = isReset ? 'сброса пароля' : 'регистрации';
     return this.client.mutate({
       action: 'request:decide',
       method: 'POST',
       path: '/api/v1/session/commands',
       kind: 'admin',
-      title: decision === 'approve' ? `Одобрение регистрации ${label}` : `Отклонение регистрации ${label}`,
+      title: decision === 'approve' ? `Одобрение ${subject} ${label}` : `Отклонение ${subject} ${label}`,
       targetId: request.id,
       ownerId: 'cluster',
       expectedVersion: 0,
@@ -344,15 +348,15 @@ export class AvariApi {
   async getRoleMatrix(): Promise<RoleMatrix> {
     const matrix = await this.client.request<RoleMatrix>('GET', '/api/v1/roles');
     return {
-      roles: Array.isArray(matrix.roles) ? matrix.roles.map((role) => ({ ...role, assignable: role.id === 'desktop-admin' ? false : role.assignable ?? true })) : [],
+      roles: Array.isArray(matrix.roles) ? matrix.roles.map((role) => ({ ...role, assignable: role.kind === 'tariff' || ['standard', 'premium', 'exclusive', 'test'].includes(role.id) ? false : role.assignable ?? true })) : [],
       servers: Array.isArray(matrix.servers) ? matrix.servers : [],
       accounts: Array.isArray(matrix.accounts) ? matrix.accounts : [],
       stale: matrix.stale ?? false,
     };
   }
 
-  async assignRole(account: RoleAccount, role: 'user' | 'web-admin'): Promise<OperationRecord> {
-    if (role !== 'user' && role !== 'web-admin') {
+  async assignRole(account: RoleAccount, role: 'user' | 'admin'): Promise<OperationRecord> {
+    if (role !== 'user' && role !== 'admin') {
       throw new AvariError('invalid', 'Роль недоступна в первом релизе', { code: 'invalid_role' });
     }
     return this.client.mutate({
@@ -671,7 +675,7 @@ export class AvariApi {
 
 export function makeSessionBody(
   session: import('./types').SessionState,
-  grant: SessionGrant,
+  _grant: SessionGrant | null,
   action: string,
   operationId: string,
   ownerId: string,
@@ -682,13 +686,12 @@ export function makeSessionBody(
   return buildSessionCommand({
     session,
     operationId,
-    grantId: grant.grant_id,
     action,
     ownerId,
     targetId,
     expectedVersion,
     payload,
-  }).then((command) => sessionCommandBody(command, { grant: grant.token ?? '', payload }));
+  }).then((command) => sessionCommandBody(command, { payload }));
 }
 
 export function selectGrant(
@@ -706,10 +709,13 @@ export function selectGrant(
   return null;
 }
 
-export function forbiddenGrant(actions: string | string[]): AvariError {
+export function forbiddenPermission(actions: string | string[]): AvariError {
   const action = Array.isArray(actions) ? actions[0] : actions;
-  return new AvariError('forbidden', `Нет выданного grant для действия ${action}`, { code: 'forbidden' });
+  return new AvariError('forbidden', action ? `Недостаточно прав для действия ${action}` : 'Недостаточно прав', { code: 'permission_denied' });
 }
+
+/** @deprecated Use forbiddenPermission. */
+export const forbiddenGrant = forbiddenPermission;
 
 export function assertUuidLike(value: string): void {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(value)) throw new AvariError('invalid', 'Некорректный идентификатор');

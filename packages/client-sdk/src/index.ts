@@ -1,6 +1,6 @@
 export { AvariClient, SDK_VERSION } from './client';
 export type { AvariClientConfig } from './client';
-export { AvariApi, forbiddenGrant, selectGrant, makeSessionBody } from './api';
+export { AvariApi, forbiddenGrant, forbiddenPermission, selectGrant, makeSessionBody } from './api';
 export type { ApiClientLike, MutationContext } from './api';
 export { AuthSession } from './auth';
 export type { AuthSessionOptions, PasskeyChallengeResponse } from './auth';

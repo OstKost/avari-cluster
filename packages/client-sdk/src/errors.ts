@@ -91,14 +91,16 @@ export function errorMessage(body: unknown): string {
 
 export function classifyHttpError(status: number, body: unknown, context: { path?: string } = {}): AvariError {
   const text = errorMessage(body).toLowerCase();
-  const code =
+  const nestedError =
     body && typeof body === 'object' && (body as Record<string, unknown>).error &&
     typeof (body as Record<string, { code?: string }>).error === 'object'
-      ? (body as { error: { code?: string } }).error.code
+      ? (body as { error: { code?: string; message?: string; action?: string } }).error
       : undefined;
+  const code = nestedError?.code;
+  const action = typeof nestedError?.action === 'string' && nestedError.action ? nestedError.action : undefined;
   if (status === 400) {
     if (code === 'weak_password') {
-      return new AvariError('invalid', 'Пароль должен быть 12–256 символов, содержать буквы и хотя бы один не-буквенный символ и отличаться от логина', {
+      return new AvariError('invalid', 'Пароль должен быть 6–256 символов и содержать минимум одну букву и одну цифру', {
         status, code, retryable: false, retryWithSameOperation: false,
       });
     }
@@ -150,7 +152,16 @@ export function classifyHttpError(status: number, body: unknown, context: { path
         retryWithSameOperation: false,
       });
     }
-    return new AvariError('forbidden', 'Отказано в доступе', {
+    if (code === 'permission_denied' || text.includes('permission denied') || text.includes('grant required')) {
+      return new AvariError('forbidden', action ? `Недостаточно прав для действия ${action}` : 'Недостаточно прав', {
+        status,
+        code: code ?? 'permission_denied',
+        details: action ? { action } : undefined,
+        retryable: false,
+        retryWithSameOperation: false,
+      });
+    }
+    return new AvariError('forbidden', 'Доступ запрещён проверкой безопасности запроса', {
       status,
       code: code ?? 'forbidden',
       retryable: false,
@@ -158,8 +169,14 @@ export function classifyHttpError(status: number, body: unknown, context: { path
     });
   }
   if (status === 409) {
-    if (code === 'last_web_admin') {
-      return new AvariError('conflict', 'Нельзя снять роль web-admin у последнего активного администратора', { status, code, retryable: false, retryWithSameOperation: false });
+    if (code === 'telegram_already_linked') {
+      return new AvariError('conflict', 'Этот Telegram-аккаунт уже привязан к другой учётной записи', { status, code, retryable: false, retryWithSameOperation: false });
+    }
+    if (code === 'telegram_already_bound') {
+      return new AvariError('conflict', 'К учётной записи уже привязан другой Telegram-аккаунт', { status, code, retryable: false, retryWithSameOperation: false });
+    }
+    if (code === 'last_admin') {
+      return new AvariError('conflict', 'Нельзя снять роль admin у последнего активного администратора', { status, code, retryable: false, retryWithSameOperation: false });
     }
     if (code === 'account_not_active') {
       return new AvariError('conflict', 'Аккаунт не активен; смена роли недоступна', { status, code, retryable: false, retryWithSameOperation: false });
@@ -198,7 +215,7 @@ export function classifyHttpError(status: number, body: unknown, context: { path
   }
   if (status === 503) {
     if (code === 'registration_unavailable') {
-      return new AvariError('unavailable', 'Выдача стартовых прав регистрации недоступна: на узле не настроен registration issuer', {
+      return new AvariError('unavailable', 'Обработка регистрации временно недоступна', {
         status, code, retryable: true,
       });
     }

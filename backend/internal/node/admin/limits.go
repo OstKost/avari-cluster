@@ -48,7 +48,8 @@ func validLimitKey(key string) bool {
 
 func validLimitRole(role string) bool {
 	switch role {
-	case "web-admin", "desktop-admin", "user", "operator":
+	case "standard", "premium", "exclusive", "test",
+		"admin", "user", "operator":
 		return true
 	}
 	return false

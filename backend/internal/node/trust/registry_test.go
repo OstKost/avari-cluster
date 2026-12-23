@@ -26,7 +26,7 @@ func TestSignedRegistryLifecycleAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Unix(1700000000, 0)
-	grant := sign(t, rootPriv, "avari-grant-v2", []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 60, "desktop-admin"})
+	grant := sign(t, rootPriv, "avari-grant-v2", []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 60, "admin"})
 	issue := sign(t, rootPriv, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(1), "issue", grant})
 	revoke := sign(t, rootPriv, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(2), "revoke", grant})
 	path := filepath.Join(t.TempDir(), "trust.db")
@@ -128,7 +128,7 @@ func TestSignedRegistryRevocationStopsPendingOwnerDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Unix(1700000000, 0)
-	grant := sign(t, rootPriv, "avari-grant-v2", []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 60, "desktop-admin"})
+	grant := sign(t, rootPriv, "avari-grant-v2", []any{"avari-grant-v2", "cluster-a", "grant-1", []byte(subjectPub), "node-b", "p", "create", now.Unix() - 10, now.Unix() + 60, "admin"})
 	issue := sign(t, rootPriv, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(1), "issue", grant})
 	revoke := sign(t, rootPriv, "avari-grant-event-v1", []any{"avari-grant-event-v1", "cluster-a", "grant-1", uint64(2), "revoke", grant})
 	command := sign(t, subjectPriv, "avari-command-v1", []any{"avari-command-v1", "cluster-a", "grant-1", "op", "p", "node-b", "awg", uint64(0), "create"})
@@ -252,7 +252,7 @@ func TestOnlyVerifiedExplicitRevocationIsTerminal(t *testing.T) {
 	svc, e := commands.New("b", db, v)
 	check(e)
 	cmd := profiles.Command{OperationID: "op", ProfileID: "p", OwnerID: "b", Kind: profiles.Create, Protocol: "awg"}
-	grant := sign(t, root, "avari-grant-v2", []any{"avari-grant-v2", "lab", "g", subject, "b", "p", "critical:create", 1, 200, "desktop-admin"})
+	grant := sign(t, root, "avari-grant-v2", []any{"avari-grant-v2", "lab", "g", subject, "b", "p", "critical:create", 1, 200, "admin"})
 	issue := sign(t, root, "avari-grant-event-v1", []any{"avari-grant-event-v1", "lab", "g", 1, "issue", grant})
 	revoke := sign(t, root, "avari-grant-event-v1", []any{"avari-grant-event-v1", "lab", "g", 2, "revoke", grant})
 	envelope := func(g string, key ed25519.PrivateKey) []byte {
@@ -279,7 +279,7 @@ func TestOnlyVerifiedExplicitRevocationIsTerminal(t *testing.T) {
 	retryable(valid)
 	check(reg.ApplySigned(ctx, revoke))
 	retryable(envelope(grant, other))
-	different := sign(t, root, "avari-grant-v2", []any{"avari-grant-v2", "lab", "g", subject, "b", "p", "critical:create", 1, 300, "desktop-admin"})
+	different := sign(t, root, "avari-grant-v2", []any{"avari-grant-v2", "lab", "g", subject, "b", "p", "critical:create", 1, 300, "admin"})
 	retryable(envelope(different, actor))
 	if _, e := svc.Submit(ctx, cmd, valid); !errors.Is(e, commands.ErrAuthorization) {
 		t.Fatal(e)

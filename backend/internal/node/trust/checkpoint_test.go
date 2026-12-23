@@ -41,7 +41,7 @@ func TestCheckpointCriticalGrant(t *testing.T) {
 	gate, e := NewFreshness(node, "a", pilotMaxAge, clock)
 	check(e)
 	makeEvent := func(id, kind string) (string, string) {
-		grant := sign(t, root, "avari-grant-v2", []any{"avari-grant-v2", "lab", id, subject, "a", "p", kind, 1, 9999, "desktop-admin"})
+		grant := sign(t, root, "avari-grant-v2", []any{"avari-grant-v2", "lab", id, subject, "a", "p", kind, 1, 9999, "admin"})
 		event := sign(t, root, "avari-grant-event-v1", []any{"avari-grant-event-v1", "lab", id, 1, "issue", grant})
 		check(issuer.ApplySigned(ctx, event))
 		return grant, event
@@ -316,7 +316,7 @@ func TestExportProofRequiresCurrentScopedGrant(t *testing.T) {
 	result, _, err := ed25519.GenerateKey(rand.Reader)
 	check(err)
 	check(node.ApplySigned(ctx, sign(t, root, "avari-node-event-v1", []any{"avari-node-event-v1", "lab", "a", 1, "enroll", spki, result})))
-	grant := sign(t, root, "avari-grant-v2", []any{"avari-grant-v2", "lab", "g", subject, "a", "p", "critical:export", 1, 1000, "desktop-admin"})
+	grant := sign(t, root, "avari-grant-v2", []any{"avari-grant-v2", "lab", "g", subject, "a", "p", "critical:export", 1, 1000, "admin"})
 	event := func(seq int, kind string) {
 		check(node.ApplySigned(ctx, sign(t, root, "avari-grant-event-v1", []any{"avari-grant-event-v1", "lab", "g", seq, kind, grant})))
 	}

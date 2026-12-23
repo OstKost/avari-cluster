@@ -41,7 +41,7 @@ test.describe('Web ЛК · создание ключей', () => {
     await page.waitForTimeout(250);
     expect(profileReads).toBe(0);
     await expect(page.getByTestId('profiles-access-error')).toHaveCount(0);
-    await expect(page.getByText('Отказ прав', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Недостаточно прав', { exact: true })).toHaveCount(0);
   });
 
   test('PW-KEY-19: созданный ключ виден в списке сразу как Pending и становится Applied', async ({ page }) => {

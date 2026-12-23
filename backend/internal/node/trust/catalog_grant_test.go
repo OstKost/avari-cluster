@@ -15,14 +15,14 @@ func TestCatalogGrantDomainSeparation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile := sign(t, key, "avari-grant-v2", []any{"avari-grant-v2", "lab", "g", subject, "a", "p", "create", 1, 100, "web-admin"})
+	profile := sign(t, key, "avari-grant-v2", []any{"avari-grant-v2", "lab", "g", subject, "a", "p", "create", 1, 100, "admin"})
 	if _, err := parseGrant(profile, pub, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := parseCatalogGrant(profile, pub); !errors.Is(err, ErrUnauthorized) {
 		t.Fatal(err)
 	}
-	fields := []any{CatalogGrantType, "lab", "g", subject, "a", 1, "", "create", 1, 100, "web-admin"}
+	fields := []any{CatalogGrantType, "lab", "g", subject, "a", 1, "", "create", 1, 100, "admin"}
 	token := sign(t, key, CatalogGrantType, fields)
 	if _, err := parseCatalogGrant(token, pub); err != nil {
 		t.Fatal(err)

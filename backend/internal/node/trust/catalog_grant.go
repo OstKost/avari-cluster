@@ -39,7 +39,7 @@ func parseCatalogGrant(token string, root ed25519.PublicKey) (catalogGrant, erro
 
 // ValidCatalogScope is shared by the offline signer and receiving registries.
 func ValidCatalogScope(role, action, user string) bool {
-	if role != "desktop-admin" && role != "web-admin" {
+	if role != "admin" {
 		return false
 	}
 	switch action {

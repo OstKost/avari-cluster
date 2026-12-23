@@ -6,7 +6,7 @@ import (
 	"errors"
 )
 
-// SessionList returns the catalog page for an authenticated Web Admin
+// SessionList returns the catalog page for an authenticated Admin
 // session, using the current assignment and local/replica projection.
 func (c *Catalog) SessionList(ctx context.Context, after string, limit int) (Page, error) {
 	owner, epoch, err := c.Current(ctx)

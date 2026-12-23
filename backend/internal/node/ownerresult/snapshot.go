@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
-	jose "github.com/go-jose/go-jose/v4"
+	"github.com/OstKost/avari-cluster/backend/internal/node/signing"
 )
 
 const snapshotType = "avari-confirmed-page-v1"
@@ -37,15 +37,7 @@ func (p *Publisher) GetSnapshot(ctx context.Context, after int64, limit int) (st
 	if page.Owner != p.owner || page.After != after || !page.Valid(limit) {
 		return "", ErrInvalidResult
 	}
-	data, e := json.Marshal(signedPage{p.cluster, limit, page})
-	if e != nil {
-		return "", e
-	}
-	signed, e := p.pages.Sign(data)
-	if e != nil {
-		return "", e
-	}
-	return signed.CompactSerialize()
+	return signing.Sign(p.key, snapshotType, signedPage{p.cluster, limit, page})
 }
 func (r *Receiver) PullSnapshot(ctx context.Context, owner string, source SnapshotClient, limit int) error {
 	sink, ok := r.sink.(snapshotSink)
@@ -63,19 +55,11 @@ func (r *Receiver) PullSnapshot(ctx context.Context, owner string, source Snapsh
 	if len(token) == 0 || len(token) > 65536 {
 		return ErrInvalidResult
 	}
-	signed, e := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.EdDSA})
-	if e != nil || len(signed.Signatures) != 1 {
-		return ErrInvalidResult
-	}
-	h := signed.Signatures[0].Protected
-	if h.ExtraHeaders[jose.HeaderType] != snapshotType || len(h.ExtraHeaders) != 1 || h.KeyID != "" || h.JSONWebKey != nil || h.Nonce != "" {
-		return ErrInvalidResult
-	}
 	key, e := r.verifier.keys.ResolveOwner(ctx, owner)
 	if e != nil {
 		return e
 	}
-	raw, e := signed.Verify(key)
+	raw, e := signing.Verify(token, snapshotType, key)
 	if e != nil {
 		return ErrInvalidResult
 	}

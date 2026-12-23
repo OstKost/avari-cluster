@@ -34,7 +34,7 @@ const NODE_ORIGIN = `https://localhost:${NODE_PORT}`;
 const FRONTEND_ORIGIN = `https://localhost:${FRONTEND_PORT}`;
 const BOT_ID = 424242;
 const COLLECTOR_TOKEN = 'collector-synthetic-token-v5';
-const ADMIN = { actorId: 'admin-main', login: 'admin@lab.invalid', password: 'admin-synthetic-pass', role: 'web-admin' };
+const ADMIN = { actorId: 'admin-main', login: 'admin@lab.invalid', password: 'admin-synthetic-pass', role: 'admin' };
 const USER = { actorId: 'user-main', login: 'user@lab.invalid', password: 'user-synthetic-pass', role: 'user', telegramId: 424242 };
 
 const ADMIN_ACTIONS = [
@@ -190,7 +190,7 @@ function makeTmaInitData(privateKey, fields) {
 
 async function startFrontendServer({ certDir, pinnedKeyHex }) {
   const appDirs = [
-    ['/admin/', path.join(repoRoot, 'apps/web-admin/dist')],
+    ['/admin/', path.join(repoRoot, 'apps/admin/dist')],
     ['/lk/', path.join(repoRoot, 'apps/web-lk/dist')],
     ['/tma/', path.join(repoRoot, 'apps/tma/dist')],
   ];
@@ -375,7 +375,6 @@ async function startRealStack() {
       TrustedOrigins: [FRONTEND_ORIGIN],
       TMA: { BotID: BOT_ID, PublicKey: tmaPublicHex, MaxAge: '5m' },
       Passkey: { RPID: 'localhost', Origins: [FRONTEND_ORIGIN] },
-      Registration: { AuthorityKeyFile: path.join(certDir, 'root.key'), GrantTTL: '1h' },
     },
     Monitoring: { CollectorURL: collector.url, CollectorToken: collector.token },
   };
@@ -399,9 +398,8 @@ async function startRealStack() {
   const logPath = path.join(artifactsDir, 'real-node.log');
   await writeFile(logPath, logStream.join(''));
   const refreshTrustCheckpoint = async () => {
-    // v6 approval issues baseline grants directly into the Node trust registry.
-    // Export signed grant events through the operator mTLS route and sync the
-    // offline issuer journal before signing the next checkpoint.
+    // Export any signed grant events present in the Node trust registry and
+    // sync the offline issuer journal before signing the next checkpoint.
     const exported = await httpsRequest({ port: NODE_PORT, path: '/admin/v1/trust/grants/export', certDir });
     assert.equal(exported.status, 200, `trust grants export status ${exported.status} ${exported.body}`);
     const eventsFile = path.join(tmpRoot, 'node-grant-events.json');
@@ -571,7 +569,8 @@ async function main() {
       const unauthOperator = await httpsRequest({ port: stack.port, path: '/api/v1/session', certDir: stack.certDir });
       assert.equal(unauthOperator.status, 401);
       const unauthPublic = await httpsRequest({ port: stack.port, path: '/api/v1/session', certDir: stack.certDir, withClientCert: false });
-      assert.equal(unauthPublic.status, 403);
+      assert.equal(unauthPublic.status, 401);
+      assert.match(unauthPublic.body, /"code":"unauthenticated"/);
       const preflight = await httpsRequest({
         port: stack.port,
         path: '/api/v1/session/commands',
@@ -617,8 +616,8 @@ async function main() {
       });
       let adminErrors = [];
 
-      await runner.run('P10-REAL-02', 'Web Admin через реальный API: вход, профиль Pending → Applied, Owner export, аудит', async (entry) => {
-        adminErrors = attachPageDiagnostics(adminPage, entry, 'web-admin');
+      await runner.run('P10-REAL-02', 'Admin через реальный API: вход, профиль Pending → Applied, Owner export, аудит', async (entry) => {
+        adminErrors = attachPageDiagnostics(adminPage, entry, 'admin');
         await adminPage.goto(`${FRONTEND_ORIGIN}/admin/`);
         await adminPage.waitForSelector('[data-testid="login-screen"]');
         await adminPage.fill('#login-name', ADMIN.login);
@@ -663,11 +662,11 @@ async function main() {
         await opOnPage.locator('.operation-audit').waitFor();
         const auditText = await opOnPage.locator('.operation-audit').innerText();
         assert.match(auditText, /create|session_command|admission/i);
-        await screenshot(adminPage, entry, 'real-web-admin');
+        await screenshot(adminPage, entry, 'real-admin');
         entry.evidence.push({ operationId, profileId, initialStatus, finalStatus, exportOwner: 'node-a', auditEntries: auditText.split('\n').length });
       });
 
-      await runner.run('P10-REAL-03', 'Web Admin через реальный API: Conflict и отказ 403 без автоповтора', async (entry) => {
+      await runner.run('P10-REAL-03', 'Admin через реальный API: Conflict и отказ 403 без автоповтора', async (entry) => {
         const session = await readBrowserSessionInfo(adminPage);
         assert.ok(session.csrf, 'csrf token in sessionStorage');
         // Load the UI row first so it keeps version 2 while an external rotate bumps backend to 3.
@@ -736,10 +735,10 @@ async function main() {
         await adminPage.waitForTimeout(200);
         assert.match(await conflictCard.innerText(), /Конфликт версии/);
 
-        // 403: mismatched grant/action must be rejected by the server without retry.
-        const createGrant = serverState.session.grants.find((grant) => grant.action === 'create');
+        // 403: an action outside the session role policy is rejected by the server without retry.
         const forbiddenOp = `real-forbidden-${Date.now()}`;
-        const forbiddenCommand = { ...command, operation_id: forbiddenOp, grant_id: createGrant.grant_id, action: 'rotate', expected_version: profile.version };
+        const forbiddenPayload = { name: 'forbidden-self-action', protocol: 'awg', route: 'Direct', owner_id: NODE_ID, profile_id: 'p-forbidden', user_id: ADMIN.actorId };
+        const forbiddenCommand = { ...command, operation_id: forbiddenOp, action: 'self:profile:create', expected_version: 0, payload_sha256: sha256Hex(JSON.stringify(forbiddenPayload)) };
         const forbidden = await adminPage.evaluate(async ({ nodeOrigin, csrfToken, body }) => {
           const response = await fetch(`${nodeOrigin}/api/v1/session/commands`, {
             method: 'POST',
@@ -748,13 +747,13 @@ async function main() {
             body: JSON.stringify(body),
           });
           return { status: response.status, body: await response.json().catch(() => null) };
-        }, { nodeOrigin: NODE_ORIGIN, csrfToken: csrf, body: { grant: createGrant.token, command: forbiddenCommand, payload } });
+        }, { nodeOrigin: NODE_ORIGIN, csrfToken: csrf, body: { command: forbiddenCommand, payload: forbiddenPayload } });
         assert.equal(forbidden.status, 403, `forbidden status ${forbidden.status}`);
-        assert.equal(forbidden.body?.error?.code, 'forbidden');
+        assert.equal(forbidden.body?.error?.code, 'permission_denied');
         entry.evidence.push({ conflictOperation: externalOp, conflictStatus, forbiddenStatus: forbidden.status, forbiddenBody: forbidden.body });
       });
 
-      await runner.run('P10-REAL-04', 'Web Admin через реальный API: каталог пользователей session-командой', async (entry) => {
+      await runner.run('P10-REAL-04', 'Admin через реальный API: каталог пользователей session-командой', async (entry) => {
         await adminPage.locator('.ad-nav a[href="#users"]').click();
         await adminPage.waitForSelector('#users-title');
         await adminPage.getByRole('button', { name: 'Создать пользователя' }).click();
@@ -777,11 +776,11 @@ async function main() {
         await adminPage.waitForTimeout(600);
         const usersText = await adminPage.locator('.ad-content').innerText();
         assert.match(usersText, /Real Catalog User/);
-        await screenshot(adminPage, entry, 'real-web-admin-users');
+        await screenshot(adminPage, entry, 'real-admin-users');
         entry.evidence.push({ operationId, catalogStatus });
       });
 
-      await runner.run('P10-REAL-09', 'Web Admin реальный API v8: все разделы v6/v7/v8 включены, Trust/Nodes формы, Роли accounts, Заявки, Биллинг/Каскады/Лимиты', async (entry) => {
+      await runner.run('P10-REAL-09', 'Admin реальный API v8: все разделы v6/v7/v8 включены, Trust/Nodes формы, Роли accounts, Заявки, Биллинг/Каскады/Лимиты', async (entry) => {
         const disabledSections = [];
         for (const id of ['monitoring', 'requests', 'users', 'trust', 'roles', 'profiles', 'nodes', 'cascades', 'limits', 'billing', 'operations', 'settings']) {
           const link = adminPage.locator(`.ad-nav a[href="#${id}"]`);
@@ -799,7 +798,7 @@ async function main() {
         assert.match(monitoringText, /probe-local-1/);
         assert.match(monitoringText, /avari\.local\/healthz/);
         assert.doesNotMatch(monitoringText, /collector-synthetic-token-v5/);
-        await screenshot(adminPage, entry, 'real-web-admin-monitoring');
+        await screenshot(adminPage, entry, 'real-admin-monitoring');
 
         // v8: Trust/grants membership mutations are enabled in real UI (no read-only banner).
         await adminPage.locator('.ad-nav a[href="#trust"]').click();
@@ -813,7 +812,7 @@ async function main() {
         assert.equal(await adminPage.getByRole('button', { name: 'Выдать grant' }).isDisabled(), false);
         assert.equal(await adminPage.getByRole('button', { name: 'Обновить checkpoint' }).isDisabled(), false);
 
-        // v6: Roles accounts UI with role:assign (desktop-admin not assignable); matrix read-only reference.
+        // v6: Roles accounts UI with role:assign; matrix read-only reference.
         await adminPage.locator('.ad-nav a[href="#roles"]').click();
         await adminPage.waitForSelector('#roles-title');
         await adminPage.waitForSelector('[data-testid="roles-scope-notice"]');
@@ -822,8 +821,8 @@ async function main() {
         assert.equal(await adminPage.locator('[data-testid="readonly-roles"]').count(), 0, 'roles assignment is enabled in v6 UI');
         assert.equal(await adminPage.getByRole('button', { name: 'Редактировать' }).count(), 0, 'old matrix editor replaced by accounts role assignment');
         const rolesText = await adminPage.locator('.ad-content').innerText();
-        assert.match(rolesText, /Web Admin/);
-        assert.match(rolesText, /desktop-admin/);
+        assert.match(rolesText, /Admin/);
+        assert.doesNotMatch(rolesText, /desktop/i);
         assert.match(rolesText, /Только чтение/);
 
         // v8: Nodes metadata mutations are enabled; read-only banner is gone.
@@ -862,11 +861,11 @@ async function main() {
         for (const label of ['contracts/e06-v6', 'contracts/e06-v7', 'contracts/e06-v8', 'Реализовано в v6', 'Биллинг v7', 'billing:review', 'self:billing:pay', 'expires_at / длительная изоляция']) {
           assert.match(limitationsText, new RegExp(label.replaceAll('/', '\\/')));
         }
-        await screenshot(adminPage, entry, 'real-web-admin-backend-limits');
+        await screenshot(adminPage, entry, 'real-admin-backend-limits');
         entry.evidence.push({ disabledSections, enabledSections: ['monitoring', 'requests', 'users', 'trust', 'roles', 'profiles', 'nodes', 'cascades', 'limits', 'billing', 'operations', 'settings'], rolesAccountsUi: true, trustMutationsEnabledV8: true, nodesMutationsEnabledV8: true, billingEnabledV7: true, monitoringCollectorProxy: true, settingsLimitationsPanel: true });
       });
 
-      await runner.run('P10-REAL-10', 'Web Admin реальный API: block/unblock профиля (критический grant + fresh trust), Blocked без экспорта, затем разблокировка', async (entry) => {
+      await runner.run('P10-REAL-10', 'Admin реальный API: block/unblock профиля (критический grant + fresh trust), Blocked без экспорта, затем разблокировка', async (entry) => {
         await adminPage.locator('.ad-nav a[href="#profiles"]').click();
         await adminPage.waitForSelector('#profiles-title');
         await adminPage.getByRole('button', { name: 'Создать профиль' }).click();
@@ -912,7 +911,7 @@ async function main() {
           headers: { 'X-Avari-Owner': NODE_ID, 'X-Avari-CSRF': session.csrf ?? '' },
         });
         assert.equal(challenge.status, 403, `blocked profile export challenge status ${challenge.status}`);
-        await screenshot(adminPage, entry, 'real-web-admin-blocked');
+        await screenshot(adminPage, entry, 'real-admin-blocked');
 
         await row.getByRole('button', { name: 'Разблокировать' }).click();
         const unblockConfirm = adminPage.locator('[data-testid="confirm-dialog"]');
@@ -939,7 +938,7 @@ async function main() {
         entry.evidence.push({ profileId: blockProfileId, blockStatus, blockedStatus: blockedProfile.status, blockedVersion: blockedProfile.version, blockedExportChallengeStatus: challenge.status, unblockStatus, unblockedStatus: unblockedProfile.status, unblockedVersion: unblockedProfile.version, exportAfterUnblock: 'node-a' });
       });
 
-      await runner.run('P10-REAL-11', 'Web Admin реальный API: grant-проверки read-срезов, полные формы v5 и Collector proxy для monitoring/overview', async (entry) => {
+      await runner.run('P10-REAL-11', 'Admin реальный API: grant-проверки read-срезов, полные формы v5 и Collector proxy для monitoring/overview', async (entry) => {
         const membership = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/membership');
         assert.equal(membership.status, 200);
         const memberA = membership.body.memberships.find((item) => (item.node_id ?? item.subject) === 'node-a');
@@ -964,9 +963,14 @@ async function main() {
 
         const roles = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/roles');
         assert.equal(roles.status, 200);
-        assert.ok(roles.body.roles.some((item) => item.id === 'web-admin' && item.assignable === true));
+        assert.equal(roles.body.roles.filter((item) => item.id === 'admin').length, 1, 'single admin role expected');
+        assert.ok(roles.body.roles.some((item) => item.id === 'admin' && item.kind === 'access' && item.assignable === true));
         assert.ok(roles.body.roles.some((item) => item.id === 'user' && item.assignable === true));
-        assert.ok(roles.body.roles.some((item) => item.id === 'desktop-admin' && item.assignable === false));
+        assert.ok(!roles.body.roles.some((item) => item.id.includes('desktop')), 'desktop admin role must not be present');
+        for (const [id, name, keys] of [['standard', 'Стандарт', 6], ['premium', 'Премиум', 20], ['exclusive', 'Эксклюзив', 0], ['test', 'Тест', 1]]) {
+          assert.ok(roles.body.roles.some((item) => item.id === id && item.name === name && item.kind === 'tariff' && item.assignable === false && item.limits?.keys === keys), `tariff role ${id} missing`);
+        }
+        assert.equal(roles.body.roles.filter((item) => item.kind === 'tariff').length, 4, 'only four tariff roles expected');
         assert.ok(roles.body.servers.some((item) => item.id === 'node-a'));
         assert.ok(Array.isArray(roles.body.accounts) && roles.body.accounts.some((item) => item.login === ADMIN.login && Number(item.version) >= 1));
 
@@ -1025,7 +1029,7 @@ async function main() {
         await v6LkPage.fill('[data-testid="register-name"]', v6State.name);
         await v6LkPage.click('[data-testid="register-submit"]');
         await v6LkPage.waitForSelector('[data-testid="register-error"]');
-        assert.match(await v6LkPage.locator('[data-testid="register-error"]').innerText(), /12–256/);
+        assert.match(await v6LkPage.locator('[data-testid="register-error"]').innerText(), /6–256/);
 
         await v6LkPage.fill('[data-testid="register-password"]', v6State.password);
         await v6LkPage.click('[data-testid="register-submit"]');
@@ -1102,6 +1106,10 @@ async function main() {
         await v6LkPage.waitForSelector('[data-lk-shell]', { timeout: 15000 });
         await v6LkPage.waitForSelector('.lk-api');
         assert.match(await v6LkPage.locator('.lk-api').innerText(), /node-a/);
+        await v6LkPage.waitForSelector('[data-testid="telegram-link-prompt"]');
+        assert.match(await v6LkPage.locator('[data-testid="telegram-link-prompt"]').innerText(), /Быстрый вход через Telegram|TMA/);
+        await v6LkPage.click('[data-testid="telegram-later"]');
+        await v6LkPage.waitForSelector('[data-testid="telegram-link-prompt"]', { state: 'detached' });
         await v6LkPage.locator('.lk-sidebar a[href="#keys"]').click();
         await v6LkPage.waitForSelector('#lk-keys-title');
         await v6LkPage.getByRole('button', { name: 'Создать ключ' }).first().click();
@@ -1170,7 +1178,7 @@ async function main() {
         entry.evidence.push({ registered: v6State.login, weak: apiChecks.weak.status, duplicate: apiChecks.duplicate.status, rateLimit: apiChecks.rate.status, pendingLogin: apiChecks.pending.status, approvedAccount: v6State.actorId, createOperationId: opId, createStatus: finalStatus, profileId: v6State.profileId, rejected: v6State.rejectLogin, audit: 'no password in storage' });
       });
 
-      await runner.run('P10-REAL-15', 'Роли v6: promote user→web-admin, stale version 409, revoke session, no old-role grants, demote web-admin→user, self-change 403', async (entry) => {
+      await runner.run('P10-REAL-15', 'Роли v6: promote user→admin, stale version 409, revoke session, no old-role grants, demote admin→user, self-change 403', async (entry) => {
         const actorId = v6State.actorId;
         assert.ok(actorId, 'approved account actor id');
         await stack.refreshTrustCheckpoint();
@@ -1196,30 +1204,30 @@ async function main() {
           const accountRow = adminPage.locator(`[data-testid="role-account-${actorId}"]`);
           assert.match(await accountRow.innerText(), /user/);
           assert.match(await accountRow.innerText(), /active/);
-          await adminPage.locator(`#role-select-${actorId}`).selectOption('web-admin');
+          await adminPage.locator(`#role-select-${actorId}`).selectOption('admin');
           await adminPage.locator(`[data-testid="role-assign-${actorId}"]`).click();
           const promoteDialog = adminPage.locator('[data-testid="confirm-dialog"]');
           await promoteDialog.waitFor();
-          assert.match(await promoteDialog.innerText(), /web-admin/);
+          assert.match(await promoteDialog.innerText(), /admin/);
           assert.match(await promoteDialog.innerText(), /expected_version/i);
           await promoteDialog.locator('[data-testid="confirm-action"]').click();
           await adminPage.waitForSelector('[data-testid="confirm-dialog"]', { state: 'detached', timeout: 15000 });
           await adminPage.waitForSelector('.operation-card:has-text("Смена роли")', { timeout: 15000 });
           await adminPage.waitForFunction(() => {
             const notice = document.querySelector('[data-testid="result-notice"]')?.innerText ?? '';
-            return notice.includes('Операция применена') && notice.includes('web-admin');
+            return notice.includes('Операция применена') && notice.includes('admin');
           }, null, { timeout: 10000 });
           const promoteNotice = await adminPage.locator('[data-testid="result-notice"]').innerText();
           assert.match(promoteNotice, /Операция применена/);
           assert.match(promoteNotice, /Audit ID/);
-          assert.match(promoteNotice, /web-admin/);
-          await adminPage.waitForFunction((id) => document.querySelector(`[data-testid="role-account-${id}"]`)?.textContent?.includes('web-admin'), actorId, { timeout: 10000 });
+          assert.match(promoteNotice, /admin/);
+          await adminPage.waitForFunction((id) => document.querySelector(`[data-testid="role-account-${id}"]`)?.textContent?.includes('admin'), actorId, { timeout: 10000 });
           const afterPromote = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/roles');
           const promotedAccount = afterPromote.body.accounts.find((item) => item.actor_id === actorId);
-          assert.equal(promotedAccount?.role, 'web-admin');
+          assert.equal(promotedAccount?.role, 'admin');
           assert.equal(promotedAccount?.version, 2);
 
-          await stalePage.locator(`#role-select-${actorId}`).selectOption('web-admin');
+          await stalePage.locator(`#role-select-${actorId}`).selectOption('admin');
           await stalePage.locator(`[data-testid="role-assign-${actorId}"]`).click();
           const staleDialog = stalePage.locator('[data-testid="confirm-dialog"]');
           await staleDialog.waitFor();
@@ -1243,17 +1251,17 @@ async function main() {
           const loginBody = await loginResponse.json().catch(() => null);
           const sessionResponse = await fetch(`${nodeOrigin}/api/v1/session`, { credentials: 'include' });
           const sessionBody = await sessionResponse.json().catch(() => null);
-          return { loginStatus: loginResponse.status, role: loginBody?.role, sessionStatus: sessionResponse.status, grants: Array.isArray(sessionBody?.grants) ? sessionBody.grants.map((grant) => grant.action) : [] };
+          return { loginStatus: loginResponse.status, role: loginBody?.role, sessionStatus: sessionResponse.status, permissions: Array.isArray(sessionBody?.permissions) ? sessionBody.permissions : [] };
         }, { nodeOrigin: NODE_ORIGIN, login: v6State.login, password: v6State.password });
         assert.equal(promotedLogin.loginStatus, 200);
-        assert.equal(promotedLogin.role, 'web-admin');
-        assert.equal(promotedLogin.grants.includes('role:assign'), false, 'promotion must not auto-issue admin grants');
-        assert.equal(promotedLogin.grants.includes('request:decide'), false, 'promotion must not auto-issue request:decide');
-        assert.equal(promotedLogin.grants.includes('self:profile:create'), false, 'old user-role baseline grants must not be returned for web-admin role');
+        assert.equal(promotedLogin.role, 'admin');
+        assert.equal(promotedLogin.permissions.includes('role:assign'), true, 'admin role includes admin permissions');
+        assert.equal(promotedLogin.permissions.includes('request:decide'), true, 'admin role includes request:decide');
+        assert.equal(promotedLogin.permissions.includes('self:profile:create'), false, 'admin role does not include user-only actions');
         await v6LkContext.clearCookies();
 
         await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
-        await adminPage.waitForFunction((id) => document.querySelector(`[data-testid="role-account-${id}"]`)?.textContent?.includes('web-admin'), actorId, { timeout: 10000 });
+        await adminPage.waitForFunction((id) => document.querySelector(`[data-testid="role-account-${id}"]`)?.textContent?.includes('admin'), actorId, { timeout: 10000 });
         await adminPage.locator(`#role-select-${actorId}`).selectOption('user');
         await adminPage.locator(`[data-testid="role-assign-${actorId}"]`).click();
         const demoteDialog = adminPage.locator('[data-testid="confirm-dialog"]');
@@ -1276,23 +1284,23 @@ async function main() {
         await adminPage.waitForSelector('[data-testid="confirm-dialog"]', { state: 'detached', timeout: 15000 });
         await adminPage.waitForFunction(() => document.querySelector('[data-testid="result-notice"]')?.innerText.includes('собственную роль'), null, { timeout: 10000 });
         const selfNotice = await adminPage.locator('[data-testid="result-notice"]').innerText();
-        assert.match(selfNotice, /Отказ прав/);
+        assert.match(selfNotice, /Недостаточно прав/);
         assert.match(selfNotice, /собственную роль/);
         const afterSelf = await fetchNodeJson(adminPage, NODE_ORIGIN, '/api/v1/roles');
-        assert.equal(afterSelf.body.accounts.find((item) => item.actor_id === adminAccount.actor_id)?.role, 'web-admin');
-        await screenshot(adminPage, entry, 'real-web-admin-roles');
+        assert.equal(afterSelf.body.accounts.find((item) => item.actor_id === adminAccount.actor_id)?.role, 'admin');
+        await screenshot(adminPage, entry, 'real-admin-roles');
         await screenshot(v6LkPage, entry, 'real-web-lk-after-role');
 
         assert.equal(v6LkErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web LK v6 console errors: ${v6LkErrors.join('; ')}`);
         await v6LkContext.close();
-        entry.evidence.push({ promoted: { actorId, role: 'web-admin', version: 2 }, staleVersionConflict: 409, sessionRevoked: revoked.status, promotedLogin: { role: promotedLogin.role, grants: promotedLogin.grants }, demoted: { role: 'user', version: 3 }, selfChangeGuard: 403 });
+        entry.evidence.push({ promoted: { actorId, role: 'admin', version: 2 }, staleVersionConflict: 409, sessionRevoked: revoked.status, promotedLogin: { role: promotedLogin.role, permissions: promotedLogin.permissions }, demoted: { role: 'user', version: 3 }, selfChangeGuard: 403 });
       });
 
 
       await runner.run('P10-REAL-16', 'v8 admin-мутации на реальном API: membership/trust checkpoint/grant/node/limit/cascade, handoff, stale 403, conflict 409, invalid 400, аудит', async (entry) => {
         const v8Ctx = await browser.newContext({ viewport: { width: 1440, height: 960 }, ignoreHTTPSErrors: true });
         const v8Page = await v8Ctx.newPage();
-        const v8Errors = attachPageDiagnostics(v8Page, entry, 'web-admin-v8');
+        const v8Errors = attachPageDiagnostics(v8Page, entry, 'admin-v8');
         try {
           await v8Page.goto(`${FRONTEND_ORIGIN}/admin/`);
           await v8Page.waitForSelector('[data-testid="login-screen"]');
@@ -1586,7 +1594,7 @@ async function main() {
 
           const consoleErrors = v8Errors.filter((error) => !error.includes('Failed to load resource'));
           assert.equal(consoleErrors.length, 0, `v8 admin console errors: ${consoleErrors.join('; ')}`);
-          await screenshot(v8Page, entry, 'real-web-admin-v8');
+          await screenshot(v8Page, entry, 'real-admin-v8');
           entry.evidence.push({
             limit: { initial: 5, updated: 7, version: 2, staleTrustStatus: staleLimit.status, staleTrustCode: staleLimit.body?.error?.code, retryStatus: retriedLimit.status, conflictStatus: conflict.status, invalidStatus: invalidLimit.status },
             membership: { subject: 'operator-1', handoffVersion: 1, appliedVersion: 2, status: operatorMember?.status },
@@ -1600,11 +1608,11 @@ async function main() {
         }
       });
 
-      await runner.run('P10-A11Y-REAL-ADMIN', 'Web Admin реальный API: доступность/консоль', async (entry) => {
-        assert.equal(adminErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web Admin console errors: ${adminErrors.join('; ')}`);
+      await runner.run('P10-A11Y-REAL-ADMIN', 'Admin реальный API: доступность/консоль', async (entry) => {
+        assert.equal(adminErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Admin console errors: ${adminErrors.join('; ')}`);
         await adminPage.locator('.ad-nav a[href="#profiles"]').click();
         await adminPage.waitForSelector('#profiles-title');
-        await auditPage(adminPage, entry, 'real-web-admin-profiles');
+        await auditPage(adminPage, entry, 'real-admin-profiles');
         entry.evidence.push({ apiResponses: adminNetwork.slice(-30) });
       });
       await adminContext.close();
@@ -1666,7 +1674,8 @@ async function main() {
           return { profiles, session, selfProfiles: list, membershipGrantCheck: { status: membershipResponse.status, body: membershipBody } };
         }, NODE_ORIGIN);
         assert.equal(foreign.membershipGrantCheck.status, 403, 'v5: user without membership:read must get 403 grant required');
-        assert.equal(foreign.membershipGrantCheck.body?.error?.message, 'grant required');
+        assert.equal(foreign.membershipGrantCheck.body?.error?.code, 'permission_denied');
+        assert.equal(foreign.session?.telegram_bound, true, 'bound Telegram account is reported in session');
         assert.ok(Array.isArray(foreign.selfProfiles.profiles));
         assert.equal(foreign.selfProfiles.profiles.some((item) => item.name === 'Real Admin Profile'), false);
         // /api/v1/profiles requires admin role -> 403 for user.
@@ -1675,7 +1684,16 @@ async function main() {
           return { status: response.status, body: await response.json().catch(() => null) };
         }, NODE_ORIGIN);
         assert.equal(adminListResponse.status, 403);
-        entry.evidence.push({ operationId, lkProfileId, foreignAdminListStatus: adminListResponse.status, userMembershipWithoutGrant: foreign.membershipGrantCheck });
+        await lkPage.locator('.lk-sidebar a[href="#settings"]').click();
+        await lkPage.waitForSelector('#lk-settings-title');
+        const accountNameInput = lkPage.locator('[data-testid="account-name-input"]');
+        assert.equal(await accountNameInput.inputValue(), '');
+        await accountNameInput.fill('Real LK User');
+        await lkPage.locator('[data-testid="account-name-save"]').click();
+        await lkPage.waitForFunction(() => document.querySelector('[data-testid="lk-profile-name"]')?.textContent?.includes('Real LK User'), null, { timeout: 10000 });
+        const renamedSession = await lkPage.evaluate(async (nodeOrigin) => (await fetch(`${nodeOrigin}/api/v1/session`, { credentials: 'include' })).json(), NODE_ORIGIN);
+        assert.equal(renamedSession.name, 'Real LK User', 'PATCH /api/v1/self/account updates session name');
+        entry.evidence.push({ operationId, lkProfileId, foreignAdminListStatus: adminListResponse.status, userMembershipWithoutGrant: foreign.membershipGrantCheck, accountName: renamedSession.name });
         await screenshot(lkPage, entry, 'real-web-lk');
       });
 
@@ -1896,11 +1914,11 @@ async function main() {
 
           // Accessibility checks on both real billing views.
           await auditPage(lkPage, entry, 'real-web-lk-billing');
-          await auditPage(billingAdminPage, entry, 'real-web-admin-billing');
+          await auditPage(billingAdminPage, entry, 'real-admin-billing');
           await screenshot(lkPage, entry, 'real-web-lk-billing');
-          await screenshot(billingAdminPage, entry, 'real-web-admin-billing');
+          await screenshot(billingAdminPage, entry, 'real-admin-billing');
           assert.equal(lkErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web LK billing console errors: ${lkErrors.join('; ')}`);
-          assert.equal(billingAdminErrors.length, 0, `Web Admin billing console errors: ${billingAdminErrors.join('; ')}`);
+          assert.equal(billingAdminErrors.length, 0, `Admin billing console errors: ${billingAdminErrors.join('; ')}`);
           entry.evidence.push({
             configured: { recommended_amount_kopecks: 25000, period_days: 30, sbp_phone: '+7 (919) 000-00-01' },
             pendingPaymentId: pendingPayment.id,
@@ -2009,10 +2027,10 @@ async function main() {
         await badPage.close();
       });
 
-      await runner.run('P10-REAL-08', 'Passkey WebAdmin/WebЛК: регистрация, вход и step-up критического действия (Chromium CDP virtual authenticator)', async (entry) => {
+      await runner.run('P10-REAL-08', 'Passkey Admin/WebЛК: регистрация, вход и step-up критического действия (Chromium CDP virtual authenticator)', async (entry) => {
         const passkeyContext = await browser.newContext({ viewport: { width: 1440, height: 960 }, ignoreHTTPSErrors: true });
         const passkeyPage = await passkeyContext.newPage();
-        const passkeyErrors = attachPageDiagnostics(passkeyPage, entry, 'passkey-web-admin');
+        const passkeyErrors = attachPageDiagnostics(passkeyPage, entry, 'passkey-admin');
         const passkeyResponses = [];
         passkeyPage.on('response', (response) => {
           if (response.url().includes('/api/v1/auth/passkey')) passkeyResponses.push({ url: new URL(response.url()).pathname, status: response.status() });
@@ -2086,7 +2104,7 @@ async function main() {
         assert.equal(lkRotatedView?.user_id, USER.actorId, 'v4: profile user_id preserved after rotate');
         assert.equal(lkRotatedView?.route, 'Direct', 'v4: profile route preserved after rotate');
         assert.equal(lkRotatedView?.server_id, NODE_ID, 'v4: profile server_id preserved after rotate');
-        assert.equal(passkeyErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `passkey WebAdmin console errors: ${passkeyErrors.join('; ')}`);
+        assert.equal(passkeyErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `passkey Admin console errors: ${passkeyErrors.join('; ')}`);
         await screenshot(passkeyPage, entry, 'real-passkey-admin');
         await passkeyContext.close();
 
@@ -2136,7 +2154,7 @@ async function main() {
         entry.evidence.push({ adminPasskeyResponses: passkeyResponses, lkPasskeyResponses, adminRotateStatus: finalStatus, lkRotateStatus, metadataAfterRotate: { admin: adminRotatedView, lk: lkRotatedView }, selfListAndExportAfterRotate: true });
       });
 
-      await runner.run('P10-REAL-13', 'Регистрация v6 → одобрение admin → вход → биллинг v7: baseline grants и pending-заявка', async (entry) => {
+      await runner.run('P10-REAL-13', 'Регистрация v6 → одобрение admin → вход → биллинг v7: права роли user и pending-заявка', async (entry) => {
         const regAdminCtx = await browser.newContext({ viewport: { width: 1280, height: 900 }, ignoreHTTPSErrors: true });
         const regUserCtx = await browser.newContext({ viewport: { width: 1280, height: 900 }, ignoreHTTPSErrors: true });
         const regAdminPage = await regAdminCtx.newPage();
@@ -2187,18 +2205,11 @@ async function main() {
           assert.equal(registration.requested_role, 'user');
           assert.equal(JSON.stringify(registration).includes(newPassword), false, 'registration list has no password/hash');
 
-          const adminSession = await regAdminPage.evaluate(async (nodeOrigin) => {
-            const response = await fetch(`${nodeOrigin}/api/v1/session`, { credentials: 'include' });
-            return await response.json();
-          }, NODE_ORIGIN);
-          const decideGrant = adminSession.grants.find((grant) => grant.action === 'request:decide' && (!grant.owner_id || grant.owner_id === 'cluster' || grant.owner_id === '*'));
-          assert.ok(decideGrant?.token, 'request:decide grant with cluster wildcard owner');
           const approvePayload = { decision: 'approve' };
           const approveBody = {
-            grant: decideGrant.token,
             command: {
               v: 'avari-session-command-v1', cluster: CLUSTER, operation_id: `op-reg-approve-${Date.now()}`,
-              actor_id: ADMIN.actorId, grant_id: decideGrant.grant_id, action: 'request:decide',
+              actor_id: ADMIN.actorId, role: 'admin', action: 'request:decide',
               owner_id: 'cluster', profile_id: registration.id, expected_version: 0,
               payload_sha256: sha256Hex(JSON.stringify(approvePayload)),
             },
@@ -2234,7 +2245,7 @@ async function main() {
             return await response.json();
           }, NODE_ORIGIN);
           for (const action of ['self:profile:read', 'self:profile:create', 'self:profile:export', 'self:limit:read', 'self:balance:read', 'self:billing:pay', 'self:billing:snooze']) {
-            assert.ok(userSession.grants.some((grant) => grant.action === action && !grant.revoked), `approved user missing baseline grant ${action}`);
+            assert.ok(Array.isArray(userSession.permissions) && userSession.permissions.includes(action), `approved user missing role permission ${action}`);
           }
 
           const beforeBilling = await regUserPage.evaluate(async (nodeOrigin) => {
@@ -2246,13 +2257,11 @@ async function main() {
           assert.equal(beforeBilling.body.status, 'due');
           assert.ok(Number.isInteger(beforeBilling.body.recommended_amount_kopecks) && beforeBilling.body.recommended_amount_kopecks > 0);
 
-          const payGrant = userSession.grants.find((grant) => grant.action === 'self:billing:pay');
           const payPayload = { amount_kopecks: beforeBilling.body.recommended_amount_kopecks, note: 'первый взнос после одобрения' };
           const payBody = {
-            grant: payGrant.token,
             command: {
               v: 'avari-session-command-v1', cluster: CLUSTER, operation_id: `op-new-user-pay-${Date.now()}`,
-              actor_id: registration.id, grant_id: payGrant.grant_id, action: 'self:billing:pay',
+              actor_id: registration.id, role: 'user', action: 'self:billing:pay',
               owner_id: NODE_ID, profile_id: '-', expected_version: 0,
               payload_sha256: sha256Hex(JSON.stringify(payPayload)),
             },
@@ -2283,21 +2292,13 @@ async function main() {
           const newPending = adminOverview.payments.find((payment) => payment.actor_id === registration.id && payment.status === 'pending');
           assert.ok(newPending, 'new registered user payment visible in admin billing');
 
-          // Approval added baseline grant events, so the previous trust checkpoint is stale for critical billing:review.
-          const adminSessionAfterApprove = await regAdminPage.evaluate(async (nodeOrigin) => {
-            const response = await fetch(`${nodeOrigin}/api/v1/session`, { credentials: 'include' });
-            return await response.json();
-          }, NODE_ORIGIN);
-          const reviewGrant = adminSessionAfterApprove.grants.find((grant) => grant.action === 'billing:review' && (!grant.owner_id || grant.owner_id === '*' || grant.owner_id === NODE_ID));
-          assert.ok(reviewGrant?.token, 'admin billing:review grant issued');
           const adminCsrf = (await readBrowserSessionInfo(regAdminPage)).csrf;
           const sendBillingReview = async (operationId) => {
             const payload = { payment_id: newPending.id, decision: 'confirm', reason: '' };
             const body = {
-              grant: reviewGrant.token,
               command: {
                 v: 'avari-session-command-v1', cluster: CLUSTER, operation_id: operationId,
-                actor_id: ADMIN.actorId, grant_id: reviewGrant.grant_id, action: 'billing:review',
+                actor_id: ADMIN.actorId, role: 'admin', action: 'billing:review',
                 owner_id: NODE_ID, profile_id: String(newPending.id), expected_version: 0,
                 payload_sha256: sha256Hex(JSON.stringify(payload)),
               },
@@ -2312,11 +2313,6 @@ async function main() {
               return { status: response.status, body: await response.json().catch(() => null) };
             }, { nodeOrigin: NODE_ORIGIN, body, csrf: adminCsrf });
           };
-          const staleReview = await sendBillingReview(`op-review-stale-${Date.now()}`);
-          assert.equal(staleReview.status, 403, `stale billing review status ${staleReview.status} ${JSON.stringify(staleReview.body)}`);
-          assert.equal(staleReview.body?.error?.code, 'stale_trust');
-          const pendingAfterStale = (await regAdminPage.evaluate(async (nodeOrigin) => (await fetch(`${nodeOrigin}/api/v1/billing`, { credentials: 'include' })).json(), NODE_ORIGIN)).payments.find((payment) => payment.id === newPending.id);
-          assert.equal(pendingAfterStale?.status, 'pending', 'stale trust must not change payment state');
           await stack.refreshTrustCheckpoint();
           const confirmedReview = await sendBillingReview(`op-review-confirm-${Date.now()}`);
           assert.equal(confirmedReview.status, 200, `confirmed billing review status ${confirmedReview.status} ${JSON.stringify(confirmedReview.body)}`);
@@ -2324,14 +2320,12 @@ async function main() {
           const confirmedPayment = (await regAdminPage.evaluate(async (nodeOrigin) => (await fetch(`${nodeOrigin}/api/v1/billing`, { credentials: 'include' })).json(), NODE_ORIGIN)).payments.find((payment) => payment.id === newPending.id);
           assert.equal(confirmedPayment?.status, 'confirmed', 'retry after fresh trust confirms payment');
           entry.evidence.push({
-            staleBillingReviewStatus: staleReview.status,
-            staleBillingErrorCode: staleReview.body?.error?.code,
-            retryAfterFreshTrustStatus: confirmedReview.status,
+            confirmedReviewStatus: confirmedReview.status,
             confirmedPaymentStatus: confirmedPayment?.status,
             registrationRequestId: registration.id,
             pendingLoginStatus: pendingLogin.status,
             approveStatus: approve.status,
-            baselineBillingGrants: ['self:balance:read', 'self:billing:pay', 'self:billing:snooze'],
+            rolePermissions: ['self:balance:read', 'self:billing:pay', 'self:billing:snooze'],
             selfBillingStatusAfterApprove: beforeBilling.body.status,
             paymentId: newPending.id,
             paymentStatus: afterPay.status,
@@ -2362,7 +2356,7 @@ async function main() {
       commit: (() => { try { return run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
       contract_tag: 'contracts/e06-v8',
       contract_merge_sha: (() => { try { return run('git', ['rev-parse', 'contracts/e06-v8'], { cwd: repoRoot }); } catch { return 'unknown'; } })(),
-      environment: 'local macOS isolated real avari-node + fake Unix runtime + separate HTTPS static frontend origin; browser calls real node origin cross-origin via Node credentialed CORS (no API/CORS proxy); synthetic Auth.Accounts, Auth.Registration (baseline grants), TMA test key, Auth.Passkey (Chromium CDP virtual authenticator), grant v3/v5/v6/v7/v8, signed discovery, synthetic profiles/config/billing only',
+      environment: 'local macOS isolated real avari-node + fake Unix runtime + separate HTTPS static frontend origin; browser calls real node origin cross-origin via Node credentialed CORS (no API/CORS proxy); synthetic Auth.Accounts, TMA test key, Auth.Passkey (Chromium CDP virtual authenticator), grant v3/v5/v6/v7/v8, signed discovery, synthetic profiles/config/billing only',
       backend_dir: process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend'),
     },
     note: 'Real avari-node E2E on contracts/e06-v8 (full v6+v7+v8): trusted-origin CORS, password login/cookie/CSRF, grant v3/v5/v6/v7/v8 session commands, read slices/read forms, Collector proxy, block/unblock, rotate metadata/self-export, v6 self-registration/pending denied/approve/reject/self create/Owner export, role:assign promote/demote/stale 409/self 403/revoke session/no escalation, billing v7 (admin settings/requisites, user due/snooze/pending, confirm/reject with reason, manual payment, history/audit/no secrets, foreign 403, XSS text), v8 admin mutations (membership/trust checkpoint handoff + signed checkpoint/grant issue+revoke handoff/node:write/limit:write/cascade:write) with authority signing, stale_trust 403/conflict 409/invalid 400/audit; TMA Ed25519/403 and passkey WebAuthn; real Telegram QA is release-time and not an RC blocker.',

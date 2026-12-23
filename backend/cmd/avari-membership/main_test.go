@@ -121,8 +121,8 @@ func TestOfflineMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	flags := []string{"-grant", "g", "-node", "a", "-role", "desktop-admin", "-profile", "p", "-scope", "critical:create", "-subject", write("subject", "PUBLIC KEY", subject), "-ttl", "1h"}
-	reject("issue-grant", append(flags, "-role", "web-admin")...)
+	flags := []string{"-grant", "g", "-node", "a", "-role", "admin", "-profile", "p", "-scope", "critical:create", "-subject", write("subject", "PUBLIC KEY", subject), "-ttl", "1h"}
+	reject("issue-grant", append(flags, "-role", "tma-user")...)
 	reject("issue-grant", append(flags, "-node", "unknown")...)
 	reject("issue-grant", append(flags, "-ttl", "0s")...)
 	issued := invoke("issue-grant", flags...)
@@ -279,9 +279,9 @@ func TestOfflineMembership(t *testing.T) {
 		t.Fatal(owner, n, err)
 	}
 	reject("assign-catalog", "-node", "b", "-version", "1")
-	reissue := []string{"-grant", "new", "-node", "b", "-profile", "new-profile", "-subject", filepath.Join(dir, "subject"), "-ttl", "1h", "-role", "web-admin", "-scope", "create"}
+	reissue := []string{"-grant", "new", "-node", "b", "-profile", "new-profile", "-subject", filepath.Join(dir, "subject"), "-ttl", "1h", "-role", "admin", "-scope", "create"}
 	before := invoke("export-trust")
-	for _, override := range [][]string{{"-node", "a"}, {"-role", "tma-user"}, {"-role", "mobile-user"}, {"-scope", "critical:create"}, {"-grant", "g"}} {
+	for _, override := range [][]string{{"-node", "a"}, {"-role", "tma-user"}, {"-role", "mobile-user"}, {"-scope", "critical:delete"}, {"-grant", "g"}} {
 		reject("issue-grant", append(reissue, override...)...)
 	}
 	if !bytes.Equal(before, invoke("export-trust")) {
@@ -319,7 +319,7 @@ func TestOfflineMembership(t *testing.T) {
 
 	commonGrant := []string{"-node", "b", "-catalog-epoch", "2", "-subject", filepath.Join(dir, "subject"), "-ttl", "1h"}
 	const uid = "de305d54-75b4-431b-adb2-eb6b9e546014"
-	for _, role := range []string{"desktop-admin", "web-admin"} {
+	for _, role := range []string{"admin"} {
 		for _, scope := range []string{"list", "get", "create", "rename", "delete"} {
 			id := role + "-" + scope
 			flags := append(commonGrant, "-role", role, "-scope", scope, "-grant", id)
@@ -430,7 +430,7 @@ func TestSyncGrantsFromNodeExportAndIdempotency(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Simulate Node-side approval issuing baseline grants directly into trust.db.
+	// Simulate legacy baseline grant events in trust.db for export/sync coverage.
 	if err := trust.IssueRegistrationBaselineGrants(ctx, node, rootPriv, "test", "reg-user", fixed, time.Hour); err != nil {
 		t.Fatal(err)
 	}

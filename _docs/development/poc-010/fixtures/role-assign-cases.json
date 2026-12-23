@@ -2,8 +2,10 @@
   "fixture": "role-assign",
   "contract": "contracts/e06-v6",
   "synthetic_only": true,
-  "assignable_roles": ["user", "web-admin"],
-  "out_of_release_roles": ["desktop-admin"],
+  "assignable_roles": [
+    "user",
+    "admin"
+  ],
   "flow": [
     {
       "id": "roles-view",
@@ -14,21 +16,44 @@
         "status": 200,
         "body": {
           "roles": [
-            {"id": "web-admin", "name": "Web Admin", "assignable": true},
-            {"id": "desktop-admin", "name": "Desktop Admin", "assignable": false},
-            {"id": "user", "name": "Пользователь", "assignable": true}
+            {
+              "id": "admin",
+              "name": "Admin",
+              "assignable": true
+            },
+            {
+              "id": "user",
+              "name": "Пользователь",
+              "assignable": true
+            }
           ],
           "servers": [],
           "accounts": [
-            {"actor_id": "admin-1", "login": "admin", "name": "admin", "role": "web-admin", "status": "active", "version": 1, "self_registered": false},
-            {"actor_id": "user-1", "login": "user", "name": "user", "role": "user", "status": "active", "version": 1, "self_registered": false}
+            {
+              "actor_id": "admin-1",
+              "login": "admin",
+              "name": "admin",
+              "role": "admin",
+              "status": "active",
+              "version": 1,
+              "self_registered": false
+            },
+            {
+              "actor_id": "user-1",
+              "login": "user",
+              "name": "user",
+              "role": "user",
+              "status": "active",
+              "version": 1,
+              "self_registered": false
+            }
           ],
           "stale": false
         }
       }
     },
     {
-      "id": "promote-user-to-web-admin",
+      "id": "promote-user-to-admin",
       "method": "POST",
       "path": "/api/v1/session/commands",
       "requires_grant": "role:assign (critical, fresh trust; owner cluster or wildcard)",
@@ -45,13 +70,23 @@
           "expected_version": 1,
           "payload_sha256": "<sha256 of exact payload bytes>"
         },
-        "payload": {"role": "web-admin"}
+        "payload": {
+          "role": "admin"
+        }
       },
-      "response": {"status": 202, "body": {"operation_id": "op-role-1", "status": "Applied", "role": "web-admin", "version": 2}},
-      "notes": "Target account role becomes web-admin; existing target sessions are revoked; old role grants are not returned for the new role; no automatic admin grants are issued (no escalation)."
+      "response": {
+        "status": 202,
+        "body": {
+          "operation_id": "op-role-1",
+          "status": "Applied",
+          "role": "admin",
+          "version": 2
+        }
+      },
+      "notes": "Target account role becomes admin; existing target sessions are revoked; old role grants are not returned for the new role; no automatic admin grants are issued (no escalation)."
     },
     {
-      "id": "demote-web-admin-to-user",
+      "id": "demote-admin-to-user",
       "method": "POST",
       "path": "/api/v1/session/commands",
       "request": {
@@ -67,19 +102,82 @@
           "expected_version": 1,
           "payload_sha256": "<sha256 of exact payload bytes>"
         },
-        "payload": {"role": "user"}
+        "payload": {
+          "role": "user"
+        }
       },
-      "response": {"status": 202, "body": {"operation_id": "op-role-2", "status": "Applied", "role": "user", "version": 2}},
-      "notes": "Existing sessions of target revoked; admin grants with role web-admin are filtered out for new user session."
+      "response": {
+        "status": 202,
+        "body": {
+          "operation_id": "op-role-2",
+          "status": "Applied",
+          "role": "user",
+          "version": 2
+        }
+      },
+      "notes": "Existing sessions of target revoked; admin grants with role admin are filtered out for new user session."
     }
   ],
   "errors": [
-    {"id": "desktop-role-out-of-release", "status": 400, "body": {"error": {"code": "invalid_role", "message": "role is not assignable in this release"}}},
-    {"id": "stale-trust", "status": 403, "body": {"error": {"code": "stale_trust", "message": "fresh trust required"}}},
-    {"id": "self-role-change", "status": 403, "body": {"error": {"code": "self_role_change_forbidden", "message": "cannot change own role"}}},
-    {"id": "version-conflict", "status": 409, "body": {"error": {"code": "conflict", "message": "role version conflict"}}},
-    {"id": "last-web-admin", "status": 409, "body": {"error": {"code": "last_web_admin", "message": "cannot remove last active web-admin"}}},
-    {"id": "account-not-active", "status": 409, "body": {"error": {"code": "account_not_active", "message": "account is not active"}}},
-    {"id": "not-found", "status": 404, "body": {"error": {"code": "not_found", "message": "account not found"}}}
+    {
+      "id": "stale-trust",
+      "status": 403,
+      "body": {
+        "error": {
+          "code": "stale_trust",
+          "message": "fresh trust required"
+        }
+      }
+    },
+    {
+      "id": "self-role-change",
+      "status": 403,
+      "body": {
+        "error": {
+          "code": "self_role_change_forbidden",
+          "message": "cannot change own role"
+        }
+      }
+    },
+    {
+      "id": "version-conflict",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "conflict",
+          "message": "role version conflict"
+        }
+      }
+    },
+    {
+      "id": "last-admin",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "last_admin",
+          "message": "cannot remove last active admin"
+        }
+      }
+    },
+    {
+      "id": "account-not-active",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "account_not_active",
+          "message": "account is not active"
+        }
+      }
+    },
+    {
+      "id": "not-found",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "message": "account not found"
+        }
+      }
+    }
   ]
 }

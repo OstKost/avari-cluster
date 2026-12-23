@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Shared React components for Avari Cluster Web Admin, Web ЛК and TMA built on @avari/ui design system.",
+  "description": "Shared React components for Avari Cluster Admin, Web ЛК and TMA built on @avari/ui design system.",
   "types": "./src/index.ts",
   "main": "./src/index.ts",
   "exports": {

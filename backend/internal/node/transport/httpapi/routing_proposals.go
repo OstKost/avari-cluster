@@ -1,25 +1,12 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/admin"
 )
-
-func decodeRoutingBody(w http.ResponseWriter, r *http.Request, dst any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil || dec.Decode(new(any)) != io.EOF {
-		writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid request")
-		return false
-	}
-	return true
-}
 
 func (c *ClientAPI) registerRoutingProposalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/routing-proposals", func(w http.ResponseWriter, r *http.Request) {
@@ -27,7 +14,7 @@ func (c *ClientAPI) registerRoutingProposalRoutes(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		if !c.requireGrant(w, r, s, "self:profile:read", "cascade:read") {
+		if !c.requirePermission(w, r, s, "self:profile:read", "cascade:read") {
 			return
 		}
 		if c.Admin == nil {
@@ -41,7 +28,7 @@ func (c *ClientAPI) registerRoutingProposalRoutes(mux *http.ServeMux) {
 			Action    string `json:"action"`
 			Note      string `json:"note"`
 		}
-		if !decodeRoutingBody(w, r, &in) {
+		if !decodeRequestLimit(w, r, &in, 8<<10, false) {
 			return
 		}
 		if strings.TrimSpace(in.CascadeID) == "" {
@@ -59,7 +46,7 @@ func (c *ClientAPI) registerRoutingProposalRoutes(mux *http.ServeMux) {
 			}
 			return
 		}
-		writeClientJSON(w, http.StatusCreated, item)
+		writeJSON(w, http.StatusCreated, item)
 	})
 
 	mux.HandleFunc("GET /api/v1/self/routing-proposals", func(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +54,7 @@ func (c *ClientAPI) registerRoutingProposalRoutes(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		if !c.requireGrant(w, r, s, "self:profile:read", "cascade:read") {
+		if !c.requirePermission(w, r, s, "self:profile:read", "cascade:read") {
 			return
 		}
 		if c.Admin == nil {
@@ -79,7 +66,7 @@ func (c *ClientAPI) registerRoutingProposalRoutes(mux *http.ServeMux) {
 			writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "routing proposals unavailable")
 			return
 		}
-		writeClientJSON(w, http.StatusOK, map[string]any{"proposals": items})
+		writeJSON(w, http.StatusOK, map[string]any{"proposals": items})
 	})
 
 	mux.HandleFunc("GET /api/v1/routing-proposals", func(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +74,7 @@ func (c *ClientAPI) registerRoutingProposalRoutes(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		if !adminRole(s.Role) || !c.requireGrant(w, r, s, "cascade:read") {
+		if !adminRole(s.Role) || !c.requirePermission(w, r, s, "cascade:read") {
 			return
 		}
 		if c.Admin == nil {
@@ -99,7 +86,7 @@ func (c *ClientAPI) registerRoutingProposalRoutes(mux *http.ServeMux) {
 			writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "routing proposals unavailable")
 			return
 		}
-		writeClientJSON(w, http.StatusOK, map[string]any{"proposals": items})
+		writeJSON(w, http.StatusOK, map[string]any{"proposals": items})
 	})
 
 	mux.HandleFunc("POST /api/v1/routing-proposals/{id}/decide", func(w http.ResponseWriter, r *http.Request) {
@@ -107,7 +94,7 @@ func (c *ClientAPI) registerRoutingProposalRoutes(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		if !adminRole(s.Role) || !c.requireGrant(w, r, s, "cascade:write") {
+		if !adminRole(s.Role) || !c.requirePermission(w, r, s, "cascade:write") {
 			return
 		}
 		if c.Admin == nil {
@@ -118,7 +105,7 @@ func (c *ClientAPI) registerRoutingProposalRoutes(mux *http.ServeMux) {
 			Decision string `json:"decision"`
 			Reason   string `json:"reason"`
 		}
-		if !decodeRoutingBody(w, r, &in) {
+		if !decodeRequestLimit(w, r, &in, 8<<10, false) {
 			return
 		}
 		if in.Decision == "approve" {
@@ -141,7 +128,7 @@ func (c *ClientAPI) registerRoutingProposalRoutes(mux *http.ServeMux) {
 			}
 			return
 		}
-		writeClientJSON(w, http.StatusOK, item)
+		writeJSON(w, http.StatusOK, item)
 	})
 
 	mux.HandleFunc("DELETE /api/v1/routing-proposals/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -151,10 +138,10 @@ func (c *ClientAPI) registerRoutingProposalRoutes(mux *http.ServeMux) {
 		}
 		isAdmin := adminRole(s.Role)
 		if isAdmin {
-			if !c.requireGrant(w, r, s, "cascade:write") {
+			if !c.requirePermission(w, r, s, "cascade:write") {
 				return
 			}
-		} else if !c.requireGrant(w, r, s, "self:profile:read") {
+		} else if !c.requirePermission(w, r, s, "self:profile:read") {
 			return
 		}
 		if c.Admin == nil {

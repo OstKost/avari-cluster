@@ -4,12 +4,12 @@
 
 ## 4. Client и управление подключением
 
-> **Состав первого публичного релиза (уточнено 21.12.2026):** Web Admin (основной полный админ-контур), Web ЛК и TMA User. Desktop Admin и Mobile Client вынесены за первый публичный релиз (пост-релизный этап/бэклог); их описания и матрица прав сохраняются для этого этапа.
+> **Состав первого публичного релиза (уточнено 21.12.2026):** Admin (основной полный админ-контур), Web ЛК и TMA User. Desktop Admin и Mobile Client вынесены за первый публичный релиз (пост-релизный этап/бэклог); их описания и матрица прав сохраняются для этого этапа.
 
 ### 4.1 Единый Client API
 
-- React/TypeScript Web (ЛК/админка) и TMA — в первом публичном релизе. Desktop Admin (после релиза) — оболочка Web Admin; выбор Tauri v2 / Wails + Go отложен ([ADR-037](../development/client-connection-adr.md)).
-- Вход первого релиза Web Admin — логин и пароль; passkey — дополнительный способ входа/подтверждения. TMA User подтверждает Telegram-сессию через initData. Протокол сессии, пароли, passkey, формат команд и TMA initData/fallback — в [Security ADR](../development/security-adr.md). Desktop Admin (после релиза) использует тот же вход и права при возврате к контуру.
+- React/TypeScript Web (ЛК/админка) и TMA — в первом публичном релизе. Desktop Admin (после релиза) — оболочка Admin; выбор Tauri v2 / Wails + Go отложен ([ADR-037](../development/client-connection-adr.md)).
+- Вход первого релиза Admin — логин и пароль; passkey — дополнительный способ входа/подтверждения. TMA User подтверждает Telegram-сессию через initData. Протокол сессии, пароли, passkey, формат команд и TMA initData/fallback — в [Security ADR](../development/security-adr.md). Desktop Admin (после релиза) использует тот же вход и права при возврате к контуру.
 - Shared SDK: Node Registry, Discovery, Health Check, Node Selector, Auth, REST API, Operation Tracker.
 - Начальный список адресов (seed nodes) + локальный кеш + подписанный реестр от доступного Node.
 - При запуске параллельно измеряется HTTPS RTT доступных API Node; выбирается подходящий Node с минимальной задержкой.
@@ -51,7 +51,7 @@ Desktop (вынесен за первый публичный релиз): реж
 
 ### 4.3 Матрица полномочий Client (OQ-02 — утверждено)
 
-| Операция | Web Admin (основной контур) | Desktop Admin (удобство) | TMA User |
+| Операция | Admin (основной контур) | Desktop Admin (удобство) | TMA User |
 |---|---|---|---|
 | Просмотр узлов, каскадов, мониторинга | По scope | По scope | Только сведения, необходимые пользователю |
 | Создание/изменение обычных профилей | По scope | По scope | Нет |
@@ -62,13 +62,13 @@ Desktop (вынесен за первый публичный релиз): реж
 | Изменение критических сетевых политик/каскадов | По критическому scope | По критическому scope | Нет |
 | Массовые операции | По критическому scope | По критическому scope | Нет |
 
-Web Admin — основной (целевой) административный контур первого релиза с полным набором прав. Desktop Admin — удобная оболочка Web Admin с теми же правами, разделами и входом, вынесенная за первый релиз вместе с Mobile Client. В первом релизе в матрице участвуют Web Admin и TMA User; права определяются независимо выданным grant/ролью на сервере, а не строкой User-Agent или типом интерфейса; запрещённая операция не исполняется даже при прямом вызове REST. Канонические имена permissions, ролей и grants зафиксированы в [Security ADR](../development/security-adr.md); схемы проверок — в E02/API-контракте.
+Admin — основной (целевой) административный контур первого релиза с полным набором прав. Desktop Admin — удобная оболочка Admin с теми же правами, разделами и входом, вынесенная за первый релиз вместе с Mobile Client. В первом релизе в матрице участвуют Admin и TMA User; права определяются независимо выданным grant/ролью на сервере, а не строкой User-Agent или типом интерфейса; запрещённая операция не исполняется даже при прямом вызове REST. Канонические имена permissions, ролей и grants зафиксированы в [Security ADR](../development/security-adr.md); схемы проверок — в E02/API-контракте.
 
 ### 4.4 Self Service, баланс и поддержка (v0.8)
 
 Расширение прав по PRD v0.8 (аддитивная дельта v0.8, вне baseline первого релиза) уточняет §4.3 для TMA User: создание нового собственного профиля разрешено в пределах персонального лимита после подтверждения; изменение существующих профилей без отдельного grant остаётся запрещённым. Права по-прежнему проверяются на сервере и ограничиваются выданным grant.
 
-| Операция v0.8 | Web Admin (основной контур) | Desktop Admin (удобство) | TMA User / пользователь |
+| Операция v0.8 | Admin (основной контур) | Desktop Admin (удобство) | TMA User / пользователь |
 |---|---|---|---|
 | Просмотр собственного баланса и рекомендации оплаты | По scope | По scope | Только свой аккаунт после авторизации |
 | Управление справочником расходов, пополнениями и корректировками | По scope | По scope | Нет |
@@ -84,6 +84,6 @@ Web Admin — основной (целевой) административный
 ### 4.5 Реализация клиентского контура первого релиза (21.12.2026)
 
 - SDK `@avari/client-sdk 0.1.0` (`packages/client-sdk`): доверенный registry, RTT/identity, sticky и ручной pin, подтверждаемая смена Node, Node-локальная сессия/CSRF, grant v3/`avari-session-command-v1`, Operation Tracker по стабильному `OperationID`, черновики без секретов, прямой Owner export (`no-store`), ошибки 401/403/stale-trust/409/422/503.
-- Web Admin (`apps/web-admin`) — основной полный админ-контур; Web ЛК (`apps/web-lk`) — только собственные профили и Owner export; TMA User (`apps/tma`) — Telegram `initData` (Ed25519/fallback на сервере), только собственные профили, Owner export, подтверждаемое переключение API Node и восстановление стартового URL.
-- V0.8 M19–M23 пользовательские экраны (usage/billing/self-service/support/AI) в первый релиз не добавлялись; административный биллинг реализован в Web Admin по явному требованию E06-S02.
-- Проверки и остатки: [POC-010 отчёт](../development/poc-010-report.md), [контракт v2](../development/release/e06-contract-freeze.md), [запрос контракта v3](../development/release/e06-contract-v3-request.md), [manual QA TMA](../development/release/tma-real-telegram-qa.md), [свидетельства E08-S07/S08](../development/release/client-release-evidence.md). Реальный E2E против `avari-node` (`contracts/e06-v5`) пройден **14/14** (Web Admin, Web ЛК, TMA: CORS без proxy, login/CSRF/grant v3/v5, Pending→Applied, Conflict, 403, каталог, Owner export, аудит, rotate metadata/self-export, grant-проверки и read-формы v5, Collector proxy, block/unblock, TMA Ed25519, passkey register/login/step-up, UI read-only/скрытие admin-мутаций вне релиза) и **5/5** двухузловой failover (discovery/RTT, автодоставка `create` через Peers → Owner Applied, подтверждаемое переключение, 401 reauth, OperationID/черновик/статус, Owner export/VPN). Остаётся внешний QA-блокер реального Telegram; решением владельца 21.12.2026 admin-мутации админ-доменов и `expires_at`/длительная изоляция вынесены за первый релиз (post-RC), UI помечает их как недоступные.
+- Admin (`apps/admin`) — основной полный админ-контур; Web ЛК (`apps/web-lk`) — только собственные профили и Owner export; TMA User (`apps/tma`) — Telegram `initData` (Ed25519/fallback на сервере), только собственные профили, Owner export, подтверждаемое переключение API Node и восстановление стартового URL.
+- V0.8 M19–M23 пользовательские экраны (usage/billing/self-service/support/AI) в первый релиз не добавлялись; административный биллинг реализован в Admin по явному требованию E06-S02.
+- Проверки и остатки: [POC-010 отчёт](../development/poc-010-report.md), [контракт v2](../development/release/e06-contract-freeze.md), [запрос контракта v3](../development/release/e06-contract-v3-request.md), [manual QA TMA](../development/release/tma-real-telegram-qa.md), [свидетельства E08-S07/S08](../development/release/client-release-evidence.md). Реальный E2E против `avari-node` (`contracts/e06-v5`) пройден **14/14** (Admin, Web ЛК, TMA: CORS без proxy, login/CSRF/grant v3/v5, Pending→Applied, Conflict, 403, каталог, Owner export, аудит, rotate metadata/self-export, grant-проверки и read-формы v5, Collector proxy, block/unblock, TMA Ed25519, passkey register/login/step-up, UI read-only/скрытие admin-мутаций вне релиза) и **5/5** двухузловой failover (discovery/RTT, автодоставка `create` через Peers → Owner Applied, подтверждаемое переключение, 401 reauth, OperationID/черновик/статус, Owner export/VPN). Остаётся внешний QA-блокер реального Telegram; решением владельца 21.12.2026 admin-мутации админ-доменов и `expires_at`/длительная изоляция вынесены за первый релиз (post-RC), UI помечает их как недоступные.

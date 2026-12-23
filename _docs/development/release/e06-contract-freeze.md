@@ -38,7 +38,7 @@
 | `GET /ready/runtime` | операторский mTLS **или** session cookie | `204`/`503` |
 | `GET /ready/trust` | операторский mTLS (session wrapper также пропускает cookie) | `204`/`503` |
 
-### Аутентификация Web Admin / Web ЛК / TMA
+### Аутентификация Admin / Web ЛК / TMA
 
 | Метод и путь | Доступ | Контракт |
 |---|---|---|
@@ -120,7 +120,7 @@ cookie Max-Age = absolute TTL (8 ч). `actor_id`/`role` в ответе login �
 | Метод и путь | Текущая реализация | Примечание для SDK |
 |---|---|---|
 | `GET /api/v1/users`, `GET /api/v1/users/{id}` | операторский mTLS + одноразовый challenge `POST /api/v1/users/challenge` и подписанный `Authorization: Avari <base64url([nonce,grantJWS,proofJWS])>` (каталоговый grant `avari-catalog-grant-v1`) | Ответ `UserPage`/`UserDetail` со `stale`; это отдельный контракт каталога, не session grant v3 |
-| `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}` | body с `CatalogEnvelope` (`[grantJWS,commandJWS]`, `avari-catalog-command-v1`) | Для Web Admin через session+grant v3 пока не подключено — запланировано |
+| `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}` | body с `CatalogEnvelope` (`[grantJWS,commandJWS]`, `avari-catalog-command-v1`) | Для Admin через session+grant v3 пока не подключено — запланировано |
 | `POST /api/v1/users/challenge` | операторский mTLS | одноразовый nonce 30 с, ёмкость 256 |
 
 ### Monitoring API (отдельный Collector, не Node)
@@ -171,7 +171,7 @@ cookie Max-Age = absolute TTL (8 ч). `actor_id`/`role` в ответе login �
    `critical:export`) с сохранением прямого обращения только к Owner.
 3. Session+grant v3 операции каталога пользователей (create/rename/delete)
    вместо catalog grant v1.
-4. Read API для E07-S05 и/или проксирующий контракт Collector для Web Admin;
+4. Read API для E07-S05 и/или проксирующий контракт Collector для Admin;
    сейчас доступен только Collector API с отдельным bearer token.
 5. Web/TMA сценарии E2E и passkey UI — поток B; серверные контракты уже
    заморожены для auth/session/passkey/session-command.
@@ -206,7 +206,7 @@ cookie Max-Age = absolute TTL (8 ч). `actor_id`/`role` в ответе login �
 - `GET /api/v1/operations/session-probe` — `401` без сессии/оператора,
   `404` при принятой сессии или операторском mTLS (для SDK-проверки после
   смены Node).
-- `GET /api/v1/profiles` (session, роль `web-admin`/`desktop-admin`) — список
+- `GET /api/v1/profiles` (session, роль `admin`) — список
   профилей с `id,name,owner_id,protocol,route,user_id?,status,version,
   operation_id?`; `status` = `Pending|Applied|Conflict|Failed|Revoked`.
 - `GET /api/v1/self/profiles`, `GET /api/v1/self/profiles/{id}`,
@@ -232,7 +232,7 @@ cookie Max-Age = absolute TTL (8 ч). `actor_id`/`role` в ответе login �
   `fresh trust required` (SDK распознаёт как `stale-trust`).
 - Owner export: `POST /api/v1/profiles/{id}/config/challenge` и
   `GET /api/v1/profiles/{id}/config` теперь работают и по session cookie
-  (`web-admin`/`desktop-admin` — любой профиль; `user` — только свой профиль
+  (`admin` — любой профиль; `user` — только свой профиль
   по `user_id`), с теми же `X-Avari-Owner`/`X-Avari-Challenge`, одноразовым
   challenge 30 с и `Cache-Control: no-store`. Прежний operator mTLS + proof
   сохранён.
@@ -242,15 +242,15 @@ cookie Max-Age = absolute TTL (8 ч). `actor_id`/`role` в ответе login �
 **Что нужно добавить в стенд потока B (fixturegen/config), чтобы реальный
 E2E прошёл:**
 
-1. `Auth.TrustedOrigins` — origin Web Admin/ЛК/TMA (например
+1. `Auth.TrustedOrigins` — origin Admin/ЛК/TMA (например
    `http://127.0.0.1:4173`); без него POST-сессии/логин с чужим Origin
    отклоняются.
 2. `Auth.Accounts` — синтетические аккаунты (`admin@lab.invalid` роль
-   `web-admin`, `user@lab.invalid` роль `user`); `PasswordHash` получить
+   `admin`, `user@lab.invalid` роль `user`); `PasswordHash` получить
    командой `go run ./cmd/avari-auth -hash-password` (пароль из stdin).
    `TelegramUserID` для TMA-аккаунта.
 3. `Grants` — события выдачи `avari-grant-v3`, например через
-   `avari-membership issue-session-grant -grant g -actor admin-main -role web-admin -node node-a -profile '*' -scope create -ttl 1h`
+   `avari-membership issue-session-grant -grant g -actor admin-main -role admin -node node-a -profile '*' -scope create -ttl 1h`
    (owner/profile `*` — wildcard; в `/api/v1/session` они отдаются пустыми).
    Для критических действий нужен принятый trust checkpoint (300 с).
 4. `Discovery` — подписанный root-ключом реестр (см. формат выше) или
@@ -342,9 +342,8 @@ CI `oasdiff` отклонил добавление `Failed` в существу�
 - **Read-формы:** `/membership` отдаёт узлы реестра с `node_id`, `subject`,
   `role:"node"`, `status`, `key_fingerprint` (SHA-256 SPKI); `/trust` —
   `fresh`, `valid_until`, `checkpoint_version`, `authority`; `/grants` —
-  полный список для `web-admin`/`desktop-admin` и только свои grants для
-  `user`; `/roles` — встроенная матрица ролей (`web-admin`, `desktop-admin`,
-  `user`) и серверы из реестра; `/nodes` — узлы реестра и фактическое число
+  полный список для `admin` и только свои grants для
+  `user`; `/roles` — встроенная матрица ролей (`admin`, `user`) и серверы из реестра; `/nodes` — узлы реестра и фактическое число
   профилей текущего узла.
 - **`GET /api/v1/monitoring/overview` — Collector proxy.** При конфигурации
   `Monitoring: {CollectorURL, CollectorToken}` Node server-side запрашивает
@@ -420,37 +419,37 @@ review — v7 (Billing), остальные (`membership:write`, `trust:checkpoi
   аудит без секретов, generic `202` для дубликата (анти-перечисление).
 - **Вход до одобрения:** password/TMA/passkey login возвращают `403
   registration_pending` или `403 registration_rejected` без cookie/grants.
-- **Заявки Web Admin:** `GET /api/v1/requests` (grant `request:read`) отдаёт
+- **Заявки Admin:** `GET /api/v1/requests` (grant `request:read`) отдаёт
   self-registered заявки в форме `AccessRequest` (`New|Approved|Rejected`,
   `id`, `subject`, `username`, `name`, `kind:"registration"`, `created_at`,
   `decided_at`, `decided_by`, `reason`, `requested_role:"user"`).
 - **Решение:** `POST /api/v1/session/commands` action `request:decide`
   (критический grant + свежий trust; owner `cluster` или wildcard; payload
   `{decision:"approve"|"reject",reason?,role?}`) → `202
-  {"operation_id","status":"Applied"}`. Approve: Active + роль `user` +
-  автоматические baseline grants `self:profile:read/create/export` и
-  `self:limit:read`; reject: вход запрещён. Ошибки `400/403 stale_trust/404/
-  409/503 registration_unavailable`.
-- **Конфигурация:** `Auth.Registration.AuthorityKeyFile` (Ed25519 PKCS#8,
-  0600, совпадает с `Root`) и опциональный `GrantTTL` (по умолчанию 30 дней)
-  для автоматической выдачи baseline grants. Proto не менялся.
+  {"operation_id","status":"Applied"}`. Approve: Active + роль `user` (права
+  роли действуют автоматически; per-action baseline grants упразднены в v10);
+  reject: вход запрещён. Ошибки `400/403 stale_trust/404/409`.
+- **Конфигурация:** в v6 требовался `Auth.Registration.AuthorityKeyFile` и
+  `GrantTTL` для baseline grants; с v10 регистрация не использует authority
+  key, а блок `Auth.Registration` принимается только для совместимости и
+  игнорируется. Делегированный registration key не требуется. Proto не менялся.
 - **Назначение ролей `role:assign`:** `POST /api/v1/session/commands`,
   `action:"role:assign"`, `command.profile_id` — actor_id аккаунта,
   `command.owner_id:"cluster"`, `command.expected_version` (или
   `payload.expected_version`) — версия роли из `GET /api/v1/roles`
-  (`accounts[].version`), payload `RoleAssignment {role:"user"|"web-admin"}`
-  (`desktop-admin` → `400 invalid_role`). Критический grant + свежий trust;
+  (`accounts[].version`), payload `RoleAssignment {role:"user"|"admin"}`
+  (неизвестная роль → `400 invalid_role`). Критический grant + свежий trust;
   успех `202 {"operation_id","status":"Applied","role","version"}`; смена
   роли меняет `auth_accounts.role`, увеличивает `role_version`, отзывает
   сессии цели и пишет аудит `role_assign` без секретов. Запреты:
   self-change → `403 self_role_change_forbidden`, последний активный
-  web-admin → `409 last_web_admin`, stale version → `409 conflict`,
+  admin → `409 last_admin`, stale version → `409 conflict`,
   неактивный/неизвестный аккаунт → `409 account_not_active`/`404 not_found`.
   Старые grants другого role не возвращаются и не проходят role-aware
   проверки; новые admin grants автоматически не выдаются (без эскалации).
   `GET /api/v1/roles` дополнен `accounts[]` (`actor_id,login,name,role,
   status,version,self_registered`) и `roles[].assignable`
-  (`desktop-admin=false`).
+  (тарифные роли `assignable=false`).
 - **Billing:** billing-домен/маршруты в v6 не добавлялись; заглушка
   `/api/v1/billing` сохранена совместимой; следующий контракт
   `contracts/e06-v7` — за потоком Billing.

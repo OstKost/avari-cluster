@@ -4,7 +4,7 @@
 
 ## 0. Общие правила и JS API
 
-- **Пространство имён:** общие компоненты — `.av-*`, ЛК — `.lk-*`, Web Admin — `.ad-*`, TMA — `.tma-*`, Desktop — `.dt-*`, Mobile-черновик — `.mb-*`.
+- **Пространство имён:** общие компоненты — `.av-*`, ЛК — `.lk-*`, Admin — `.ad-*`, TMA — `.tma-*`, Desktop — `.dt-*`, Mobile-черновик — `.mb-*`.
 - **Токены:** цвета, отступы, радиусы, тени, длительности и типошкала берутся только из `tokens/tokens.css` (семантические `--color-*`, `--space-*`, `--text-*`, `--radius-*`, `--duration-*`, `--ease-*`). Hex и произвольные px в компонентах не задаются; `color-mix()` на токенах допустим.
 - **Состояния:** default / hover / focus-visible / active / disabled / loading / error. Фокус — `outline: 2px solid var(--color-focus-ring)` или `box-shadow: var(--shadow-focus)`; фокус не отключается. Статус передаётся текстом и формой, не только цветом.
 - **Длинные строки:** у контейнеров `min-width: 0` и `minmax(0, 1fr)`, у текстовых значений `overflow-wrap: anywhere`; у бейджей, кнопок действий и вкладок `word-break: normal; hyphens: manual` — перенос только по пробелам; короткие подписи в таблицах остаются в одну строку.
@@ -274,35 +274,35 @@
 - **События:** смена слайда испускает `avari:change` `{type:'slider', value:index, index, total, slideName}`. Контроллер: `next()`, `prev()`, `goTo(i)`, `getIndex()`, `getTotal()`, `destroy()`.
 - **ARIA/адаптация:** скрытые слайды недоступны фокусу (`inert`) и скрыты от AT; кнопки имеют `aria-label`; контейнер не даёт горизонтальную прокрутку страницы; на TMA/Mobile слайды карточек и свайпы дублируются кнопками; reduced motion не мешает переключению.
 
-## 19. Зона мониторинга (Web Admin / Desktop)
+## 19. Зона мониторинга (Admin / Desktop)
 
-- **Web Admin `.av-zone`** (`<details class="av-zone av-zone--critical|--warning|--healthy" open>`) + `admin.js`: `summary` с `.av-zone__title` (бейдж-счётчик + название), `.av-zone__head-right` (`.av-zone__meta`, `.av-zone__chevron`), `.av-zone__body`. Левая акцентная линия и мягкое свечение цветом зоны (`--color-monitoring-critical/warning/healthy`), плавное раскрытие/сворачивание через `body.animate` по длительностям токенов (reduced motion — нативный `details`). Порядок зон: критическая → предупреждение → здоровые; внутри — `.ad-issue`/`.ad-health-row`.
+- **Admin `.av-zone`** (`<details class="av-zone av-zone--critical|--warning|--healthy" open>`) + `admin.js`: `summary` с `.av-zone__title` (бейдж-счётчик + название), `.av-zone__head-right` (`.av-zone__meta`, `.av-zone__chevron`), `.av-zone__body`. Левая акцентная линия и мягкое свечение цветом зоны (`--color-monitoring-critical/warning/healthy`), плавное раскрытие/сворачивание через `body.animate` по длительностям токенов (reduced motion — нативный `details`). Порядок зон: критическая → предупреждение → здоровые; внутри — `.ad-issue`/`.ad-health-row`.
 - **Desktop `.dt-zone`**: аналогичные свёртываемые секции с `.dt-zone__mark`, `.dt-zone__count`, `.dt-zone__meta`, `.dt-zone__chevron`, `.dt-zone__body`, `.dt-zone__empty`; тот же порядок зон и свечение токенами.
 - **ARIA/клавиатура:** нативный `summary` фокусируем, `Enter/Space` раскрывают; счётчик озвучивается текстом; кнопки действий внутри карточек доступны с клавиатуры; пустая зона показывает `dt-zone__empty`/пустой текст, а не исчезает молча; `focus-visible` внутри зон не обрезается (`outline-offset: -2px`).
 - **Адаптация/строки:** заголовок/мета переносятся; на `≤767px` зона занимает одну колонку, мета-блоки перестраиваются в одну колонку; внутренние таблицы проверок скроллятся в подписанной области или превращаются в подписанные записи.
 
 ## 20. Карточка проблемы (Issue card)
 
-- **Web Admin `.ad-issue`:** `.ad-issue__head` → `.ad-issue__identity` (`.ad-issue__icon`, `.ad-issue__title`, `.ad-issue__consequence`), бейдж зоны/статуса; `.ad-issue__meta` (`dl` из 3 колонок: источник, время, затронутые сервисы/порт и т.п.); `.ad-issue__actions` (кнопки), `.ad-issue__note`/`.ad-issue__confirmed` (постоянный результат). Секции детальной проверки открываются в шторке `#check-sheet` (таблица `.ad-table` с проверками и `.av-hint` деталями).
+- **Admin `.ad-issue`:** `.ad-issue__head` → `.ad-issue__identity` (`.ad-issue__icon`, `.ad-issue__title`, `.ad-issue__consequence`), бейдж зоны/статуса; `.ad-issue__meta` (`dl` из 3 колонок: источник, время, затронутые сервисы/порт и т.п.); `.ad-issue__actions` (кнопки), `.ad-issue__note`/`.ad-issue__confirmed` (постоянный результат). Секции детальной проверки открываются в шторке `#check-sheet` (таблица `.ad-table` с проверками и `.av-hint` деталями).
 - **Desktop `.dt-issue`** — компактная кнопка-объект в списке мониторинга (`aria-pressed`, `data-dt-issue`, `.is-selected`): `.dt-issue__top`, `.dt-issue__title`, `.dt-issue__meta`, `.dt-issue__sub`; выбор обновляет инспектор.
 - **Состояния:** `.is-selected`, `.is-stale`, `.is-processed`/результат; Owner недоступен/конфликт версии показываются бейджем и текстом, а не только цветом; критическое действие disabled с причиной.
-- **События:** в Web Admin — кнопки открывают шторки `check-sheet`, `switch-exit-sheet` и т.п.; результат — постоянный `[data-result-notice]`/`role="status"`. В Desktop выбор объекта и действия обрабатывает `desktop.js`, события операций/FR-12 — `dt-live` (`role="status"`), результат операции — `.dt-result` с фокусом.
+- **События:** в Admin — кнопки открывают шторки `check-sheet`, `switch-exit-sheet` и т.п.; результат — постоянный `[data-result-notice]`/`role="status"`. В Desktop выбор объекта и действия обрабатывает `desktop.js`, события операций/FR-12 — `dt-live` (`role="status"`), результат операции — `.dt-result` с фокусом.
 - **Адаптация/строки:** мета-сетка на мобильном в одну колонку; длинные названия/источники/ID переносятся; кнопки действий `flex: 1 1 auto` на узком экране.
 
 ## 21. Матрица ролей
 
-- **Разметка Web Admin:** `.ad-matrix-panel` (`.is-editing` в режиме правки), `.ad-matrix__toolbar`, `.ad-matrix__legend`, `.ad-matrix__scroll` (подписанная область с `role="region"`/`aria-label` при скролле, `tabindex="0"`), `table.ad-matrix`: строки — роли, колонки — серверы. Ячейка — `.ad-matrix__cell` с `input.ad-matrix__check` (визуально скрыт) + `.ad-matrix__ui` (квадратный чекбокс 24×24 в области 44×44); подписи серверов `.ad-matrix__server` (`.is-free` для эксклюзивных, `small` «бесплатно»), роли `.ad-matrix__role`.
+- **Разметка Admin:** `.ad-matrix-panel` (`.is-editing` в режиме правки), `.ad-matrix__toolbar`, `.ad-matrix__legend`, `.ad-matrix__scroll` (подписанная область с `role="region"`/`aria-label` при скролле, `tabindex="0"`), `table.ad-matrix`: строки — роли, колонки — серверы. Ячейка — `.ad-matrix__cell` с `input.ad-matrix__check` (визуально скрыт) + `.ad-matrix__ui` (квадратный чекбокс 24×24 в области 44×44); подписи серверов `.ad-matrix__server` (`.is-free` для эксклюзивных, `small` «бесплатно»), роли `.ad-matrix__role`.
 - **Состояния:** просмотр — чекбоксы `disabled`, ✓/—; редактирование — активные чекбоксы, отмеченные с зелёным свечением, hover-подсказка ▢/✓, заблокированные ячейки (админ, эксклюзивный сервер для других ролей) `disabled` + `.ad-matrix__locked-note`; «Сохранить» открывает подтверждение со списком изменений, «Отмена» возвращает снимок; статус `.ad-matrix__status[role="status"]`.
 - **ARIA/клавиатура:** `aria-label` чекбокса «Роль — Сервер»; `Space` переключает; таблица доступна с клавиатуры; при редактировании фокус на первый чекбокс; подтверждение — диалог с фокус-трапом.
 - **Desktop:** `.dt-matrix`/`.dt-table--matrix` — компактная таблица с `.dt-matrix__check` и `.dt-matrix__free`, та же логика подтверждения; матрица в `dt-table-wrap` с внутренним скроллом.
-- **Адаптация:** на `<768px` Web Admin матрица прокручивается внутри подписанной области (не страница) либо показывается как подписанные карточки ролей с чипами серверов; на Desktop и узком окне — внутренний скролл; длинные имена серверов переносятся в заголовках/подписях, не растягивая страницу.
+- **Адаптация:** на `<768px` Admin матрица прокручивается внутри подписанной области (не страница) либо показывается как подписанные карточки ролей с чипами серверов; на Desktop и узком окне — внутренний скролл; длинные имена серверов переносятся в заголовках/подписях, не растягивая страницу.
 
 ## 22. Desktop Admin: оболочка, палитра, инспектор, операции, FR-12
 
 ### Desktop shell
 
 - **Классы:** `.dt-app` (корень, локальные токены плотности `--dt-*`), `.dt-workspace`, `.dt-titlebar` (`.dt-titlebar__left/center/right`, `.dt-brand`, `.dt-command-trigger`, `.dt-count`), `.dt-sidebar` / `.dt-sidebar-backdrop` (`.dt-nav__item[aria-current="page"]`, `.dt-nav__group`, `.dt-sidebar__footer`, `.dt-sidebar__hotkeys`, `.dt-sidebar__version`), `.dt-main`, `.dt-content` → `.dt-view` (`.dt-view-head`), `.dt-statusbar` (`.dt-status-item`, `.dt-status-sync`, `.dt-status-owner`, `.dt-status-trust`, `.dt-status-hotkeys`), `.dt-banners`/`.dt-banner`, `.dt-inspector` + `.dt-inspector-backdrop`, `.dt-search`, `.dt-profile-btn`, `.dt-popover`/`.dt-option`, `.dt-zone`, `.dt-table-wrap`/`.dt-table`, `.dt-card`, `.dt-stat`, `.dt-request`, `.dt-op-card`, `.dt-toast`, `.dt-live` (`#dt-live`, `role="status"`).
-- **Плотность:** базовый текст 13px, заголовки 16–22px, строки 36–40px, поля/кнопки 36px с расширенной областью, иконочные 44×44; карточки padding 16 (12 на узком), радиус 12px. Desktop — удобная оболочка Web Admin с теми же правами и входом; системные кнопки окна не рисуются — Desktop Admin вынесен за первый публичный релиз; окно будущей оболочки Desktop (Tauri v2 / Wails + Go, [ADR-037](../../_docs/development/client-connection-adr.md)) — пост-релизная задача.
+- **Плотность:** базовый текст 13px, заголовки 16–22px, строки 36–40px, поля/кнопки 36px с расширенной областью, иконочные 44×44; карточки padding 16 (12 на узком), радиус 12px. Desktop — удобная оболочка Admin с теми же правами и входом; системные кнопки окна не рисуются — Desktop Admin вынесен за первый публичный релиз; окно будущей оболочки Desktop (Tauri v2 / Wails + Go, [ADR-037](../../_docs/development/client-connection-adr.md)) — пост-релизная задача.
 - **Адаптация:** `≥1440px` — сайдбар 232/64px + инспектор 440px одновременно; `1024–1439px` — инспектор выезжает справа по выбору объекта; `<1024px` — выдвижное меню, одна колонка, таблицы в подписанные строки/внутренний скролл; `512px` (200% zoom) — одна колонка, инспектор почти на весь экран. Горизонтальной прокрутки страницы нет.
 - **ARIA/клавиатура:** активный раздел `aria-current="page"`, один видимый `h1` на раздел, фокус при переходе на `h1`; сайдбар сворачивается `⌘/Ctrl+B`; статусная строка «?»/`?` открывает справку горячих клавиш; модальные окна/палитра удерживают фокус и возвращают его.
 
@@ -355,7 +355,7 @@
 
 | Файл | Контур | Зависимости от `window.AvariUI` | Собственный API/ответственность |
 |---|---|---|---|
-| `components/admin.js` | Web Admin | `openSheet(sheet, trigger)`, `closeSheet(sheet)`, `syncActiveIcons(animate)` | hash-роутер разделов и панелей, выдвижное меню сайдбара, зоны/шторки проверки, заявки, роли, матрица (просмотр/редактирование/подтверждение), биллинг и настройки; использует `data-admin-*`, `data-approve-*`, `data-matrix-*` |
+| `components/admin.js` | Admin | `openSheet(sheet, trigger)`, `closeSheet(sheet)`, `syncActiveIcons(animate)` | hash-роутер разделов и панелей, выдвижное меню сайдбара, зоны/шторки проверки, заявки, роли, матрица (просмотр/редактирование/подтверждение), биллинг и настройки; использует `data-admin-*`, `data-approve-*`, `data-matrix-*` |
 | `components/tma.js` | TMA | `openSheet`, `closeSheet`, `syncActiveIcons` | hash-роутер 4 разделов (`data-tma-view/nav`), индикатор связи и offline-сценарий, подтверждаемое переключение API, создание ключа/сброс формы, свайп-закрытие нижних шторок, тосты |
 | `components/desktop.js` | Desktop Admin | не требует обязательных вызовов `AvariUI`; использует `openSheet`/`closeSheet` для шторок-подтверждений, если они разметены как `.av-sheet`; опирается на `core.js` для темы/иконок/событий | hash-роутер 10 разделов, горячие клавиши, палитра команд, инспектор, операции, FR-12 state machine, модальные подтверждения `#dt-confirm-modal`, демо-режим; `dt-live` и `dt-toast` |
 | `components/mobile.js` | Mobile-черновик | `openSheet`, `closeSheet`, `syncActiveIcons` | hash-роутер 4 видов и вход/выход (`data-mb-auth`), фильтры через `core.js`, получение конфигурации ready/loading/done/owner-down, детали/ожидание, обрыв связи и подтверждаемое переключение API, свайп шторок, тосты |
@@ -366,7 +366,7 @@
 
 - Базовые компоненты, темы, шторка, состояния: [package/example.html](../package/example.html).
 - ЛК: [personal-cabinet.html](../personal-cabinet.html), [ui-kit.html](../ui-kit.html).
-- Web Admin: [admin.html](../admin.html), [admin-ui-kit.html](../admin-ui-kit.html).
+- Admin: [admin.html](../admin.html), [admin-ui-kit.html](../admin-ui-kit.html).
 - TMA: [tma.html](../tma.html), [tma-spec.md](../tma-spec.md).
 - Desktop Admin: [desktop.html](../desktop.html), [desktop-spec.md](../desktop-spec.md).
 - Mobile-черновик: [mobile.html](../mobile.html), [mobile-spec.md](../mobile-spec.md).

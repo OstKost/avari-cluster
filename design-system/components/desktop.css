@@ -16,7 +16,7 @@ html.dt-html, body.dt-body {
   line-height: 1.45;
 }
 
-/* Desktop density tokens (scoped so Web Admin and personal cabinet are untouched). */
+/* Desktop density tokens (scoped so Admin and personal cabinet are untouched). */
 .dt-app {
   --dt-titlebar-h: 52px;
   --dt-statusbar-h: 28px;

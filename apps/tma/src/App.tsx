@@ -17,12 +17,14 @@ import {
   operationLabel,
   useClientState,
   useTheme,
+  errorMessage,
+  profileState,
+  useAsyncData,
   type LoadedClient,
   type RuntimeClientConfig,
   type ThemeName,
 } from '@avari/ui-react';
-import { PROTOCOL_CHOICES, isAvariError, isProtocolEnabled, protocolDisplayName, type Profile } from '@avari/client-sdk';
-import { useAsyncData } from './hooks';
+import { PROTOCOL_CHOICES, isAvariError, isProtocolEnabled, protocolDisplayName, type AccessRequest, type Profile, type TrustState } from '@avari/client-sdk';
 import { HeroSlider } from './HeroSlider';
 
 declare global {
@@ -41,17 +43,6 @@ declare global {
 }
 
 type TmaView = 'home' | 'keys' | 'monitor';
-
-function profileState(profile: Profile): 'active' | 'pending' | 'draft' | 'archived' {
-  if (profile.status === 'Draft') return 'draft';
-  if (profile.status === 'Pending') return 'pending';
-  if (profile.status === 'Revoked' || profile.status === 'Blocked') return 'archived';
-  return 'active';
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : 'Неизвестная ошибка';
-}
 
 export function App() {
   const [loaded, setLoaded] = useState<LoadedClient | null>(null);
@@ -190,12 +181,20 @@ function TmaWorkspace({
   const [draftServer, setDraftServer] = useState('');
   const [busy, setBusy] = useState(false);
   const [createBusy, setCreateBusy] = useState(false);
+  const [displayName, setDisplayName] = useState(state.session?.name ?? '');
+  const [nameBusy, setNameBusy] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDisplayName(state.session?.name ?? '');
+  }, [state.session?.name]);
 
   const startUrl = config?.startUrl ?? (typeof location !== 'undefined' ? location.origin : 'https://bootstrap.avari.invalid');
   const fallbackUrl = config?.fallbackStartUrl;
 
   const telegramInitData = window.Telegram?.WebApp?.initData ?? '';
-  const initData = fixtureMode && !telegramInitData ? 'query_id=synthetic-valid&user=fixture' : telegramInitData;
+  const fixtureAdmin = fixtureMode && typeof location !== 'undefined' && new URLSearchParams(location.search).get('fixtureRole') === 'admin';
+  const initData = fixtureMode && !telegramInitData ? (fixtureAdmin ? 'query_id=synthetic-valid&user=fixture-admin' : 'query_id=synthetic-valid&user=fixture') : telegramInitData;
 
   useEffect(() => {
     const signature = state.operations.map((operation) => `${operation.operationId}:${operation.status}`).join('|');
@@ -218,11 +217,11 @@ function TmaWorkspace({
     setAuthError(null);
     setBusy(true);
     try {
-      if (!client.isSessionAccepted()) {
+      if (!client.isSessionAccepted() || (fixtureAdmin && client.auth.session?.role !== 'admin')) {
         const session = await client.loginTma(initData);
-        if (session.role !== 'user') {
+        if (session.role !== 'user' && session.role !== 'admin') {
           await client.logout().catch(() => undefined);
-          setAuthError('Telegram Mini App доступен только пользовательской роли user. Административные действия выполняются в Web Admin.');
+          setAuthError('Telegram Mini App доступен только ролям user и admin.');
           setPhase('failed');
           state.refresh();
           return;
@@ -239,16 +238,16 @@ function TmaWorkspace({
           ? 'initData истёк или не принят Node. Переоткройте Mini App из Telegram.'
           : error.kind === 'forbidden'
             ? error.code === 'account_not_bound'
-              ? 'Telegram-аккаунт не привязан к пользователю с ролью user. Если это администратор, откройте Web Admin: TMA доступен только роли user.'
+              ? 'Telegram-аккаунт не привязан к учётной записи. Привяжите Telegram в Web ЛК или через бота (/start), затем откройте Mini App снова.'
               : 'Telegram initData отклонён: подпись или привязка user.id не подтверждены. При неверной подписи fallback auth-сервис не включается автоматически.'
             : error.message
-        : describe(error);
+        : errorMessage(error);
       setAuthError(messageText);
       setPhase('failed');
     } finally {
       setBusy(false);
     }
-  }, [client, initData, state]);
+  }, [client, fixtureAdmin, initData, state]);
 
   useEffect(() => {
     if (phase !== 'checking') return;
@@ -320,7 +319,7 @@ function TmaWorkspace({
     );
   }
 
-  if (!state.sessionAccepted || state.session?.role !== 'user') {
+  if (!state.sessionAccepted || (state.session?.role !== 'user' && state.session?.role !== 'admin')) {
     // Session was lost after node switch; try the same initData if still valid.
     return (
       <RecoveryScreen
@@ -335,6 +334,10 @@ function TmaWorkspace({
         fixtureMode={fixtureMode}
       />
     );
+  }
+
+  if (state.session?.role === 'admin') {
+    return <TmaAdminScreen client={client} fixtureMode={fixtureMode} onLogout={() => { void client.logout(); }} />;
   }
 
   const trustedServerIds = client.snapshot.trustedNodes.map((node) => node.id);
@@ -396,14 +399,31 @@ function TmaWorkspace({
       setOpsTick((value) => value + 1);
     } catch (error) {
       if (isAvariError(error) && error.kind === 'forbidden') {
-        setFormError('Недостаточно прав для создания ключа: в сессии нет действующего grant self:profile:create. Проверьте сессию или войдите заново.');
+        setFormError('Недостаточно прав для создания ключа в текущей роли.');
       } else if (isAvariError(error) && error.kind === 'unauthorized') {
         setFormError('Сессия истекла. Войдите заново — черновик формы сохранён.');
       } else {
-        setFormError(describe(error));
+        setFormError(errorMessage(error));
       }
     } finally {
       setCreateBusy(false);
+    }
+  };
+
+  const saveDisplayName = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (nameBusy) return;
+    setNameBusy(true);
+    setNameError(null);
+    setMessage(null);
+    try {
+      const result = await client.updateAccountName(displayName);
+      setDisplayName(result.name);
+      setMessage(result.name ? `Имя профиля сохранено: ${result.name}.` : 'Имя профиля очищено: показывается идентификатор учётной записи.');
+    } catch (error) {
+      setNameError(errorMessage(error));
+    } finally {
+      setNameBusy(false);
     }
   };
 
@@ -413,7 +433,7 @@ function TmaWorkspace({
     window.scrollTo(0, 0);
   };
 
-  const userLabel = state.session?.actorId ?? 'пользователь';
+  const userLabel = state.session?.name?.trim() || state.session?.actorId || 'пользователь';
   return (
     <div className="tma-shell" data-tma-shell>
       <div className="tma-top-stack">
@@ -568,7 +588,7 @@ function TmaWorkspace({
           </div>
           {formError ? <Notice variant="danger" role="alert" title="Не удалось создать">{formError}</Notice> : null}
           <div className="av-sheet__actions">
-            <button type="submit" className="av-btn av-btn--primary" disabled={createBusy || !client.hasGrant('self:profile:create') || !selectedServerId}>{createBusy ? 'Создаём…' : 'Создать ключ'}</button>
+            <button type="submit" className="av-btn av-btn--primary" disabled={createBusy || !client.hasPermission('self:profile:create') || !selectedServerId}>{createBusy ? 'Создаём…' : 'Создать ключ'}</button>
             <button type="button" className="av-btn av-btn--ghost" onClick={closeCreate}>Отмена</button>
           </div>
         </form>
@@ -576,8 +596,33 @@ function TmaWorkspace({
 
       <Sheet open={profileSheetOpen} onClose={() => setProfileSheetOpen(false)} title="Профиль и настройки" subtitle="Только собственные ресурсы и базовый статус серверов">
         <div className="av-stack">
+          <form className="av-stack av-stack--sm" onSubmit={saveDisplayName}>
+            <div className="av-field">
+              <label htmlFor="tma-account-name">Отображаемое имя</label>
+              <input
+                id="tma-account-name"
+                className="av-input"
+                name="name"
+                autoComplete="name"
+                value={displayName}
+                maxLength={128}
+                onChange={(event) => setDisplayName(event.target.value)}
+                placeholder="Как вас показывать в интерфейсе"
+                aria-invalid={nameError ? 'true' : undefined}
+                data-testid="tma-account-name-input"
+              />
+              <p className="av-help">Меняется только имя учётной записи; логин, роль и ключи остаются прежними.</p>
+            </div>
+            {nameError ? <Notice variant="danger" role="alert" title="Не удалось сохранить имя" testId="tma-account-name-error">{nameError}</Notice> : null}
+            <div className="av-row">
+              <button type="submit" className="av-btn av-btn--primary av-btn--sm" disabled={nameBusy} data-testid="tma-account-name-save">
+                {nameBusy ? 'Сохраняем…' : 'Сохранить имя'}
+              </button>
+            </div>
+          </form>
           <div className="av-detail-grid">
-            <div><span>Учётная запись</span><strong>{userLabel}</strong></div>
+            <div><span>Имя</span><strong data-testid="tma-account-name-value">{state.session?.name?.trim() || '—'}</strong></div>
+            <div><span>Учётная запись</span><strong>{state.session?.actorId ?? '—'}</strong></div>
             <div><span>Роль</span><strong>{state.session?.role ?? '—'}</strong></div>
             <div><span>API Node</span><strong>{state.snapshot.selected?.id ?? '—'}</strong></div>
             <div><span>Сессия принята</span><strong>{state.sessionAccepted ? 'да' : 'нет'}</strong></div>
@@ -670,7 +715,7 @@ function HomeView({
         <div>
           <p className="av-eyebrow" style={{ marginBottom: 6 }}>Обзор</p>
           <h1 id="tma-home-title">Собственные ключи</h1>
-          <p>Ключи, конфигурация с узла-владельца и базовый мониторинг. Управление кластером остаётся в Web Admin.</p>
+          <p>Ключи, конфигурация с узла-владельца и базовый мониторинг. Управление кластером остаётся в Admin.</p>
         </div>
         <span className="av-badge av-badge--success" style={{ marginTop: 4 }}><span className="av-badge__dot" aria-hidden="true" />Доступ активен</span>
       </div>
@@ -680,7 +725,7 @@ function HomeView({
         </Notice>
       ) : null}
       {profiles.loading && !profiles.data ? <Skeleton label="Загрузка ключей" /> : null}
-      {profiles.error ? <ErrorState title="Не удалось загрузить ключи" error={describe(profiles.error)} retry={profiles.reload} /> : null}
+      {profiles.error ? <ErrorState title="Не удалось загрузить ключи" error={errorMessage(profiles.error)} retry={profiles.reload} /> : null}
       {current ? (
         <HeroSlider
           profiles={active}
@@ -766,7 +811,7 @@ function KeysView({
           <h1 id="tma-keys-title">Мои ключи</h1>
           <p>Только собственные профили. Чужие профили отклоняются сервером.</p>
         </div>
-        <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!client.hasGrant('self:profile:create')} onClick={openCreate}>
+        <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!client.hasPermission('self:profile:create')} onClick={openCreate}>
           <Icon name="plus" className="av-icon--sm" /> Создать ключ
         </button>
       </div>
@@ -783,7 +828,7 @@ function KeysView({
           </button>
         ))}
       </div>
-      {error ? <ErrorState title="Не удалось загрузить ключи" error={describe(error)} retry={reload} /> : null}
+      {error ? <ErrorState title="Не удалось загрузить ключи" error={errorMessage(error)} retry={reload} /> : null}
       {loading && !data ? <Skeleton label="Загрузка ключей" /> : null}
       {data && filtered.length === 0 ? (
         <EmptyState
@@ -835,7 +880,7 @@ function MonitorView({ client, opsTick, offline }: { client: LoadedClient['clien
         <div>
           <p className="av-eyebrow" style={{ marginBottom: 6 }}>Мониторинг</p>
           <h1 id="tma-monitor-title">Доступность серверов</h1>
-          <p>Базовый статус и время проверки. Полная диагностика — в Web Admin.</p>
+          <p>Базовый статус и время проверки. Полная диагностика — в Admin.</p>
         </div>
         <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>
           {loading ? 'Проверяю…' : 'Обновить'}
@@ -846,7 +891,7 @@ function MonitorView({ client, opsTick, offline }: { client: LoadedClient['clien
           Нет связи с API. Показаны последние сохранённые данные{data?.checked_at ? ` · ${new Date(data.checked_at).toLocaleString('ru-RU')}` : ''}; обновление не выдаёт их за актуальные.
         </Notice>
       ) : null}
-      {error ? <ErrorState title="Не удалось получить доступность" error={describe(error)} retry={reload} /> : null}
+      {error ? <ErrorState title="Не удалось получить доступность" error={errorMessage(error)} retry={reload} /> : null}
       {loading && !data ? <Skeleton label="Загрузка доступности" /> : null}
       {data ? (
         <section className="av-card tma-card tma-monitor-card">
@@ -870,5 +915,167 @@ function MonitorView({ client, opsTick, offline }: { client: LoadedClient['clien
       ) : null}
       <Notice title="Без административных действий">В TMA нет управления каскадами, ролями или чужими профилями. При недоступности API Node переключение выполняется только после подтверждения.</Notice>
     </section>
+  );
+}
+
+function TmaAdminScreen({
+  client,
+  fixtureMode,
+  onLogout,
+}: {
+  client: LoadedClient['client'];
+  fixtureMode: boolean;
+  onLogout: () => void;
+}) {
+  const [trust, setTrust] = useState<TrustState | null>(null);
+  const [requests, setRequests] = useState<AccessRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [trustState, list] = await Promise.all([client.api.getTrust(), client.api.listRequests()]);
+      setTrust(trustState);
+      setRequests(list);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, [client]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const decide = async (requestId: string, decision: 'approve' | 'reject') => {
+    const reason = rejectReason.trim();
+    if (decision === 'reject' && !reason) {
+      setError('Укажите причину отклонения заявки.');
+      return;
+    }
+    setBusyId(requestId);
+    setError(null);
+    setNotice(null);
+    try {
+      const request = requests.find((item) => item.id === requestId);
+      if (!request) throw new Error('Заявка не найдена');
+      await client.api.decideRequest(request, decision, decision === 'reject' ? { reason } : {});
+      setNotice(decision === 'approve' ? `Заявка ${requestId} одобрена.` : `Заявка ${requestId} отклонена.`);
+      setRejectingId(null);
+      setRejectReason('');
+      await load();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const freshRequests = requests.filter((request) => request.status === 'New');
+  const processed = requests.filter((request) => request.status !== 'New').slice(0, 5);
+
+  return (
+    <main className="tma-admin" data-testid="tma-admin-screen">
+      <header className="tma-admin__head">
+        <div>
+          <p className="av-eyebrow" style={{ marginBottom: 4 }}>Avari Cluster · Admin TMA</p>
+          <h1>Администрирование</h1>
+          <p className="av-muted av-small">Telegram-сессия администратора. Доступ проверен Node по роли admin.</p>
+        </div>
+        <div className="av-row">
+          {fixtureMode ? <span className="av-badge av-badge--warning">Fixtures</span> : null}
+          <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={onLogout}>Выйти</button>
+        </div>
+      </header>
+
+      {notice ? <Notice variant="success" role="status" title="Готово" testId="tma-admin-notice">{notice}</Notice> : null}
+      {error ? <Notice variant="danger" role="alert" title="Ошибка" testId="tma-admin-error">{error}</Notice> : null}
+
+      <section className="av-card av-stack" aria-labelledby="tma-admin-trust-title">
+        <div className="av-row av-between">
+          <h2 className="av-card__title" id="tma-admin-trust-title">Trust</h2>
+          <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => { void load(); }} disabled={loading}>
+            {loading ? 'Обновляем…' : 'Обновить'}
+          </button>
+        </div>
+        {trust ? (
+          <Notice variant={trust.fresh ? 'success' : 'danger'} role={trust.fresh ? 'status' : 'alert'} title={trust.fresh ? 'Доверие актуально' : 'Доверие устарело'} testId="tma-admin-trust">
+            {trust.fresh
+              ? `Действует до ${trust.valid_until ? new Date(trust.valid_until).toLocaleString('ru-RU') : '—'}.`
+              : `${trust.stale_reason ?? 'Нужен свежий trust checkpoint.'} Критические действия будут отклонены Node.`}
+          </Notice>
+        ) : loading ? <Skeleton label="Проверяем trust" /> : null}
+      </section>
+
+      <section className="av-stack" aria-labelledby="tma-admin-requests-title">
+        <div>
+          <p className="av-eyebrow" style={{ marginBottom: 4 }}>Заявки</p>
+          <h2 id="tma-admin-requests-title">Новые заявки на регистрацию и сброс пароля</h2>
+        </div>
+        {loading && requests.length === 0 ? <Skeleton label="Загружаем заявки" /> : null}
+        {!loading && freshRequests.length === 0 ? <p className="av-muted av-small" data-testid="tma-admin-empty">Новых заявок нет.</p> : null}
+        {freshRequests.map((request) => (
+          <article key={request.id} className="av-card av-stack tma-admin-request" data-testid={`tma-admin-request-${request.id}`}>
+            <div className="av-row av-between">
+              <div>
+                <strong>{request.name ?? request.subject}</strong>
+                <div className="av-muted av-small">{request.username ?? request.subject} · {request.kind === 'password_reset' ? 'Сброс пароля' : 'Регистрация'}</div>
+              </div>
+              <StatusBadge status="New" />
+            </div>
+            <div className="av-muted av-small av-mono">{request.id}</div>
+            {rejectingId === request.id ? (
+              <div className="av-stack av-stack--sm">
+                <label htmlFor={`tma-reject-${request.id}`}>Причина отклонения (обязательно)</label>
+                <input
+                  id={`tma-reject-${request.id}`}
+                  className="av-input"
+                  type="text"
+                  maxLength={512}
+                  value={rejectReason}
+                  onChange={(event) => setRejectReason(event.target.value)}
+                  placeholder="Например, не подтверждён аккаунт"
+                />
+                <div className="av-row">
+                  <button type="button" className={`av-btn av-btn--danger av-btn--sm`} disabled={busyId === request.id} onClick={() => { void decide(request.id, 'reject'); }}>
+                    {busyId === request.id ? 'Отправляем…' : 'Отклонить'}
+                  </button>
+                  <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => { setRejectingId(null); setRejectReason(''); }}>Отмена</button>
+                </div>
+              </div>
+            ) : (
+              <div className="av-row">
+                <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={busyId === request.id || !trust?.fresh} onClick={() => { void decide(request.id, 'approve'); }}>
+                  Одобрить
+                </button>
+                <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={busyId === request.id} onClick={() => { setRejectingId(request.id); setRejectReason(''); }}>
+                  Отклонить
+                </button>
+              </div>
+            )}
+          </article>
+        ))}
+        {processed.length > 0 ? (
+          <div className="av-card av-stack av-stack--sm">
+            <h2 className="av-card__title">Последние решения</h2>
+            {processed.map((request) => (
+              <div key={request.id} className="av-muted av-small">
+                <strong>{request.name ?? request.username ?? request.subject}</strong> · {request.kind === 'password_reset' ? 'Сброс пароля' : 'Регистрация'} · {request.status === 'Approved' ? 'Одобрена' : 'Отклонена'}{request.reason ? ` · ${request.reason}` : ''}
+              </div>
+            ))}
+          </div>
+        ) : null}
+        <Notice title="Критическое действие">
+          Одобрение регистрации активирует роль user; одобрение сброса пароля меняет пароль и завершает сессии пользователя. Отклонение требует причину. Бан, роли, billing и управление узлами выполняются в полном Admin.
+        </Notice>
+      </section>
+    </main>
   );
 }

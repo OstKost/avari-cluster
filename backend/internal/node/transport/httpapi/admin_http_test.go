@@ -119,29 +119,6 @@ func newAdminHTTPFixture(t *testing.T) (*authFixture, *admin.Store, *trust.Signe
 	store.SetCascadeGate(gate)
 	f.auth.Admin = store
 	f.auth.Profiles = f.storage
-	f.auth.VerifyGrant = func(ctx context.Context, token string, cmd trust.SessionCommand, role string) error {
-		g, err := trust.ParseGrantV3(token, pub, "lab")
-		if err != nil {
-			return trust.ErrUnauthorized
-		}
-		if g.GrantID != cmd.GrantID || g.ActorID != cmd.ActorID || g.Action != cmd.Action ||
-			f.active[g.GrantID] != token || f.now.Unix() < g.NotBefore || f.now.Unix() >= g.NotAfter {
-			return trust.ErrUnauthorized
-		}
-		if g.Role != role {
-			return trust.ErrUnauthorized
-		}
-		if g.OwnerID != "" && g.OwnerID != "*" && g.OwnerID != cmd.OwnerID {
-			return trust.ErrUnauthorized
-		}
-		if g.ProfileID != "" && g.ProfileID != "*" && g.ProfileID != cmd.ProfileID {
-			return trust.ErrUnauthorized
-		}
-		if trust.IsCriticalGrantAction(cmd.Action) && !f.fresh {
-			return trust.ErrStale
-		}
-		return nil
-	}
 	registry := &httpTestRegistry{SignedRegistry: reg, active: map[string]bool{}}
 	if err := httpapi.RegisterClientRoutes(f.mux, &httpapi.ClientAPI{Auth: f.auth, Store: f.storage, Registry: registry, Freshness: fresh, NodeID: "node-a", ClusterID: "lab", Admin: store, Now: func() time.Time { return f.now }}); err != nil {
 		t.Fatal(err)
@@ -217,32 +194,26 @@ func TestAdminSessionMutationsEndToEnd(t *testing.T) {
 		t.Fatal("login failed")
 	}
 	ctx := context.Background()
-	// Read grant checks are enforced.
-	if w := f.do(http.MethodGet, "/api/v1/limits", "", nil, cookie); w.Code != http.StatusForbidden {
-		t.Fatalf("limits without grant: %d %s", w.Code, w.Body.String())
+	// Reads are allowed by the session role; no per-action grant is required.
+	if w := f.do(http.MethodGet, "/api/v1/limits", "", nil, cookie); w.Code != http.StatusOK {
+		t.Fatalf("limits for admin: %d %s", w.Code, w.Body.String())
 	}
 	if w := f.do(http.MethodGet, "/api/v1/limits", "", nil); w.Code != http.StatusUnauthorized {
 		t.Fatalf("limits without session: %d", w.Code)
 	}
-	registry.active["admin-1|membership:read"] = true
-	registry.active["admin-1|trust:read"] = true
-	registry.active["admin-1|grant:read"] = true
-	registry.active["admin-1|node:read"] = true
-	registry.active["admin-1|cascade:read"] = true
-	registry.active["admin-1|limit:read"] = true
-	registry.active["admin-1|audit:read"] = true
+	_ = registry
 
 	// Stale trust rejects critical admin mutations without state change.
-	if w := f.adminCommand(t, cookie, csrf, "admin-1", "web-admin", "membership:write", "cluster", "admin-2", "op-stale", 0, `{"subject":"admin-2","role":"web-admin","status":"Pending"}`, false); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"stale_trust"`) {
+	if w := f.adminCommand(t, cookie, csrf, "admin-1", "admin", "membership:write", "cluster", "admin-2", "op-stale", 0, `{"subject":"admin-2","role":"admin","status":"Pending"}`, false); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"stale_trust"`) {
 		t.Fatalf("stale admin mutation: %d %s", w.Code, w.Body.String())
 	}
 	if _, err := store.Operation(ctx, "op-stale"); err == nil {
 		t.Fatal("stale admin mutation persisted")
 	}
 	// Untrusted origin and invalid CSRF are denied.
-	payload := `{"subject":"admin-2","role":"web-admin","status":"Pending","note":"synthetic"}`
+	payload := `{"subject":"admin-2","role":"admin","status":"Pending","note":"synthetic"}`
 	sum := sha256.Sum256([]byte(payload))
-	token := f.adminGrant(t, "admin-1", "web-admin", "membership:write", "g-bad-origin")
+	token := f.adminGrant(t, "admin-1", "admin", "membership:write", "g-bad-origin")
 	cmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: "op-bad-origin", ActorID: "admin-1", GrantID: "g-bad-origin", Action: "membership:write", OwnerID: "cluster", ProfileID: "-", ExpectedVersion: 0, PayloadSHA256: hex.EncodeToString(sum[:])}
 	raw, _ := json.Marshal(map[string]any{"grant": token, "command": cmd, "payload": json.RawMessage(payload)})
 	f.fresh = true
@@ -254,7 +225,7 @@ func TestAdminSessionMutationsEndToEnd(t *testing.T) {
 	}
 
 	// Membership write -> pending authority handoff -> signed apply -> read/audit.
-	if w := f.adminCommand(t, cookie, csrf, "admin-1", "web-admin", "membership:write", "cluster", "admin-2", "op-membership", 0, payload, true); w.Code != http.StatusAccepted || w.Header().Get("Location") != "/api/v1/operations/op-membership" {
+	if w := f.adminCommand(t, cookie, csrf, "admin-1", "admin", "membership:write", "cluster", "admin-2", "op-membership", 0, payload, true); w.Code != http.StatusAccepted || w.Header().Get("Location") != "/api/v1/operations/op-membership" {
 		t.Fatalf("membership command: %d %s", w.Code, w.Body.String())
 	}
 	code, op := pollOperation(t, f, cookie, "op-membership")
@@ -267,7 +238,7 @@ func TestAdminSessionMutationsEndToEnd(t *testing.T) {
 	if pending == nil || sp["subject"] != "admin-2" || sp["version"].(float64) != 1 {
 		t.Fatalf("membership handoff: %+v", op)
 	}
-	ev := admin.MembershipEvent{Typ: admin.MembershipEventType, Cluster: "lab", OperationID: "op-membership", ActorID: "admin-1", Subject: "admin-2", Version: 1, Role: "web-admin", Status: "Pending", Note: "synthetic", IssuedAt: f.now.Unix(), Expires: f.now.Add(10 * time.Minute).Unix()}
+	ev := admin.MembershipEvent{Typ: admin.MembershipEventType, Cluster: "lab", OperationID: "op-membership", ActorID: "admin-1", Subject: "admin-2", Version: 1, Role: "admin", Status: "Pending", Note: "synthetic", IssuedAt: f.now.Unix(), Expires: f.now.Add(10 * time.Minute).Unix()}
 	evToken, err := admin.SignMembershipEvent(f.root, ev)
 	if err != nil {
 		t.Fatal(err)
@@ -280,7 +251,7 @@ func TestAdminSessionMutationsEndToEnd(t *testing.T) {
 		t.Fatalf("membership not applied: %+v", op)
 	}
 	w := f.do(http.MethodGet, "/api/v1/membership", "", nil, cookie)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"subject":"admin-2"`) || !strings.Contains(w.Body.String(), `"role":"web-admin"`) || !strings.Contains(w.Body.String(), `"version":1`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"subject":"admin-2"`) || !strings.Contains(w.Body.String(), `"role":"admin"`) || !strings.Contains(w.Body.String(), `"version":1`) {
 		t.Fatalf("membership read: %d %s", w.Code, w.Body.String())
 	}
 	// Audit endpoint combines admin audit; no secrets.
@@ -294,11 +265,11 @@ func TestAdminSessionMutationsEndToEnd(t *testing.T) {
 	// Node write with signed metadata event.
 	nodePayload := `{"id":"node-c","role":"Entry","address":"entry-c.lab.invalid:443","access":"public","protocols":["awg","Hysteria 2"],"task-action":"node:write"}`
 	// Strict unknown field must be rejected.
-	if w := f.adminCommand(t, cookie, csrf, "admin-1", "web-admin", "node:write", "cluster", "node-c", "op-node-bad", 0, nodePayload, true); w.Code != http.StatusBadRequest {
+	if w := f.adminCommand(t, cookie, csrf, "admin-1", "admin", "node:write", "cluster", "node-c", "op-node-bad", 0, nodePayload, true); w.Code != http.StatusBadRequest {
 		t.Fatalf("unknown node field: %d %s", w.Code, w.Body.String())
 	}
 	nodePayload = `{"id":"node-c","role":"Entry","address":"entry-c.lab.invalid:443","access":"public","protocols":["awg","Hysteria 2"]}`
-	if w := f.adminCommand(t, cookie, csrf, "admin-1", "web-admin", "node:write", "cluster", "node-c", "op-node", 0, nodePayload, true); w.Code != http.StatusAccepted {
+	if w := f.adminCommand(t, cookie, csrf, "admin-1", "admin", "node:write", "cluster", "node-c", "op-node", 0, nodePayload, true); w.Code != http.StatusAccepted {
 		t.Fatalf("node command: %d %s", w.Code, w.Body.String())
 	}
 	nodeEv := admin.NodeEvent{Typ: admin.NodeEventType, Cluster: "lab", OperationID: "op-node", ActorID: "admin-1", NodeID: "node-c", Version: 1, Role: "Entry", Address: "entry-c.lab.invalid:443", Access: "public", Protocols: []string{"AmneziaWG", "Hysteria 2"}, IssuedAt: f.now.Unix(), Expires: f.now.Add(10 * time.Minute).Unix()}
@@ -315,8 +286,8 @@ func TestAdminSessionMutationsEndToEnd(t *testing.T) {
 	}
 
 	// Grant issue pending -> signed grant event -> visible -> revoke pending -> signed revoke.
-	grantPayload := `{"actor_id":"admin-2","action":"membership:read","role":"web-admin"}`
-	if w := f.adminCommand(t, cookie, csrf, "admin-1", "web-admin", "grant:issue", "cluster", "-", "op-grant-issue", 0, grantPayload, true); w.Code != http.StatusAccepted {
+	grantPayload := `{"actor_id":"admin-2","action":"membership:read","role":"admin"}`
+	if w := f.adminCommand(t, cookie, csrf, "admin-1", "admin", "grant:issue", "cluster", "-", "op-grant-issue", 0, grantPayload, true); w.Code != http.StatusAccepted {
 		t.Fatalf("grant issue: %d %s", w.Code, w.Body.String())
 	}
 	_, grantOp := pollOperation(t, f, cookie, "op-grant-issue")
@@ -327,7 +298,7 @@ func TestAdminSessionMutationsEndToEnd(t *testing.T) {
 	if grantID == "" {
 		t.Fatalf("grant handoff: %+v", grantOp)
 	}
-	grantToken, err := trust.SignGrantV3(f.root, trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: grantID, ActorID: "admin-2", OwnerID: "*", ProfileID: "*", Action: "membership:read", Role: "web-admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: int64(greq["not_after"].(float64))})
+	grantToken, err := trust.SignGrantV3(f.root, trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: grantID, ActorID: "admin-2", OwnerID: "*", ProfileID: "*", Action: "membership:read", Role: "admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: int64(greq["not_after"].(float64))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +319,7 @@ func TestAdminSessionMutationsEndToEnd(t *testing.T) {
 		t.Fatalf("grants read: %d %s", w.Code, w.Body.String())
 	}
 	revokePayload := `{"grant_id":"` + grantID + `"}`
-	if w := f.adminCommand(t, cookie, csrf, "admin-1", "web-admin", "grant:revoke", "cluster", "-", "op-grant-revoke", 0, revokePayload, true); w.Code != http.StatusAccepted {
+	if w := f.adminCommand(t, cookie, csrf, "admin-1", "admin", "grant:revoke", "cluster", "-", "op-grant-revoke", 0, revokePayload, true); w.Code != http.StatusAccepted {
 		t.Fatalf("grant revoke: %d %s", w.Code, w.Body.String())
 	}
 	revokeEvent := httpSignArray(t, f.root, "avari-grant-event-v1", []any{"avari-grant-event-v1", "lab", grantID, uint64(2), "revoke", grantToken})
@@ -365,7 +336,7 @@ func TestAdminSessionMutationsEndToEnd(t *testing.T) {
 	}
 
 	// Trust checkpoint pending -> operator signs -> freshness read updates.
-	if w := f.adminCommand(t, cookie, csrf, "admin-1", "web-admin", "trust:checkpoint", "cluster", "trust", "op-checkpoint", 0, `{}`, true); w.Code != http.StatusAccepted {
+	if w := f.adminCommand(t, cookie, csrf, "admin-1", "admin", "trust:checkpoint", "cluster", "trust", "op-checkpoint", 0, `{}`, true); w.Code != http.StatusAccepted {
 		t.Fatalf("checkpoint command: %d %s", w.Code, w.Body.String())
 	}
 	_, cpOp := pollOperation(t, f, cookie, "op-checkpoint")
@@ -397,7 +368,7 @@ func TestAdminSessionMutationsEndToEnd(t *testing.T) {
 
 	// Limit write, admin read, self read and actual profile-limit enforcement.
 	limitPayload := `{"role":"user","limit_key":"profiles","value":0}`
-	if w := f.adminCommand(t, cookie, csrf, "admin-1", "web-admin", "limit:write", "cluster", "-", "op-limit", 0, limitPayload, true); w.Code != http.StatusAccepted {
+	if w := f.adminCommand(t, cookie, csrf, "admin-1", "admin", "limit:write", "cluster", "-", "op-limit", 0, limitPayload, true); w.Code != http.StatusAccepted {
 		t.Fatalf("limit write: %d %s", w.Code, w.Body.String())
 	}
 	_, limitOp := pollOperation(t, f, cookie, "op-limit")
@@ -423,10 +394,10 @@ func TestAdminSessionMutationsEndToEnd(t *testing.T) {
 		t.Fatalf("profile limit not enforced: %d %s", w.Code, w.Body.String())
 	}
 	// Raise limit with version fencing; retry same operation ID with new content conflicts.
-	if w := f.adminCommand(t, cookie, csrf, "admin-1", "web-admin", "limit:write", "cluster", "-", "op-limit-2", 1, `{"role":"user","limit_key":"profiles","value":1}`, true); w.Code != http.StatusAccepted {
+	if w := f.adminCommand(t, cookie, csrf, "admin-1", "admin", "limit:write", "cluster", "-", "op-limit-2", 1, `{"role":"user","limit_key":"profiles","value":1}`, true); w.Code != http.StatusAccepted {
 		t.Fatalf("limit update: %d %s", w.Code, w.Body.String())
 	}
-	if w := f.adminCommand(t, cookie, csrf, "admin-1", "web-admin", "limit:write", "cluster", "-", "op-limit-2", 1, `{"role":"user","limit_key":"profiles","value":2}`, true); w.Code != http.StatusConflict {
+	if w := f.adminCommand(t, cookie, csrf, "admin-1", "admin", "limit:write", "cluster", "-", "op-limit-2", 1, `{"role":"user","limit_key":"profiles","value":2}`, true); w.Code != http.StatusConflict {
 		t.Fatalf("limit operation reuse: %d %s", w.Code, w.Body.String())
 	}
 	if w := f.adminCommand(t, userCookie, userCSRF, "user-1", "user", "self:profile:create", "node-a", "p-limit", "op-under-limit", 0, selfPayload, true); w.Code != http.StatusAccepted {
@@ -435,7 +406,7 @@ func TestAdminSessionMutationsEndToEnd(t *testing.T) {
 
 	// Cascade write create + switch with runtime observation and read data.
 	cascadeCreate := `{"name":"Entry A → Exit B","entry_id":"node-a","exit_id":"node-c","protocol":"AmneziaWG","mode":"Double Hop","exits":[{"id":"node-c","priority":1},{"id":"node-a","priority":2}],"policy":{"version":1,"rules":[{"kind":"domain","value":"example.com","action":"Direct"},{"kind":"domain-suffix","value":"lab.invalid","action":"Cascade"},{"kind":"ip-cidr","value":"192.0.2.0/24","action":"Direct"},{"kind":"port","value":"443","action":"Cascade"},{"kind":"transport","value":"udp","action":"Cascade"}]}}`
-	if w := f.adminCommand(t, cookie, csrf, "admin-1", "web-admin", "cascade:write", "cluster", "cascade-1", "op-cascade-create", 0, cascadeCreate, true); w.Code != http.StatusAccepted {
+	if w := f.adminCommand(t, cookie, csrf, "admin-1", "admin", "cascade:write", "cluster", "cascade-1", "op-cascade-create", 0, cascadeCreate, true); w.Code != http.StatusAccepted {
 		t.Fatalf("cascade create: %d %s", w.Code, w.Body.String())
 	}
 	_, cOp := pollOperation(t, f, cookie, "op-cascade-create")
@@ -446,7 +417,7 @@ func TestAdminSessionMutationsEndToEnd(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"cascade-1"`) || !strings.Contains(w.Body.String(), `"exit_id":"node-c"`) || !strings.Contains(w.Body.String(), `"profiles_count":0`) || !strings.Contains(w.Body.String(), `"version":1`) {
 		t.Fatalf("cascades read: %d %s", w.Code, w.Body.String())
 	}
-	if w := f.adminCommand(t, cookie, csrf, "admin-1", "web-admin", "cascade:write", "cluster", "cascade-1", "op-cascade-switch", 1, `{"exit_id":"node-a"}`, true); w.Code != http.StatusAccepted {
+	if w := f.adminCommand(t, cookie, csrf, "admin-1", "admin", "cascade:write", "cluster", "cascade-1", "op-cascade-switch", 1, `{"exit_id":"node-a"}`, true); w.Code != http.StatusAccepted {
 		t.Fatalf("cascade switch: %d %s", w.Code, w.Body.String())
 	}
 	_, cOp = pollOperation(t, f, cookie, "op-cascade-switch")
@@ -472,7 +443,7 @@ func TestAdminSessionMutationsEndToEnd(t *testing.T) {
 	gate.observeErr = nil
 	// Invalid cascade policy is rejected with 400 and changes nothing.
 	badCascade := `{"name":"Bad","entry_id":"node-a","exit_id":"node-c","protocol":"awg","mode":"Double Hop","policy":{"version":1,"rules":[{"kind":"process","value":"curl","action":"Direct"}]}}`
-	if w := f.adminCommand(t, cookie, csrf, "admin-1", "web-admin", "cascade:write", "cluster", "cascade-2", "op-cascade-bad", 0, badCascade, true); w.Code != http.StatusBadRequest {
+	if w := f.adminCommand(t, cookie, csrf, "admin-1", "admin", "cascade:write", "cluster", "cascade-2", "op-cascade-bad", 0, badCascade, true); w.Code != http.StatusBadRequest {
 		t.Fatalf("invalid cascade: %d %s", w.Code, w.Body.String())
 	}
 	if _, err := store.Operation(ctx, "op-cascade-bad"); err == nil {

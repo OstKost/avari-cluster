@@ -16,7 +16,7 @@
 - **SDK и клиенты:** `ENABLED_RUNTIME_PROTOCOLS`/`PROTOCOL_CHOICES` исключают
   VLESS; `isProtocolEnabled` возвращает `false`; мутации
   `createProfile`/`createOwnProfile`/`addNode`/`saveCascade` отклоняют VLESS до
-  сетевого запроса. Web Admin, Web ЛК и TMA показывают только AmneziaWG,
+  сетевого запроса. Admin, Web ЛК и TMA показывают только AmneziaWG,
   Hysteria 2 и Mieru; черновики с сохранённым VLESS сбрасываются на
   AmneziaWG. Исторические VLESS-профили по-прежнему отображаются, если они
   уже есть в данных.

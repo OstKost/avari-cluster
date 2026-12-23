@@ -27,8 +27,6 @@ const (
 	maxConfigBytes            = 64 << 10
 	maxTokenBytes             = 4096
 
-	defaultCheckpointTTLSeconds       = 300
-	maxCheckpointTTLSeconds           = 300
 	defaultTrustRequestTimeoutSeconds = 15
 )
 
@@ -40,20 +38,22 @@ type Config struct {
 	TokenFile           string       `json:"token_file"`
 	StartURL            string       `json:"start_url"`
 	FallbackStartURL    string       `json:"fallback_start_url,omitempty"`
+	WebLKURL            string       `json:"web_lk_url,omitempty"`
 	MenuButtonText      string       `json:"menu_button_text,omitempty"`
 	APIBase             string       `json:"api_base,omitempty"`
 	PollTimeoutSeconds  int          `json:"poll_timeout_seconds,omitempty"`
 	MaxUpdateAgeSeconds int          `json:"max_update_age_seconds,omitempty"`
 	Admin               *AdminConfig `json:"admin,omitempty"`
+	Link                *LinkConfig  `json:"link,omitempty"`
 
 	pollTimeout  time.Duration
 	maxUpdateAge time.Duration
 }
 
-// AdminConfig enables administrator-only trust checkpoint and registration
-// request commands in the bot. It points to operator mTLS material, the
-// offline issuer journal and the authority key; none of their contents are
-// logged or sent to Telegram.
+// AdminConfig enables administrator-only trust status and registration
+// request commands in the bot. It points to operator mTLS material only; no
+// authority key or issuer journal is stored by the bot. Deprecated fields are
+// accepted for compatibility with existing configs and ignored.
 type AdminConfig struct {
 	AllowedUserIDs        []int64 `json:"allowed_user_ids"`
 	NodeURL               string  `json:"node_url"`
@@ -63,10 +63,22 @@ type AdminConfig struct {
 	CAFile                string  `json:"ca_file"`
 	OperatorCertFile      string  `json:"operator_cert_file"`
 	OperatorKeyFile       string  `json:"operator_key_file"`
-	AuthorityKeyFile      string  `json:"authority_key_file"`
-	IssuerDBFile          string  `json:"issuer_db_file"`
+	AuthorityKeyFile      string  `json:"authority_key_file,omitempty"`
+	IssuerDBFile          string  `json:"issuer_db_file,omitempty"`
 	CheckpointTTLSeconds  int     `json:"checkpoint_ttl_seconds,omitempty"`
 	RequestTimeoutSeconds int     `json:"request_timeout_seconds,omitempty"`
+}
+
+// LinkConfig enables Telegram deep-link account binding in the bot. It uses
+// operator mTLS to claim one-time tokens on the Node; the Bot Token itself is
+// never sent to Node.
+type LinkConfig struct {
+	NodeURL               string `json:"node_url"`
+	ServerName            string `json:"server_name,omitempty"`
+	CAFile                string `json:"ca_file"`
+	OperatorCertFile      string `json:"operator_cert_file"`
+	OperatorKeyFile       string `json:"operator_key_file"`
+	RequestTimeoutSeconds int    `json:"request_timeout_seconds,omitempty"`
 }
 
 // LoadConfig reads and validates one JSON configuration object.
@@ -105,6 +117,11 @@ func (c *Config) normalize() error {
 			return err
 		}
 	}
+	if c.WebLKURL != "" {
+		if err := validateHTTPSURL("web_lk_url", c.WebLKURL); err != nil {
+			return err
+		}
+	}
 	if c.MenuButtonText == "" {
 		c.MenuButtonText = defaultMenuButtonText
 	}
@@ -137,6 +154,42 @@ func (c *Config) normalize() error {
 		if err := c.Admin.normalize(); err != nil {
 			return err
 		}
+	}
+	if c.Link != nil {
+		if err := c.Link.normalize(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *LinkConfig) normalize() error {
+	u, err := url.Parse(c.NodeURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return errors.New("link.node_url must be an absolute https URL without path, query or fragment")
+	}
+	c.NodeURL = strings.TrimRight(c.NodeURL, "/")
+	if c.ServerName != "" && (len(c.ServerName) > 253 || strings.ContainsAny(c.ServerName, " \t\r\n/\\@")) {
+		return errors.New("link.server_name is invalid")
+	}
+	paths := []struct {
+		name  string
+		value string
+	}{
+		{"ca_file", c.CAFile},
+		{"operator_cert_file", c.OperatorCertFile},
+		{"operator_key_file", c.OperatorKeyFile},
+	}
+	for _, item := range paths {
+		if item.value == "" || !filepath.IsAbs(item.value) {
+			return fmt.Errorf("link.%s must be an absolute path", item.name)
+		}
+	}
+	if c.RequestTimeoutSeconds == 0 {
+		c.RequestTimeoutSeconds = defaultTrustRequestTimeoutSeconds
+	}
+	if c.RequestTimeoutSeconds < 1 || c.RequestTimeoutSeconds > 60 {
+		return errors.New("link.request_timeout_seconds must be between 1 and 60")
 	}
 	return nil
 }
@@ -176,19 +229,11 @@ func (c *AdminConfig) normalize() error {
 		{"ca_file", c.CAFile},
 		{"operator_cert_file", c.OperatorCertFile},
 		{"operator_key_file", c.OperatorKeyFile},
-		{"authority_key_file", c.AuthorityKeyFile},
-		{"issuer_db_file", c.IssuerDBFile},
 	}
 	for _, item := range paths {
 		if item.value == "" || !filepath.IsAbs(item.value) {
 			return fmt.Errorf("admin.%s must be an absolute path", item.name)
 		}
-	}
-	if c.CheckpointTTLSeconds == 0 {
-		c.CheckpointTTLSeconds = defaultCheckpointTTLSeconds
-	}
-	if c.CheckpointTTLSeconds < 1 || c.CheckpointTTLSeconds > maxCheckpointTTLSeconds {
-		return fmt.Errorf("admin.checkpoint_ttl_seconds must be between 1 and %d", maxCheckpointTTLSeconds)
 	}
 	if c.RequestTimeoutSeconds == 0 {
 		c.RequestTimeoutSeconds = defaultTrustRequestTimeoutSeconds

@@ -5,7 +5,7 @@
 ## Клиентский поток (E06)
 
 - SDK: [`packages/client-sdk`](packages/client-sdk/README.md)
-- Web Admin: [`apps/web-admin`](apps/web-admin/README.md)
+- Admin: [`apps/admin`](apps/admin/README.md)
 - Web ЛК: [`apps/web-lk`](apps/web-lk/README.md)
 - TMA User: [`apps/tma`](apps/tma/README.md)
 - Обзор приложений: [`apps/README.md`](apps/README.md)
@@ -24,6 +24,6 @@ npm run e2e:real        # реальный avari-node: проверка гото
 
 Backend-проверки остаются в [`backend/README.md`](backend/README.md) и запускаются из каталога `backend` (`go test -race ./...`, `go vet ./...`, `sh scripts/check-boundaries.sh`).
 
-## Документация
+## Документация и правила агентов
 
-Начните с [карты документации](_docs/README.md). AI PDLC и правила работы агентов — [`_docs/development/workflow.md`](_docs/development/workflow.md), [`AGENTS.md`](AGENTS.md).
+Начните с [карты документации](_docs/README.md). Правила агентов и маршруты по задачам — [`AGENTS.md`](AGENTS.md), [`_docs/development/agent-context.md`](_docs/development/agent-context.md) и skills в [`.agents/skills/`](.agents/skills/); AI PDLC — [`_docs/development/workflow.md`](_docs/development/workflow.md).

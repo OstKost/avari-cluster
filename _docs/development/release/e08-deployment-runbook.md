@@ -219,8 +219,8 @@ age-получателя и путь хранения; при ошибке backu
 ### Роли узлов и сервисы
 
 Роли задаются набором сервисов и конфигурацией, а не одним именем: `web-lk`,
-`web-admin`, `tma` (статические клиенты + API), `web-mirror` (зеркало Web и
-Entry/Exit), `exit` (Exit-сервис для каскада), `admin`/`admin-bck` (Web Admin +
+`admin`, `tma` (статические клиенты + API), `web-mirror` (зеркало Web и
+Entry/Exit), `exit` (Exit-сервис для каскада), `admin`/`admin-bck` (Admin +
 admin-only Exit), `collector`, `probe`. Роль `web-mirror` **не исключает**
 exit-настройки: узел с `-mieru-listen` в роли Exit обязан иметь
 `-mieru-service-auth-file` (`mieru-service-auth.json`, 0600). Проверяйте
@@ -245,7 +245,7 @@ Direct-протоколы. Включение Direct Hy2 выполняется 
   `avari-runtime` (добавьте идемпотентный deploy-hook). Не храните ключи в
   одном файле с параметрами.
 - **Direct VLESS + REALITY временно отключён:** решение владельца 2026-12-23.
-  Web Admin, Web ЛК, TMA и SDK не предлагают протокол и отклоняют его при
+  Admin, Web ЛК, TMA и SDK не предлагают протокол и отклоняют его при
   создании профиля/узла; API и authority-валидация отвергают VLESS-алиасы;
   `avari-runtime` завершается ошибкой при любых параметрах VLESS. Для
   существующих узлов уберите VLESS-параметры из `runtime.env` до перезапуска;
@@ -300,9 +300,11 @@ operator mTLS/сессию. Для Probe используйте `-check-url http
 повтор мутации с тем же `operation_id` при сетевой ошибке, а сервер
 идемпотентно дедуплицирует операцию.
 
-`compat.json` подтверждает Debian 13; фактическая выкладка Rivendell на
-Ubuntu 24.04.4 — согласованное отклонение, зафиксированное в evidence, и не
-расширяет матрицу поддержки без отдельной проверки.
+`compat.json` подтверждает Debian 13 и Ubuntu 24.04/26 amd64. Решением владельца
+2026-12-23 Ubuntu-серверы разрешены к использованию, включая публичные роли и
+Entmoot Direct-only exclusive; ограничения фиксируются в evidence и устраняются
+по мере эксплуатации (см.
+[ubuntu-entmoot-2026-12-23.md](evidence/ubuntu-entmoot-2026-12-23.md)).
 
 ### TMA
 

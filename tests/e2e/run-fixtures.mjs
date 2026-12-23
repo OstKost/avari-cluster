@@ -49,8 +49,8 @@ async function main() {
     const adminPage = await adminContext.newPage();
     let adminErrors = [];
 
-    await runner.run('P10-S02-01', 'Web Admin: вход по логину/паролю, состояния ошибок и passkey-заглушка', async (entry) => {
-      adminErrors = attachPageDiagnostics(adminPage, entry, 'web-admin');
+    await runner.run('P10-S02-01', 'Admin: вход по логину/паролю, состояния ошибок и passkey-заглушка', async (entry) => {
+      adminErrors = attachPageDiagnostics(adminPage, entry, 'admin');
       await adminPage.goto(`${servers.admin}/?fixtures=1`);
       await adminPage.waitForSelector('[data-testid="login-screen"]');
       await adminPage.fill('#login-name', 'admin@avari');
@@ -69,22 +69,22 @@ async function main() {
         return !!telegram && !!passkey && Boolean(telegram.compareDocumentPosition(passkey) & Node.DOCUMENT_POSITION_FOLLOWING);
       });
       assert.equal(telegramAbovePasskey, true, 'telegram login must be above passkey button');
-      await auditPage(adminPage, entry, 'web-admin-login');
-      await screenshot(adminPage, entry, 'web-admin-login');
+      await auditPage(adminPage, entry, 'admin-login');
+      await screenshot(adminPage, entry, 'admin-login');
       await login(adminPage, 'admin@avari', 'admin-pass');
       await adminPage.waitForSelector('.ad-shell');
       await adminPage.waitForSelector('#monitoring-title, h1');
       assert.match(await adminPage.locator('h1').first().innerText(), /Мониторинг/);
     });
 
-    await runner.run('P10-S02-02', 'Web Admin: профили — создание, Pending → Applied, Conflict/Forbidden видны, критические подтверждения и аудит', async (entry) => {
+    await runner.run('P10-S02-02', 'Admin: профили — создание, Pending → Applied, Conflict/Forbidden видны, критические подтверждения и аудит', async (entry) => {
       await adminPage.locator('.ad-nav a[href="#profiles"]').click();
       await adminPage.waitForSelector('[data-testid="profile-row-p-laptop"]');
       const tableText = await adminPage.locator('table.ad-table').innerText();
       assert.match(tableText, /Ожидает узел-владелец/);
       assert.match(tableText, /Конфликт версии/);
       assert.match(tableText, /Архив|Отозван/);
-      await auditPage(adminPage, entry, 'web-admin-profiles');
+      await auditPage(adminPage, entry, 'admin-profiles');
 
       // Create profile
       await adminPage.getByRole('button', { name: 'Создать профиль' }).click();
@@ -125,13 +125,13 @@ async function main() {
       await firstOp.getByRole('button', { name: 'Аудит' }).click();
       await adminPage.waitForSelector('.operation-audit');
       assert.match(await firstOp.locator('.operation-audit').innerText(), /rotate|critical:rotate/);
-      await screenshot(adminPage, entry, 'web-admin-operations');
+      await screenshot(adminPage, entry, 'admin-operations');
     });
 
-    await runner.run('P10-S02-03', 'Web Admin: каталог пользователей — создание/переименование/удаление с подтверждением и Pending', async (entry) => {
+    await runner.run('P10-S02-03', 'Admin: каталог пользователей — создание/переименование/удаление с подтверждением и Pending', async (entry) => {
       await adminPage.locator('.ad-nav a[href="#users"]').click();
       await adminPage.waitForSelector('[data-testid="user-row-u-alexey"]');
-      await auditPage(adminPage, entry, 'web-admin-users');
+      await auditPage(adminPage, entry, 'admin-users');
       await adminPage.getByRole('button', { name: 'Создать пользователя' }).click();
       await adminPage.getByRole('dialog').locator('#create-user-name').fill('E2E Пользователь');
       await adminPage.getByRole('dialog').getByRole('button', { name: 'Создать', exact: true }).click();
@@ -160,10 +160,10 @@ async function main() {
       assert.match(await catalogOp.innerText(), /Применено/);
     });
 
-    await runner.run('P10-S02-04', 'Web Admin: membership/trust — stale trust, критический checkpoint, отказ 403 без автоповтора', async (entry) => {
+    await runner.run('P10-S02-04', 'Admin: membership/trust — stale trust, критический checkpoint, отказ 403 без автоповтора', async (entry) => {
       await adminPage.locator('.ad-nav a[href="#trust"]').click();
       await adminPage.waitForSelector('[data-testid="stale-trust-banner"], #trust-title, h1');
-      await auditPage(adminPage, entry, 'web-admin-trust');
+      await auditPage(adminPage, entry, 'admin-trust');
       // Stale trust scenario
       await adminPage.evaluate(() => { window.__avariFixture.setScenario('stale-trust'); });
       await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
@@ -211,12 +211,12 @@ async function main() {
       await adminPage.waitForSelector('#trust-title');
     });
 
-    await runner.run('P10-S02-05', 'Web Admin: заявки регистрации (approve/reject с причиной) и смена ролей user ↔ web-admin', async (entry) => {
+    await runner.run('P10-S02-05', 'Admin: заявки регистрации (approve/reject с причиной) и смена ролей user ↔ admin', async (entry) => {
       // Requests: approve registration
       await adminPage.locator('.ad-nav a[href="#requests"]').click();
       await adminPage.waitForSelector('#requests-title');
       await adminPage.waitForSelector('[data-testid="requests-scope-notice"]');
-      await auditPage(adminPage, entry, 'web-admin-requests');
+      await auditPage(adminPage, entry, 'admin-requests');
       const requestCard = adminPage.locator('[data-testid="request-reg-marina"]');
       await requestCard.waitFor();
       assert.match(await requestCard.innerText(), /marina@avari/);
@@ -244,6 +244,29 @@ async function main() {
       assert.match(rejectedText, /Отклонена/);
       assert.match(rejectedText, /не подтверждён аккаунт/);
 
+      // Requests: password reset request is shown and can be approved with confirmation.
+      await adminPage.evaluate(() => {
+        const state = window.__avariFixture.state();
+        state.passwordResets = state.passwordResets ?? {};
+        state.passwordHashes = state.passwordHashes ?? {};
+        state.requests.unshift({ id: 'reset-e2e', subject: 'Алексей', username: 'user@avari', name: 'Алексей', kind: 'password_reset', status: 'New', created_at: new Date().toISOString() });
+        state.passwordResets['reset-e2e'] = { actorId: 'user-alexey', passwordDigest: 'digest-e2e' };
+      });
+      await adminPage.getByRole('button', { name: 'Обновить' }).click();
+      const resetCard = adminPage.locator('[data-testid="request-reset-e2e"]');
+      await resetCard.waitFor();
+      assert.match(await resetCard.innerText(), /Сброс пароля/);
+      await resetCard.getByRole('button', { name: 'Одобрить' }).click();
+      const resetDialog = adminPage.locator('[data-testid="confirm-dialog"]');
+      await resetDialog.waitFor();
+      assert.match(await resetDialog.innerText(), /сброс пароля/i);
+      assert.match(await resetDialog.innerText(), /сессии/);
+      await resetDialog.locator('[data-testid="confirm-action"]').click();
+      await adminPage.waitForSelector('[data-testid="request-processed-reset-e2e"]');
+      const resetProcessed = await adminPage.locator('[data-testid="request-processed-reset-e2e"]').innerText();
+      assert.match(resetProcessed, /Одобрена/);
+      assert.match(resetProcessed, /Сброс пароля/);
+
       // Roles: accounts list, promote approved user, self-change guard
       await adminPage.locator('.ad-nav a[href="#roles"]').click();
       await adminPage.waitForSelector('#roles-title');
@@ -254,22 +277,29 @@ async function main() {
       assert.match(accountsText, /admin@avari/);
       assert.match(accountsText, /user@avari/);
       const matrixText = await adminPage.locator('[data-testid="roles-matrix-readonly"]').innerText();
-      assert.match(matrixText, /desktop-admin/);
       assert.match(matrixText, /Только чтение/);
+      assert.doesNotMatch(matrixText, /desktop/i);
+      for (const role of ['standard', 'premium', 'exclusive', 'test']) assert.match(matrixText, new RegExp(role));
+      assert.match(matrixText, /Стандарт/);
+      assert.match(matrixText, /Премиум/);
+      assert.match(matrixText, /Эксклюзив/);
+      assert.match(matrixText, /Тест/);
+      assert.match(matrixText, /Admin/);
+      assert.match(matrixText, /Тариф/);
       const marinaRow = adminPage.locator('[data-testid="role-account-reg-marina"]');
       await marinaRow.waitFor();
-      await adminPage.locator('#role-select-reg-marina').selectOption('web-admin');
+      await adminPage.locator('#role-select-reg-marina').selectOption('admin');
       await adminPage.locator('[data-testid="role-assign-reg-marina"]').click();
       const roleDialog = adminPage.locator('[data-testid="confirm-dialog"]');
       await roleDialog.waitFor();
-      assert.match(await roleDialog.innerText(), /web-admin/);
+      assert.match(await roleDialog.innerText(), /admin/);
       assert.match(await roleDialog.innerText(), /expected_version/i);
       await roleDialog.locator('[data-testid="confirm-action"]').click();
       await adminPage.waitForSelector('[data-testid="result-notice"]');
-      await adminPage.waitForFunction(() => document.querySelector('[data-testid="role-account-reg-marina"]')?.innerText.includes('web-admin'));
-      assert.match(await adminPage.locator('[data-testid="role-account-reg-marina"]').innerText(), /web-admin/);
+      await adminPage.waitForFunction(() => document.querySelector('[data-testid="role-account-reg-marina"]')?.innerText.includes('admin'));
+      assert.match(await adminPage.locator('[data-testid="role-account-reg-marina"]').innerText(), /admin/);
       assert.match(await adminPage.locator('[data-testid="result-notice"]').innerText(), /Операция применена/);
-      await screenshot(adminPage, entry, 'web-admin-roles');
+      await screenshot(adminPage, entry, 'admin-roles');
 
       // Self role change must be rejected by server and shown clearly
       await adminPage.locator('#role-select-admin-main').selectOption('user');
@@ -277,9 +307,9 @@ async function main() {
       await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
       await adminPage.locator('[data-testid="confirm-action"]').click();
       await adminPage.waitForFunction(() => document.querySelector('[data-testid="result-notice"]')?.innerText.includes('собственную роль'));
-      assert.match(await adminPage.locator('[data-testid="result-notice"]').innerText(), /Отказ прав/);
-      assert.match(await adminPage.locator('[data-testid="role-account-admin-main"]').innerText(), /web-admin/);
-      entry.evidence.push({ approved: 'reg-marina', rejected: 'reg-ilya', roleAssigned: 'reg-marina → web-admin', selfChangeGuard: '403 self_role_change_forbidden' });
+      assert.match(await adminPage.locator('[data-testid="result-notice"]').innerText(), /Недостаточно прав/);
+      assert.match(await adminPage.locator('[data-testid="role-account-admin-main"]').innerText(), /admin/);
+      entry.evidence.push({ approved: 'reg-marina', rejected: 'reg-ilya', roleAssigned: 'reg-marina → admin', selfChangeGuard: '403 self_role_change_forbidden' });
 
       // Nodes (fixture demo of v8-scope forms; real API hides/read-only until v8)
       await adminPage.locator('.ad-nav a[href="#nodes"]').click();
@@ -309,7 +339,7 @@ async function main() {
       // Billing (v7): confirm a pending claim
       await adminPage.locator('.ad-nav a[href="#billing"]').click();
       await adminPage.waitForSelector('#billing-title');
-      await auditPage(adminPage, entry, 'web-admin-billing');
+      await auditPage(adminPage, entry, 'admin-billing');
       const pendingPayment = adminPage.locator('[data-testid="billing-payment-2"]');
       await pendingPayment.waitFor();
       assert.match(await pendingPayment.innerText(), /user-maria/);
@@ -323,7 +353,7 @@ async function main() {
       assert.equal(await adminPage.locator('[data-testid="billing-payment-2"]').count(), 0, 'confirmed payment removed from pending list');
     });
 
-    await runner.run('P10-S02-07', 'Web Admin: биллинг — stale trust, отклонение с причиной, ручная запись и настройка реквизитов', async (entry) => {
+    await runner.run('P10-S02-07', 'Admin: биллинг — stale trust, отклонение с причиной, ручная запись и настройка реквизитов', async (entry) => {
       await adminPage.locator('.ad-nav a[href="#billing"]').click();
       await adminPage.waitForSelector('#billing-title');
       const pending = adminPage.locator('[data-testid="billing-payment-4"]');
@@ -376,17 +406,22 @@ async function main() {
       assert.equal(await adminPage.locator('#billing-config-phone').inputValue(), '+7 (901) 111-22-33');
       assert.equal(await adminPage.locator('#billing-config-bank').inputValue(), 'Сбербанк');
       assert.equal(await adminPage.locator('#billing-config-amount').inputValue(), '250');
-      await auditPage(adminPage, entry, 'web-admin-billing-actions');
-      await screenshot(adminPage, entry, 'web-admin-billing');
+      await auditPage(adminPage, entry, 'admin-billing-actions');
+      await screenshot(adminPage, entry, 'admin-billing');
       entry.evidence.push({ rejectedPayment: 4, manualPayment: true, settingsUpdated: true });
     });
 
-    await runner.run('P10-S02-08', 'Web Admin: лимиты и создание каскада — подтверждение, версия и результат', async (entry) => {
+    await runner.run('P10-S02-08', 'Admin: лимиты и создание каскада — подтверждение, версия и результат', async (entry) => {
       await adminPage.locator('.ad-nav a[href="#limits"]').click();
       await adminPage.waitForSelector('#limits-title');
-      await auditPage(adminPage, entry, 'web-admin-limits');
+      await auditPage(adminPage, entry, 'admin-limits');
       await adminPage.getByRole('button', { name: 'Добавить лимит' }).click();
       const limitDialog = adminPage.getByRole('dialog');
+      assert.equal(await limitDialog.locator('#limit-role-options option[value="standard"]').count(), 1);
+      assert.equal(await limitDialog.locator('#limit-role-options option[value="premium"]').count(), 1);
+      assert.equal(await limitDialog.locator('#limit-role-options option[value="exclusive"]').count(), 1);
+      assert.equal(await limitDialog.locator('#limit-role-options option[value="test"]').count(), 1);
+      assert.equal(await limitDialog.locator('#limit-role-options option[value="admin"]').count(), 1);
       await limitDialog.locator('#limit-subject').fill('operator');
       await limitDialog.locator('#limit-value').fill('3');
       await limitDialog.getByRole('button', { name: 'Продолжить' }).click();
@@ -417,14 +452,28 @@ async function main() {
       entry.evidence.push({ limits: 'role operator profiles=3', cascade: 'cascade-e2e created with policy and exit pool' });
     });
 
-    await runner.run('P10-S02-06', 'Web Admin: мониторинг E07-S05, Collector недоступен, детальная проверка', async (entry) => {
+    await runner.run('P10-S02-06', 'Admin: мониторинг E07-S05, Collector недоступен, детальная проверка', async (entry) => {
       await adminPage.evaluate(() => { window.__avariFixture.setScenario('collector-unavailable'); });
       await adminPage.locator('.ad-nav a[href="#monitoring"]').click();
       await adminPage.waitForSelector('#monitoring-title');
       await adminPage.getByRole('button', { name: 'Обновить', exact: true }).click();
       await adminPage.waitForSelector('[data-testid="collector-unavailable"]');
       assert.match(await adminPage.locator('[data-testid="collector-unavailable"]').innerText(), /Collector недоступен/);
-      await auditPage(adminPage, entry, 'web-admin-monitoring');
+      await adminPage.waitForSelector('[data-testid="admin-architecture"]');
+      const architectureText = await adminPage.locator('[data-testid="admin-architecture"]').innerText();
+      assert.match(architectureText, /Архитектура/);
+      assert.match(architectureText, /node-a/);
+      assert.match(architectureText, /Доступен|Недоступен/);
+      await adminPage.locator('[data-testid="architecture-node-node-c"]').hover();
+      await adminPage.waitForSelector('[data-testid="architecture-tooltip-node-c"]');
+      const architectureTooltip = await adminPage.locator('[data-testid="architecture-tooltip-node-c"]').innerText();
+      assert.match(architectureTooltip, /node-c/);
+      assert.match(architectureTooltip, /Недоступен/);
+      assert.match(architectureTooltip, /Установлено на сервере/i);
+      assert.match(architectureTooltip, /AmneziaWG/);
+      assert.match(architectureTooltip, /Mieru/);
+      entry.evidence.push({ architecture: 'node-c hover tooltip shows status and installed protocols' });
+      await auditPage(adminPage, entry, 'admin-monitoring');
       const checkButton = adminPage.getByRole('button', { name: 'Детальная проверка' }).first();
       await checkButton.click();
       const sheet = adminPage.getByRole('dialog');
@@ -435,7 +484,7 @@ async function main() {
       await adminPage.evaluate(() => { window.__avariFixture.setScenario('normal'); });
     });
 
-    await runner.run('P10-05/P10-09/P10-16', 'Web Admin: потеря API Node → подтверждаемое переключение → 401 reauth → продолжение того же OperationID', async () => {
+    await runner.run('P10-05/P10-09/P10-16', 'Admin: потеря API Node → подтверждаемое переключение → 401 reauth → продолжение того же OperationID', async () => {
       await adminPage.locator('.ad-nav a[href="#profiles"]').click();
       await adminPage.waitForSelector('[data-testid="profile-row-p-laptop"]');
       await adminPage.getByRole('button', { name: 'Создать профиль' }).click();
@@ -483,12 +532,12 @@ async function main() {
       // Reset node-a for following context? not needed
     });
 
-    await runner.run('P10-A11Y', 'Web Admin: клавиатура, контраст, фокус, отсутствие горизонтальной прокрутки', async (entry) => {
-      await auditPage(adminPage, entry, 'web-admin-final');
+    await runner.run('P10-A11Y', 'Admin: клавиатура, контраст, фокус, отсутствие горизонтальной прокрутки', async (entry) => {
+      await auditPage(adminPage, entry, 'admin-final');
       await adminPage.locator('.ad-nav a[href="#settings"]').click();
       await adminPage.waitForSelector('#settings-title');
       await adminPage.setViewportSize({ width: 390, height: 844 });
-      await auditPage(adminPage, entry, 'web-admin-settings-mobile');
+      await auditPage(adminPage, entry, 'admin-settings-mobile');
       await adminPage.setViewportSize({ width: 1440, height: 960 });
     });
     await adminContext.close();
@@ -509,7 +558,7 @@ async function main() {
       await lkPage.fill('[data-testid="register-name"]', 'Новый пользователь');
       await lkPage.click('[data-testid="register-submit"]');
       await lkPage.waitForSelector('[data-testid="register-error"]');
-      assert.match(await lkPage.locator('[data-testid="register-error"]').innerText(), /12–256/);
+      assert.match(await lkPage.locator('[data-testid="register-error"]').innerText(), /6–256/);
 
       await lkPage.fill('[data-testid="register-password"]', 'synthetic strong pass 2026');
       await lkPage.click('[data-testid="register-submit"]');
@@ -558,6 +607,35 @@ async function main() {
       entry.evidence.push({ pending: 'new.user@avari', duplicateGenericPending: true, rejected: 'rejected@avari', weak: 'shown', rateLimit: 'shown' });
     });
 
+    await runner.run('P10-LK-PASSWORD-RESET', 'Web ЛК: заявка на сброс пароля — валидация, pending и отсутствие нового пароля в storage', async (entry) => {
+      const resetCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      const resetPage = await resetCtx.newPage();
+      const resetErrors = attachPageDiagnostics(resetPage, entry, 'web-lk-password-reset');
+      try {
+        await resetPage.goto(`${servers.lk}/?fixtures=1`);
+        await resetPage.waitForSelector('[data-testid="login-screen"]');
+        await resetPage.click('[data-testid="show-reset"]');
+        await resetPage.waitForSelector('[data-testid="reset-login"]');
+        await resetPage.fill('[data-testid="reset-login"]', 'user@avari');
+        await resetPage.fill('[data-testid="reset-password"]', 'abcdef');
+        await resetPage.click('[data-testid="reset-submit"]');
+        await resetPage.waitForSelector('[data-testid="reset-error"]');
+        assert.match(await resetPage.locator('[data-testid="reset-error"]').innerText(), /букву и одну цифру/);
+        await resetPage.fill('[data-testid="reset-password"]', 'newpass1');
+        await resetPage.click('[data-testid="reset-submit"]');
+        await resetPage.waitForSelector('[data-testid="password-reset-pending"]');
+        assert.match(await resetPage.locator('[data-testid="password-reset-pending"]').innerText(), /user@avari|Ожидает одобрения/);
+        const resetRequest = await resetPage.evaluate(() => window.__avariFixture.state().requests.find((item) => item.kind === 'password_reset' && item.username === 'user@avari'));
+        assert.equal(resetRequest?.status, 'New');
+        assert.equal(await resetPage.evaluate(() => JSON.stringify(localStorage).includes('newpass1')), false, 'new password must not be stored in localStorage');
+        await screenshot(resetPage, entry, 'web-lk-password-reset-pending');
+        assert.equal(resetErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web ЛК reset console errors: ${resetErrors.join('; ')}`);
+        entry.evidence.push({ login: 'user@avari', weak: 'shown', pending: true, plaintextInStorage: false });
+      } finally {
+        await resetCtx.close();
+      }
+    });
+
     await runner.run('P10-S02-LK-01', 'Web ЛК: вход пользователем, только собственные профили, чужие недоступны', async (entry) => {
       await lkPage.goto(`${servers.lk}/?fixtures=1`);
       await lkPage.waitForSelector('[data-testid="login-screen"]');
@@ -566,6 +644,17 @@ async function main() {
       await lkPage.waitForSelector('[data-lk-shell]');
       await lkPage.waitForSelector('#lk-overview-title');
       await lkPage.waitForSelector('[data-testid="lk-hero-p-laptop"]', { timeout: 8000 });
+      await lkPage.waitForSelector('[data-testid="lk-architecture"]');
+      const architectureText = await lkPage.locator('[data-testid="lk-architecture"]').innerText();
+      assert.match(architectureText, /Entry A/);
+      assert.match(architectureText, /Exit B/);
+      assert.match(architectureText, /Доступен|Недоступен/);
+      await lkPage.locator('[data-testid="architecture-node-node-b"]').hover();
+      await lkPage.waitForSelector('[data-testid="architecture-tooltip-node-b"]');
+      const architectureTooltip = await lkPage.locator('[data-testid="architecture-tooltip-node-b"]').innerText();
+      assert.match(architectureTooltip, /Exit B/);
+      assert.match(architectureTooltip, /Установлено на сервере/i);
+      assert.match(architectureTooltip, /AmneziaWG|Hysteria 2/);
       const text = await lkPage.locator('.lk-content').innerText();
       assert.match(text, /MacBook Pro|iPhone/);
       assert.doesNotMatch(text, /Рабочий ноутбук|Роутер|Ноутбук Марии/);
@@ -576,6 +665,85 @@ async function main() {
       assert.doesNotMatch(keysText, /Рабочий ноутбук/);
       await auditPage(lkPage, entry, 'web-lk-keys');
       await screenshot(lkPage, entry, 'web-lk-keys');
+    });
+
+    await runner.run('P10-LK-TELEGRAM', 'Web ЛК: Telegram — модальное окно при входе, привязка в профиле и статус', async (entry) => {
+      const telegramCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      const telegramPage = await telegramCtx.newPage();
+      const telegramErrors = attachPageDiagnostics(telegramPage, entry, 'web-lk-telegram');
+      try {
+        await telegramPage.goto(`${servers.lk}/?fixtures=1`);
+        await telegramPage.waitForSelector('[data-testid="login-screen"]');
+        await telegramPage.fill('#login-name', 'sergey@avari');
+        await telegramPage.fill('#login-password', 'synthetic-sergey-pass');
+        await telegramPage.click('[data-testid="login-submit"]');
+        await telegramPage.waitForSelector('[data-lk-shell]');
+        await telegramPage.waitForSelector('[data-testid="telegram-link-prompt"]');
+        const promptText = await telegramPage.locator('[data-testid="telegram-link-prompt"]').innerText();
+        assert.match(promptText, /Telegram ещё не привязан/i);
+        assert.match(promptText, /Быстрый вход через Telegram/i);
+        assert.match(promptText, /Уведомления о серверах/i);
+        assert.match(promptText, /TMA для минимального управления ключами/i);
+        await screenshot(telegramPage, entry, 'web-lk-telegram-prompt');
+        await telegramPage.click('[data-testid="telegram-go-settings"]');
+        await telegramPage.waitForSelector('#lk-settings-title');
+        await telegramPage.waitForSelector('[data-testid="telegram-link-card"]');
+        assert.match(await telegramPage.locator('[data-testid="telegram-link-status"]').innerText(), /Не привязан/);
+        assert.match(await telegramPage.locator('[data-testid="telegram-link-fixture-note"]').innerText(), /fixtures/);
+        await auditPage(telegramPage, entry, 'web-lk-settings-telegram-unbound');
+
+        await telegramPage.getByRole('button', { name: 'Выйти' }).click();
+        await telegramPage.waitForSelector('[data-testid="login-screen"]');
+        await login(telegramPage, 'user@avari', 'user-pass');
+        await telegramPage.waitForSelector('[data-lk-shell]');
+        assert.equal(await telegramPage.locator('[data-testid="telegram-link-prompt"]').count(), 0, 'linked account must not see the prompt');
+        await telegramPage.locator('.lk-sidebar a[href="#settings"]').click();
+        await telegramPage.waitForSelector('#lk-settings-title');
+        assert.match(await telegramPage.locator('[data-testid="telegram-link-status"]').innerText(), /Привязан/);
+        await telegramPage.waitForSelector('[data-testid="telegram-link-bound"]');
+        await auditPage(telegramPage, entry, 'web-lk-settings-telegram-bound');
+        assert.equal(telegramErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web ЛК Telegram console errors: ${telegramErrors.join('; ')}`);
+        entry.evidence.push({ prompt: true, settingsLink: true, linkedStatus: true, benefits: ['telegram-login', 'server-notifications', 'tma-keys'] });
+      } finally {
+        await telegramCtx.close();
+      }
+    });
+
+    await runner.run('P10-LK-NAME', 'Web ЛК: редактирование собственного имени в профиле и сохранение после reload', async (entry) => {
+      const nameCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      const namePage = await nameCtx.newPage();
+      const nameErrors = attachPageDiagnostics(namePage, entry, 'web-lk-account-name');
+      try {
+        await namePage.goto(`${servers.lk}/?fixtures=1`);
+        await namePage.waitForSelector('[data-testid="login-screen"]');
+        await login(namePage, 'user@avari', 'user-pass');
+        await namePage.waitForSelector('[data-lk-shell]');
+        await namePage.locator('.lk-sidebar a[href="#settings"]').click();
+        await namePage.waitForSelector('#lk-settings-title');
+        const input = namePage.locator('[data-testid="account-name-input"]');
+        assert.equal(await input.inputValue(), 'Алексей');
+        await input.fill('  Алексей Новый  ');
+        await namePage.locator('[data-testid="account-name-save"]').click();
+        await namePage.waitForFunction(() => document.querySelector('[data-testid="lk-profile-name"]')?.textContent?.includes('Алексей Новый'), null, { timeout: 5000 });
+        assert.match(await namePage.locator('[data-testid="account-name-value"]').innerText(), /Алексей Новый/);
+        assert.match(await namePage.locator('.av-notice').first().innerText(), /Имя профиля сохранено/);
+        await assert.doesNotReject(async () => {
+          await namePage.waitForFunction(() => document.querySelector('[data-testid="account-name-input"]')?.value === 'Алексей Новый', null, { timeout: 5000 });
+        });
+        await namePage.reload();
+        await namePage.waitForSelector('[data-lk-shell]');
+        await namePage.locator('.lk-sidebar a[href="#settings"]').click();
+        await namePage.waitForSelector('#lk-settings-title');
+        assert.equal(await namePage.locator('[data-testid="account-name-input"]').inputValue(), 'Алексей Новый');
+        assert.match(await namePage.locator('[data-testid="lk-profile-name"]').innerText(), /Алексей Новый/);
+        const account = await namePage.evaluate(() => window.__avariFixture.state().roles.accounts.find((item) => item.actor_id === 'user-alexey'));
+        assert.equal(account?.name, 'Алексей Новый');
+        assert.equal(nameErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web ЛК name console errors: ${nameErrors.join('; ')}`);
+        await screenshot(namePage, entry, 'web-lk-settings-account-name');
+        entry.evidence.push({ name: 'Алексей Новый', persistedAfterReload: true });
+      } finally {
+        await nameCtx.close();
+      }
     });
 
     await runner.run('P10-S02-LK-02', 'Web ЛК: экспорт напрямую с Owner; Owner unavailable показан явно', async () => {
@@ -722,6 +890,12 @@ async function main() {
       const profileSheet = tmaPage.getByRole('dialog');
       await profileSheet.waitFor();
       assert.match(await profileSheet.innerText(), /initData signature/);
+      const tmaNameInput = profileSheet.locator('[data-testid="tma-account-name-input"]');
+      assert.equal(await tmaNameInput.inputValue(), 'Алексей');
+      await tmaNameInput.fill('Алексей TMA');
+      await profileSheet.locator('[data-testid="tma-account-name-save"]').click();
+      await tmaPage.waitForFunction(() => document.querySelector('[data-testid="tma-account-name-value"]')?.textContent?.includes('Алексей TMA'), null, { timeout: 5000 });
+      assert.equal(await tmaNameInput.inputValue(), 'Алексей TMA');
       await profileSheet.getByRole('button', { name: 'Показать инструкцию' }).click();
       const recoverySheet = tmaPage.getByRole('dialog');
       await recoverySheet.waitFor();
@@ -799,10 +973,21 @@ async function main() {
       await tmaPage.locator('.tma-tabbar a[href="#home"]').click();
       await auditPage(tmaPage, entry, 'tma-final-mobile');
     });
+    await runner.run('P10-TMA-ADMIN', 'TMA: минимальный экран администратора — trust и заявки', async (entry) => {
+      await tmaPage.goto(`${servers.tma}/?fixtures=1&fixtureRole=admin`);
+      await tmaPage.waitForSelector('[data-testid="tma-admin-screen"]', { timeout: 10000 });
+      const text = await tmaPage.locator('[data-testid="tma-admin-screen"]').innerText();
+      assert.match(text, /Администрирование/);
+      assert.match(text, /Доверие актуально|Доверие устарело/);
+      assert.match(text, /Новые заявки на регистрацию/);
+      await auditPage(tmaPage, entry, 'tma-admin');
+      await screenshot(tmaPage, entry, 'tma-admin');
+    });
+
     assert.equal(tmaErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `TMA console errors: ${tmaErrors.join('; ')}`);
     await tmaContext.close();
 
-    assert.equal(adminErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web Admin console errors: ${adminErrors.join('; ')}`);
+    assert.equal(adminErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Admin console errors: ${adminErrors.join('; ')}`);
   } finally {
     await browser.close();
     servers.stop();
@@ -811,7 +996,7 @@ async function main() {
   const report = await runner.writeReport({
     build: buildMeta,
     app_builds: {
-      'web-admin': 'dist (Vite production build)',
+      'admin': 'dist (Vite production build)',
       'web-lk': 'dist (Vite production build)',
       tma: 'dist (Vite production build)',
       sdk: '0.1.0',

@@ -52,7 +52,7 @@ func TestSignedCatalogQueue(t *testing.T) {
 	issue := func(cmd trust.CatalogCommand) ([]byte, string) {
 		now := time.Now().Unix()
 		grantID := "grant-" + cmd.Operation
-		grant := sign(root, trust.CatalogGrantType, grantID, actor.Public(), cmd.Owner, cmd.Epoch, cmd.User, cmd.Action, now-1, now+600, "web-admin")
+		grant := sign(root, trust.CatalogGrantType, grantID, actor.Public(), cmd.Owner, cmd.Epoch, cmd.User, cmd.Action, now-1, now+600, "admin")
 		check(reg.ApplySigned(ctx, sign(root, event, grantID, 1, "issue", grant)))
 		sig := sign(actor, "avari-catalog-command-v1", grantID, cmd.Operation, cmd.Owner, cmd.Epoch, cmd.Action, cmd.User, cmd.Expected, cmd.Name)
 		return encode([]string{grant, sig}), grant

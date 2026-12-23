@@ -1,6 +1,6 @@
 /* Archived accent alternatives — NOT imported by tokens.css.
-   Tide is the fixed production accent and lives in themes/dark.css, light.css, fantasy.css.
-   Primary action is always #023661 in every combination.
+   Tide is the fixed production accent for dark/light; Fantasy uses the Avari Keys
+   elven palette in themes/fantasy.css (gold primary, cyan secondary).
    To preview one of these later, add a data-accent rule set manually or import this file
    and set data-accent="fleet" | "ember" | "amber" on <html>. */
 
@@ -24,13 +24,13 @@
   --color-ambient-c: rgba(2, 54, 97, 0.06);
 }
 [data-theme="fantasy"][data-accent="fleet"] {
-  --color-fx-hover: #5FD0C4;
-  --color-fx-loading: #D6A44A;
-  --color-fx-attention: #FF7A86;
-  --color-on-fx: #0A0C12;
-  --color-ambient-a: rgba(139, 108, 255, 0.22);
-  --color-ambient-b: rgba(214, 164, 74, 0.16);
-  --color-ambient-c: rgba(95, 208, 196, 0.12);
+  --color-fx-hover: #6EA8C4;
+  --color-fx-loading: #E5B85C;
+  --color-fx-attention: #E27777;
+  --color-on-fx: #06141B;
+  --color-ambient-a: rgba(110, 168, 196, 0.14);
+  --color-ambient-b: rgba(229, 184, 92, 0.12);
+  --color-ambient-c: rgba(217, 185, 110, 0.10);
 }
 
 /* Ember: ember hover, amber loading, cyan attention */
@@ -53,13 +53,13 @@
   --color-ambient-c: rgba(2, 54, 97, 0.08);
 }
 [data-theme="fantasy"][data-accent="ember"] {
-  --color-fx-hover: #FF8A5C;
-  --color-fx-loading: #D6A44A;
-  --color-fx-attention: #7DDCF0;
-  --color-on-fx: #0A0C12;
-  --color-ambient-a: rgba(255, 138, 92, 0.16);
-  --color-ambient-b: rgba(125, 220, 240, 0.12);
-  --color-ambient-c: rgba(2, 54, 97, 0.28);
+  --color-fx-hover: #E27777;
+  --color-fx-loading: #E5B85C;
+  --color-fx-attention: #6EA8C4;
+  --color-on-fx: #06141B;
+  --color-ambient-a: rgba(226, 119, 119, 0.14);
+  --color-ambient-b: rgba(229, 184, 92, 0.12);
+  --color-ambient-c: rgba(110, 168, 196, 0.10);
 }
 
 /* Amber: amber hover, cyan loading, ember attention */
@@ -82,11 +82,11 @@
   --color-ambient-c: rgba(2, 54, 97, 0.08);
 }
 [data-theme="fantasy"][data-accent="amber"] {
-  --color-fx-hover: #E6B866;
-  --color-fx-loading: #7DDCF0;
-  --color-fx-attention: #FF8A5C;
-  --color-on-fx: #0A0C12;
-  --color-ambient-a: rgba(214, 164, 74, 0.16);
-  --color-ambient-b: rgba(125, 220, 240, 0.10);
-  --color-ambient-c: rgba(2, 54, 97, 0.28);
+  --color-fx-hover: #E5B85C;
+  --color-fx-loading: #6EA8C4;
+  --color-fx-attention: #E27777;
+  --color-on-fx: #06141B;
+  --color-ambient-a: rgba(229, 184, 92, 0.14);
+  --color-ambient-b: rgba(110, 168, 196, 0.10);
+  --color-ambient-c: rgba(217, 185, 110, 0.10);
 }

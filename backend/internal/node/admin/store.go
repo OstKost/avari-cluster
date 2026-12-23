@@ -21,6 +21,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/opstore"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 )
 
@@ -34,10 +35,10 @@ var (
 )
 
 const (
-	StatusAccepted = "AcceptedLocally"
-	StatusApplying = "Applying"
-	StatusApplied  = "Applied"
-	StatusConflict = "Conflict"
+	StatusAccepted = string(opstore.AcceptedLocally)
+	StatusApplying = string(opstore.Applying)
+	StatusApplied  = string(opstore.Applied)
+	StatusConflict = string(opstore.Conflict)
 )
 
 // Operation is the durable state of one admitted admin session command.
@@ -278,8 +279,10 @@ func (s *Store) CreateOperation(ctx context.Context, in OperationInput) (Operati
 	defer tx.Rollback()
 	existing, err := getOperationTx(ctx, tx, in.OperationID)
 	if err == nil {
-		if existing.Action != in.Action || existing.ActorID != in.ActorID || existing.GrantID != in.GrantID ||
-			existing.OwnerID != in.OwnerID || existing.TargetID != in.TargetID || existing.PayloadDigest != in.PayloadDigest || existing.ExpectedVersion != in.ExpectedVersion {
+		if _, err := opstore.Replay(opstore.Entry{OperationID: existing.OperationID, Kind: existing.Action, ActorID: existing.ActorID, Digest: existing.PayloadDigest}, in.Action, in.ActorID, in.PayloadDigest); err != nil {
+			return Operation{}, false, ErrConflict
+		}
+		if existing.GrantID != in.GrantID || existing.OwnerID != in.OwnerID || existing.TargetID != in.TargetID || existing.ExpectedVersion != in.ExpectedVersion {
 			return Operation{}, false, ErrConflict
 		}
 		return existing, false, nil
@@ -391,7 +394,7 @@ func (s *Store) Complete(ctx context.Context, id, detail string, result any) err
 }
 
 func (s *Store) FailOperation(ctx context.Context, id, status, detail string) error {
-	if status != StatusConflict && status != StatusApplying && status != StatusAccepted {
+	if status != StatusConflict && status != StatusApplying && status != StatusAccepted || !opstore.Status(status).Valid() {
 		return ErrInvalid
 	}
 	tx, err := s.db.BeginTx(ctx, nil)

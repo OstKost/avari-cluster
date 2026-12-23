@@ -2,7 +2,7 @@ import { fromBase64Url, toBase64Url, utf8 } from './encoding';
 import { AvariError, isAvariError } from './errors';
 import type { HttpTransport } from './http';
 import type { KeyValueStorage } from './storage';
-import type { RegistrationAccepted, SessionGrant, SessionInfoResponse, SessionIssued, SessionState } from './types';
+import type { RegistrationAccepted, SelfAccountResponse, SessionGrant, SessionInfoResponse, SessionIssued, SessionState } from './types';
 
 export interface AuthSessionOptions {
   cluster: string;
@@ -23,13 +23,37 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return buffer;
 }
 
+function hasControlChars(value: string): boolean {
+  for (const char of value) {
+    const code = char.charCodeAt(0);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
 export class AuthSession {
   private state: SessionState | null = null;
   private readonly now: () => number;
+  private readonly listeners = new Set<() => void>();
 
   constructor(private readonly options: AuthSessionOptions) {
     this.now = options.now ?? Date.now;
     this.state = this.restore();
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private notify(): void {
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch {
+        // listeners must not break session state
+      }
+    }
   }
 
   private storageKey(): string {
@@ -48,10 +72,13 @@ export class AuthSession {
         csrfToken: parsed.csrfToken,
         nodeId: parsed.nodeId,
         cluster: parsed.cluster,
+        permissions: Array.isArray(parsed.permissions) ? parsed.permissions : [],
         grants: Array.isArray(parsed.grants) ? parsed.grants : [],
         authenticated: true,
         login: typeof parsed.login === 'string' ? parsed.login : undefined,
         passkey_enrolled: parsed.passkey_enrolled === true,
+        ...(typeof parsed.name === 'string' ? { name: parsed.name } : {}),
+        ...(typeof parsed.telegram_bound === 'boolean' ? { telegram_bound: parsed.telegram_bound } : {}),
       };
     } catch {
       return null;
@@ -84,16 +111,19 @@ export class AuthSession {
       throw new AvariError('unavailable', 'Некорректный ответ входа');
     }
     const previousEnrolled = this.state?.actorId === issued.actor_id ? this.state.passkey_enrolled === true : false;
+    const previousName = this.state?.actorId === issued.actor_id && typeof this.state.name === 'string' ? this.state.name : undefined;
     this.state = {
       actorId: issued.actor_id,
       role: issued.role,
       csrfToken: issued.csrf_token,
       nodeId: issued.node_id ?? nodeId,
       cluster: issued.cluster ?? this.options.cluster,
+      permissions: [],
       grants: [],
       authenticated: true,
       login: login ?? this.state?.login,
       passkey_enrolled: previousEnrolled,
+      ...(previousName !== undefined ? { name: previousName } : {}),
     };
     this.persist();
     return this.state;
@@ -112,6 +142,24 @@ export class AuthSession {
     });
     if (!accepted || accepted.status !== 'Pending') {
       throw new AvariError('unavailable', 'Некорректный ответ регистрации');
+    }
+    return accepted;
+  }
+
+  /**
+   * Public password reset request. The server stores only a hash of the
+   * proposed new password and an administrator must approve it before the
+   * current password stops working. A valid request always receives the
+   * generic Pending response.
+   */
+  async requestPasswordReset(login: string, password: string): Promise<RegistrationAccepted> {
+    if (!login.trim() || !password) throw new AvariError('invalid', 'Укажите логин и новый пароль');
+    const accepted = await this.options.transport.request<RegistrationAccepted>('POST', '/api/v1/auth/password/reset', {
+      body: { login: login.trim(), password },
+      authenticated: false,
+    });
+    if (!accepted || accepted.status !== 'Pending') {
+      throw new AvariError('unavailable', 'Некорректный ответ сброса пароля');
     }
     return accepted;
   }
@@ -162,12 +210,21 @@ export class AuthSession {
       if (info.role) this.state.role = info.role;
       if (info.csrf_token) this.state.csrfToken = info.csrf_token;
       if (info.node_id) this.state.nodeId = info.node_id;
+      if (Array.isArray(info.permissions)) this.state.permissions = info.permissions;
       if (Array.isArray(info.grants)) this.state.grants = info.grants;
+      if (typeof info.name === 'string') this.state.name = info.name;
+      if (typeof info.telegram_bound === 'boolean') this.state.telegram_bound = info.telegram_bound;
       this.persist();
+      this.notify();
       return this.state;
     } catch (error) {
-      if (isAvariError(error) && (error.kind === 'not-found' || error.kind === 'forbidden')) return this.state;
-      if (isAvariError(error) && error.kind === 'unauthorized') {
+      if (isAvariError(error) && error.kind === 'not-found') return this.state;
+      if (isAvariError(error) && (error.kind === 'unauthorized' || error.kind === 'forbidden')) {
+        // Contract: GET /api/v1/session returns 401 for a missing/expired
+        // session. Older Node wrappers returned an empty 403 for the same
+        // condition; either way the cached local session is not accepted and
+        // must be cleared so the UI asks for re-authentication instead of
+        // showing stale grants and a cascade of "forbidden" errors.
         this.clear();
         return null;
       }
@@ -186,8 +243,10 @@ export class AuthSession {
   }
 
   clear(): void {
+    const hadState = this.state !== null;
     this.state = null;
     this.persist();
+    if (hadState) this.notify();
   }
 
   /**
@@ -211,19 +270,16 @@ export class AuthSession {
     }
   }
 
-  hasGrant(action: string, target: { ownerId?: string; profileId?: string; role?: string } = {}): boolean {
+  /** Checks the server-provided permissions for the current session role. */
+  hasPermission(action: string | string[]): boolean {
     if (!this.state) return false;
-    const nowSeconds = Math.floor(this.now() / 1000);
-    return this.state.grants.some((grant) => {
-      if (grant.revoked) return false;
-      if (grant.action !== action && grant.action !== '*') return false;
-      if (grant.role && this.state?.role && grant.role !== this.state.role) return false;
-      if (grant.not_before && nowSeconds < grant.not_before) return false;
-      if (grant.not_after && nowSeconds >= grant.not_after) return false;
-      if (grant.owner_id && target.ownerId && grant.owner_id !== target.ownerId) return false;
-      if (grant.profile_id && target.profileId && grant.profile_id !== target.profileId) return false;
-      return true;
-    });
+    const actions = Array.isArray(action) ? action : [action];
+    const permissions = this.state.permissions ?? [];
+    return actions.some((item) => permissions.includes(item) || permissions.includes('*'));
+  }
+
+  get permissions(): string[] {
+    return this.state?.permissions ?? [];
   }
 
   findGrant(action: string, target: { ownerId?: string; profileId?: string } = {}): SessionGrant | null {
@@ -243,6 +299,65 @@ export class AuthSession {
 
   get grants(): SessionGrant[] {
     return this.state?.grants ?? [];
+  }
+
+  /** Links a Telegram account verified by Login Widget callback data. */
+  async linkTelegramAccount(data: Record<string, string>): Promise<{ telegram_bound: boolean }> {
+    if (!this.state) throw new AvariError('unauthorized', 'Требуется вход');
+    if (!data || !data.id || !data.hash) {
+      throw new AvariError('invalid', 'Данные Telegram-привязки отсутствуют');
+    }
+    const result = await this.options.transport.request<{ telegram_bound?: boolean }>('POST', '/api/v1/self/telegram/link', {
+      body: { data },
+      authenticated: true,
+    });
+    if (!result || typeof result.telegram_bound !== 'boolean') {
+      throw new AvariError('unavailable', 'Некорректный ответ привязки Telegram');
+    }
+    this.state = { ...this.state, telegram_bound: result.telegram_bound };
+    this.persist();
+    this.notify();
+    return { telegram_bound: result.telegram_bound };
+  }
+
+  /** Creates a single-use deep-link token for Telegram account linking via the bot. */
+  async createTelegramLinkToken(): Promise<{ token: string; expires_at: string }> {
+    if (!this.state) throw new AvariError('unauthorized', 'Требуется вход');
+    if (!this.state.telegram_bound) {
+      const result = await this.options.transport.request<{ token?: string; expires_at?: string }>('POST', '/api/v1/self/telegram/link-token', {
+        body: {},
+        authenticated: true,
+      });
+      if (!result || typeof result.token !== 'string' || !result.token || typeof result.expires_at !== 'string' || !result.expires_at) {
+        throw new AvariError('unavailable', 'Некорректный ответ создания токена привязки Telegram');
+      }
+      return { token: result.token, expires_at: result.expires_at };
+    }
+    throw new AvariError('conflict', 'Telegram уже привязан к этому аккаунту', { code: 'telegram_already_bound' });
+  }
+
+  get connectedTelegram(): boolean {
+    return this.state?.telegram_bound === true;
+  }
+
+  /** Updates the authenticated account's own display name. */
+  async updateAccountName(name: string): Promise<SelfAccountResponse> {
+    if (!this.state) throw new AvariError('unauthorized', 'Требуется вход');
+    const trimmed = name.trim();
+    if (utf8(trimmed).length > 128 || hasControlChars(trimmed)) {
+      throw new AvariError('invalid', 'Имя должно быть не длиннее 128 символов и без управляющих символов');
+    }
+    const result = await this.options.transport.request<Partial<SelfAccountResponse>>('PATCH', '/api/v1/self/account', {
+      body: { name: trimmed },
+      authenticated: true,
+    });
+    if (!result || typeof result.actor_id !== 'string' || typeof result.name !== 'string') {
+      throw new AvariError('unavailable', 'Некорректный ответ обновления имени');
+    }
+    this.state = { ...this.state, name: result.name };
+    this.persist();
+    this.notify();
+    return { actor_id: result.actor_id, name: result.name };
   }
 
   /** Additional passkey login (WebAuthn). Gated by server contract availability. */
@@ -339,6 +454,7 @@ export class AuthSession {
     });
     this.state = { ...this.state, passkey_enrolled: true };
     this.persist();
+    this.notify();
     return result;
   }
 }

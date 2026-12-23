@@ -10,7 +10,7 @@
 
 ```mermaid
 flowchart LR
-    W["Web Admin"] --> SDK["Client SDK"]
+    W["Admin"] --> SDK["Client SDK"]
     D["Desktop Admin"] --> SDK
     T["Telegram Mini App"] --> SDK
     SDK -->|"HTTPS REST"| N1["Node A · Go"]
@@ -32,7 +32,7 @@ flowchart LR
 | VPN services | Нативные системные сервисы | Собственный datapath; пользовательские соединения не проходят через Node REST или Collector |
 | avari-probe | Непривилегированный, отдельная identity | Проверки, ограниченная очередь результатов. Не имеет Node/Gate mutation credentials |
 | avari-collector | Непривилегированный | Telemetry storage отдельно; не является Master; включает external checker либо запускает его рядом |
-| Web / Desktop / TMA | Клиентские приложения | Один REST contract, отдельные grants; Web Admin — основной полный админ-контур, Desktop — удобная Tauri v2-оболочка того же UI, TMA — пользовательский клиент; права проверяются на сервере |
+| Web / Desktop / TMA | Клиентские приложения | Один REST contract, отдельные grants; Admin — основной полный админ-контур, Desktop — удобная Tauri v2-оболочка того же UI, TMA — пользовательский клиент; права проверяются на сервере |
 
 Первый релиз не требует отдельных сервисов на каждую функциональность. В 7 VPS развертываются 6 одинаковых пар Node + Gate, локальные Probe и 1 External Probe/Collector. Web размещается на выбранных Node/доверенных зеркалах; TMA — по согласованному bootstrap URL. Desktop — локально у администратора. Дополнительный VPS и VPN data client в MVP v0.7 не входят.
 
@@ -147,7 +147,7 @@ avari-server-gate/
 | M14 | client SDK | Сгенерированный REST client, directory/selection, подписанная авторизация через платформенный port, state machine, polling operations, Owner URL validation |
 | M15 | shared UI + features | Profile list/detail/QR/import, connection status, operation progress, admin dashboard, общие компоненты; не знают raw transport и Gate |
 | M16 | Web | JS bootstrap, ограниченный Admin scope, connection lost/switch confirmation; доверенный origin |
-| M17 | Desktop | Удобная Tauri v2-оболочка Web Admin (общий React/TS UI, те же права и вход — логин/пароль, passkey дополнительно) по [ADR-037](../development/client-connection-adr.md); FR-12; отдельный клиентский ключ/keychain не обязателен для первого релиза |
+| M17 | Desktop | Удобная Tauri v2-оболочка Admin (общий React/TS UI, те же права и вход — логин/пароль, passkey дополнительно) по [ADR-037](../development/client-connection-adr.md); FR-12; отдельный клиентский ключ/keychain не обязателен для первого релиза |
 | M18 | Telegram Mini App | Telegram identity exchange, только User scope, собственные профили, switch confirmation; не включает Admin screens/keys |
 
 Для SDK: transport и connection state общие TypeScript; desktop private key остается в Rust/OS secure storage, не в webview. Web/TMA получают только свой разрешенный механизм авторизации. Один SDK не означает один credential или один набор полномочий. Общий UI не содержит platform-specific авторизацию.

@@ -62,7 +62,7 @@ func TestServiceFixture(t *testing.T) {
 	type issued struct{ Grant, Event string }
 	issue := func(id, profile, owner string) issued {
 		var g issued
-		check(json.Unmarshal([]byte(invoke("issue-grant", "-grant", id, "-node", owner, "-profile", profile, "-role", "web-admin", "-scope", "create", "-subject", "actor.pub", "-ttl", "10m")), &g))
+		check(json.Unmarshal([]byte(invoke("issue-grant", "-grant", id, "-node", owner, "-profile", profile, "-role", "admin", "-scope", "create", "-subject", "actor.pub", "-ttl", "10m")), &g))
 		return g
 	}
 	create := func(actor ed25519.PrivateKey, name, owner string, g issued) {
@@ -139,9 +139,9 @@ func TestServiceFixture(t *testing.T) {
 	invoke("init")
 	member := invoke("enroll", "-node", "b", "-version", "1", "-cert", "node.crt", "-result", "result.pub")
 	var grant struct{ Grant, Event string }
-	check(json.Unmarshal([]byte(invoke("issue-grant", "-grant", "g", "-node", "b", "-profile", "p", "-role", "web-admin", "-scope", "create", "-subject", "actor.pub", "-ttl", "10m")), &grant))
+	check(json.Unmarshal([]byte(invoke("issue-grant", "-grant", "g", "-node", "b", "-profile", "p", "-role", "admin", "-scope", "create", "-subject", "actor.pub", "-ttl", "10m")), &grant))
 	var removal struct{ Grant, Event string }
-	check(json.Unmarshal([]byte(invoke("issue-grant", "-grant", "remove", "-node", "b", "-profile", "p", "-role", "web-admin", "-scope", "revoke", "-subject", "actor.pub", "-ttl", "10m")), &removal))
+	check(json.Unmarshal([]byte(invoke("issue-grant", "-grant", "remove", "-node", "b", "-profile", "p", "-role", "admin", "-scope", "revoke", "-subject", "actor.pub", "-ttl", "10m")), &removal))
 	lost := issue("lost", "lost", "b")
 	create(user, "lost", "b", lost)
 	path := func(name string) string { return filepath.Join("/etc/avari-node", name) }

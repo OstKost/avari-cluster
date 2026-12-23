@@ -1,14 +1,14 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { ConfirmDialog, EmptyState, Icon, IconSprite, LoginScreen, Notice, OperationCard, Sheet, StatusBadge, ThemeSwitch } from '../src';
+import { ClusterArchitecture, ConfirmDialog, EmptyState, Icon, IconSprite, LoginScreen, Notice, OperationCard, Sheet, StatusBadge, ThemeSwitch } from '../src';
 
 describe('shared UI components', () => {
   it('renders accessible status text and icons without relying on color', () => {
     render(<><IconSprite /><StatusBadge status="Pending" /><StatusBadge status="Conflict" /><StatusBadge status="Forbidden" /></>);
     expect(screen.getByText('Ожидает узел-владелец')).toBeInTheDocument();
     expect(screen.getByText('Конфликт версии')).toBeInTheDocument();
-    expect(screen.getByText('Отказ прав')).toBeInTheDocument();
+    expect(screen.getByText('Недостаточно прав')).toBeInTheDocument();
     expect(document.querySelector('#i-key')).toBeInTheDocument();
   });
 
@@ -109,7 +109,7 @@ describe('shared UI components', () => {
       loginWithPasskey: vi.fn(),
     };
     const { rerender } = render(
-      <LoginScreen client={client as never} audience="web-admin" fixtureMode={false} onSuccess={onSuccess} telegramBotUsername="AvariKeysBot" />,
+      <LoginScreen client={client as never} audience="admin" fixtureMode={false} onSuccess={onSuccess} telegramBotUsername="AvariKeysBot" />,
     );
     await waitFor(() => expect(document.querySelector('script[data-telegram-login="AvariKeysBot"]')).toBeInTheDocument());
     const script = document.querySelector('script[data-telegram-login="AvariKeysBot"]');
@@ -123,7 +123,7 @@ describe('shared UI components', () => {
     expect(loginTelegramWeb).toHaveBeenCalledWith({ id: '132058094', first_name: 'Admin', auth_date: '1700000000', hash: 'abc' });
     expect(onSuccess).toHaveBeenCalledTimes(1);
 
-    rerender(<LoginScreen client={client as never} audience="web-admin" fixtureMode onSuccess={onSuccess} />);
+    rerender(<LoginScreen client={client as never} audience="admin" fixtureMode onSuccess={onSuccess} />);
     expect(screen.getByTestId('telegram-login-button')).toBeDisabled();
     expect(screen.getByTestId('passkey-login')).toBeDisabled();
   });
@@ -131,7 +131,7 @@ describe('shared UI components', () => {
   it('OperationCard renders pending_authority handoff with payload and poll/audit affordances', () => {
     const client = {
       tracker: { poll: vi.fn(), fetchAudit: vi.fn().mockResolvedValue({ entries: [] }) },
-      auth: { hasGrant: () => true },
+      auth: { hasPermission: () => true },
       isSessionAccepted: () => true,
     };
     render(
@@ -162,5 +162,42 @@ describe('shared UI components', () => {
     expect(screen.getByTestId('authority-handoff')).toHaveTextContent('"subject": "operator-1"');
     expect(screen.getByTestId('poll-operation')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Аудит' })).toBeInTheDocument();
+  });
+
+  it('ClusterArchitecture shows node availability, names and installed protocols on hover', () => {
+    render(
+      <ClusterArchitecture
+        clusterName="cluster-synthetic"
+        nodes={[
+          { id: 'node-a', name: 'Entry A', role: 'Entry', status: 'available', installed: ['awg', 'Hysteria 2'] },
+          { id: 'node-b', name: 'Exit B', role: 'Exit', status: 'unavailable', installed: ['Mieru'], error: 'Нет ответа' },
+        ]}
+      />,
+    );
+    expect(screen.getByRole('heading', { name: 'Архитектура' })).toBeInTheDocument();
+    expect(screen.getByTestId('architecture-item-node-a')).toHaveTextContent('Entry A');
+    expect(screen.getByTestId('architecture-item-node-a')).toHaveTextContent('Доступен');
+    expect(screen.getByTestId('architecture-item-node-b')).toHaveTextContent('Exit B');
+    expect(screen.getByTestId('architecture-item-node-b')).toHaveTextContent('Недоступен');
+    expect(screen.getByTestId('architecture-panel')).toHaveTextContent('AmneziaWG');
+    expect(screen.queryByTestId('architecture-tooltip-node-b')).not.toBeInTheDocument();
+
+    fireEvent.mouseEnter(screen.getByTestId('architecture-node-node-b'));
+    const tooltip = screen.getByTestId('architecture-tooltip-node-b');
+    expect(tooltip).toHaveTextContent('Exit B');
+    expect(tooltip).toHaveTextContent('Недоступен');
+    expect(tooltip).toHaveTextContent('Mieru');
+    expect(screen.getByTestId('architecture-panel')).toHaveTextContent('Нет ответа');
+    fireEvent.mouseLeave(screen.getByTestId('architecture-node-node-b'));
+    expect(screen.queryByTestId('architecture-tooltip-node-b')).not.toBeInTheDocument();
+
+    fireEvent.focus(screen.getByTestId('architecture-node-node-b'));
+    expect(screen.getByTestId('architecture-tooltip-node-b')).toBeInTheDocument();
+    expect(screen.getByTestId('architecture-node-node-b')).toHaveAttribute('aria-describedby');
+  });
+
+  it('ClusterArchitecture renders an explicit empty state', () => {
+    render(<ClusterArchitecture nodes={[]} />);
+    expect(screen.getByText('Ноды кластера не найдены')).toBeInTheDocument();
   });
 });

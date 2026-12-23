@@ -38,11 +38,7 @@ type fakeTrustAdmin struct {
 	mu           sync.Mutex
 	status       trustStatus
 	statusErr    error
-	refresh      trustRefreshResult
-	refreshErr   error
-	refreshErrOn int
 	statusCalls  int
-	refreshCalls int
 	requests     []registrationRequest
 	listErr      error
 	listCalls    int
@@ -57,16 +53,6 @@ func (f *fakeTrustAdmin) Status(context.Context) (trustStatus, error) {
 	defer f.mu.Unlock()
 	f.statusCalls++
 	return f.status, f.statusErr
-}
-
-func (f *fakeTrustAdmin) Refresh(context.Context) (trustRefreshResult, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.refreshCalls++
-	if f.refreshErr != nil && (f.refreshErrOn == 0 || f.refreshCalls == f.refreshErrOn) {
-		return trustRefreshResult{}, f.refreshErr
-	}
-	return f.refresh, nil
 }
 
 func (f *fakeTrustAdmin) ListRegistrations(context.Context) ([]registrationRequest, error) {
@@ -104,10 +90,10 @@ func (f *fakeTrustAdmin) DecideRegistration(_ context.Context, requestID, decisi
 	return registrationRequest{ID: requestID, Status: "Approved"}, nil
 }
 
-func (f *fakeTrustAdmin) calls() (statusCalls, refreshCalls int) {
+func (f *fakeTrustAdmin) calls() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.statusCalls, f.refreshCalls
+	return f.statusCalls
 }
 
 func (f *fakeTrustAdmin) registrationCalls() (listCalls, decideCalls int, last adminDecisionCall) {
@@ -124,10 +110,9 @@ func adminTestBot(t *testing.T, fake *fakeTrustAdmin) (*Bot, *fakeTelegram) {
 		t.Fatal(err)
 	}
 	bot.cfg.Admin = &AdminConfig{
-		AllowedUserIDs:       []int64{1001},
-		Cluster:              "lab",
-		NodeID:               "node-a",
-		CheckpointTTLSeconds: 300,
+		AllowedUserIDs: []int64{1001},
+		Cluster:        "lab",
+		NodeID:         "node-a",
 	}
 	bot.admin = fake
 	return bot, tg
@@ -161,12 +146,7 @@ func lastSentMessage(t *testing.T, tg *fakeTelegram) map[string]any {
 }
 
 func TestAdminTrustCommandsRequireAllowedPrivateAdmin(t *testing.T) {
-	fake := &fakeTrustAdmin{
-		status: trustStatus{Fresh: true},
-		refresh: trustRefreshResult{
-			Cluster: "lab", NodeID: "node-a", Events: 7, ExpiresAt: time.Unix(1700000300, 0).UTC(), TTL: 5 * time.Minute,
-		},
-	}
+	fake := &fakeTrustAdmin{status: trustStatus{Fresh: true}}
 	bot, tg := adminTestBot(t, fake)
 	ctx := context.Background()
 
@@ -175,50 +155,50 @@ func TestAdminTrustCommandsRequireAllowedPrivateAdmin(t *testing.T) {
 	if !strings.Contains(msg["text"].(string), "fresh") {
 		t.Fatalf("status reply = %q", msg["text"])
 	}
-	statusCalls, refreshCalls := fake.calls()
-	if statusCalls != 1 || refreshCalls != 0 {
-		t.Fatalf("calls after /trust = %d/%d", statusCalls, refreshCalls)
+	if calls := fake.calls(); calls != 1 {
+		t.Fatalf("calls after /trust = %d", calls)
 	}
 
-	bot.handleUpdate(ctx, adminMessage(1001, 1001, "private", "/trust_refresh@avari_test_bot"))
+	fake.status = trustStatus{Fresh: false}
+	bot.handleUpdate(ctx, adminMessage(1001, 1001, "private", "/trust"))
 	msg = lastSentMessage(t, tg)
-	text := msg["text"].(string)
-	if !strings.Contains(text, "обновлён") || !strings.Contains(text, "7") || !strings.Contains(text, "5m0s") {
-		t.Fatalf("refresh reply = %q", text)
+	if text := msg["text"].(string); !strings.Contains(text, "stale") || !strings.Contains(text, "Admin") {
+		t.Fatalf("stale status reply = %q", text)
 	}
-	statusCalls, refreshCalls = fake.calls()
-	if statusCalls != 1 || refreshCalls != 1 {
-		t.Fatalf("calls after /trust_refresh = %d/%d", statusCalls, refreshCalls)
+
+	// /trust_refresh removed with authority key; command is ignored.
+	before := len(tg.snapshot())
+	bot.handleUpdate(ctx, adminMessage(1001, 1001, "private", "/trust_refresh"))
+	if got := len(tg.snapshot()); got != before {
+		t.Fatalf("removed command produced %d messages", got-before)
+	}
+	if calls := fake.calls(); calls != 2 {
+		t.Fatalf("removed command triggered admin calls: %d", calls)
 	}
 
 	// A non-admin private chat gets a rejection and cannot trigger the Node.
-	bot.handleUpdate(ctx, adminMessage(2002, 2002, "private", "/trust_refresh"))
+	bot.handleUpdate(ctx, adminMessage(2002, 2002, "private", "/trust"))
 	msg = lastSentMessage(t, tg)
 	if !strings.Contains(msg["text"].(string), "только администратору") {
 		t.Fatalf("non-admin reply = %q", msg["text"])
 	}
-	statusCalls, refreshCalls = fake.calls()
-	if statusCalls != 1 || refreshCalls != 1 {
-		t.Fatalf("non-admin triggered admin calls: %d/%d", statusCalls, refreshCalls)
+	if calls := fake.calls(); calls != 2 {
+		t.Fatalf("non-admin triggered admin calls: %d", calls)
 	}
 
 	// Even the allowed admin cannot run admin commands from a group chat.
-	before := len(tg.snapshot())
-	bot.handleUpdate(ctx, adminMessage(-500, 1001, "group", "/trust_refresh"))
+	before = len(tg.snapshot())
+	bot.handleUpdate(ctx, adminMessage(-500, 1001, "group", "/trust"))
 	if got := len(tg.snapshot()); got != before {
 		t.Fatalf("group admin command sent %d unexpected messages", got-before)
 	}
-	statusCalls, refreshCalls = fake.calls()
-	if statusCalls != 1 || refreshCalls != 1 {
-		t.Fatalf("group command triggered admin calls: %d/%d", statusCalls, refreshCalls)
+	if calls := fake.calls(); calls != 2 {
+		t.Fatalf("group command triggered admin calls: %d", calls)
 	}
 }
 
 func TestAdminRegistrationCommands(t *testing.T) {
 	fake := &fakeTrustAdmin{
-		refresh: trustRefreshResult{
-			Cluster: "lab", NodeID: "node-a", Events: 9, ExpiresAt: time.Unix(1700000300, 0).UTC(), TTL: 5 * time.Minute,
-		},
 		requests: []registrationRequest{
 			{ID: "reg-Alpha123", Subject: "Alice", Username: "alice", Name: "Alice Example", Kind: "registration", Status: "New", CreatedAt: "2026-12-23T10:00:00Z", RequestedRole: "user"},
 			{ID: "reg-dup111", Subject: "Dup One", Username: "dup1", Kind: "registration", Status: "New", CreatedAt: "2026-12-23T10:01:00Z", RequestedRole: "user"},
@@ -235,37 +215,38 @@ func TestAdminRegistrationCommands(t *testing.T) {
 		t.Fatalf("requests reply = %q", text)
 	}
 
-	// Approve via unique case-insensitive prefix; refresh before and after.
+	// Approve via unique case-insensitive prefix.
 	bot.handleUpdate(ctx, adminMessage(1001, 1001, "private", "/approve REG-ALPH"))
 	text = lastSentMessage(t, tg)["text"].(string)
-	if !strings.Contains(text, "одобрена") || !strings.Contains(text, "alice") || !strings.Contains(text, "Trust checkpoint обновлён") || !strings.Contains(text, "9") {
+	if !strings.Contains(text, "одобрена") || !strings.Contains(text, "alice") || strings.Contains(text, "Trust checkpoint") {
 		t.Fatalf("approve reply = %q", text)
 	}
-	statusCalls, refreshCalls := fake.calls()
+	if statusCalls := fake.calls(); statusCalls != 0 {
+		t.Fatalf("statusCalls after approve = %d", statusCalls)
+	}
 	listCalls, decideCalls, last := fake.registrationCalls()
-	if statusCalls != 0 || refreshCalls != 2 || listCalls != 2 || decideCalls != 1 {
-		t.Fatalf("calls after approve status=%d refresh=%d list=%d decide=%d", statusCalls, refreshCalls, listCalls, decideCalls)
+	if listCalls != 2 || decideCalls != 1 {
+		t.Fatalf("calls after approve list=%d decide=%d", listCalls, decideCalls)
 	}
 	if last.ID != "reg-Alpha123" || last.Decision != "approve" || last.Reason != "" || last.Actor != "telegram:1001" {
 		t.Fatalf("approve decision call = %+v", last)
 	}
 
-	// Reject requires a reason, refreshes trust once, and preserves the reason.
+	// Reject requires a reason and preserves the reason.
 	bot.handleUpdate(ctx, adminMessage(1001, 1001, "private", "/reject reg-dup1 spam and abuse"))
 	text = lastSentMessage(t, tg)["text"].(string)
 	if !strings.Contains(text, "отклонена") || !strings.Contains(text, "dup1") || !strings.Contains(text, "spam and abuse") {
 		t.Fatalf("reject reply = %q", text)
 	}
-	_, refreshCalls = fake.calls()
 	listCalls, decideCalls, last = fake.registrationCalls()
-	if refreshCalls != 3 || listCalls != 3 || decideCalls != 2 {
-		t.Fatalf("calls after reject refresh=%d list=%d decide=%d", refreshCalls, listCalls, decideCalls)
+	if listCalls != 3 || decideCalls != 2 {
+		t.Fatalf("calls after reject list=%d decide=%d", listCalls, decideCalls)
 	}
 	if last.ID != "reg-dup111" || last.Decision != "reject" || last.Reason != "spam and abuse" || last.Actor != "telegram:1001" {
 		t.Fatalf("reject decision call = %+v", last)
 	}
 
-	// Missing reason and ambiguous prefixes fail before Node refresh/decision.
+	// Missing reason and ambiguous prefixes fail before decision.
 	bot.handleUpdate(ctx, adminMessage(1001, 1001, "private", "/reject reg-dup222"))
 	if text = lastSentMessage(t, tg)["text"].(string); !strings.Contains(text, "Использование: /reject") {
 		t.Fatalf("reject usage reply = %q", text)
@@ -274,10 +255,9 @@ func TestAdminRegistrationCommands(t *testing.T) {
 	if text = lastSentMessage(t, tg)["text"].(string); !strings.Contains(text, "несколько заявок") || !strings.Contains(text, "reg-dup111") {
 		t.Fatalf("ambiguous reply = %q", text)
 	}
-	_, refreshCalls = fake.calls()
 	_, decideCalls, _ = fake.registrationCalls()
-	if refreshCalls != 3 || decideCalls != 2 {
-		t.Fatalf("invalid command triggered admin action: refresh=%d decide=%d", refreshCalls, decideCalls)
+	if decideCalls != 2 {
+		t.Fatalf("invalid command triggered decide: %d", decideCalls)
 	}
 
 	// Non-admin private chat is rejected and group chat is ignored.
@@ -297,15 +277,13 @@ func TestAdminRegistrationCommands(t *testing.T) {
 	}
 }
 
-func TestAdminApproveRefreshFailureReportsPartialSuccess(t *testing.T) {
-	secret := "secret-refresh-after-approve"
+func TestAdminApproveStaleTrustIsActionable(t *testing.T) {
+	secret := "secret-stale-trust"
 	fake := &fakeTrustAdmin{
-		refresh:      trustRefreshResult{Cluster: "lab", NodeID: "node-a", Events: 4, ExpiresAt: time.Unix(1700000300, 0).UTC(), TTL: 5 * time.Minute},
-		refreshErr:   errors.New(secret),
-		refreshErrOn: 2,
 		requests: []registrationRequest{{
 			ID: "reg-One123", Username: "one", Status: "New", Kind: "registration", RequestedRole: "user",
 		}},
+		decisionErr: newAdminError(errors.New(secret), "Trust checkpoint устарел. Обновите его через Admin (Trust) или offline CLI и повторите команду."),
 	}
 	tg, server := startFakeTelegram(t, testToken)
 	var logs bytes.Buffer
@@ -313,20 +291,19 @@ func TestAdminApproveRefreshFailureReportsPartialSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bot.cfg.Admin = &AdminConfig{AllowedUserIDs: []int64{1001}, Cluster: "lab", NodeID: "node-a", CheckpointTTLSeconds: 300}
+	bot.cfg.Admin = &AdminConfig{AllowedUserIDs: []int64{1001}, Cluster: "lab", NodeID: "node-a"}
 	bot.admin = fake
 	bot.handleUpdate(context.Background(), adminMessage(1001, 1001, "private", "/approve reg-One123"))
 	text := lastSentMessage(t, tg)["text"].(string)
-	if !strings.Contains(text, "одобрена") || !strings.Contains(text, "не обновлён автоматически") || !strings.Contains(text, "/trust_refresh") {
-		t.Fatalf("partial approve reply = %q", text)
+	if !strings.Contains(text, "Trust checkpoint устарел") || !strings.Contains(text, "Admin") {
+		t.Fatalf("stale approve reply = %q", text)
 	}
 	if strings.Contains(text, secret) || strings.Contains(logs.String(), secret) || strings.Contains(logs.String(), testToken) {
 		t.Fatalf("secret leaked: text=%q logs=%q", text, logs.String())
 	}
-	_, refreshCalls := fake.calls()
 	_, decideCalls, _ := fake.registrationCalls()
-	if refreshCalls != 2 || decideCalls != 1 {
-		t.Fatalf("partial approve calls refresh=%d decide=%d", refreshCalls, decideCalls)
+	if decideCalls != 1 {
+		t.Fatalf("stale approve calls decide=%d", decideCalls)
 	}
 }
 
@@ -335,27 +312,26 @@ func TestAdminCommandsIgnoredWhenAdminNotConfigured(t *testing.T) {
 	bot, tg := adminTestBot(t, fake)
 	bot.cfg.Admin = nil
 	bot.handleUpdate(context.Background(), adminMessage(1001, 1001, "private", "/trust"))
-	bot.handleUpdate(context.Background(), adminMessage(1001, 1001, "private", "/trust_refresh"))
 	if calls := tg.snapshot(); len(calls) != 0 {
 		t.Fatalf("unexpected calls when admin is disabled: %#v", calls)
 	}
-	if s, r := fake.calls(); s != 0 || r != 0 {
-		t.Fatalf("admin service called when disabled: %d/%d", s, r)
+	if calls := fake.calls(); calls != 0 {
+		t.Fatalf("admin service called when disabled: %d", calls)
 	}
 }
 
 func TestAdminErrorsDoNotLeakSecrets(t *testing.T) {
-	secret := "super-secret-authority-material"
-	fake := &fakeTrustAdmin{refreshErr: errors.New(secret)}
+	secret := "super-secret-list-error"
+	fake := &fakeTrustAdmin{listErr: errors.New(secret)}
 	tg, server := startFakeTelegram(t, testToken)
 	var logs bytes.Buffer
 	bot, err := New(testConfig(server.URL), testToken, log.New(&logs, "", 0))
 	if err != nil {
 		t.Fatal(err)
 	}
-	bot.cfg.Admin = &AdminConfig{AllowedUserIDs: []int64{1001}, Cluster: "lab", NodeID: "node-a", CheckpointTTLSeconds: 300}
+	bot.cfg.Admin = &AdminConfig{AllowedUserIDs: []int64{1001}, Cluster: "lab", NodeID: "node-a"}
 	bot.admin = fake
-	bot.handleUpdate(context.Background(), adminMessage(1001, 1001, "private", "/trust_refresh"))
+	bot.handleUpdate(context.Background(), adminMessage(1001, 1001, "private", "/requests"))
 	msg := lastSentMessage(t, tg)
 	text := msg["text"].(string)
 	if strings.Contains(text, secret) || strings.Contains(logs.String(), secret) {
@@ -391,10 +367,13 @@ func TestAdminScopedCommandsAreRegistered(t *testing.T) {
 	}
 	for _, body := range scoped {
 		raw, _ := json.Marshal(body["commands"])
-		for _, command := range []string{"trust_refresh", "trust", "requests", "approve", "reject"} {
+		for _, command := range []string{"trust", "requests", "approve", "reject"} {
 			if !strings.Contains(string(raw), `"`+command+`"`) {
 				t.Fatalf("admin command list missing %s: %s", command, raw)
 			}
+		}
+		if strings.Contains(string(raw), `"trust_refresh"`) {
+			t.Fatalf("admin command list still contains trust_refresh: %s", raw)
 		}
 	}
 }
@@ -415,8 +394,6 @@ func TestLoadConfigAdminValidation(t *testing.T) {
 				"ca_file":            "/etc/avari-bot/cluster-ca.pem",
 				"operator_cert_file": "/etc/avari-bot/operator.crt",
 				"operator_key_file":  "/etc/avari-bot/operator.key",
-				"authority_key_file": "/etc/avari-bot/authority.key",
-				"issuer_db_file":     "/var/lib/avari-bot/issuer.db",
 			},
 		}
 	}
@@ -434,8 +411,18 @@ func TestLoadConfigAdminValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Admin == nil || cfg.Admin.CheckpointTTLSeconds != 300 || cfg.Admin.RequestTimeoutSeconds != 15 {
+	if cfg.Admin == nil || cfg.Admin.RequestTimeoutSeconds != 15 {
 		t.Fatalf("admin defaults = %+v", cfg.Admin)
+	}
+
+	legacy := base()
+	adminLegacy := legacy["admin"].(map[string]any)
+	adminLegacy["authority_key_file"] = "relative.key"
+	adminLegacy["issuer_db_file"] = "relative.db"
+	adminLegacy["checkpoint_ttl_seconds"] = 999
+	write(legacy)
+	if _, err := LoadConfig(path); err != nil {
+		t.Fatalf("legacy admin fields must be accepted and ignored: %v", err)
 	}
 
 	mutations := []func(map[string]any){
@@ -444,8 +431,6 @@ func TestLoadConfigAdminValidation(t *testing.T) {
 		func(m map[string]any) { m["node_url"] = "http://127.0.0.1:28443" },
 		func(m map[string]any) { m["node_url"] = "https://127.0.0.1:28443/admin" },
 		func(m map[string]any) { m["cluster"] = "bad cluster" },
-		func(m map[string]any) { m["authority_key_file"] = "relative.key" },
-		func(m map[string]any) { m["checkpoint_ttl_seconds"] = 301 },
 		func(m map[string]any) { m["request_timeout_seconds"] = 61 },
 	}
 	for i, mutate := range mutations {
@@ -460,29 +445,29 @@ func TestLoadConfigAdminValidation(t *testing.T) {
 
 func TestPrivateKeyFilePermissions(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "authority.key")
+	path := filepath.Join(dir, "operator.key")
 	if err := os.WriteFile(path, []byte("secret"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := validatePrivateFile(path, "authority key"); err == nil {
+	if err := validatePrivateFile(path, "operator key"); err == nil {
 		t.Fatal("group/world-readable private key accepted")
 	}
 	if err := os.Chmod(path, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := validatePrivateFile(path, "authority key"); err != nil {
+	if err := validatePrivateFile(path, "operator key"); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(dir, "authority-link.key")
+	link := filepath.Join(dir, "operator-link.key")
 	if err := os.Symlink(path, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := validatePrivateFile(link, "authority key"); err == nil {
+	if err := validatePrivateFile(link, "operator key"); err == nil {
 		t.Fatal("symlink private key accepted")
 	}
 }
 
-func TestAdminTrustRefreshAgainstFakeNode(t *testing.T) {
+func TestAdminTrustAgainstFakeNode(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()
 	_, rootPriv, err := ed25519.GenerateKey(rand.Reader)
@@ -490,14 +475,6 @@ func TestAdminTrustRefreshAgainstFakeNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	rootPub := rootPriv.Public().(ed25519.PublicKey)
-	rootDER, err := x509.MarshalPKCS8PrivateKey(rootPriv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rootPath := filepath.Join(dir, "authority.key")
-	if err := os.WriteFile(rootPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: rootDER}), 0600); err != nil {
-		t.Fatal(err)
-	}
 
 	const cluster = "lab"
 	const nodeID = "node-a"
@@ -660,9 +637,6 @@ func TestAdminTrustRefreshAgainstFakeNode(t *testing.T) {
 		CAFile:                caPath,
 		OperatorCertFile:      certPath,
 		OperatorKeyFile:       keyPath,
-		AuthorityKeyFile:      rootPath,
-		IssuerDBFile:          issuerDB,
-		CheckpointTTLSeconds:  300,
 		RequestTimeoutSeconds: 10,
 	}
 	if err := cfg.normalize(); err != nil {
@@ -675,28 +649,6 @@ func TestAdminTrustRefreshAgainstFakeNode(t *testing.T) {
 	status, err := admin.Status(ctx)
 	if err != nil || status.Fresh {
 		t.Fatalf("initial status = %+v, %v", status, err)
-	}
-	result, err := admin.Refresh(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.Events != len(grantEvents) || result.Cluster != cluster || result.NodeID != nodeID || !result.ExpiresAt.After(time.Now()) {
-		t.Fatalf("refresh result = %+v", result)
-	}
-	status, err = admin.Status(ctx)
-	if err != nil || !status.Fresh {
-		t.Fatalf("status after refresh = %+v, %v", status, err)
-	}
-	// Repeating the refresh is idempotent and obtains a fresh one-time challenge.
-	result2, err := admin.Refresh(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result2.Events != len(grantEvents) {
-		t.Fatalf("repeated refresh events = %d", result2.Events)
-	}
-	if fresh, _, count, err := freshness.Status(ctx); err != nil || !fresh || count < 1 {
-		t.Fatalf("node freshness = %t %d %v", fresh, count, err)
 	}
 	requests, err := admin.ListRegistrations(ctx)
 	if err != nil || listedCalls != 1 || len(requests) != 1 || requests[0].ID != "reg-Test123" || requests[0].Status != "New" {
@@ -713,7 +665,7 @@ func TestAdminTrustRefreshAgainstFakeNode(t *testing.T) {
 		t.Fatalf("empty approve reason should be omitted: %#v", decisionBody)
 	}
 	// Node-side stale trust is mapped to a safe actionable admin error.
-	if _, err := admin.DecideRegistration(ctx, "reg-Stale1", "reject", "synthetic reject", "telegram:1001"); err == nil || !strings.Contains(err.Error(), "/trust_refresh") {
+	if _, err := admin.DecideRegistration(ctx, "reg-Stale1", "reject", "synthetic reject", "telegram:1001"); err == nil || !strings.Contains(err.Error(), "Admin") {
 		t.Fatalf("stale decision error = %v", err)
 	}
 	if decisionBody["reason"] != "synthetic reject" {

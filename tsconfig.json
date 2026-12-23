@@ -3,7 +3,7 @@
   "references": [
     { "path": "./packages/client-sdk" },
     { "path": "./packages/ui-react" },
-    { "path": "./apps/web-admin" },
+    { "path": "./apps/admin" },
     { "path": "./apps/web-lk" },
     { "path": "./apps/tma" }
   ]

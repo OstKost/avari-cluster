@@ -3,7 +3,6 @@ package httpapi_test
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -39,18 +38,6 @@ func newBillingFixture(t *testing.T) *billingFixture {
 		Now: func() time.Time { return f.now },
 	}); err != nil {
 		t.Fatal(err)
-	}
-	// Enforce the same independent grant v3 verification as production composition.
-	rootPub := f.root.Public().(ed25519.PublicKey)
-	f.auth.VerifyGrant = func(ctx context.Context, token string, cmd trust.SessionCommand, role string) error {
-		g, err := trust.VerifySessionCommand(ctx, fixtureRegistry{f}, rootPub, "lab", token, cmd, f.now)
-		if err != nil {
-			return err
-		}
-		if role != "" && g.Role != role {
-			return trust.ErrUnauthorized
-		}
-		return nil
 	}
 	_, adminCookie, adminCSRF := f.login("admin", "correct horse battery staple")
 	if adminCookie == nil {
@@ -124,14 +111,10 @@ func TestBillingVerticalSliceHTTP(t *testing.T) {
 	f.auth.BillingRateLimit = 100
 	f.auth.BillingRateWindow = time.Hour
 
-	// User read without grant -> 403; with grant -> 200 with Node-owned default status.
-	if w := f.do(http.MethodGet, "/api/v1/self/billing", "", nil, b.user); w.Code != http.StatusForbidden {
-		t.Fatalf("self billing without grant: %d %s", w.Code, w.Body.String())
-	}
+	// User read is allowed by role; no per-action grant is required.
 	if w := f.do(http.MethodGet, "/api/v1/self/billing", "", nil); w.Code != http.StatusUnauthorized {
 		t.Fatalf("self billing without session: %d", w.Code)
 	}
-	b.registry.active["user-1|self:balance:read"] = true
 	w := f.do(http.MethodGet, "/api/v1/self/billing", "", nil, b.user)
 	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("self billing: %d %s headers=%v", w.Code, w.Body.String(), w.Header())
@@ -146,10 +129,6 @@ func TestBillingVerticalSliceHTTP(t *testing.T) {
 	if w := f.do(http.MethodGet, "/api/v1/billing", "", nil, b.user); w.Code != http.StatusForbidden {
 		t.Fatalf("user admin overview: %d", w.Code)
 	}
-	if w := f.do(http.MethodGet, "/api/v1/billing", "", nil, b.admin); w.Code != http.StatusForbidden {
-		t.Fatalf("admin overview without grant: %d", w.Code)
-	}
-	b.registry.active["admin-1|billing:read"] = true
 	w = f.do(http.MethodGet, "/api/v1/billing", "", nil, b.admin)
 	if w.Code != http.StatusOK {
 		t.Fatalf("admin overview: %d %s", w.Code, w.Body.String())
@@ -162,7 +141,7 @@ func TestBillingVerticalSliceHTTP(t *testing.T) {
 
 	// Admin configure settings: requires fresh trust (critical), CSRF, trusted Origin, strict JSON.
 	configPayload := `{"currency":"RUB","recommended_amount_kopecks":25000,"period_days":30,"sbp_phone":"+7 (900) 000-00-00","sbp_bank":"Т-Банк","payment_note":"Переведите сумму и отправьте подтверждение"}`
-	gid, token := b.grant("admin-1", "web-admin", "billing:configure")
+	gid, token := b.grant("admin-1", "admin", "billing:configure")
 	if w := f.do(http.MethodPost, "/api/v1/session/commands", "", map[string]string{}, b.admin); w.Code >= 500 {
 		t.Fatalf("unexpected empty command status: %d", w.Code)
 	}
@@ -186,14 +165,14 @@ func TestBillingVerticalSliceHTTP(t *testing.T) {
 	}
 	// Same operation id with different payload -> 409.
 	changedConfig := strings.Replace(configPayload, "25000", "30000", 1)
-	if w := b.command("admin-1", "web-admin", "billing:configure", changedConfig, b.admin, b.adminCSRF, "op-config"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"error":"operation ID conflict"`) {
+	if w := b.command("admin-1", "admin", "billing:configure", changedConfig, b.admin, b.adminCSRF, "op-config"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"error":"operation ID conflict"`) {
 		t.Fatalf("configure conflict: %d %s", w.Code, w.Body.String())
 	}
 	// Unknown field -> 400; invalid values -> 400.
-	if w := b.command("admin-1", "web-admin", "billing:configure", `{"currency":"RUB","recommended_amount_kopecks":25000,"period_days":30,"sbp_phone":"x","sbp_bank":"y","payment_note":"z","admin":true}`, b.admin, b.adminCSRF, "op-bad-field"); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"error":"invalid request"`) {
+	if w := b.command("admin-1", "admin", "billing:configure", `{"currency":"RUB","recommended_amount_kopecks":25000,"period_days":30,"sbp_phone":"x","sbp_bank":"y","payment_note":"z","admin":true}`, b.admin, b.adminCSRF, "op-bad-field"); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"error":"invalid request"`) {
 		t.Fatalf("unknown field: %d %s", w.Code, w.Body.String())
 	}
-	if w := b.command("admin-1", "web-admin", "billing:configure", `{"currency":"rub","recommended_amount_kopecks":25000,"period_days":30,"sbp_phone":"x","sbp_bank":"y","payment_note":""}`, b.admin, b.adminCSRF, "op-bad-currency"); w.Code != http.StatusBadRequest {
+	if w := b.command("admin-1", "admin", "billing:configure", `{"currency":"rub","recommended_amount_kopecks":25000,"period_days":30,"sbp_phone":"x","sbp_bank":"y","payment_note":""}`, b.admin, b.adminCSRF, "op-bad-currency"); w.Code != http.StatusBadRequest {
 		t.Fatalf("bad currency: %d %s", w.Code, w.Body.String())
 	}
 
@@ -261,7 +240,7 @@ func TestBillingVerticalSliceHTTP(t *testing.T) {
 	// A user cannot perform admin mutations even with a signed grant attempt: the role/action scope is validated at issuance.
 	if _, err := trust.SignGrantV3(f.root, trust.GrantV3{
 		Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-bad-admin-self", ActorID: "admin-1", OwnerID: "node-a", ProfileID: "*",
-		Action: "self:billing:pay", Role: "web-admin", NotBefore: f.now.Unix() - 60, NotAfter: f.now.Add(time.Hour).Unix(),
+		Action: "self:billing:pay", Role: "admin", NotBefore: f.now.Unix() - 60, NotAfter: f.now.Add(time.Hour).Unix(),
 	}); err == nil {
 		t.Fatal("admin grant with user-only action must be rejected")
 	}
@@ -290,7 +269,7 @@ func TestBillingVerticalSliceHTTP(t *testing.T) {
 	}
 
 	// Admin review: grant + fresh trust; confirm and idempotent replay; no re-confirm.
-	gid, token = b.grant("admin-1", "web-admin", "billing:review")
+	gid, token = b.grant("admin-1", "admin", "billing:review")
 	f.fresh = false
 	confirmPayload := `{"payment_id":1,"decision":"confirm","reason":""}`
 	if w := b.commandWithGrant("admin-1", "billing:review", confirmPayload, b.admin, b.adminCSRF, "op-review-stale", gid, token); w.Code != http.StatusForbidden {
@@ -304,7 +283,7 @@ func TestBillingVerticalSliceHTTP(t *testing.T) {
 	if w := b.commandWithGrant("admin-1", "billing:review", confirmPayload, b.admin, b.adminCSRF, "op-review-1", gid, token); w.Code != http.StatusOK {
 		t.Fatalf("review replay: %d %s", w.Code, w.Body.String())
 	}
-	if w := b.command("admin-1", "web-admin", "billing:review", confirmPayload, b.admin, b.adminCSRF, "op-review-2"); w.Code != http.StatusConflict {
+	if w := b.command("admin-1", "admin", "billing:review", confirmPayload, b.admin, b.adminCSRF, "op-review-2"); w.Code != http.StatusConflict {
 		t.Fatalf("second review: %d %s", w.Code, w.Body.String())
 	}
 	// Confirm with non-empty reason rejected.
@@ -328,7 +307,7 @@ func TestBillingVerticalSliceHTTP(t *testing.T) {
 		t.Fatalf("second pending status: %+v", self)
 	}
 	rejectID := self.History[0].ID
-	gid, token = b.grant("admin-1", "web-admin", "billing:review")
+	gid, token = b.grant("admin-1", "admin", "billing:review")
 	f.fresh = true
 	if w := b.commandWithGrant("admin-1", "billing:review", `{"payment_id":2,"decision":"reject","reason":"  "}`, b.admin, b.adminCSRF, "op-reject-empty", gid, token); w.Code != http.StatusBadRequest {
 		t.Fatalf("reject empty reason: %d %s", w.Code, w.Body.String())
@@ -362,7 +341,7 @@ func TestBillingVerticalSliceHTTP(t *testing.T) {
 	// Manual admin payment for another actor (requires billing:adjust + fresh trust), then foreign access 403.
 	f.fresh = true
 	manualPayload := `{"actor_id":"user-2","amount_kopecks":30000,"note":"наличные","period_days":0}`
-	w = b.command("admin-1", "web-admin", "billing:adjust", manualPayload, b.admin, b.adminCSRF, "op-manual-1")
+	w = b.command("admin-1", "admin", "billing:adjust", manualPayload, b.admin, b.adminCSRF, "op-manual-1")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"payment_id"`) {
 		t.Fatalf("manual payment: %d %s", w.Code, w.Body.String())
 	}
@@ -373,13 +352,13 @@ func TestBillingVerticalSliceHTTP(t *testing.T) {
 	if manualResult.PaymentID <= 0 {
 		t.Fatalf("manual payment id: %s", w.Body.String())
 	}
-	if w := b.command("admin-1", "web-admin", "billing:adjust", manualPayload, b.admin, b.adminCSRF, "op-manual-1"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"payment_id":`+itoa(manualResult.PaymentID)) {
+	if w := b.command("admin-1", "admin", "billing:adjust", manualPayload, b.admin, b.adminCSRF, "op-manual-1"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"payment_id":`+itoa(manualResult.PaymentID)) {
 		t.Fatalf("manual replay: %d %s", w.Code, w.Body.String())
 	}
-	if w := b.command("admin-1", "web-admin", "billing:adjust", `{"actor_id":"missing-actor","amount_kopecks":100,"note":"","period_days":0}`, b.admin, b.adminCSRF, "op-manual-missing"); w.Code != http.StatusNotFound {
+	if w := b.command("admin-1", "admin", "billing:adjust", `{"actor_id":"missing-actor","amount_kopecks":100,"note":"","period_days":0}`, b.admin, b.adminCSRF, "op-manual-missing"); w.Code != http.StatusNotFound {
 		t.Fatalf("manual missing actor: %d %s", w.Code, w.Body.String())
 	}
-	if w := b.command("admin-1", "web-admin", "billing:adjust", `{"actor_id":"user-1","amount_kopecks":-1,"note":"","period_days":0}`, b.admin, b.adminCSRF, "op-manual-neg"); w.Code != http.StatusBadRequest {
+	if w := b.command("admin-1", "admin", "billing:adjust", `{"actor_id":"user-1","amount_kopecks":-1,"note":"","period_days":0}`, b.admin, b.adminCSRF, "op-manual-neg"); w.Code != http.StatusBadRequest {
 		t.Fatalf("manual negative: %d %s", w.Code, w.Body.String())
 	}
 	w = f.do(http.MethodGet, "/api/v1/billing/payments/"+itoa(manualResult.PaymentID), "", nil, b.user)
@@ -504,7 +483,7 @@ func TestBillingOpenAPIContract(t *testing.T) {
 	validate("BillingAuditList", w.Body.Bytes())
 	f.fresh = true
 	configPayload := `{"currency":"RUB","recommended_amount_kopecks":25000,"period_days":30,"sbp_phone":"+7 (900) 000-00-00","sbp_bank":"Т-Банк","payment_note":"Перевод"}`
-	w = b.command("admin-1", "web-admin", "billing:configure", configPayload, b.admin, b.adminCSRF, "op-contract-config")
+	w = b.command("admin-1", "admin", "billing:configure", configPayload, b.admin, b.adminCSRF, "op-contract-config")
 	if w.Code != http.StatusOK {
 		t.Fatalf("configure: %d %s", w.Code, w.Body.String())
 	}

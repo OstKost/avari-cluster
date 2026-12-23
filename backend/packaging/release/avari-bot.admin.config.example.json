@@ -6,7 +6,9 @@
   "poll_timeout_seconds": 25,
   "max_update_age_seconds": 600,
   "admin": {
-    "allowed_user_ids": [123456789],
+    "allowed_user_ids": [
+      123456789
+    ],
     "node_url": "https://127.0.0.1:28443",
     "server_name": "rivendell.avari.dev",
     "cluster": "avari-prod",
@@ -14,9 +16,15 @@
     "ca_file": "/etc/avari-bot/cluster-ca.pem",
     "operator_cert_file": "/etc/avari-bot/operator.crt",
     "operator_key_file": "/etc/avari-bot/operator.key",
-    "authority_key_file": "/etc/avari-bot/authority.key",
-    "issuer_db_file": "/var/lib/avari-bot/issuer-rivendell.db",
-    "checkpoint_ttl_seconds": 300,
+    "request_timeout_seconds": 15
+  },
+  "web_lk_url": "https://lk.example.invalid/",
+  "link": {
+    "node_url": "https://127.0.0.1:28443",
+    "server_name": "rivendell.avari.dev",
+    "ca_file": "/etc/avari-bot/cluster-ca.pem",
+    "operator_cert_file": "/etc/avari-bot/operator.crt",
+    "operator_key_file": "/etc/avari-bot/operator.key",
     "request_timeout_seconds": 15
   }
 }

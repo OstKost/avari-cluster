@@ -27,6 +27,18 @@
       "os": "linux",
       "arch": "amd64",
       "distro": "Debian 13"
+    },
+    {
+      "os": "linux",
+      "arch": "amd64",
+      "distro": "Ubuntu 24.04 LTS",
+      "note": "Allowed by owner decision 2026-12-23 for all roles including public Entry/Exit; production Rivendell runs Ubuntu 24.04.4. Full qualification checklist evidence pending, fix issues in process."
+    },
+    {
+      "os": "linux",
+      "arch": "amd64",
+      "distro": "Ubuntu 26.04 LTS",
+      "note": "Allowed by owner decision 2026-12-23 for all roles including public Entry/Exit. Synthetic Direct-only qualification on Entmoot 2026-12-23 (1.1.0, upgrade/rollback 0.1.0-rc.4 <-> 1.1.0, reboot, 180s soak; 24h soak, client data plane, cascade, Secure Boot and kernel update pending). Evidence: _docs/development/release/evidence/ubuntu-entmoot-2026-12-23.md"
     }
   ],
   "protocols": {

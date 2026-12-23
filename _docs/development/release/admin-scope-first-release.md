@@ -14,8 +14,8 @@ checkpoint, grants, узлы, каскады, лимиты). Ветка `feat/ad
 | Область | Действия | Контракт / поток | Статус |
 |---|---|---|---|
 | Регистрация/заявки | `POST /api/v1/auth/register`, `GET /api/v1/requests`, `request:decide` (approve/reject, baseline grants) | `contracts/e06-v6`, поток A | Реализовано и смержено; UI «Заявки» обновлён (роль `user`, обязательная причина reject) |
-| Роли | `role:assign` (user ↔ web-admin, optimistic concurrency, no-escalation, отзыв сессий, аудит), `GET /roles` (`accounts[]`) | `contracts/e06-v6`, поток A | Реализовано и смержено; UI назначения ролей обновляет поток B (текущий матричный экран read-only и не подменяет `role:assign`) |
-| Биллинг | `GET /api/v1/self/billing`, `GET /api/v1/billing`, `/billing/payments/{id}`, `/billing/audit`; `self:billing:pay/snooze`, `billing:review/adjust/configure` | `contracts/e06-v7`, поток Billing | Реализовано и смержено; UI Web Admin/Web ЛК обновлён |
+| Роли | `role:assign` (user ↔ admin, optimistic concurrency, no-escalation, отзыв сессий, аудит), `GET /roles` (`accounts[]`) | `contracts/e06-v6`, поток A | Реализовано и смержено; UI назначения ролей обновляет поток B (текущий матричный экран read-only и не подменяет `role:assign`) |
+| Биллинг | `GET /api/v1/self/billing`, `GET /api/v1/billing`, `/billing/payments/{id}`, `/billing/audit`; `self:billing:pay/snooze`, `billing:review/adjust/configure` | `contracts/e06-v7`, поток Billing | Реализовано и смержено; UI Admin/Web ЛК обновлён |
 | Membership и доверие | `membership:write`, read `/membership` (расширенная форма) | `contracts/e06-v8`, поток Admin | Реализовано: доменный store/история, authority-signed `avari-membership-record-v1`, версии; отзыв блокирует ожидающие admin-операции и новые session-команды |
 | Trust checkpoint | `trust:checkpoint` | `contracts/e06-v8`, поток Admin | Реализовано: challenge → offline authority подпись `avari-trust-checkpoint-v1` → проверка подписи/кластера/узла/challenge/TTL/монотонности через `trust.Freshness`; приватный ключ в Node не хранится |
 | Grants | `grant:issue`, `grant:revoke` | `contracts/e06-v8`, поток Admin | Реализовано: authority-signed grant v3 + `avari-grant-event-v1`, валидация action/role/owner/profile/TTL, запрет self-admin эскалации, pending-операции при отзыве блокируются |
@@ -28,7 +28,7 @@ checkpoint, grants, узлы, каскады, лимиты). Ветка `feat/ad
 Node не хранит offline authority private key и не принимает неподписанное
 изменение membership/grant/node/checkpoint. Для каждого такого действия:
 
-1. Web Admin отправляет критическую session-команду (`cookie + X-Avari-CSRF +
+1. Admin отправляет критическую session-команду (`cookie + X-Avari-CSRF +
    доверенный Origin`, критический grant, свежий trust checkpoint).
 2. Если authority-подписанное событие не приложено к payload, Node валидирует
    намерение, сохраняет идемпотентную операцию (`AcceptedLocally`) и возвращает
@@ -45,12 +45,12 @@ Node не хранит offline authority private key и не принимает 
    challenge/TTL/монотонность истории. Только после этого операция становится
    `Applied`; факт и актор пишутся в аудит без секретов.
 
-## UI Web Admin / Web ЛК
+## UI Admin / Web ЛК
 
 - Заявки v6: approve/reject (роль `user`, reason обязателен для reject).
 - Роли: backend v6 `role:assign` и `accounts[]` доступны; UI назначения ролей
   обновляется потоком B, текущий матричный экран остаётся read-only.
-- Биллинг v7: Web Admin (заявки, review, ручная запись, настройки, аудит) и
+- Биллинг v7: Admin (заявки, review, ручная запись, настройки, аудит) и
   Web ЛК «Оплата» (статус, реквизиты, snooze, подтверждение оплаты, история).
 - Trust v8: membership/checkpoint/grants с подтверждением, pending authority
   handoff в карточке операции; узлы — add/edit metadata; каскады —

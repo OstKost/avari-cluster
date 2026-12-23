@@ -1,4 +1,4 @@
-/* Avari Cluster UI package — Web Admin pattern entry.
+/* Avari Cluster UI package — Admin pattern entry.
    Base (tokens + brand + core) + admin shell and patterns. */
 @import url("index.css");
 @import url("../components/admin.css");

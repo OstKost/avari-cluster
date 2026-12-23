@@ -65,7 +65,7 @@ func (c *ClientAPI) registerBillingRoutes(mux *http.ServeMux) {
 			writeAuthError(w, http.StatusForbidden, "forbidden", "forbidden")
 			return
 		}
-		if !c.requireGrant(w, r, s, "self:balance:read") {
+		if !c.requirePermission(w, r, s, "self:balance:read") {
 			return
 		}
 		status, err := c.Store.BillingSelfStatus(r.Context(), c.NodeID, s.ActorID, c.now().UTC())
@@ -73,7 +73,7 @@ func (c *ClientAPI) registerBillingRoutes(mux *http.ServeMux) {
 			writeBillingStoreError(w, err)
 			return
 		}
-		writeClientJSON(w, http.StatusOK, status)
+		writeJSON(w, http.StatusOK, status)
 	})
 	mux.HandleFunc("GET /api/v1/billing/payments/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -87,11 +87,11 @@ func (c *ClientAPI) registerBillingRoutes(mux *http.ServeMux) {
 		}
 		admin := adminRole(s.Role)
 		if admin {
-			if !c.requireGrant(w, r, s, "billing:read") {
+			if !c.requirePermission(w, r, s, "billing:read") {
 				return
 			}
 		} else if s.Role == "user" {
-			if !c.requireGrant(w, r, s, "self:balance:read") {
+			if !c.requirePermission(w, r, s, "self:balance:read") {
 				return
 			}
 		} else {
@@ -107,7 +107,7 @@ func (c *ClientAPI) registerBillingRoutes(mux *http.ServeMux) {
 			writeAuthError(w, http.StatusForbidden, "forbidden", "forbidden")
 			return
 		}
-		writeClientJSON(w, http.StatusOK, payment)
+		writeJSON(w, http.StatusOK, payment)
 	})
 	mux.HandleFunc("GET /api/v1/billing", func(w http.ResponseWriter, r *http.Request) {
 		s, ok := c.session(w, r)
@@ -118,7 +118,7 @@ func (c *ClientAPI) registerBillingRoutes(mux *http.ServeMux) {
 			writeAuthError(w, http.StatusForbidden, "forbidden", "forbidden")
 			return
 		}
-		if !c.requireGrant(w, r, s, "billing:read") {
+		if !c.requirePermission(w, r, s, "billing:read") {
 			return
 		}
 		overview, err := c.Store.BillingAdminOverview(r.Context(), c.NodeID, c.now().UTC())
@@ -126,7 +126,7 @@ func (c *ClientAPI) registerBillingRoutes(mux *http.ServeMux) {
 			writeBillingStoreError(w, err)
 			return
 		}
-		writeClientJSON(w, http.StatusOK, overview)
+		writeJSON(w, http.StatusOK, overview)
 	})
 	mux.HandleFunc("GET /api/v1/billing/audit", func(w http.ResponseWriter, r *http.Request) {
 		s, ok := c.session(w, r)
@@ -137,7 +137,7 @@ func (c *ClientAPI) registerBillingRoutes(mux *http.ServeMux) {
 			writeAuthError(w, http.StatusForbidden, "forbidden", "forbidden")
 			return
 		}
-		if !c.requireGrant(w, r, s, "billing:read") {
+		if !c.requirePermission(w, r, s, "billing:read") {
 			return
 		}
 		var after int64
@@ -154,7 +154,7 @@ func (c *ClientAPI) registerBillingRoutes(mux *http.ServeMux) {
 			writeBillingStoreError(w, err)
 			return
 		}
-		writeClientJSON(w, http.StatusOK, map[string]any{"owner_id": c.NodeID, "entries": entries})
+		writeJSON(w, http.StatusOK, map[string]any{"owner_id": c.NodeID, "entries": entries})
 	})
 }
 
@@ -208,7 +208,7 @@ func writeBillingApplied(w http.ResponseWriter, operationID string, paymentID *i
 	if paymentID != nil {
 		body["payment_id"] = *paymentID
 	}
-	writeAuthJSON(w, http.StatusOK, body)
+	writeJSON(w, http.StatusOK, body)
 }
 
 func (a *AuthService) recordBillingAudit(r *http.Request, actorID, action, outcome, detail string) {

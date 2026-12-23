@@ -8,8 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/signing"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
-	jose "github.com/go-jose/go-jose/v4"
 )
 
 const receiptType = "avari-catalog-result-v1"
@@ -78,19 +78,7 @@ func (c *Catalog) PublishReceipt(ctx context.Context, op string, key ed25519.Pri
 	if !r.valid() {
 		return "", ErrNotFound
 	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: key}, (&jose.SignerOptions{}).WithType(receiptType))
-	if err != nil {
-		return "", err
-	}
-	payload, err := json.Marshal(r)
-	if err != nil {
-		return "", err
-	}
-	signed, err := signer.Sign(payload)
-	if err != nil {
-		return "", err
-	}
-	return signed.CompactSerialize()
+	return signing.Sign(key, receiptType, r)
 }
 
 // ImportReceipt accepts a current Owner decision for the exact local intent.
@@ -111,15 +99,7 @@ func (c *Catalog) ImportReceipt(ctx context.Context, op, token string) error {
 	if local.Owner == c.node {
 		return trust.ErrUnauthorized
 	}
-	msg, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.EdDSA})
-	if err != nil || len(msg.Signatures) != 1 {
-		return trust.ErrUnauthorized
-	}
-	h := msg.Signatures[0].Protected
-	if h.ExtraHeaders[jose.HeaderType] != receiptType || len(h.ExtraHeaders) != 1 || h.KeyID != "" || h.JSONWebKey != nil || h.Nonce != "" {
-		return trust.ErrUnauthorized
-	}
-	payload, err := msg.Verify(pub)
+	payload, err := signing.Verify(token, receiptType, pub)
 	var incoming receipt
 	if err != nil || json.Unmarshal(payload, &incoming) != nil || !incoming.valid() {
 		return trust.ErrUnauthorized

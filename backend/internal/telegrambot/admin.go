@@ -3,11 +3,9 @@ package telegrambot
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -15,16 +13,10 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"sync"
 	"time"
-
-	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
-	"github.com/go-jose/go-jose/v4"
 )
 
 const (
-	maxGrantExportBytes          = 8 << 20
-	maxChallengeBytes            = 256
 	maxSmallResponseBytes        = 4 << 10
 	maxRegistrationListBytes     = 1 << 20
 	maxRegistrationResponseBytes = 64 << 10
@@ -37,15 +29,7 @@ type trustStatus struct {
 	Fresh bool `json:"fresh"`
 }
 
-type trustRefreshResult struct {
-	Cluster   string        `json:"cluster"`
-	NodeID    string        `json:"node_id"`
-	Events    int           `json:"events"`
-	ExpiresAt time.Time     `json:"expires_at"`
-	TTL       time.Duration `json:"-"`
-}
-
-// registrationRequest is the safe Web Admin/operator registration projection.
+// registrationRequest is the safe Admin/operator registration projection.
 // It contains no password hashes or internal account secrets.
 type registrationRequest struct {
 	ID            string `json:"id"`
@@ -65,7 +49,6 @@ type registrationRequest struct {
 // handling. Tests replace it with a fake; production uses adminTrust.
 type trustAdminService interface {
 	Status(context.Context) (trustStatus, error)
-	Refresh(context.Context) (trustRefreshResult, error)
 	ListRegistrations(context.Context) ([]registrationRequest, error)
 	DecideRegistration(context.Context, string, string, string, string) (registrationRequest, error)
 }
@@ -93,24 +76,13 @@ func publicAdminErrorMessage(err error) string {
 }
 
 type adminTrust struct {
-	cfg         AdminConfig
-	baseURL     string
-	ttl         time.Duration
-	client      *http.Client
-	authority   ed25519.PrivateKey
-	public      ed25519.PublicKey
-	now         func() time.Time
-	refreshLock sync.Mutex
+	cfg     AdminConfig
+	baseURL string
+	client  *http.Client
 }
 
 func newAdminTrust(cfg AdminConfig) (*adminTrust, error) {
 	if err := validatePrivateFile(cfg.OperatorKeyFile, "operator key"); err != nil {
-		return nil, err
-	}
-	if err := validatePrivateFile(cfg.AuthorityKeyFile, "authority key"); err != nil {
-		return nil, err
-	}
-	if err := validateIssuerDBFile(cfg.IssuerDBFile); err != nil {
 		return nil, err
 	}
 	caPEM, err := readBoundedFile(cfg.CAFile, maxPublicFileBytes)
@@ -124,20 +96,6 @@ func newAdminTrust(cfg AdminConfig) (*adminTrust, error) {
 	cert, err := tls.LoadX509KeyPair(cfg.OperatorCertFile, cfg.OperatorKeyFile)
 	if err != nil {
 		return nil, fmt.Errorf("load operator client certificate: %w", err)
-	}
-	key, err := loadAuthorityKey(cfg.AuthorityKeyFile)
-	if err != nil {
-		return nil, err
-	}
-	pub := key.Public().(ed25519.PublicKey)
-	// Fail at startup if the issuer journal is absent, uninitialized, belongs
-	// to another cluster/authority, or has unsafe/damaged state.
-	reg, err := trust.OpenMembershipIssuer(cfg.IssuerDBFile, cfg.Cluster, pub)
-	if err != nil {
-		return nil, fmt.Errorf("open issuer journal: %w", err)
-	}
-	if err := reg.Close(); err != nil {
-		return nil, fmt.Errorf("close issuer journal: %w", err)
 	}
 	tlsConfig := &tls.Config{
 		MinVersion:   tls.VersionTLS13,
@@ -156,15 +114,7 @@ func newAdminTrust(cfg AdminConfig) (*adminTrust, error) {
 			return http.ErrUseLastResponse
 		},
 	}
-	return &adminTrust{
-		cfg:       cfg,
-		baseURL:   cfg.NodeURL,
-		ttl:       time.Duration(cfg.CheckpointTTLSeconds) * time.Second,
-		client:    client,
-		authority: key,
-		public:    pub,
-		now:       time.Now,
-	}, nil
+	return &adminTrust{cfg: cfg, baseURL: cfg.NodeURL, client: client}, nil
 }
 
 func validatePrivateFile(path, name string) error {
@@ -180,20 +130,6 @@ func validatePrivateFile(path, name string) error {
 	}
 	if info.Size() <= 0 || info.Size() > maxPrivateFileBytes {
 		return fmt.Errorf("%s has invalid size", name)
-	}
-	return nil
-}
-
-func validateIssuerDBFile(path string) error {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return fmt.Errorf("stat issuer journal: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return errors.New("issuer journal must be a regular file")
-	}
-	if info.Mode().Perm()&0007 != 0 {
-		return errors.New("issuer journal must not be accessible to other users")
 	}
 	return nil
 }
@@ -214,26 +150,6 @@ func readBoundedFile(path string, max int64) ([]byte, error) {
 	return raw, nil
 }
 
-func loadAuthorityKey(path string) (ed25519.PrivateKey, error) {
-	raw, err := readBoundedFile(path, maxPrivateFileBytes)
-	if err != nil {
-		return nil, fmt.Errorf("read authority key: %w", err)
-	}
-	block, rest := pem.Decode(raw)
-	if block == nil || block.Type != "PRIVATE KEY" || len(bytes.TrimSpace(rest)) != 0 {
-		return nil, errors.New("authority key must be a single PEM PRIVATE KEY")
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	if err != nil {
-		return nil, errors.New("parse authority key failed")
-	}
-	key, ok := parsed.(ed25519.PrivateKey)
-	if !ok || len(key) != ed25519.PrivateKeySize {
-		return nil, errors.New("authority key must be Ed25519")
-	}
-	return key, nil
-}
-
 func (a *adminTrust) Status(ctx context.Context) (trustStatus, error) {
 	code, _, err := a.doHTTP(ctx, http.MethodGet, "/ready/trust", "", nil, maxSmallResponseBytes)
 	if err != nil {
@@ -249,77 +165,6 @@ func (a *adminTrust) Status(ctx context.Context) (trustStatus, error) {
 	default:
 		return trustStatus{}, newAdminError(nil, "Node вернул неожиданный HTTP %d при проверке trust.", code)
 	}
-}
-
-func (a *adminTrust) Refresh(ctx context.Context) (trustRefreshResult, error) {
-	a.refreshLock.Lock()
-	defer a.refreshLock.Unlock()
-
-	exportRaw, err := a.getBytes(ctx, "/admin/v1/trust/grants/export", maxGrantExportBytes)
-	if err != nil {
-		return trustRefreshResult{}, err
-	}
-	var events []string
-	if err := json.Unmarshal(exportRaw, &events); err != nil || len(events) > 10000 {
-		return trustRefreshResult{}, newAdminError(err, "Node вернул некорректный экспорт grants.")
-	}
-	reg, err := trust.OpenMembershipIssuer(a.cfg.IssuerDBFile, a.cfg.Cluster, a.public)
-	if err != nil {
-		return trustRefreshResult{}, newAdminError(err, "Не удалось открыть offline-журнал издателя.")
-	}
-	defer reg.Close()
-	for _, rawEvent := range events {
-		event := strings.TrimSpace(rawEvent)
-		if event == "" || len(event) > 65536 {
-			return trustRefreshResult{}, newAdminError(nil, "Node вернул некорректное событие grants.")
-		}
-		if err := reg.ApplyGrantEvent(ctx, event); err != nil {
-			if errors.Is(err, trust.ErrUnauthorized) {
-				return trustRefreshResult{}, newAdminError(err, "Node вернул событие grants с неверной подписью или из другого кластера.")
-			}
-			return trustRefreshResult{}, newAdminError(err, "Не удалось синхронизировать журнал издателя с событиями Node.")
-		}
-	}
-	challengeRaw, err := a.getBytes(ctx, "/admin/v1/trust/challenge", maxChallengeBytes)
-	if err != nil {
-		return trustRefreshResult{}, err
-	}
-	challenge := strings.TrimSpace(string(challengeRaw))
-	if challenge == "" || len(challenge) > 128 {
-		return trustRefreshResult{}, newAdminError(nil, "Node вернул некорректный challenge.")
-	}
-	now := a.now().UTC().Truncate(time.Second)
-	fields, err := reg.CheckpointPayload(ctx, a.cfg.NodeID, challenge, now, a.ttl)
-	if err != nil {
-		if errors.Is(err, trust.ErrUnauthorized) {
-			return trustRefreshResult{}, newAdminError(err, "Не удалось подготовить checkpoint: проверьте cluster, node_id, authority key и issuer DB.")
-		}
-		return trustRefreshResult{}, newAdminError(err, "Не удалось подготовить checkpoint по журналу издателя.")
-	}
-	token, err := signCheckpoint(a.authority, fields)
-	if err != nil {
-		return trustRefreshResult{}, newAdminError(err, "Не удалось подписать checkpoint authority-ключом.")
-	}
-	code, _, err := a.doHTTP(ctx, http.MethodPost, "/admin/v1/trust/checkpoint", "application/jose", []byte(token), maxSmallResponseBytes)
-	if err != nil {
-		return trustRefreshResult{}, err
-	}
-	switch code {
-	case http.StatusNoContent, http.StatusOK:
-	case http.StatusForbidden, http.StatusUnauthorized:
-		return trustRefreshResult{}, newAdminError(nil, "Node отклонил checkpoint (%d). Проверьте authority key, cluster и node_id.", code)
-	case http.StatusConflict:
-		return trustRefreshResult{}, newAdminError(nil, "Node отклонил checkpoint как устаревший (409): история grants изменилась, повторите /trust_refresh.")
-	default:
-		return trustRefreshResult{}, newAdminError(nil, "Node вернул HTTP %d при доставке checkpoint.", code)
-	}
-	return trustRefreshResult{
-		Cluster:   a.cfg.Cluster,
-		NodeID:    a.cfg.NodeID,
-		Events:    len(events),
-		ExpiresAt: now.Add(a.ttl),
-		TTL:       a.ttl,
-	}, nil
 }
 
 func (a *adminTrust) ListRegistrations(ctx context.Context) ([]registrationRequest, error) {
@@ -372,7 +217,7 @@ func (a *adminTrust) DecideRegistration(ctx context.Context, requestID, decision
 			return registrationRequest{}, newAdminError(nil, "Node отклонил решение по заявке как некорректное (400).")
 		case http.StatusForbidden:
 			if operatorErrorCode(raw) == "stale_trust" {
-				return registrationRequest{}, newAdminError(nil, "Trust checkpoint устарел. Выполните /trust_refresh и повторите команду.")
+				return registrationRequest{}, newAdminError(nil, "Trust checkpoint устарел. Обновите его через Admin (Trust) или offline CLI и повторите команду.")
 			}
 			return registrationRequest{}, newAdminError(nil, "Node отклонил operator mTLS (403). Проверьте сертификат и ключ оператора.")
 		case http.StatusNotFound:
@@ -381,7 +226,7 @@ func (a *adminTrust) DecideRegistration(ctx context.Context, requestID, decision
 			return registrationRequest{}, newAdminError(nil, "Заявка уже обработана с противоположным решением.")
 		case http.StatusServiceUnavailable:
 			if operatorErrorCode(raw) == "registration_unavailable" {
-				return registrationRequest{}, newAdminError(nil, "Node не может выдать baseline grants: не настроен registration issuer.")
+				return registrationRequest{}, newAdminError(nil, "Node не может обработать заявку на регистрацию (503 registration_unavailable).")
 			}
 			return registrationRequest{}, newAdminError(nil, "Node временно недоступен для обработки заявки (503).")
 		default:
@@ -422,22 +267,6 @@ func validRegistrationRequestID(value string) bool {
 		return false
 	}
 	return true
-}
-
-func signCheckpoint(key ed25519.PrivateKey, fields []any) (string, error) {
-	payload, err := json.Marshal(fields)
-	if err != nil {
-		return "", err
-	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: key}, (&jose.SignerOptions{}).WithType(jose.ContentType(trust.CheckpointType)))
-	if err != nil {
-		return "", err
-	}
-	signed, err := signer.Sign(payload)
-	if err != nil {
-		return "", err
-	}
-	return signed.CompactSerialize()
 }
 
 func (a *adminTrust) getBytes(ctx context.Context, path string, max int64) ([]byte, error) {

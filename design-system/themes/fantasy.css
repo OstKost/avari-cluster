@@ -1,81 +1,83 @@
 [data-theme="fantasy"] {
   color-scheme: dark;
 
-  --color-bg-canvas: #0D0916;
-  --color-bg-subtle: #130D1E;
-  --color-bg-inverse: #F6F0E4;
+  /* Avari Keys · эльфийское техно-фэнтези: глубокая сине-зелёная база,
+     тёплый белый текст, старое золото и приглушённая бирюза. */
+  --color-bg-canvas: #06141B;
+  --color-bg-subtle: #081A22;
+  --color-bg-inverse: #F2F0E8;
 
-  --color-surface-default: #181123;
-  --color-surface-raised: #1F172D;
-  --color-surface-overlay: #261D33;
-  --color-surface-input: #1B1427;
-  --color-surface-hover: #22192F;
-  --color-surface-selected: #2B203A;
+  --color-surface-default: #0A1D26;
+  --color-surface-raised: #0E2530;
+  --color-surface-overlay: #102833;
+  --color-surface-input: #0D222C;
+  --color-surface-hover: #0F2733;
+  --color-surface-selected: #102B36;
 
-  --color-text-primary: #F6F0E4;
-  --color-text-secondary: #D0C4DC;
-  --color-text-muted: #A394B5;
-  --color-text-disabled: #6E607E;
-  --color-text-inverse: #0D0916;
-  --color-text-link: #8FE4DA;
+  --color-text-primary: #F2F0E8;
+  --color-text-secondary: #A8B4B7;
+  --color-text-muted: #819298;
+  --color-text-disabled: #566B73;
+  --color-text-inverse: #06141B;
+  --color-text-link: #F0D48D;
 
-  --color-border-subtle: #261D33;
-  --color-border-default: #342845;
-  --color-border-strong: #4B3A61;
-  --color-border-focus: #5FD0C4;
+  --color-border-subtle: #142D37;
+  --color-border-default: #1C3945;
+  --color-border-strong: #607C89;
+  --color-border-focus: #F0D48D;
 
-  --color-action-primary: #023661;
-  --color-action-primary-hover: #0A4A7A;
-  --color-action-primary-active: #062B4D;
-  --color-action-on-primary: #F6F0E4;
-  --color-action-primary-soft: rgba(2, 54, 97, 0.42);
-  --color-action-secondary: #5FD0C4;
-  --color-action-on-secondary: #061A17;
-  --color-action-secondary-soft: rgba(95, 208, 196, 0.14);
+  --color-action-primary: #D9B96E;
+  --color-action-primary-hover: #F0D48D;
+  --color-action-primary-active: #A98A48;
+  --color-action-on-primary: #06141B;
+  --color-action-primary-soft: rgba(217, 185, 110, 0.16);
+  --color-action-secondary: #6EA8C4;
+  --color-action-on-secondary: #06141B;
+  --color-action-secondary-soft: rgba(110, 168, 196, 0.16);
 
-  --color-fx-hover: #5FD0C4;
-  --color-fx-loading: #5FD0C4;
-  --color-fx-attention: #D6A44A;
-  --color-on-fx: #0A0C12;
-  --color-priority-navy: #0A4A7A;
-  --color-priority-cyan: #5FD0C4;
-  --color-priority-amber: #D6A44A;
-  --color-chart-profile: #5B6BA8;
+  --color-fx-hover: #D9B96E;
+  --color-fx-loading: #D9B96E;
+  --color-fx-attention: #E5B85C;
+  --color-on-fx: #06141B;
+  --color-priority-navy: #A98A48;
+  --color-priority-cyan: #F0D48D;
+  --color-priority-amber: #6EA8C4;
+  --color-chart-profile: #6EA8C4;
   --color-brand-word: var(--color-text-primary);
   --color-brand-accent: var(--color-fx-hover);
 
-  --color-focus-ring: #5FD0C4;
+  --color-focus-ring: #F0D48D;
 
-  --color-status-success: #6FDCA8;
-  --color-status-success-soft: rgba(95, 208, 196, 0.16);
-  --color-status-warning: #F0B35A;
-  --color-status-warning-soft: rgba(214, 164, 74, 0.16);
-  --color-status-danger: #FF7A86;
-  --color-status-danger-soft: rgba(255, 122, 134, 0.16);
-  --color-status-info: #7DDCF0;
-  --color-status-info-soft: rgba(125, 220, 240, 0.14);
-  --color-status-neutral: #C9BEDB;
-  --color-status-neutral-soft: rgba(163, 148, 181, 0.18);
+  --color-status-success: #55C878;
+  --color-status-success-soft: rgba(85, 200, 120, 0.16);
+  --color-status-warning: #E5B85C;
+  --color-status-warning-soft: rgba(229, 184, 92, 0.16);
+  --color-status-danger: #E27777;
+  --color-status-danger-soft: rgba(226, 119, 119, 0.16);
+  --color-status-info: #6EA8C4;
+  --color-status-info-soft: rgba(110, 168, 196, 0.15);
+  --color-status-neutral: #A8B4B7;
+  --color-status-neutral-soft: rgba(168, 180, 183, 0.18);
 
-  --color-monitoring-critical: #FF7A86;
-  --color-monitoring-critical-soft: rgba(255, 122, 134, 0.18);
-  --color-monitoring-warning: #F0B35A;
-  --color-monitoring-warning-soft: rgba(214, 164, 74, 0.18);
-  --color-monitoring-healthy: #6FDCA8;
-  --color-monitoring-healthy-soft: rgba(95, 208, 196, 0.18);
-  --color-monitoring-unknown: #C9BEDB;
-  --color-monitoring-unknown-soft: rgba(163, 148, 181, 0.18);
+  --color-monitoring-critical: #E27777;
+  --color-monitoring-critical-soft: rgba(226, 119, 119, 0.18);
+  --color-monitoring-warning: #E5B85C;
+  --color-monitoring-warning-soft: rgba(229, 184, 92, 0.18);
+  --color-monitoring-healthy: #55C878;
+  --color-monitoring-healthy-soft: rgba(85, 200, 120, 0.18);
+  --color-monitoring-unknown: #A8B4B7;
+  --color-monitoring-unknown-soft: rgba(168, 180, 183, 0.18);
 
-  --color-currency: #F6F0E4;
-  --color-overlay-backdrop: rgba(4, 2, 9, 0.72);
-  --color-glass-bg: rgba(19, 13, 30, 0.78);
-  --color-glass-border: rgba(246, 240, 228, 0.10);
-  --color-ambient-a: rgba(95, 208, 196, 0.16);
-  --color-ambient-b: rgba(214, 164, 74, 0.12);
-  --color-ambient-c: rgba(2, 54, 97, 0.28);
+  --color-currency: #F2F0E8;
+  --color-overlay-backdrop: rgba(2, 8, 11, 0.72);
+  --color-glass-bg: rgba(10, 29, 38, 0.82);
+  --color-glass-border: rgba(217, 185, 110, 0.16);
+  --color-ambient-a: rgba(217, 185, 110, 0.10);
+  --color-ambient-b: rgba(110, 168, 196, 0.10);
+  --color-ambient-c: rgba(16, 40, 51, 0.65);
 
-  --shadow-sm: 0 1px 2px rgba(2, 1, 6, 0.40);
-  --shadow-md: 0 12px 32px -16px rgba(2, 1, 6, 0.60);
-  --shadow-lg: 0 28px 80px -32px rgba(2, 1, 6, 0.78);
-  --shadow-focus: 0 0 0 2px #0D0916, 0 0 0 4px #5FD0C4;
+  --shadow-sm: 0 1px 2px rgba(2, 8, 11, 0.40);
+  --shadow-md: 0 12px 32px -16px rgba(2, 8, 11, 0.60);
+  --shadow-lg: 0 28px 80px -32px rgba(2, 8, 11, 0.78);
+  --shadow-focus: 0 0 0 2px #06141B, 0 0 0 4px #F0D48D;
 }

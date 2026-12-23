@@ -1,5 +1,5 @@
 // Package passkey implements the optional WebAuthn passkey login/step-up
-// verification for Web Admin. Only public keys and metadata are stored.
+// verification for Admin. Only public keys and metadata are stored.
 package passkey
 
 import (

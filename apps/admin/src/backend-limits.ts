@@ -19,9 +19,9 @@ export const OUT_OF_RELEASE_SECTION_BY_ID: Partial<Record<string, OutOfReleaseSe
 
 export const READ_ONLY_SECTIONS: OutOfReleaseSection[] = [];
 
-export const READ_ONLY_REASON = 'Раздел доступен в опубликованном контракте; ограничения прав определяются grant и ролью.';
+export const READ_ONLY_REASON = 'Раздел доступен в опубликованном контракте; доступ определяется ролью сессии.';
 
-export const OWNER_SCOPE_DECISION = 'Решения владельца 21–22.12.2026: первый релиз включает полный contracts/e06-v6 (регистрация Web ЛК, одобрение заявок, role:assign user ↔ web-admin), contracts/e06-v7 (биллинг/оплата в ЛК и Web Admin) и contracts/e06-v8 (admin-мутации: membership, trust checkpoint, grants, узлы, каскады, лимиты).';
+export const OWNER_SCOPE_DECISION = 'Решения владельца 21–22.12.2026: первый релиз включает полный contracts/e06-v6 (регистрация Web ЛК, одобрение заявок, role:assign user ↔ admin), contracts/e06-v7 (биллинг/оплата в ЛК и Admin) и contracts/e06-v8 (admin-мутации: membership, trust checkpoint, grants, узлы, каскады, лимиты).';
 
 export const OUT_OF_RELEASE_MUTATIONS: string[] = [];
 

@@ -1,11 +1,20 @@
 # Уведомление потоку B: контракт `contracts/e06-v6`
 
+> **Обновление v10 (23.12.2026):** одобрение регистрации переведено на
+> роль-based права `user`; `Auth.Registration` (`AuthorityKeyFile`/`GrantTTL`) и
+> baseline grants больше не требуются (блок игнорируется). См.
+> [v10 notice](e06-contract-v10-notice.md).
+>
+> **Обновление v13 (23.12.2026):** политика пароля упрощена до 6–256 символов
+> (минимум одна буква и одна цифра), добавлен сброс пароля с одобрением
+> администратора. См. [v13 notice](e06-contract-v13-notice.md).
+
 [Контракт потока A](e06-contract-freeze.md) · [v5](e06-contract-v5-notice.md) · [Запрос B](e06-contract-v3-request.md) · [Registration fixtures](../../poc-010/fixtures/registration-cases.json) · [Role fixtures](../../poc-010/fixtures/role-assign-cases.json)
 
 В `work/platform-release` выпущена ревизия **`contracts/e06-v6`** (тег
 `contracts/e06-v6`, коммит фиксируется тегом). Она дополняет
 `contracts/e06-v5` и возвращает в scope первого релиза самостоятельную
-регистрацию пользователя Web ЛК, одобрение заявки в Web Admin и **назначение
+регистрацию пользователя Web ЛК, одобрение заявки в Admin и **назначение
 ролей существующим аккаунтам (`role:assign`)**. **Координация 22.12.2026:**
 остальные admin-мутации не post-RC, а в scope первого релиза отдельными
 потоками: billing/оплата в ЛК + минимальный billing review — поток Billing
@@ -69,7 +78,7 @@ Admin (`feat/admin-mutations`, `contracts/e06-v8`). В v6 backend эти дей�
    (grant owner `cluster` или wildcard), `command.expected_version` (или
    дублирующий `payload.expected_version`) — текущая версия роли аккаунта из
    `GET /api/v1/roles` (`accounts[].version`). Payload — `RoleAssignment`:
-   `{"role":"user"|"web-admin"}`; `desktop-admin` вне первого релиза и
+   `{"role":"user"|"admin"}`; неизвестная роль и
    отклоняется `400 invalid_role`. Успех — `202 {"operation_id":"...",
    "status":"Applied","role":"...","version":N}`. Approve/смена роли меняет
    `auth_accounts.role`, увеличивает `role_version`, отзывает действующие
@@ -77,13 +86,13 @@ Admin (`feat/admin-mutations`, `contracts/e06-v8`). В v6 backend эти дей�
    Optimistic concurrency: несовпадение версии → `409 conflict`; повтор с
    актуальной версией идемпотентен при той же роли. Запреты: смена
    собственной роли → `403 self_role_change_forbidden`; снятие последнего
-   активного `web-admin` → `409 last_web_admin`; неактивный/несуществующий
+   активного `admin` → `409 last_admin`; неактивный/несуществующий
    аккаунт → `409 account_not_active`/`404 not_found`. **Без эскалации:**
    старые grants другого role не возвращаются в `/session`/`/grants` и не
    проходят role-aware проверки read/export; новые admin grants при
    назначении роли автоматически не выдаются. `GET /api/v1/roles` дополнен
    `accounts` (`actor_id`, `login`, `name`, `role`, `status`, `version`,
-   `self_registered`) и `roles[].assignable` (`desktop-admin` = false).
+   `self_registered`) и `roles[].assignable` (`user` и `admin` = true).
    Внутренняя выдача baseline grants при approve не открывает общий
    `grant:issue`.
 7. **Права и freshness:** `request:read`/`user:read` — обычные read grants;
@@ -107,7 +116,7 @@ Admin (`feat/admin-mutations`, `contracts/e06-v8`). В v6 backend эти дей�
 - Web ЛК: публичная форма регистрации (логин/пароль/имя), экран/сообщение
   ожидания одобрения; обрабатывать `403 registration_pending` и
   `registration_rejected` понятным текстом, не показывая пустой экран.
-- Web Admin: вернуть раздел «Заявки» в первый релиз — список
+- Admin: вернуть раздел «Заявки» в первый релиз — список
   `GET /api/v1/requests`, approve/reject через `decideRequest` (action
   `request:decide`, owner `cluster`, payload `decision`/`reason`; роль
   всегда `user`, без выбора админских ролей). Для approve нужен grant
@@ -116,8 +125,8 @@ Admin (`feat/admin-mutations`, `contracts/e06-v8`). В v6 backend эти дей�
   список аккаунтов из `GET /api/v1/roles` (`accounts[]` с `version`),
   действие `role:assign` (owner `cluster`, `command.profile_id=actor_id`,
   `command.expected_version=account.version`, payload `{role}`; только
-  `user`↔`web-admin`, `desktop-admin` не предлагать), критический grant +
-  свежий trust, обработка `self_role_change_forbidden`, `last_web_admin`,
+  `user`↔`admin`, другие роли не предлагать), критический grant +
+  свежий trust, обработка `self_role_change_forbidden`, `last_admin`,
   `conflict` и принудительный повторный вход после смены роли. Убрать
   `request:decide` и `role:assign` из скрытых admin-мутаций/`backend-limits`.
   Остальные разделы пока остаются скрытыми/помеченными в v6; они в scope
@@ -130,7 +139,7 @@ Admin (`feat/admin-mutations`, `contracts/e06-v8`). В v6 backend эти дей�
   authority key; обновить `e2e:real` сценариями
   register→pending login denied→admin list/approve→login→self profile
   create/export, reject/duplicate/weak/rate limit/audit no secret, а также
-  role:assign (promote user→web-admin / demote web-admin→user, stale version,
+  role:assign (promote user→admin / demote admin→user, stale version,
   self/last-admin guards, revoke session, no old-role grant use); приложить
   отчёты. TMA остаётся release-time QA (не RC-блокер); POC-006 — post-RC;
   E08-S09/импорт отменён.

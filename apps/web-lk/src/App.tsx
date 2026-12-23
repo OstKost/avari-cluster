@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AppShellError,
+  ClusterArchitecture,
   ConfigExportSheet,
   ConnectionBanner,
   EmptyState,
@@ -17,12 +18,16 @@ import {
   loadClient,
   useClientState,
   useTheme,
+  errorMessage,
+  profileState,
+  useAsyncData,
+  type ArchitectureNode,
   type LoadedClient,
   type ThemeName,
 } from '@avari/ui-react';
-import { PROTOCOL_CHOICES, isAvariError, isProtocolEnabled, protocolDisplayName, type NodeSelectorSnapshot, type OperationRecord, type Profile } from '@avari/client-sdk';
-import { useAsyncData } from './hooks';
+import { PROTOCOL_CHOICES, isAvariError, isProtocolEnabled, protocolDisplayName, type NodeSelectorSnapshot, type OperationRecord, type OwnAvailability, type Profile } from '@avari/client-sdk';
 import { BillingSection } from './BillingSection';
+import { TelegramLinkCard } from './TelegramLinkCard';
 
 type LkSection = 'overview' | 'keys' | 'routing' | 'billing' | 'availability' | 'operations' | 'settings';
 
@@ -39,10 +44,6 @@ const SECTIONS: { id: LkSection; label: string; icon: 'home' | 'key' | 'route' |
 function readSection(): LkSection {
   const hash = (typeof location !== 'undefined' ? location.hash : '').replace(/^#\/?/, '');
   return SECTIONS.some((item) => item.id === hash) ? (hash as LkSection) : 'overview';
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : 'Неизвестная ошибка';
 }
 
 function RoutingProposalSection({ client }: { client: LoadedClient['client'] }) {
@@ -65,7 +66,7 @@ function RoutingProposalSection({ client }: { client: LoadedClient['client'] }) 
       setMessage('Предложение отправлено администратору. Оно не меняет маршрутизацию до одобрения.');
       reload();
     } catch (err) {
-      setFormError(describe(err));
+      setFormError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -73,7 +74,7 @@ function RoutingProposalSection({ client }: { client: LoadedClient['client'] }) 
 
   const cancel = async (id: string) => {
     setFormError(null);
-    try { await client.api.deleteRoutingProposal(id); reload(); } catch (err) { setFormError(describe(err)); }
+    try { await client.api.deleteRoutingProposal(id); reload(); } catch (err) { setFormError(errorMessage(err)); }
   };
 
   return (
@@ -112,11 +113,11 @@ function RoutingProposalSection({ client }: { client: LoadedClient['client'] }) 
         </div>
         {message ? <Notice variant="info" role="status" title="Отправлено">{message}</Notice> : null}
         {formError ? <Notice variant="danger" role="alert" title="Ошибка">{formError}</Notice> : null}
-        <div><button type="submit" className="av-btn av-btn--primary av-btn--sm" disabled={busy || !client.hasGrant('self:profile:read')}>{busy ? 'Отправляем…' : 'Предложить правило'}</button></div>
+        <div><button type="submit" className="av-btn av-btn--primary av-btn--sm" disabled={busy || !client.hasPermission('self:profile:read')}>{busy ? 'Отправляем…' : 'Предложить правило'}</button></div>
       </form>
       <div className="av-stack av-stack--sm">
         <h3 className="av-card__title">Мои предложения</h3>
-        {error ? <Notice variant="warning" title="Не удалось загрузить предложения">{describe(error)}</Notice> : null}
+        {error ? <Notice variant="warning" title="Не удалось загрузить предложения">{errorMessage(error)}</Notice> : null}
         {loading && !data ? <Skeleton /> : null}
         {data && data.length === 0 ? <p className="av-muted av-small">Предложений пока нет.</p> : null}
         {(data ?? []).map((proposal) => (
@@ -136,13 +137,6 @@ function RoutingProposalSection({ client }: { client: LoadedClient['client'] }) 
       </div>
     </section>
   );
-}
-
-function profileState(profile: Profile): 'active' | 'pending' | 'draft' | 'archived' {
-  if (profile.status === 'Draft') return 'draft';
-  if (profile.status === 'Pending') return 'pending';
-  if (profile.status === 'Revoked' || profile.status === 'Blocked') return 'archived';
-  return 'active';
 }
 
 export function App() {
@@ -178,8 +172,10 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
   const [createDraftServer, setCreateDraftServer] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [createBusy, setCreateBusy] = useState(false);
+  const [telegramPromptOpen, setTelegramPromptOpen] = useState(false);
 
   const session = state.session;
+  const profileName = session?.name?.trim() || session?.actorId || 'U';
   const isUser = session?.role === 'user';
   const authenticated = state.sessionAccepted && isUser;
 
@@ -222,7 +218,7 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
     const next = client.auth.session;
     if (!next || next.role !== 'user') {
       await client.logout().catch(() => undefined);
-      setAuthError('Для личного кабинета требуется пользовательская роль user. Административный контур доступен в Web Admin.');
+      setAuthError('Для личного кабинета требуется пользовательская роль user. Административный контур доступен в Admin.');
       state.refresh();
       return;
     }
@@ -232,6 +228,7 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
       setMessage(`Операции продолжены с прежним OperationID: ${resumed.length}.`);
       setOpsTick((value) => value + 1);
     }
+    setTelegramPromptOpen(client.auth.session?.telegram_bound === false);
   }, [client, state]);
 
   if (!authenticated) {
@@ -307,11 +304,11 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
       setOpsTick((value) => value + 1);
     } catch (error) {
       if (isAvariError(error) && error.kind === 'forbidden') {
-        setFormError('Недостаточно прав для создания ключа: в сессии нет действующего grant self:profile:create. Проверьте сессию или войдите заново.');
+        setFormError('Недостаточно прав для создания ключа в текущей роли.');
       } else if (isAvariError(error) && error.kind === 'unauthorized') {
         setFormError('Сессия истекла. Войдите заново — черновик формы сохранён.');
       } else {
-        setFormError(describe(error));
+        setFormError(errorMessage(error));
       }
     } finally {
       setCreateBusy(false);
@@ -333,9 +330,9 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
           </a>
         </div>
         <div className="lk-profile">
-          <span className="av-avatar" aria-hidden="true">{(session.actorId || 'U').slice(0, 1).toUpperCase()}</span>
+          <span className="av-avatar" aria-hidden="true">{profileName.slice(0, 1).toUpperCase()}</span>
           <div className="lk-profile__info">
-            <div className="lk-profile__name" title={session.actorId}>{session.actorId}</div>
+            <div className="lk-profile__name" title={session.actorId} data-testid="lk-profile-name">{profileName}</div>
             <div className="lk-profile__meta">
               <span className="lk-profile__handle">роль: {session.role}</span>
               <span className="av-badge av-badge--info">Стандарт</span>
@@ -377,7 +374,7 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
               <span className="lk-api__dot" aria-hidden="true" />
               <span>API · {state.snapshot.selected?.id ?? 'нет'}</span>
             </span>
-            <span className="av-avatar av-avatar--sm" aria-hidden="true">{(session.actorId || 'U').slice(0, 1).toUpperCase()}</span>
+            <span className="av-avatar av-avatar--sm" aria-hidden="true">{profileName.slice(0, 1).toUpperCase()}</span>
           </div>
         </header>
 
@@ -420,9 +417,10 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
                 setTheme={setTheme}
                 snapshot={state.snapshot}
                 refresh={state.refresh}
-                onLogout={async () => { await client.logout().catch(() => undefined); state.refresh(); }}
+                onLogout={async () => { await client.logout().catch(() => undefined); setTelegramPromptOpen(false); state.refresh(); }}
                 fixtureMode={fixtureMode}
                 passkeyEnabled={passkeyEnabled}
+                telegramBotUsername={loaded.runtimeConfig?.telegramBotUsername}
               />
             ) : null}
           </div>
@@ -471,6 +469,45 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
       </nav>
 
       <ConfigExportSheet client={client} profile={exportProfile} open={!!exportProfile} onClose={() => setExportProfile(null)} />
+      <Sheet
+        open={telegramPromptOpen && session.telegram_bound === false}
+        onClose={() => setTelegramPromptOpen(false)}
+        title="Привяжите Telegram-аккаунт"
+        subtitle="Необязательно, но открывает быстрый вход, уведомления и TMA"
+        testId="telegram-link-prompt"
+        footer={(
+          <>
+            <button
+              type="button"
+              className="av-btn av-btn--primary"
+              onClick={() => { setTelegramPromptOpen(false); navigate('settings'); }}
+              data-testid="telegram-go-settings"
+            >
+              Перейти в настройки
+            </button>
+            <button
+              type="button"
+              className="av-btn av-btn--ghost"
+              onClick={() => setTelegramPromptOpen(false)}
+              data-autofocus
+              data-testid="telegram-later"
+            >
+              Позже
+            </button>
+          </>
+        )}
+      >
+        <div className="av-stack av-stack--sm">
+          <Notice variant="info" title="Telegram ещё не привязан" testId="telegram-link-prompt-notice">
+            Telegram-аккаунт не привязан к вашей учётной записи. Привяжите его в настройках профиля, чтобы получить:
+          </Notice>
+          <ul className="av-stack av-stack--sm av-small" style={{ paddingLeft: 18, margin: 0 }}>
+            <li><strong>Быстрый вход через Telegram</strong> — вход в личный кабинет без пароля.</li>
+            <li><strong>Уведомления о серверах</strong> — доступность и статусы ваших серверов.</li>
+            <li><strong>TMA для минимального управления ключами</strong> — управление ключами с телефона через Telegram.</li>
+          </ul>
+        </div>
+      </Sheet>
       <Sheet open={!!selectedProfile} onClose={() => setSelectedProfile(null)} title={selectedProfile?.name ?? 'Профиль'} subtitle={selectedProfile ? `${protocolDisplayName(selectedProfile.protocol)} · ${selectedProfile.route} · Owner ${selectedProfile.owner_id}` : undefined}>
         {selectedProfile ? (
           <>
@@ -524,13 +561,13 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
               {client.snapshot.trustedNodes.map((node) => <option key={node.id} value={node.id}>{node.id}</option>)}
             </select>
           </div>
-          {!client.hasGrant('self:profile:create') ? <Notice variant="warning" title="Создание недоступно">Нет выданного grant self:profile:create.</Notice> : null}
+          {!client.hasPermission('self:profile:create') ? <Notice variant="warning" title="Создание недоступно">Недостаточно прав для создания ключа в текущей роли.</Notice> : null}
           {formError ? (
             <Notice
               variant="danger"
               role="alert"
               title="Не удалось создать"
-              actions={client.hasGrant('self:profile:create') ? undefined : (
+              actions={client.hasPermission('self:profile:create') ? undefined : (
                 <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => { void refreshSession(); }}>
                   Проверить сессию
                 </button>
@@ -540,7 +577,7 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
             </Notice>
           ) : null}
           <div className="av-sheet__actions">
-            <button type="submit" className="av-btn av-btn--primary" disabled={createBusy || !client.hasGrant('self:profile:create') || !selectedServerId} data-testid="create-key-submit">
+            <button type="submit" className="av-btn av-btn--primary" disabled={createBusy || !client.hasPermission('self:profile:create') || !selectedServerId} data-testid="create-key-submit">
               {createBusy ? 'Создаём…' : 'Создать ключ'}
             </button>
             <button type="button" className="av-btn av-btn--ghost" onClick={closeCreate}>Отмена</button>
@@ -600,15 +637,31 @@ function ProfilesLoadNotice({
       >
         {expired
           ? 'Требуется повторный вход. Черновик формы и незавершённые операции сохранены.'
-          : 'В сессии нет действующего grant self:profile:read или срок его действия истёк. Проверьте сессию; если доступ не вернулся, войдите заново.'}
+          : 'У текущей роли нет права self:profile:read или сессия не обновилась. Проверьте сессию; если доступ не вернулся, войдите заново.'}
       </Notice>
     );
   }
-  return <ErrorState title={title} error={describe(error)} retry={reload} />;
+  return <ErrorState title={title} error={errorMessage(error)} retry={reload} />;
+}
+
+function ownArchitectureNodes(servers: OwnAvailability['servers']): ArchitectureNode[] {
+  return servers.map((server) => ({
+    id: server.id,
+    name: server.name || server.id,
+    role: server.role,
+    address: server.address,
+    status: server.status === 'Available' ? 'available' : server.status === 'Checking' ? 'checking' : 'unavailable',
+    statusLabel: server.status === 'Available' ? 'Доступен' : server.status === 'Checking' ? 'Проверка' : 'Недоступен',
+    installed: server.protocols ?? [],
+    source: server.source,
+    meta: [server.country, server.exit].filter(Boolean).join(' · ') || undefined,
+    error: server.reason,
+  }));
 }
 
 function OverviewSection({ client, opsTick, offline, setExportProfile, setSelectedProfile, navigate, openCreate, refreshSession }: ProfileSectionProps & { availabilityTick?: number }) {
   const { loading, data, error, reload } = useOwnProfiles(client, opsTick);
+  const availabilityState = useAsyncData(() => client.api.getOwnAvailability(), [client, opsTick]);
   const active = (data?.profiles ?? []).filter((profile) => profile.status === 'Applied');
   const pending = (data?.profiles ?? []).filter((profile) => profile.status === 'Pending');
   const heroProfiles = active.slice(0, 3);
@@ -618,7 +671,7 @@ function OverviewSection({ client, opsTick, offline, setExportProfile, setSelect
         <div>
           <p className="av-eyebrow" style={{ marginBottom: 8 }}>Обзор</p>
           <h1 id="lk-overview-title">Личный кабинет</h1>
-          <p>Собственные профили, выдача конфигурации с узла-владельца и доступность серверов. Административные разделы доступны только в Web Admin.</p>
+          <p>Собственные профили, выдача конфигурации с узла-владельца и доступность серверов. Административные разделы доступны только в Admin.</p>
         </div>
         <span className="av-badge av-badge--success"><span className="av-badge__dot" aria-hidden="true" />Доступ активен</span>
       </div>
@@ -651,6 +704,19 @@ function OverviewSection({ client, opsTick, offline, setExportProfile, setSelect
       ) : !loading && !error ? (
         <EmptyState icon="key" title="Активных подключений пока нет" text="Создайте ключ, чтобы получить конфигурацию с узла-владельца." action={<button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={openCreate}>Создать ключ</button>} />
       ) : null}
+      {availabilityState.loading && availabilityState.data === undefined ? <Skeleton label="Загрузка архитектуры кластера" /> : null}
+      {availabilityState.error && availabilityState.data === undefined ? (
+        <Notice variant="warning" role="status" title="Архитектура недоступна">{errorMessage(availabilityState.error)}</Notice>
+      ) : null}
+      {availabilityState.data ? (
+        <ClusterArchitecture
+          title="Архитектура"
+          subtitle="Текущий кластер с серверами, их доступностью и установленными протоколами. Наведите на ноду, чтобы открыть подсказку."
+          clusterName={client.auth.session?.cluster}
+          nodes={ownArchitectureNodes(availabilityState.data.servers)}
+          testId="lk-architecture"
+        />
+      ) : null}
       <div className="lk-grid-2">
         <section className="av-card lk-card-list">
           <div className="av-card__head" style={{ marginBottom: 0 }}>
@@ -668,7 +734,7 @@ function OverviewSection({ client, opsTick, offline, setExportProfile, setSelect
             <div><h2 className="av-card__title">Доступность серверов</h2><p className="av-card__sub">Базовый статус и время проверки</p></div>
             <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => navigate('availability')}>Открыть</button>
           </div>
-          <p className="av-muted av-small">Полная диагностика доступна в Web Admin. При потере связи сохранённые данные помечаются как устаревшие.</p>
+          <p className="av-muted av-small">Полная диагностика доступна в Admin. При потере связи сохранённые данные помечаются как устаревшие.</p>
         </section>
       </div>
       {pending.length > 0 ? (
@@ -726,7 +792,7 @@ function KeysSection({
       }
       reload();
     } catch (cause) {
-      setCheckNotice({ variant: 'danger', text: describe(cause) });
+      setCheckNotice({ variant: 'danger', text: errorMessage(cause) });
     } finally {
       setCheckingId(null);
     }
@@ -756,7 +822,7 @@ function KeysSection({
         </div>
         <div className="av-row">
           <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>
-          <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!client.hasGrant('self:profile:create')} onClick={openCreate}>
+          <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!client.hasPermission('self:profile:create')} onClick={openCreate}>
             <Icon name="plus" className="av-icon--sm" /> Создать ключ
           </button>
         </div>
@@ -859,7 +925,7 @@ function AvailabilitySection({ client, opsTick, offline }: { client: LoadedClien
         <div>
           <p className="av-eyebrow">Личный кабинет / Доступность</p>
           <h1 id="lk-availability-title">Доступность серверов</h1>
-          <p className="av-muted">Базовый статус ваших серверов и время проверки. Полная диагностика — в Web Admin.</p>
+          <p className="av-muted">Базовый статус ваших серверов и время проверки. Полная диагностика — в Admin.</p>
         </div>
         <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Проверяю…' : 'Обновить'}</button>
       </div>
@@ -868,7 +934,7 @@ function AvailabilitySection({ client, opsTick, offline }: { client: LoadedClien
           Нет связи с API. Показаны последние сохранённые данные{data?.checked_at ? ` · ${data.checked_at}` : ''}; время помечено как устаревшее.
         </Notice>
       ) : null}
-      {error ? <ErrorState title="Не удалось загрузить доступность" error={describe(error)} retry={reload} /> : null}
+      {error ? <ErrorState title="Не удалось загрузить доступность" error={errorMessage(error)} retry={reload} /> : null}
       {loading && !data ? <Skeleton label="Загрузка доступности" /> : null}
       {data ? (
         <section className="av-card lk-card-list">
@@ -935,6 +1001,7 @@ function SettingsSection({
   onLogout,
   fixtureMode,
   passkeyEnabled,
+  telegramBotUsername,
 }: {
   client: LoadedClient['client'];
   theme: ThemeName;
@@ -944,13 +1011,37 @@ function SettingsSection({
   onLogout: () => Promise<void>;
   fixtureMode: boolean;
   passkeyEnabled: boolean;
+  telegramBotUsername?: string;
 }) {
   const session = client.auth.session;
   const state = snapshot;
   const [message, setMessage] = useState<string | null>(null);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
-  const canReadLimits = client.hasGrant('self:limit:read');
+  const [displayName, setDisplayName] = useState(session?.name ?? '');
+  const [nameBusy, setNameBusy] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const canReadLimits = client.hasPermission('self:limit:read');
   const limitsState = useAsyncData(() => (canReadLimits ? client.api.listOwnLimits() : Promise.resolve([])), [client, canReadLimits]);
+
+  useEffect(() => {
+    setDisplayName(session?.name ?? '');
+  }, [session?.name]);
+
+  const saveDisplayName = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setNameBusy(true);
+    setNameError(null);
+    setMessage(null);
+    try {
+      const result = await client.updateAccountName(displayName);
+      setDisplayName(result.name);
+      setMessage(result.name ? `Имя профиля сохранено: ${result.name}.` : 'Имя профиля очищено: показывается идентификатор учётной записи.');
+    } catch (cause) {
+      setNameError(errorMessage(cause));
+    } finally {
+      setNameBusy(false);
+    }
+  };
   return (
     <div className="lk-page-stack" aria-labelledby="lk-settings-title">
       <div className="lk-section-head">
@@ -960,9 +1051,40 @@ function SettingsSection({
         </div>
       </div>
       {message ? <Notice variant="info" role="status" title="Состояние">{message}</Notice> : null}
+      <TelegramLinkCard
+        client={client}
+        telegramBound={session?.telegram_bound}
+        telegramBotUsername={telegramBotUsername}
+        fixtureMode={fixtureMode}
+      />
       <section className="av-card lk-card-list">
         <h2 className="av-card__title">Учётная запись</h2>
+        <form className="av-stack av-stack--sm" onSubmit={saveDisplayName}>
+          <div className="av-field">
+            <label htmlFor="lk-account-name">Отображаемое имя</label>
+            <input
+              id="lk-account-name"
+              className="av-input"
+              name="name"
+              autoComplete="name"
+              value={displayName}
+              maxLength={128}
+              onChange={(event) => setDisplayName(event.target.value)}
+              placeholder="Как вас показывать в личном кабинете"
+              aria-invalid={nameError ? 'true' : undefined}
+              data-testid="account-name-input"
+            />
+            <p className="av-help">Меняется только имя вашей учётной записи; логин, роль и ключи остаются прежними. Пустое значение покажет идентификатор учётной записи.</p>
+          </div>
+          {nameError ? <Notice variant="danger" role="alert" title="Не удалось сохранить имя" testId="account-name-error">{nameError}</Notice> : null}
+          <div className="av-row">
+            <button type="submit" className="av-btn av-btn--primary av-btn--sm" disabled={nameBusy} data-testid="account-name-save">
+              {nameBusy ? 'Сохраняем…' : 'Сохранить имя'}
+            </button>
+          </div>
+        </form>
         <div className="av-detail-grid">
+          <div><span>Имя</span><strong data-testid="account-name-value">{session?.name?.trim() || '—'}</strong></div>
           <div><span>Учётная запись</span><strong>{session?.actorId ?? '—'}</strong></div>
           <div><span>Роль</span><strong>{session?.role ?? '—'}</strong></div>
           <div><span>API Node</span><strong>{state.selected?.id ?? '—'}</strong></div>
@@ -984,7 +1106,7 @@ function SettingsSection({
                 const result = await client.registerPasskey(session?.actorId);
                 setMessage(`Passkey зарегистрирован: ${result.credential_id.slice(0, 12)}…`);
               } catch (cause) {
-                setMessage(describe(cause));
+                setMessage(errorMessage(cause));
               } finally {
                 setPasskeyBusy(false);
               }
@@ -1001,7 +1123,7 @@ function SettingsSection({
           <h2 className="av-card__title" id="lk-limits-title">Мои лимиты</h2>
           <p className="av-help">Лимиты, применимые к учётной записи и роли (GET /api/v1/self/limits). Создание профиля сверяется с минимальным из ролевого и персонального лимита.</p>
           {limitsState.error ? (
-            <Notice variant="warning" role="status" title="Лимиты недоступны">{describe(limitsState.error)}</Notice>
+            <Notice variant="warning" role="status" title="Лимиты недоступны">{errorMessage(limitsState.error)}</Notice>
           ) : limitsState.loading && limitsState.data === undefined ? (
             <Skeleton label="Загрузка лимитов" />
           ) : (limitsState.data ?? []).length === 0 ? (
@@ -1043,7 +1165,7 @@ function SettingsSection({
           <button
             type="button"
             className="av-btn av-btn--secondary av-btn--sm"
-            onClick={() => { void client.refreshRegistry().then((next) => { setMessage(`Доверенных Node: ${next.trustedNodes.length}.`); refresh(); }).catch((error) => setMessage(describe(error))); }}
+            onClick={() => { void client.refreshRegistry().then((next) => { setMessage(`Доверенных Node: ${next.trustedNodes.length}.`); refresh(); }).catch((error) => setMessage(errorMessage(error))); }}
           >
             Обновить доверенный реестр
           </button>

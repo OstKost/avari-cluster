@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts"
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 	"github.com/OstKost/avari-cluster/backend/internal/node/transport/httpapi"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
@@ -69,29 +70,6 @@ func newRegistrationFixture(t *testing.T) (*authFixture, *trust.SignedRegistry, 
 	t.Cleanup(func() { reg.Close() })
 	wrapper := registrationRegistry{f: f, reg: reg}
 	f.auth.Registry = reg
-	f.auth.VerifyGrant = func(ctx context.Context, token string, cmd trust.SessionCommand, role string) error {
-		g, err := trust.VerifySessionCommand(ctx, wrapper, rootPub, "lab", token, cmd, f.now)
-		if err != nil {
-			return err
-		}
-		if role != "" && g.Role != role {
-			return trust.ErrUnauthorized
-		}
-		return nil
-	}
-	f.auth.IssueBaselineGrants = func(ctx context.Context, actorID string, now time.Time) error {
-		if err := trust.IssueRegistrationBaselineGrants(ctx, reg, f.root, "lab", actorID, now, 24*time.Hour); err != nil {
-			return err
-		}
-		grants, err := reg.ListGrantV3(ctx, actorID, "")
-		if err != nil {
-			return err
-		}
-		for _, grant := range grants {
-			f.active[grant.GrantID] = grant.Token
-		}
-		return nil
-	}
 	if err := httpapi.RegisterClientRoutes(f.mux, &httpapi.ClientAPI{Auth: f.auth, Store: f.storage, Registry: wrapper, NodeID: "node-a", ClusterID: "lab", Now: func() time.Time { return f.now }}); err != nil {
 		t.Fatal(err)
 	}
@@ -169,15 +147,11 @@ func TestRegistrationApprovalFlowCreatesActiveUserWithBaselineGrants(t *testing.
 	if w := f.register(t, userLogin, "another strong pass 2026", "Duplicate"); w.Code != http.StatusAccepted {
 		t.Fatalf("duplicate register: %d %s", w.Code, w.Body.String())
 	}
-	// Admin login, list requires request:read.
+	// Admin login; admin role may list requests without a per-action grant.
 	_, adminCookie, adminCSRF := f.login("admin", "correct horse battery staple")
 	if adminCookie == nil {
 		t.Fatal("admin login failed")
 	}
-	if w := f.do(http.MethodGet, "/api/v1/requests", "", nil, adminCookie); w.Code != http.StatusForbidden {
-		t.Fatalf("requests without grant: %d %s", w.Code, w.Body.String())
-	}
-	f.applyGrant(t, reg, "admin-1", "web-admin", "request:read", "*", "g-request-read")
 	requests := f.listRequests(t, adminCookie)
 	if len(requests) != 1 || requests[0]["username"] != userLogin || requests[0]["status"] != "New" || requests[0]["kind"] != "registration" || requests[0]["requested_role"] != "user" {
 		t.Fatalf("requests: %+v", requests)
@@ -187,7 +161,7 @@ func TestRegistrationApprovalFlowCreatesActiveUserWithBaselineGrants(t *testing.
 		t.Fatalf("request leaked secrets or missing id: %+v", requests)
 	}
 	// Decision requires request:decide and fresh trust.
-	f.applyGrant(t, reg, "admin-1", "web-admin", "request:decide", "cluster", "g-request-decide")
+	f.applyGrant(t, reg, "admin-1", "admin", "request:decide", "cluster", "g-request-decide")
 	decide := func(op, requestID, payload string, fresh bool) *httptest.ResponseRecorder {
 		f.fresh = fresh
 		cmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: op, ActorID: "admin-1", GrantID: "g-request-decide", Action: "request:decide", OwnerID: "cluster", ProfileID: requestID, ExpectedVersion: 0}
@@ -195,7 +169,7 @@ func TestRegistrationApprovalFlowCreatesActiveUserWithBaselineGrants(t *testing.
 		// Use the real grant token by replacing the placeholder in the body.
 		var raw map[string]any
 		_ = json.Unmarshal([]byte(body), &raw)
-		g := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-request-decide", ActorID: "admin-1", OwnerID: "cluster", ProfileID: "*", Action: "request:decide", Role: "web-admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
+		g := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-request-decide", ActorID: "admin-1", OwnerID: "cluster", ProfileID: "*", Action: "request:decide", Role: "admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
 		token, _ := trust.SignGrantV3(f.root, g)
 		raw["grant"] = token
 		rawBytes, _ := json.Marshal(raw)
@@ -211,7 +185,7 @@ func TestRegistrationApprovalFlowCreatesActiveUserWithBaselineGrants(t *testing.
 	if len(requests) != 1 || requests[0]["status"] != "Approved" || requests[0]["decided_by"] != "admin-1" {
 		t.Fatalf("approved requests: %+v", requests)
 	}
-	// Approved user can log in, sees baseline grants and availability.
+	// Approved user can log in and receives role permissions without per-action grants.
 	w, userCookie, userCSRF := f.login(userLogin, userPassword)
 	if w.Code != http.StatusOK || userCookie == nil || !strings.Contains(w.Body.String(), `"role":"user"`) {
 		t.Fatalf("approved login: %d %s", w.Code, w.Body.String())
@@ -221,28 +195,39 @@ func TestRegistrationApprovalFlowCreatesActiveUserWithBaselineGrants(t *testing.
 		t.Fatalf("session: %d %s", sessionResp.Code, sessionResp.Body.String())
 	}
 	var session struct {
-		Grants []trust.GrantV3Record `json:"grants"`
+		Permissions []string `json:"permissions"`
 	}
 	if err := json.Unmarshal(sessionResp.Body.Bytes(), &session); err != nil {
 		t.Fatal(err)
 	}
-	grantsByAction := map[string]trust.GrantV3Record{}
-	for _, grant := range session.Grants {
-		grantsByAction[grant.Action] = grant
+	permissions := map[string]bool{}
+	for _, action := range session.Permissions {
+		permissions[action] = true
 	}
-	for _, action := range trust.RegistrationBaselineActions {
-		if _, ok := grantsByAction[action]; !ok {
-			t.Fatalf("missing baseline grant %s in %+v", action, session.Grants)
+	for _, action := range []string{"self:profile:read", "self:profile:create", "self:profile:export", "self:limit:read", "self:balance:read", "self:billing:pay", "self:billing:snooze"} {
+		if !permissions[action] {
+			t.Fatalf("missing role permission %s in %+v", action, session.Permissions)
 		}
 	}
-	if w := f.do(http.MethodGet, "/api/v1/self/availability", "", nil, userCookie); w.Code != http.StatusOK {
-		t.Fatalf("self availability: %d %s", w.Code, w.Body.String())
+	availabilityResp := f.do(http.MethodGet, "/api/v1/self/availability", "", nil, userCookie)
+	if availabilityResp.Code != http.StatusOK {
+		t.Fatalf("self availability: %d %s", availabilityResp.Code, availabilityResp.Body.String())
 	}
-	// Self profile create and export use the baseline grants.
-	createGrant := grantsByAction["self:profile:create"]
+	var availability struct {
+		Servers []struct {
+			Protocols []string `json:"protocols"`
+		} `json:"servers"`
+	}
+	if err := json.Unmarshal(availabilityResp.Body.Bytes(), &availability); err != nil || len(availability.Servers) == 0 || len(availability.Servers[0].Protocols) == 0 {
+		t.Fatalf("self availability missing protocols: %s", availabilityResp.Body.String())
+	}
+	// Self profile create and export are authorized by the user role.
 	createPayload := `{"name":"My key","protocol":"Hysteria 2","route":"Direct","owner_id":"node-a","profile_id":"p-self-1"}`
-	createCmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: "op-self-1", ActorID: mustActorID(t, f, userLogin), GrantID: createGrant.GrantID, Action: "self:profile:create", OwnerID: "node-a", ProfileID: "p-self-1", ExpectedVersion: 0}
-	createBody := f.sessionCommandBody(t, createGrant.Token, createCmd, createPayload)
+	createCmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: "op-self-1", ActorID: mustActorID(t, f, userLogin), Role: "user", Action: "self:profile:create", OwnerID: "node-a", ProfileID: "p-self-1", ExpectedVersion: 0}
+	createSum := sha256.Sum256([]byte(createPayload))
+	createCmd.PayloadSHA256 = hex.EncodeToString(createSum[:])
+	createBodyRaw, _ := json.Marshal(map[string]any{"command": createCmd, "payload": json.RawMessage(createPayload)})
+	createBody := string(createBodyRaw)
 	if w := f.do(http.MethodPost, "/api/v1/session/commands", createBody, map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": userCSRF}, userCookie); w.Code != http.StatusAccepted {
 		t.Fatalf("self create: %d %s", w.Code, w.Body.String())
 	}
@@ -277,7 +262,7 @@ func TestRegistrationApprovalFlowCreatesActiveUserWithBaselineGrants(t *testing.
 		t.Fatalf("audit: %v", err)
 	}
 	rawAudit, _ := json.Marshal(audit)
-	for _, secret := range []string{userPassword, "another strong pass", "$argon2id$", userCookie.Value, userCSRF, adminCookie.Value, adminCSRF, createGrant.Token} {
+	for _, secret := range []string{userPassword, "another strong pass", "$argon2id$", userCookie.Value, userCSRF, adminCookie.Value, adminCSRF} {
 		if strings.Contains(string(rawAudit), secret) {
 			t.Fatalf("secret leaked into auth audit: %s", secret)
 		}
@@ -309,8 +294,7 @@ func TestRegistrationRejectWeakDuplicateRateLimitAndRoleGuard(t *testing.T) {
 		t.Fatalf("register guard: %d %s", w.Code, w.Body.String())
 	}
 	_, adminCookie, adminCSRF := f.login("admin", "correct horse battery staple")
-	f.applyGrant(t, reg, "admin-1", "web-admin", "request:read", "*", "g-request-read")
-	f.applyGrant(t, reg, "admin-1", "web-admin", "request:decide", "cluster", "g-request-decide")
+	f.applyGrant(t, reg, "admin-1", "admin", "request:decide", "cluster", "g-request-decide")
 	requests := f.listRequests(t, adminCookie)
 	ids := map[string]string{}
 	for _, item := range requests {
@@ -318,7 +302,7 @@ func TestRegistrationRejectWeakDuplicateRateLimitAndRoleGuard(t *testing.T) {
 	}
 	decide := func(op, requestID, payload string) *httptest.ResponseRecorder {
 		f.fresh = true
-		g := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-request-decide", ActorID: "admin-1", OwnerID: "cluster", ProfileID: "*", Action: "request:decide", Role: "web-admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
+		g := trust.GrantV3{Typ: trust.GrantV3Type, Cluster: "lab", GrantID: "g-request-decide", ActorID: "admin-1", OwnerID: "cluster", ProfileID: "*", Action: "request:decide", Role: "admin", NotBefore: f.now.Add(-time.Minute).Unix(), NotAfter: f.now.Add(time.Hour).Unix()}
 		token, _ := trust.SignGrantV3(f.root, g)
 		cmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: op, ActorID: "admin-1", GrantID: "g-request-decide", Action: "request:decide", OwnerID: "cluster", ProfileID: requestID, ExpectedVersion: 0}
 		return f.do(http.MethodPost, "/api/v1/session/commands", f.sessionCommandBody(t, token, cmd, payload), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": adminCSRF}, adminCookie)
@@ -334,7 +318,7 @@ func TestRegistrationRejectWeakDuplicateRateLimitAndRoleGuard(t *testing.T) {
 	if w := decide("op-reject-empty", ids["guard@lab.invalid"], `{"decision":"reject"}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("reject without reason: %d %s", w.Code, w.Body.String())
 	}
-	if w := decide("op-approve-admin", ids["guard@lab.invalid"], `{"decision":"approve","role":"web-admin"}`); w.Code != http.StatusBadRequest {
+	if w := decide("op-approve-admin", ids["guard@lab.invalid"], `{"decision":"approve","role":"admin"}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("approve admin role: %d %s", w.Code, w.Body.String())
 	}
 	requests = f.listRequests(t, adminCookie)
@@ -351,6 +335,141 @@ func TestRegistrationRejectWeakDuplicateRateLimitAndRoleGuard(t *testing.T) {
 	for _, secret := range []string{"short", "reject strong pass", "guard strong pass", "$argon2id$"} {
 		if strings.Contains(string(rawAudit), secret) {
 			t.Fatalf("secret leaked into audit: %s", secret)
+		}
+	}
+}
+
+func TestPasswordResetApprovalRejectPolicyAndSessionRevocation(t *testing.T) {
+	f, _, _ := newRegistrationFixture(t)
+	ctx := context.Background()
+	// A user logs in before requesting a reset; approval must revoke this session.
+	_, oldCookie, _ := f.login("user", "correct horse battery staple")
+	if oldCookie == nil {
+		t.Fatal("user login failed")
+	}
+	reset := func(login, password string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]string{"login": login, "password": password})
+		return f.do(http.MethodPost, "/api/v1/auth/password/reset", string(body), map[string]string{"Content-Type": "application/json", "Origin": testOrigin})
+	}
+	if w := reset("user", "short"); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"code":"weak_password"`) || !strings.Contains(w.Body.String(), "6-256") {
+		t.Fatalf("weak reset: %d %s", w.Code, w.Body.String())
+	}
+	if w := reset("user", "abcdef"); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"code":"weak_password"`) {
+		t.Fatalf("letter-only reset: %d %s", w.Code, w.Body.String())
+	}
+	// Unknown and inactive accounts receive the same generic Pending response and create no request.
+	if w := reset("missing", "newpass1"); w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"status":"Pending"`) || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("unknown reset: %d %s", w.Code, w.Body.String())
+	}
+	if err := f.store.CreatePending(ctx, accounts.Account{ActorID: "reg-pending", Login: "pending.user", PasswordHash: "x", Role: "user"}); err != nil {
+		t.Fatal(err)
+	}
+	if w := reset("pending.user", "newpass1"); w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"status":"Pending"`) {
+		t.Fatalf("inactive reset: %d %s", w.Code, w.Body.String())
+	}
+	if w := reset("user", "newpass1"); w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"status":"Pending"`) || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("reset request: %d %s", w.Code, w.Body.String())
+	}
+	// The old password stays valid until admin approval.
+	if w, _, _ := f.login("user", "correct horse battery staple"); w.Code != http.StatusOK {
+		t.Fatalf("old password stopped before approval: %d %s", w.Code, w.Body.String())
+	}
+	// Non-admin cannot list or decide requests.
+	if w := f.do(http.MethodGet, "/api/v1/requests", "", nil, oldCookie); w.Code != http.StatusForbidden {
+		t.Fatalf("user listed requests: %d %s", w.Code, w.Body.String())
+	}
+	_, adminCookie, adminCSRF := f.login("admin", "correct horse battery staple")
+	requests := f.listRequests(t, adminCookie)
+	var resetID string
+	for _, item := range requests {
+		if item["kind"] == "password_reset" {
+			if resetID != "" {
+				t.Fatalf("unexpected reset requests: %+v", requests)
+			}
+			resetID, _ = item["id"].(string)
+			if item["username"] != "user" || item["status"] != "New" || item["requested_role"] != nil {
+				t.Fatalf("reset request view: %+v", item)
+			}
+		}
+	}
+	if resetID == "" || strings.Contains(mustJSON(t, requests), "argon2") || strings.Contains(mustJSON(t, requests), "newpass1") {
+		t.Fatalf("reset request missing or leaked secrets: %+v", requests)
+	}
+	decide := func(op, id, payload string, fresh bool) *httptest.ResponseRecorder {
+		f.fresh = fresh
+		cmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: op, ActorID: "admin-1", Role: "admin", Action: "request:decide", OwnerID: "cluster", ProfileID: id, ExpectedVersion: 0}
+		return f.do(http.MethodPost, "/api/v1/session/commands", f.sessionCommandBody(t, "", cmd, payload), map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": adminCSRF}, adminCookie)
+	}
+	if w := decide("op-reset-stale", resetID, `{"decision":"approve"}`, false); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"stale_trust"`) {
+		t.Fatalf("stale reset approve: %d %s", w.Code, w.Body.String())
+	}
+	if w := decide("op-reset-role", resetID, `{"decision":"approve","role":"user"}`, true); w.Code != http.StatusBadRequest {
+		t.Fatalf("reset approval with role: %d %s", w.Code, w.Body.String())
+	}
+	if w := decide("op-reset-reject-empty", resetID, `{"decision":"reject"}`, true); w.Code != http.StatusBadRequest {
+		t.Fatalf("reset reject without reason: %d %s", w.Code, w.Body.String())
+	}
+	if w := decide("op-reset-approve", resetID, `{"decision":"approve"}`, true); w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"status":"Applied"`) {
+		t.Fatalf("approve reset: %d %s", w.Code, w.Body.String())
+	}
+	// Approval revokes existing sessions, invalidates the old password and activates the new one.
+	if w := f.do(http.MethodGet, "/api/v1/session", "", nil, oldCookie); w.Code != http.StatusUnauthorized {
+		t.Fatalf("old session survived reset: %d %s", w.Code, w.Body.String())
+	}
+	if w, _, _ := f.login("user", "correct horse battery staple"); w.Code != http.StatusUnauthorized {
+		t.Fatalf("old password survived reset: %d %s", w.Code, w.Body.String())
+	}
+	if w, _, _ := f.login("user", "newpass1"); w.Code != http.StatusOK {
+		t.Fatalf("new password rejected: %d %s", w.Code, w.Body.String())
+	}
+	requests = f.listRequests(t, adminCookie)
+	for _, item := range requests {
+		if item["id"] == resetID && (item["status"] != "Approved" || item["decided_by"] != "admin-1") {
+			t.Fatalf("approved reset view: %+v", item)
+		}
+	}
+	if w := decide("op-reset-approve-again", resetID, `{"decision":"approve"}`, true); w.Code != http.StatusAccepted {
+		t.Fatalf("idempotent reset approve: %d %s", w.Code, w.Body.String())
+	}
+	if w := decide("op-reset-opposite", resetID, `{"decision":"reject","reason":"late"}`, true); w.Code != http.StatusConflict {
+		t.Fatalf("opposite reset decision: %d %s", w.Code, w.Body.String())
+	}
+	// Rejection keeps the current password (newpass1) and requires a reason.
+	if w := reset("user", "rejectpass2"); w.Code != http.StatusAccepted {
+		t.Fatalf("second reset request: %d %s", w.Code, w.Body.String())
+	}
+	requests = f.listRequests(t, adminCookie)
+	var rejectID string
+	for _, item := range requests {
+		if item["kind"] == "password_reset" && item["status"] == "New" {
+			rejectID, _ = item["id"].(string)
+		}
+	}
+	if rejectID == "" {
+		t.Fatalf("second reset request missing: %+v", requests)
+	}
+	if w := decide("op-reset-reject", rejectID, `{"decision":"reject","reason":"synthetic reject"}`, true); w.Code != http.StatusAccepted {
+		t.Fatalf("reject reset: %d %s", w.Code, w.Body.String())
+	}
+	if w, _, _ := f.login("user", "rejectpass2"); w.Code != http.StatusUnauthorized {
+		t.Fatalf("rejected password activated: %d %s", w.Code, w.Body.String())
+	}
+	if w, _, _ := f.login("user", "newpass1"); w.Code != http.StatusOK {
+		t.Fatalf("rejected reset changed current password: %d %s", w.Code, w.Body.String())
+	}
+	stored, err := f.store.FindPasswordReset(ctx, rejectID)
+	if err != nil || stored.PasswordHash != "" || stored.Status != accounts.PasswordResetRejected || stored.DecisionReason != "synthetic reject" {
+		t.Fatalf("rejected reset storage: %+v %v", stored, err)
+	}
+	// Audit and request views never contain passwords or hashes.
+	audit, err := f.store.Audit(ctx, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawAudit, _ := json.Marshal(audit)
+	for _, secret := range []string{"newpass1", "rejectpass2", "$argon2id$"} {
+		if strings.Contains(string(rawAudit), secret) {
+			t.Fatalf("secret leaked into reset audit: %s", secret)
 		}
 	}
 }

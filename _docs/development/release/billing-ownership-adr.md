@@ -8,7 +8,7 @@
 
 ## Контекст
 
-- Сессии Web Admin/Web ЛК/TMA **Node-локальные** (`cluster_id + node_id`);
+- Сессии Admin/Web ЛК/TMA **Node-локальные** (`cluster_id + node_id`);
   после смены API Node старый cookie не принимается (401 → повторный вход).
 - `operations.db` Node уже является durable SQLite-состоянием с WAL,
   `synchronous=FULL`, миграциями по `PRAGMA user_version`, файловой
