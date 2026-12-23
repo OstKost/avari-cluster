@@ -8,5 +8,6 @@
   "monogram": "R",
   "status": "Скоро",
   "location": "example.invalid",
-  "domain": "rivendell.example.invalid"
+  "domain": "rivendell.example.invalid",
+  "country": "Россия"
 }

@@ -17,7 +17,8 @@
       "secondary": "#8FE4DA",
       "ink": "#F6F0E4",
       "muted": "#A9B8C2"
-    }
+    },
+    "country": "Россия"
   },
   "Rivendell": {
     "slug": "rivendell",
@@ -37,7 +38,8 @@
       "secondary": "#8FE4DA",
       "ink": "#F6F0E4",
       "muted": "#A8BCB8"
-    }
+    },
+    "country": "Россия"
   },
   "Moria": {
     "slug": "moria",
@@ -57,7 +59,8 @@
       "secondary": "#9FB4C4",
       "ink": "#F6F0E4",
       "muted": "#AEB6BE"
-    }
+    },
+    "country": "Россия"
   },
   "Narsil": {
     "slug": "narsil",
@@ -77,7 +80,8 @@
       "secondary": "#BFD4E6",
       "ink": "#F6F0E4",
       "muted": "#A8B8C8"
-    }
+    },
+    "country": "Нидерланды"
   },
   "Bree": {
     "slug": "bree",
@@ -97,7 +101,8 @@
       "secondary": "#C9A66B",
       "ink": "#F6F0E4",
       "muted": "#BEB3A2"
-    }
+    },
+    "country": "Германия"
   },
   "Fangorn": {
     "slug": "fangorn",
@@ -117,7 +122,8 @@
       "secondary": "#7FC8A2",
       "ink": "#F6F0E4",
       "muted": "#A9BEB2"
-    }
+    },
+    "country": "Чехия"
   },
   "Angmar": {
     "slug": "angmar",
@@ -137,7 +143,8 @@
       "secondary": "#C9C2E8",
       "ink": "#F6F0E4",
       "muted": "#B4B0C4"
-    }
+    },
+    "country": "Финляндия"
   },
   "Isengard": {
     "slug": "isengard",
@@ -157,7 +164,8 @@
       "secondary": "#B8C0C8",
       "ink": "#F6F0E4",
       "muted": "#BFB4A6"
-    }
+    },
+    "country": "Германия"
   },
   "Mithlond": {
     "slug": "mithlond",
@@ -177,7 +185,8 @@
       "secondary": "#8FE4DA",
       "ink": "#F6F0E4",
       "muted": "#AABBC5"
-    }
+    },
+    "country": "Нидерланды"
   },
   "Entmoot": {
     "slug": "entmoot",
@@ -197,7 +206,8 @@
       "secondary": "#8FD6A0",
       "ink": "#F6F0E4",
       "muted": "#AABFB0"
-    }
+    },
+    "country": "Нидерланды"
   },
   "DolGuldur": {
     "slug": "dolguldur",
@@ -217,6 +227,7 @@
       "secondary": "#9B86B8",
       "ink": "#F6F0E4",
       "muted": "#AEAFBC"
-    }
+    },
+    "country": "США"
   }
 }

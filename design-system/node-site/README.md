@@ -6,19 +6,19 @@
 
 ## Пресеты
 
-| Узел | Роль | Эпитет | Slug |
-|---|---|---|---|
-| M1nas | Admin | Башня над облаком | `m1nas` |
-| Rivendell | Entry | Последний гостеприимный дом | `rivendell` |
-| Moria | Entry | Глубокие залы | `moria` |
-| Narsil | Exit | Осколки клинка | `narsil` |
-| Bree | Exit | Перекрёсток дорог | `bree` |
-| Fangorn | Exit (резерв) | Старый лес | `fangorn` |
-| Angmar | Exit | Железный север | `angmar` |
-| Isengard | Exit (готовится) | Чёрная башня | `isengard` |
-| Mithlond | Exit (админ-резерв) | Серые гавани | `mithlond` |
-| Entmoot | Exclusive | Совет древних | `entmoot` |
-| DolGuldur | Exit | Тёмный холм | `dolguldur` |
+| Узел | Страна | Роль | Эпитет | Slug |
+|---|---|---|---|---|
+| M1nas | Россия | Admin | Башня над облаком | `m1nas` |
+| Rivendell | Россия | Entry | Последний гостеприимный дом | `rivendell` |
+| Moria | Россия | Entry | Глубокие залы | `moria` |
+| Narsil | Нидерланды | Exit | Осколки клинка | `narsil` |
+| Bree | Германия | Exit | Перекрёсток дорог | `bree` |
+| Fangorn | Чехия | Exit (резерв) | Старый лес | `fangorn` |
+| Angmar | Финляндия | Exit | Железный север | `angmar` |
+| Isengard | Германия | Exit (готовится) | Чёрная башня | `isengard` |
+| Mithlond | Нидерланды | Exit (админ-резерв) | Серые гавани | `mithlond` |
+| Entmoot | Нидерланды | Exclusive | Совет древних | `entmoot` |
+| DolGuldur | США | Exit | Тёмный холм | `dolguldur` |
 
 ## Генерация
 
@@ -45,7 +45,7 @@ python3 -B generate.py --all --out preview --archive-out node-stubs.tar.gz
 `site.example.json` — пример с синтетическими `example.invalid`; реальные
 `location`/`domain` добавляются только в конфиг на сервере, не в репозиторий.
 
-Поля: `name` (обязателен), `slug`, `role`, `role_ru`, `epigraph`, `tagline`,
+Поля: `name` (обязателен), `slug`, `role`, `role_ru`, `country`, `epigraph`, `tagline`,
 `motif` (`watchtower|valley|halls|blade|crossroads|forest|north|tower|haven|grove|darkhill`),
 `monogram`, `status`, `location`, `domain`, `palette` (`bg`, `surface`,
 `surface2`, `accent`, `accent_soft`, `secondary`, `ink`, `muted`).
@@ -62,6 +62,9 @@ python3 -B generate.py --all --out preview --archive-out node-stubs.tar.gz
 - Не занимать порты `avari-node` (`8443`/`28443` HTTPS, `9443`/`28444` gRPC),
   `avari-collector` (`8091`), протокольные порты runtime (`24443+` в примерах
   и настроенные AWG/Hy2/Mieru/VLESS listener'ы).
+- Страна отображается в шапке (чип `СТРАНА · РОЛЬ`) и в галерее; город/домен
+  можно добавить в `location`/`domain` локального конфига — они попадают в
+  футер.
 - Страница read-only; не проксировать admin/API, не публиковать профили,
   токены и внутренние адреса.
 

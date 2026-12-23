@@ -172,6 +172,7 @@ def build_model(name: str, presets: dict, overrides: dict | None = None) -> dict
     base.setdefault("slug", slugify(name))
     base.setdefault("role", "Node")
     base.setdefault("role_ru", "Узел сети")
+    base.setdefault("country", "—")
     base.setdefault("epigraph", "Узел Avari Cluster")
     base.setdefault("tagline", "Страница узла готовится.")
     base.setdefault("motif", "generic")
@@ -182,13 +183,13 @@ def build_model(name: str, presets: dict, overrides: dict | None = None) -> dict
     for key, value in (overrides or {}).items():
         if key == "palette" and isinstance(value, dict):
             palette.update(value)
-        elif key in ("name", "slug", "role", "role_ru", "epigraph", "tagline", "motif", "monogram", "status", "location", "domain"):
+        elif key in ("name", "slug", "role", "role_ru", "country", "epigraph", "tagline", "motif", "monogram", "status", "location", "domain"):
             base[key] = value
         elif key not in ("palette",):
             raise ValueError(f"unknown config field: {key}")
     if not SLUG_RE.match(str(base["slug"])):
         raise ValueError(f"invalid slug: {base['slug']!r}")
-    for field in ("name", "role", "role_ru", "epigraph", "tagline", "monogram", "status"):
+    for field in ("name", "role", "role_ru", "country", "epigraph", "tagline", "monogram", "status"):
         if not isinstance(base.get(field), str) or not base[field].strip():
             raise ValueError(f"missing field: {field}")
     defaults = {
@@ -217,6 +218,7 @@ def render(model: dict, template: str) -> str:
         "{{NAME}}": esc(model["name"]),
         "{{ROLE}}": esc(model["role"]),
         "{{ROLE_RU}}": esc(model["role_ru"]),
+        "{{COUNTRY}}": esc(model["country"]),
         "{{EPIGRAPH}}": esc(model["epigraph"]),
         "{{TAGLINE}}": esc(model["tagline"]),
         "{{MONOGRAM}}": esc(model["monogram"]),
@@ -249,7 +251,7 @@ def render_gallery(models: list[dict]) -> str:
       <a class="card" href="{esc(model['slug'])}/index.html" style="--bg:{palette['bg']};--surface:{palette['surface']};--surface2:{palette['surface2']};--accent:{palette['accent']};--accent-soft:{palette['accent_soft']};--secondary:{palette['secondary']};--ink:{palette['ink']};--muted:{palette['muted']}">
         <span class="card__mono" aria-hidden="true">{esc(model['monogram'])}</span>
         <span class="card__body">
-          <span class="card__role">{esc(model['role_ru'])}</span>
+          <span class="card__role">{esc(model['country'])} · {esc(model['role_ru'])}</span>
           <strong class="card__name">{esc(model['name'])}</strong>
           <span class="card__epigraph">{esc(model['epigraph'])}</span>
         </span>
