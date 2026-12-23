@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { ClusterArchitecture, ConfirmDialog, EmptyState, Icon, IconSprite, LoginScreen, Notice, OperationCard, Sheet, StatusBadge, ThemeSwitch } from '../src';
+import { ClusterArchitecture, ConfigExportSheet, ConfirmDialog, EmptyState, Icon, IconSprite, LoginScreen, Notice, OperationCard, Sheet, StatusBadge, ThemeSwitch } from '../src';
+import { encodeQr } from '../src/qr';
 
 describe('shared UI components', () => {
   it('renders accessible status text and icons without relying on color', () => {
@@ -199,5 +200,71 @@ describe('shared UI components', () => {
   it('ClusterArchitecture renders an explicit empty state', () => {
     render(<ClusterArchitecture nodes={[]} />);
     expect(screen.getByText('Ноды кластера не найдены')).toBeInTheDocument();
+  });
+
+  it('encodeQr builds UTF-8 matrices and reports configurations beyond QR capacity', () => {
+    const short = encodeQr('hello');
+    expect(short?.size).toBe(29);
+    expect(short?.path.startsWith('M')).toBe(true);
+    expect(encodeQr('{"protocol":"Hysteria 2","note":"Привет"}')).not.toBeNull();
+    expect(encodeQr('x'.repeat(3000))).toBeNull();
+  });
+
+  it('ConfigExportSheet reveals the profile QR only on explicit action and hides it again', async () => {
+    const secret = JSON.stringify({ token: 'secret-token-123', endpoint: '198.51.100.10:443' });
+    const client = {
+      exportProfileConfig: vi.fn().mockResolvedValue({
+        bytes: new TextEncoder().encode(secret),
+        owner: { id: 'node-a' },
+        version: 3,
+        contentType: 'application/json',
+      }),
+    };
+    render(
+      <ConfigExportSheet
+        client={client as never}
+        profile={{ id: 'p-laptop', name: 'MacBook Pro', owner_id: 'node-a', protocol: 'AmneziaWG' }}
+        open
+        onClose={() => undefined}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('export-ready')).toBeInTheDocument());
+    expect(screen.queryByTestId('config-qr')).not.toBeInTheDocument();
+    const toggle = screen.getByTestId('config-qr-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(toggle);
+    const qr = await screen.findByTestId('config-qr');
+    const image = within(qr).getByRole('img', { name: 'QR-код конфигурации профиля MacBook Pro' });
+    expect(image.querySelector('path')?.getAttribute('d')).toMatch(/^M/);
+    expect(qr).not.toHaveTextContent('secret-token-123');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(toggle);
+    expect(screen.queryByTestId('config-qr')).not.toBeInTheDocument();
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('ConfigExportSheet shows a clear fallback when configuration is too large for a QR code', async () => {
+    const client = {
+      exportProfileConfig: vi.fn().mockResolvedValue({
+        bytes: new TextEncoder().encode('x'.repeat(3000)),
+        owner: { id: 'node-a' },
+        version: 1,
+        contentType: 'application/octet-stream',
+      }),
+    };
+    render(
+      <ConfigExportSheet
+        client={client as never}
+        profile={{ id: 'p-large', name: 'Large', owner_id: 'node-a', protocol: 'Mieru' }}
+        open
+        onClose={() => undefined}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('export-ready')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('config-qr-toggle'));
+    expect(await screen.findByTestId('config-qr-error')).toHaveTextContent(/слишком большая для QR-кода/);
+    expect(screen.getByRole('button', { name: /Скачать файл/ })).toBeInTheDocument();
   });
 });

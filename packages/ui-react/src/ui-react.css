@@ -33,6 +33,15 @@
 .ad-badge-red { color: var(--color-status-danger); }
 .focus-visible-check:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 
+/* QR code for exported profile configuration. Kept black-on-white in every
+   theme so scanners keep the required contrast. */
+.av-qr-panel { display: grid; justify-items: center; gap: 10px; padding: 14px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); background: var(--color-surface-raised); min-width: 0; }
+.av-qr { width: min(100%, 264px); aspect-ratio: 1; padding: 8px; border-radius: var(--radius-sm); background: white; box-sizing: border-box; }
+.av-qr__svg { display: block; width: 100%; height: 100%; }
+.av-qr__bg { fill: white; }
+.av-qr__fg { fill: black; }
+.av-qr-panel .av-help { text-align: center; }
+
 /* Architecture map — self-contained dark canvas inspired by the flow visual.
    Scoped tokens keep it readable on dark, light and fantasy app themes. */
 .av-architecture {

@@ -755,6 +755,15 @@ async function main() {
       const ready = await lkPage.locator('[data-testid="config-export-sheet"]').innerText();
       assert.match(ready, /node-a/);
       assert.match(ready, /Выдача напрямую с узла-владельца/);
+      const qrToggle = lkPage.getByTestId('config-qr-toggle');
+      assert.equal(await qrToggle.getAttribute('aria-expanded'), 'false');
+      await qrToggle.click();
+      await lkPage.waitForSelector('[data-testid="config-qr"] svg[role="img"]');
+      const qrLabel = await lkPage.locator('[data-testid="config-qr"] svg').getAttribute('aria-label');
+      assert.match(qrLabel ?? '', /QR-код конфигурации профиля MacBook Pro/);
+      assert.doesNotMatch(qrLabel ?? '', /synthetic|198\.51\.100\.10/);
+      assert.ok(((await lkPage.locator('[data-testid="config-qr"] path').getAttribute('d')) ?? '').startsWith('M'));
+      assert.equal(await qrToggle.getAttribute('aria-expanded'), 'true');
       await lkPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
       await lkPage.evaluate(() => { window.__avariFixture.setScenario('owner-unavailable'); });
       await laptop.getByRole('button', { name: 'Получить конфигурацию' }).click();
@@ -885,6 +894,9 @@ async function main() {
       await tmaPage.locator('[data-testid="tma-profile-p-laptop"]').getByRole('button', { name: 'Конфигурация' }).click();
       await tmaPage.waitForSelector('[data-testid="export-ready"]');
       assert.match(await tmaPage.locator('[data-testid="config-export-sheet"]').innerText(), /node-a/);
+      await tmaPage.getByTestId('config-qr-toggle').click();
+      await tmaPage.waitForSelector('[data-testid="config-qr"] svg[role="img"]');
+      assert.ok(((await tmaPage.locator('[data-testid="config-qr"] path').getAttribute('d')) ?? '').startsWith('M'));
       await tmaPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
       await tmaPage.locator('.tma-avatar-btn').click();
       const profileSheet = tmaPage.getByRole('dialog');

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Icon, type IconName } from './icons';
+import { encodeQr } from './qr';
 import { isAvariError, protocolDisplayName } from '@avari/client-sdk';
 import type {
   AuditEntry,
@@ -707,6 +708,8 @@ export function ConfigExportSheet({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ bytes: Uint8Array; version: number; contentType: string; ownerId: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [qrVisible, setQrVisible] = useState(false);
+  const qrId = useId();
 
   useEffect(() => {
     if (!open || !profile) return;
@@ -714,6 +717,8 @@ export function ConfigExportSheet({
     setState('loading');
     setError(null);
     setResult(null);
+    setCopied(false);
+    setQrVisible(false);
     client
       .exportProfileConfig(profile)
       .then((exported) => {
@@ -729,8 +734,9 @@ export function ConfigExportSheet({
     return () => { active = false; };
   }, [open, profile, client]);
 
-  if (!profile) return null;
   const text = result ? new TextDecoder().decode(result.bytes) : '';
+  const qrMatrix = useMemo(() => (qrVisible && result ? encodeQr(text) : null), [qrVisible, result, text]);
+  if (!profile) return null;
   const download = () => {
     if (!result) return;
     const blob = new Blob([result.bytes as unknown as BlobPart], { type: result.contentType });
@@ -779,7 +785,7 @@ export function ConfigExportSheet({
             <div><span>Тип</span><strong>{result.contentType}</strong></div>
           </div>
           <Notice variant="success" role="status" title="Конфигурация готова">
-            Секрет показан только для копирования или скачивания. Не пересылайте его в открытых каналах.
+            Секрет показывается только для копирования, скачивания или QR-кода по явному действию. Не пересылайте его в открытых каналах.
           </Notice>
           <div className="av-row">
             <button type="button" className="av-btn av-btn--primary" onClick={download}>
@@ -788,7 +794,42 @@ export function ConfigExportSheet({
             <button type="button" className="av-btn av-btn--secondary" onClick={copy}>
               <Icon name="copy" className="av-icon--sm" /> {copied ? 'Скопировано' : 'Скопировать ссылку'}
             </button>
+            <button
+              type="button"
+              className="av-btn av-btn--secondary"
+              onClick={() => setQrVisible((visible) => !visible)}
+              aria-expanded={qrVisible}
+              aria-controls={qrVisible ? qrId : undefined}
+              data-testid="config-qr-toggle"
+            >
+              <Icon name="eye" className="av-icon--sm" /> {qrVisible ? 'Скрыть QR-код' : 'Показать QR-код'}
+            </button>
           </div>
+          {qrVisible ? (
+            <div id={qrId} data-testid="config-qr-panel">
+              {qrMatrix ? (
+                <div className="av-qr-panel" data-testid="config-qr">
+                  <div className="av-qr">
+                    <svg
+                      className="av-qr__svg"
+                      viewBox={`0 0 ${qrMatrix.size} ${qrMatrix.size}`}
+                      role="img"
+                      aria-label={`QR-код конфигурации профиля ${profile.name}`}
+                      shapeRendering="crispEdges"
+                    >
+                      <rect className="av-qr__bg" width={qrMatrix.size} height={qrMatrix.size} />
+                      <path className="av-qr__fg" d={qrMatrix.path} />
+                    </svg>
+                  </div>
+                  <p className="av-help">Отсканируйте QR-код в VPN-приложении на другом устройстве. Если код не считывается, скопируйте ссылку или скачайте файл — они содержат ту же конфигурацию.</p>
+                </div>
+              ) : (
+                <Notice variant="warning" role="status" title="QR-код недоступен" testId="config-qr-error">
+                  Конфигурация слишком большая для QR-кода ({result.bytes.byteLength} байт). Скачайте файл или скопируйте значение.
+                </Notice>
+              )}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </Sheet>
