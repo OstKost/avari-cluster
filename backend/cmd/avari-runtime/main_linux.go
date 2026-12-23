@@ -56,7 +56,8 @@ func run() error {
 	endpoint := flag.String("endpoint", "", "server IP:port")
 	route := flag.String("route", "", "additional routed IPv4 prefix for exported clients")
 	pool := flag.String("pool", "", "dedicated IPv4 /24, server uses .1")
-	fullTunnel := flag.Bool("full-tunnel", false, "export full-tunnel client AllowedIPs with public DNS")
+	fullTunnel := flag.Bool("full-tunnel", false, "export full-tunnel client AllowedIPs with DNS")
+	awgDNS := flag.String("dns", "", "comma-separated DNS resolvers exported for full-tunnel AWG clients")
 	uid := flag.Int("node-uid", -1, "unprivileged Node uid")
 	observer := flag.Int("observer-uid", -1, "optional distinct local read-only operator UID")
 	state := flag.String("state", "/var/lib/avari-runtime", "private runtime directory")
@@ -110,6 +111,7 @@ func run() error {
 	}
 	if cli.Interface != "" {
 		c.FullTunnel = *fullTunnel
+		c.DNS = strings.TrimSpace(*awgDNS)
 		if c.Endpoint, err = netip.ParseAddrPort(*endpoint); err != nil {
 			return errors.New("invalid endpoint")
 		}

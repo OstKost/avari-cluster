@@ -2,9 +2,11 @@
 package awgruntime
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os/exec"
 	"path/filepath"
@@ -83,4 +85,53 @@ func (c CLI) Set(ctx context.Context, key, addr string) error {
 	}
 	_, err := c.run(ctx, args...)
 	return err
+}
+
+// SetDirectPeers atomically replaces the AWG Direct source set. Only traffic
+// arriving from the client-facing AWG interface is exempted from the cascade
+// mark; host output and other interfaces are never touched.
+func (c CLI) SetDirectPeers(ctx context.Context, addrs []string) error {
+	if !filepath.IsAbs(c.Binary) || !name.MatchString(c.Interface) {
+		return ErrDevice
+	}
+	seen := map[string]bool{}
+	clean := make([]string, 0, len(addrs))
+	for _, raw := range addrs {
+		addr, err := netip.ParseAddr(strings.TrimSpace(raw))
+		if err != nil || !addr.Is4() || seen[addr.String()] {
+			return ErrDevice
+		}
+		seen[addr.String()] = true
+		clean = append(clean, addr.String())
+	}
+	var script strings.Builder
+	script.WriteString("table inet avari_awg_direct {}\n")
+	script.WriteString("delete table inet avari_awg_direct\n")
+	script.WriteString("table inet avari_awg_direct {\n")
+	script.WriteString(" set direct_peers_v4 { type ipv4_addr; }\n")
+	script.WriteString(" chain prerouting {\n")
+	script.WriteString("  type filter hook prerouting priority -140; policy accept;\n")
+	script.WriteString("  iifname \"" + c.Interface + "\" ip saddr @direct_peers_v4 meta mark set 0 return\n")
+	script.WriteString(" }\n}\n")
+	for start := 0; start < len(clean); start += 200 {
+		end := start + 200
+		if end > len(clean) {
+			end = len(clean)
+		}
+		script.WriteString("add element inet avari_awg_direct direct_peers_v4 { ")
+		script.WriteString(strings.Join(clean[start:end], ", "))
+		script.WriteString(" }\n")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "nft", "-f", "-")
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
+	cmd.Stdin = strings.NewReader(script.String())
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%w: %s", ErrDevice, strings.TrimSpace(out.String()))
+	}
+	return nil
 }

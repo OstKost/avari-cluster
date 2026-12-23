@@ -3,6 +3,7 @@ package cascaderuntime
 import (
 	"encoding/binary"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,38 @@ func TestPolicyScriptInstallsDirectRuleForClientReturnTraffic(t *testing.T) {
 	script := d.policyScript(cfg.Policy, d.mark)
 	if !strings.Contains(script, "ip daddr 10.77.0.0/24 meta mark set 0 return") {
 		t.Fatalf("missing direct client-pool rule: %q", script)
+	}
+}
+
+func TestPolicyScriptLoadsDirectIPListAfterRules(t *testing.T) {
+	cfg := testFileConfig()
+	cfg.Policy.Rules = []cascade.Rule{{Kind: "ip-cidr", Value: "198.51.100.0/24", Action: cascade.Direct}}
+	path := t.TempDir() + "/ru.zone"
+	if err := os.WriteFile(path, []byte("203.0.113.0/24\ninvalid\n198.51.100.0/24\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg.DirectIPListFile = path
+	d := NewLinuxDriver(cfg)
+	script := d.policyScript(cfg.Policy, d.mark)
+	if !strings.Contains(script, "ip daddr 198.51.100.0/24 meta mark set 0 return\n  ip daddr @ru_direct_v4 meta mark set 0 return") {
+		t.Fatalf("direct list must follow explicit policy rules: %q", script)
+	}
+	loaded, err := d.policyScriptWithList(cfg.Policy, d.mark)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(loaded, "add element inet avari_cascade ru_direct_v4 { 203.0.113.0/24, 198.51.100.0/24 }") {
+		t.Fatalf("missing direct list elements: %q", loaded)
+	}
+}
+
+func TestPolicyScriptScopesClassificationToClientInterface(t *testing.T) {
+	cfg := testFileConfig()
+	cfg.ClientInterface = "awg0"
+	d := NewLinuxDriver(cfg)
+	script := d.policyScript(cfg.Policy, d.mark)
+	if !strings.Contains(script, `iifname "awg0" jump classify`) {
+		t.Fatalf("missing interface-scoped classify: %q", script)
 	}
 }
 

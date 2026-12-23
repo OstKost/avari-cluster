@@ -24,11 +24,12 @@ import { PROTOCOL_CHOICES, isAvariError, isProtocolEnabled, protocolDisplayName,
 import { useAsyncData } from './hooks';
 import { BillingSection } from './BillingSection';
 
-type LkSection = 'overview' | 'keys' | 'billing' | 'availability' | 'operations' | 'settings';
+type LkSection = 'overview' | 'keys' | 'routing' | 'billing' | 'availability' | 'operations' | 'settings';
 
-const SECTIONS: { id: LkSection; label: string; icon: 'home' | 'key' | 'wallet' | 'server' | 'archive' | 'sliders' }[] = [
+const SECTIONS: { id: LkSection; label: string; icon: 'home' | 'key' | 'route' | 'wallet' | 'server' | 'archive' | 'sliders' }[] = [
   { id: 'overview', label: 'Обзор', icon: 'home' },
   { id: 'keys', label: 'Мои ключи', icon: 'key' },
+  { id: 'routing', label: 'Маршрутизация', icon: 'route' },
   { id: 'billing', label: 'Оплата', icon: 'wallet' },
   { id: 'availability', label: 'Доступность', icon: 'server' },
   { id: 'operations', label: 'Операции', icon: 'archive' },
@@ -42,6 +43,99 @@ function readSection(): LkSection {
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : 'Неизвестная ошибка';
+}
+
+function RoutingProposalSection({ client }: { client: LoadedClient['client'] }) {
+  const { loading, data, error, reload } = useAsyncData(() => client.api.listMyRoutingProposals(), [client]);
+  const [kind, setKind] = useState<'domain-suffix' | 'domain' | 'ip-cidr'>('domain-suffix');
+  const [value, setValue] = useState('');
+  const [action, setAction] = useState<'Direct' | 'Cascade'>('Direct');
+  const [note, setNote] = useState('');
+  const [message, setMessage] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!value.trim()) { setFormError('Укажите домен или IP/CIDR'); return; }
+    setBusy(true); setFormError(null); setMessage(null);
+    try {
+      await client.api.proposeRoutingRule({ kind, value: value.trim(), action, note: note.trim() });
+      setValue(''); setNote('');
+      setMessage('Предложение отправлено администратору. Оно не меняет маршрутизацию до одобрения.');
+      reload();
+    } catch (err) {
+      setFormError(describe(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancel = async (id: string) => {
+    setFormError(null);
+    try { await client.api.deleteRoutingProposal(id); reload(); } catch (err) { setFormError(describe(err)); }
+  };
+
+  return (
+    <section className="av-card av-stack" aria-labelledby="lk-routing-title">
+      <div className="av-card__head" style={{ marginBottom: 0 }}>
+        <div>
+          <h2 className="av-card__title" id="lk-routing-title">Особые домены и IP для Double Hop</h2>
+          <p className="av-card__sub">Предложите сайт или подсеть, которым нужен Direct или Cascade. Администратор проверит и добавит правило в политику.</p>
+        </div>
+      </div>
+      <form className="av-stack av-stack--sm" onSubmit={submit}>
+        <div className="av-row" style={{ alignItems: 'flex-end', gap: '8px', flexWrap: 'wrap' }}>
+          <div className="av-field" style={{ minWidth: 160 }}>
+            <label htmlFor="lk-proposal-kind">Тип</label>
+            <select id="lk-proposal-kind" className="av-select" value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>
+              <option value="domain-suffix">Домен и поддомены</option>
+              <option value="domain">Точный домен</option>
+              <option value="ip-cidr">IP / CIDR</option>
+            </select>
+          </div>
+          <div className="av-field" style={{ flex: '1 1 220px' }}>
+            <label htmlFor="lk-proposal-value">Домен или IP/CIDR</label>
+            <input id="lk-proposal-value" className="av-input" value={value} onChange={(event) => setValue(event.target.value)} placeholder="example.com или 203.0.113.0/24" required />
+          </div>
+          <div className="av-field" style={{ minWidth: 130 }}>
+            <label htmlFor="lk-proposal-action">Маршрут</label>
+            <select id="lk-proposal-action" className="av-select" value={action} onChange={(event) => setAction(event.target.value as typeof action)}>
+              <option value="Direct">Direct</option>
+              <option value="Cascade">Cascade</option>
+            </select>
+          </div>
+        </div>
+        <div className="av-field">
+          <label htmlFor="lk-proposal-note">Комментарий (необязательно)</label>
+          <input id="lk-proposal-note" className="av-input" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder="Почему нужен особый маршрут" />
+        </div>
+        {message ? <Notice variant="info" role="status" title="Отправлено">{message}</Notice> : null}
+        {formError ? <Notice variant="danger" role="alert" title="Ошибка">{formError}</Notice> : null}
+        <div><button type="submit" className="av-btn av-btn--primary av-btn--sm" disabled={busy || !client.hasGrant('self:profile:read')}>{busy ? 'Отправляем…' : 'Предложить правило'}</button></div>
+      </form>
+      <div className="av-stack av-stack--sm">
+        <h3 className="av-card__title">Мои предложения</h3>
+        {error ? <Notice variant="warning" title="Не удалось загрузить предложения">{describe(error)}</Notice> : null}
+        {loading && !data ? <Skeleton /> : null}
+        {data && data.length === 0 ? <p className="av-muted av-small">Предложений пока нет.</p> : null}
+        {(data ?? []).map((proposal) => (
+          <article key={proposal.id} className="av-card av-stack av-stack--sm">
+            <div className="av-row" style={{ justifyContent: 'space-between' }}>
+              <div>
+                <strong>{proposal.kind} · {proposal.value}</strong>
+                <div className="av-muted av-small">→ {proposal.action} · {proposal.cascade_id}</div>
+                {proposal.note ? <div className="av-small">{proposal.note}</div> : null}
+                {proposal.reason ? <div className="av-muted av-small">Причина: {proposal.reason}</div> : null}
+              </div>
+              <StatusBadge status={proposal.status === 'pending' ? 'Pending' : proposal.status === 'approved' ? 'Applied' : 'Revoked'} />
+            </div>
+            {proposal.status === 'pending' ? <div><button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => { void cancel(proposal.id); }}>Отменить</button></div> : null}
+          </article>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 function profileState(profile: Profile): 'active' | 'pending' | 'draft' | 'archived' {
@@ -287,6 +381,7 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
                 setSearch={setSearch}
               />
             ) : null}
+            {section === 'routing' ? <RoutingProposalSection client={client} /> : null}
             {section === 'billing' ? <BillingSection client={client} /> : null}
             {section === 'availability' ? <AvailabilitySection client={client} opsTick={opsTick} offline={state.snapshot.state !== 'connected'} /> : null}
             {section === 'operations' ? (

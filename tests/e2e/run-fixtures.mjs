@@ -406,7 +406,8 @@ async function main() {
       await cascadeDialog.locator('#cascade-entry').fill('node-a');
       await cascadeDialog.locator('#cascade-exit').fill('node-b');
       await cascadeDialog.locator('#cascade-exits').fill('node-b:1, node-d:2');
-      await cascadeDialog.locator('#cascade-policy').fill('{"version":1,"rules":[{"kind":"domain-suffix","value":"example.invalid","action":"Direct"}]}');
+      await cascadeDialog.getByRole('button', { name: 'Добавить правило' }).click();
+      await cascadeDialog.locator('#rule-value-0').fill('example.invalid');
       await cascadeDialog.getByRole('button', { name: 'Продолжить' }).click();
       await adminPage.locator('[data-testid="confirm-dialog"]').waitFor();
       await adminPage.locator('[data-testid="confirm-action"]').click();

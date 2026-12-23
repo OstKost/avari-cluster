@@ -25,7 +25,7 @@ PrivateTmp=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN CAP_NET_BIND_SERVICE
 RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
 TimeoutStopSec=20
 

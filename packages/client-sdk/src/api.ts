@@ -21,6 +21,7 @@ import type {
   Profile,
   ProfileListResponse,
   RoleAccount,
+  RoutingProposal,
   RoleMatrix,
   SessionGrant,
   TrustState,
@@ -483,6 +484,38 @@ export class AvariApi {
         ...(input.exits ? { exits: input.exits } : {}),
       },
     });
+  }
+
+  async listRoutingProposals(): Promise<RoutingProposal[]> {
+    const response = await this.client.request<{ proposals?: RoutingProposal[] }>('GET', '/api/v1/routing-proposals');
+    return response.proposals ?? [];
+  }
+
+  async listMyRoutingProposals(): Promise<RoutingProposal[]> {
+    const response = await this.client.request<{ proposals?: RoutingProposal[] }>('GET', '/api/v1/self/routing-proposals');
+    return response.proposals ?? [];
+  }
+
+  async proposeRoutingRule(input: {
+    kind: 'domain' | 'domain-suffix' | 'ip-cidr';
+    value: string;
+    action: 'Direct' | 'Cascade';
+    note?: string;
+    cascade_id?: string;
+  }): Promise<RoutingProposal> {
+    return this.client.request<RoutingProposal>('POST', '/api/v1/routing-proposals', {
+      body: { cascade_id: input.cascade_id ?? 'cascade-awg-1', kind: input.kind, value: input.value, action: input.action, note: input.note ?? '' },
+    });
+  }
+
+  async decideRoutingProposal(id: string, decision: 'approve' | 'reject' | 'approved' | 'rejected', reason = ''): Promise<RoutingProposal> {
+    return this.client.request<RoutingProposal>('POST', `/api/v1/routing-proposals/${encodeURIComponent(id)}/decide`, {
+      body: { decision, reason },
+    });
+  }
+
+  async deleteRoutingProposal(id: string): Promise<void> {
+    await this.client.request<void>('DELETE', `/api/v1/routing-proposals/${encodeURIComponent(id)}`);
   }
 
   async getBilling(): Promise<BillingAdminOverview> {
