@@ -35,12 +35,12 @@ release_dir="$root$prefix/releases/$to"
 [ -d "$release_dir" ] || die "target release is not installed: $to"
 if [ "$dry_run" = 1 ]; then
   log "DRY-RUN rollback $from -> $to target=$release_dir"
+  log "DRY-RUN activate services: $(configured_units "$root")"
   exit 0
 fi
 ln -sfn "releases/$to" "$root$prefix/current"
 if [ "$activate" = 1 ]; then
   [ "$no_systemd" = 0 ] || die "--activate cannot be combined with --no-systemd"
-  systemctl daemon-reload
-  systemctl restart avari-runtime.service avari-node.service avari-collector.service avari-probe.service
+  activate_units "$root"
 fi
 log "rolled back $from -> $to; verify state with diagnose.sh/smoke.sh and avari-node -verify-runtime"

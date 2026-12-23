@@ -72,6 +72,7 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 	challenge := f.String("challenge", "", "node challenge")
 	ttl := f.Duration("ttl", 0, "checkpoint or grant validity")
 	event := f.String("event", "", "signed grant event file")
+	events := f.String("events", "", "JSON array file of signed grant events for sync-grants")
 	recordType := f.String("record-type", "", "JWS type for sign-json")
 	recordFile := f.String("record-file", "", "JSON payload file for sign-json")
 	fenced := f.String("fenced-owner", "", "previous catalog owner confirmed fenced")
@@ -96,7 +97,7 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 		if *node == "" || *version == 0 {
 			return errors.New("expected node and version")
 		}
-	case "init", "export", "export-trust", "issue-catalog-grant", "issue-grant", "issue-session-grant", "show-grant", "revoke-grant", "record-grant", "checkpoint", "sign-json":
+	case "init", "export", "export-trust", "issue-catalog-grant", "issue-grant", "issue-session-grant", "show-grant", "revoke-grant", "record-grant", "sync-grants", "checkpoint", "sign-json":
 	default:
 		return errors.New("unknown action")
 	}
@@ -185,6 +186,38 @@ func runAt(args []string, out io.Writer, now time.Time) error {
 			return trust.ErrUnauthorized
 		}
 		return reg.ApplyGrantEvent(ctx, strings.TrimSpace(string(raw)))
+	case "sync-grants":
+		if *events == "" {
+			return errors.New("expected events file")
+		}
+		file, err := os.Open(*events)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		raw, err := io.ReadAll(io.LimitReader(file, 8<<20+1))
+		if err != nil {
+			return err
+		}
+		if len(raw) > 8<<20 {
+			return errors.New("grant events file too large")
+		}
+		var list []string
+		if err := json.Unmarshal(raw, &list); err != nil || len(list) > 10000 {
+			return errors.New("invalid grant events file")
+		}
+		applied := 0
+		for _, item := range list {
+			trimmed := strings.TrimSpace(item)
+			if trimmed == "" {
+				return trust.ErrUnauthorized
+			}
+			if err := reg.ApplyGrantEvent(ctx, trimmed); err != nil {
+				return err
+			}
+			applied++
+		}
+		return json.NewEncoder(out).Encode(map[string]int{"events": applied})
 	case "checkpoint":
 		data, err := reg.CheckpointPayload(ctx, *node, *challenge, now, *ttl)
 		if err != nil {

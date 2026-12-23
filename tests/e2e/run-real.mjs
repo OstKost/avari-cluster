@@ -123,13 +123,15 @@ function startFakeRuntime(socketPath) {
       };
       switch (req.url) {
         case '/runtime/v1/capabilities':
-          respond(200, { version: 1, protocols: ['awg', 'hy2', 'mieru', 'vless+reality'], export: true });
+          respond(200, { version: 1, protocols: ['awg', 'hy2', 'mieru', 'vless'], export: true });
           return;
         case '/runtime/v1/profile-count':
           respond(200, profiles.size);
           return;
         case '/runtime/v1/ensure': {
           if (!body.profile || !body.profile.ID || !body.operation_id) { respond(400); return; }
+          // Real runtime adapters accept only canonical protocol IDs.
+          if (!['awg', 'hy2', 'mieru', 'vless'].includes(body.profile.Protocol)) { respond(400); return; }
           profiles.set(body.profile.ID, body.profile);
           respond(204);
           return;
@@ -397,21 +399,14 @@ async function startRealStack() {
   const logPath = path.join(artifactsDir, 'real-node.log');
   await writeFile(logPath, logStream.join(''));
   const refreshTrustCheckpoint = async () => {
-    // v6 approval issues baseline grants directly into the Node trust registry;
-    // sync those signed grant events into the offline issuer DB before signing
-    // the next checkpoint (otherwise history digest cannot match).
-    const trustDbPath = path.join(dataDir, 'trust.db');
-    const offlineDbPath = path.join(tmpRoot, 'offline.db');
-    const offlineMax = Number(run('sqlite3', [offlineDbPath, 'SELECT COALESCE(MAX(sequence),0) FROM trust_events;']) || '0');
-    const rows = run('sqlite3', ['-separator', '\t', trustDbPath, `SELECT te.sequence, ge.event_jws FROM trust_events te JOIN grant_events ge ON ge.event_jws=te.event_jws WHERE te.sequence > ${offlineMax} ORDER BY te.sequence;`]);
-    const pending = rows ? rows.split('\n').filter(Boolean) : [];
-    for (const [index, line] of pending.entries()) {
-      const parts = line.split('\t');
-      const event = parts[parts.length - 1];
-      const file = path.join(tmpRoot, `trust-event-${offlineMax + index + 1}.jws`);
-      await writeFile(file, event);
-      run(membershipBin, ['record-grant', ...membershipArgs, '-event', file]);
-    }
+    // v6 approval issues baseline grants directly into the Node trust registry.
+    // Export signed grant events through the operator mTLS route and sync the
+    // offline issuer journal before signing the next checkpoint.
+    const exported = await httpsRequest({ port: NODE_PORT, path: '/admin/v1/trust/grants/export', certDir });
+    assert.equal(exported.status, 200, `trust grants export status ${exported.status} ${exported.body}`);
+    const eventsFile = path.join(tmpRoot, 'node-grant-events.json');
+    await writeFile(eventsFile, exported.body);
+    run(membershipBin, ['sync-grants', ...membershipArgs, '-events', eventsFile]);
     const challenge = await httpsRequest({ port: NODE_PORT, path: '/admin/v1/trust/challenge', certDir });
     assert.equal(challenge.status, 200, `trust challenge status ${challenge.status} ${challenge.body}`);
     const token = run(membershipBin, ['checkpoint', ...membershipArgs, '-node', NODE_ID, '-challenge', challenge.body.trim(), '-ttl', '5m']);

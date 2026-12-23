@@ -508,6 +508,16 @@ func run(ctx context.Context, c config) error {
 		w.Header().Set("Cache-Control", "no-store")
 		fmt.Fprintln(w, freshness.Challenge())
 	})
+	mux.HandleFunc("GET /admin/v1/trust/grants/export", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		events, err := reg.GrantHistory(r.Context())
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(events)
+	})
 	mux.HandleFunc("GET /ready/trust", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if freshness.RequireFresh(r.Context()) != nil {
@@ -622,7 +632,7 @@ func run(ctx context.Context, c config) error {
 		}
 		w.WriteHeader(204)
 	})
-	mux.HandleFunc("GET /ready/runtime", func(w http.ResponseWriter, r *http.Request) {
+	runtimeReady := func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
 		defer cancel()
 		if _, err := gate.Capabilities(ctx); err != nil {
@@ -634,7 +644,11 @@ func run(ctx context.Context, c config) error {
 			return
 		}
 		w.WriteHeader(204)
-	})
+	}
+	mux.HandleFunc("GET /ready/runtime", runtimeReady)
+	// Public read-only readiness for local Probe/nginx without client certs:
+	// empty 204/503 body reveals no runtime or trust internals.
+	mux.HandleFunc("GET /healthz", runtimeReady)
 	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(w, "avari_coordination_failed_cycles_total %d\n", failures.Load())
 	})
@@ -745,7 +759,7 @@ func (r liveRegistry) ApplySigned(ctx context.Context, token string) error {
 func authDBPath(dataDir string) string { return filepath.Join(dataDir, "auth.db") }
 
 func publicPath(path string) bool {
-	return path == "/live" || path == "/api/v1/node" || path == "/api/v1/discovery" || path == "/api/v1/operations/session-probe" || strings.HasPrefix(path, "/api/v1/auth/")
+	return path == "/live" || path == "/healthz" || path == "/api/v1/node" || path == "/api/v1/discovery" || path == "/api/v1/operations/session-probe" || strings.HasPrefix(path, "/api/v1/auth/")
 }
 
 type readAuthorizer struct {

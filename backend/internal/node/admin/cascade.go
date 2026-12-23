@@ -543,9 +543,22 @@ func (s *Store) ReconcileCascades(ctx context.Context) error {
 func (s *Store) SetCascadeGate(g CascadeGate) { s.cascade = g }
 
 func (s *Store) ListCascades(ctx context.Context) ([]CascadeRecord, error) {
+	list, _, err := s.listCascades(ctx, true)
+	return list, err
+}
+
+// ListCascadesLive reads the current runtime observation with a bounded
+// timeout. When the runtime is unavailable it falls back to the last stored
+// observation and reports stale=true so callers can surface the condition.
+func (s *Store) ListCascadesLive(ctx context.Context) ([]CascadeRecord, bool, error) {
+	list, stale, err := s.listCascades(ctx, true)
+	return list, stale, err
+}
+
+func (s *Store) listCascades(ctx context.Context, live bool) ([]CascadeRecord, bool, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT cascade_id,name,entry_id,exit_id,protocol,mode,status,policy_json,exits_json,version,policy_version,last_switch_at,updated_at FROM cascades ORDER BY cascade_id`)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	type rawCascade struct {
 		id, name, entry, exit, protocol, mode, status, policyRaw, exitsRaw, last, updated string
@@ -556,23 +569,58 @@ func (s *Store) ListCascades(ctx context.Context) ([]CascadeRecord, error) {
 		var r rawCascade
 		if err := rows.Scan(&r.id, &r.name, &r.entry, &r.exit, &r.protocol, &r.mode, &r.status, &r.policyRaw, &r.exitsRaw, &r.version, &r.policyVersion, &r.last, &r.updated); err != nil {
 			rows.Close()
-			return nil, err
+			return nil, false, err
 		}
 		rawList = append(rawList, r)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return nil, err
+		return nil, false, err
 	}
 	rows.Close()
 	out := []CascadeRecord{}
+	stale := false
+	var liveCtx context.Context
+	var cancel context.CancelFunc
+	if live && s.cascade != nil {
+		liveCtx, cancel = context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+	}
 	for _, r := range rawList {
 		var policy cascadepkg.Policy
 		var exits []cascadepkg.Exit
 		if json.Unmarshal([]byte(r.policyRaw), &policy) != nil || json.Unmarshal([]byte(r.exitsRaw), &exits) != nil {
-			return nil, ErrInvalid
+			return nil, false, ErrInvalid
 		}
-		obs := s.latestObservation(ctx, r.id)
+		var obs *cascadepkg.Observation
+		if live && s.cascade != nil {
+			fresh, err := s.cascade.ObserveCascade(liveCtx, r.id)
+			if err != nil || fresh == nil {
+				stale = true
+				obs = s.latestObservation(ctx, r.id)
+			} else {
+				obs = fresh
+			}
+		} else {
+			obs = s.latestObservation(ctx, r.id)
+		}
+		status := r.status
+		exitID := r.exit
+		lastSwitch := r.last
+		if obs != nil {
+			switch obs.Status {
+			case "active":
+				status = "Active"
+				if obs.ActiveExit != "" {
+					exitID = obs.ActiveExit
+				}
+			case "unavailable":
+				status = "Unavailable"
+			}
+			if obs.LastSwitchAt != nil {
+				lastSwitch = obs.LastSwitchAt.UTC().Format(time.RFC3339)
+			}
+		}
 		views := make([]CascadeExitView, 0, len(exits))
 		health := map[string]cascadepkg.ExitState{}
 		if obs != nil {
@@ -582,22 +630,30 @@ func (s *Store) ListCascades(ctx context.Context) ([]CascadeRecord, error) {
 		}
 		for _, e := range exits {
 			st := "Reserve"
-			if e.ID == r.exit && (obs == nil || obs.ActiveExit == e.ID) {
+			if obs == nil {
+				if e.ID == exitID {
+					st = "Active"
+				}
+			} else if obs.Status == "active" && obs.ActiveExit != "" {
+				if e.ID == obs.ActiveExit {
+					st = "Active"
+				}
+			} else if e.ID == exitID && obs.Status != "unavailable" {
 				st = "Active"
 			}
 			if !e.Enabled {
 				st = "Unavailable"
-			} else if hs, ok := health[e.ID]; ok && !hs.Healthy && e.ID != r.exit {
+			} else if hs, ok := health[e.ID]; ok && !hs.Healthy && (obs == nil || e.ID != obs.ActiveExit) {
 				st = "Unavailable"
 			}
-			if e.ID == r.exit && obs != nil && obs.Status == "unavailable" {
+			if obs != nil && obs.Status == "unavailable" && e.ID == exitID {
 				st = "Unavailable"
 			}
 			views = append(views, CascadeExitView{ID: e.ID, Name: e.ID, Priority: e.Priority, Enabled: e.Enabled, Status: st})
 		}
-		out = append(out, CascadeRecord{ID: r.id, Name: r.name, EntryID: r.entry, ExitID: r.exit, Protocol: r.protocol, Mode: r.mode, Status: r.status, LastSwitchAt: r.last, Exits: views, Version: r.version, PolicyVersion: r.policyVersion, Policy: &policy})
+		out = append(out, CascadeRecord{ID: r.id, Name: r.name, EntryID: r.entry, ExitID: exitID, Protocol: r.protocol, Mode: r.mode, Status: status, LastSwitchAt: lastSwitch, Exits: views, Version: r.version, PolicyVersion: r.policyVersion, Policy: &policy})
 	}
-	return out, nil
+	return out, stale, nil
 }
 
 func (s *Store) latestObservation(ctx context.Context, cascadeID string) *cascadepkg.Observation {

@@ -1,5 +1,6 @@
 import { buildSessionCommand, randomId, sessionCommandBody } from './command';
 import { AvariError } from './errors';
+import { canonicalProtocol, canonicalProtocols } from './protocol';
 import type { OperationRecord } from './types';
 import type {
   AccessRequest,
@@ -96,7 +97,7 @@ export class AvariApi {
       targetId: id,
       ownerId: input.ownerId,
       expectedVersion: 0,
-      payload: { name: input.name, protocol: input.protocol, route: input.route, owner_id: input.ownerId, user_id: input.userId, profile_id: id },
+      payload: { name: input.name, protocol: canonicalProtocol(input.protocol), route: input.route, owner_id: input.ownerId, user_id: input.userId, profile_id: id },
       operationId,
     });
   }
@@ -373,7 +374,7 @@ export class AvariApi {
       targetId: input.id,
       ownerId: 'cluster',
       expectedVersion: input.expectedVersion ?? 0,
-      payload: { id: input.id, role: input.role, address: input.address, access: input.access, protocols: input.protocols },
+      payload: { id: input.id, role: input.role, address: input.address, access: input.access, protocols: canonicalProtocols(input.protocols) },
     });
   }
 
@@ -412,9 +413,13 @@ export class AvariApi {
     });
   }
 
+  async listCascadesWithStatus(): Promise<import('./types').CascadeListResult> {
+    const response = await this.client.request<{ cascades?: CascadeInfo[]; stale?: boolean; runtime_error?: string }>('GET', '/api/v1/cascades');
+    return { cascades: response.cascades ?? [], stale: response.stale ?? false, runtime_error: response.runtime_error };
+  }
+
   async listCascades(): Promise<CascadeInfo[]> {
-    const response = await this.client.request<{ cascades?: CascadeInfo[] }>('GET', '/api/v1/cascades');
-    return response.cascades ?? [];
+    return (await this.listCascadesWithStatus()).cascades;
   }
 
   async switchCascadeExit(cascade: CascadeInfo, exitId: string, force = false): Promise<OperationRecord> {
@@ -456,7 +461,7 @@ export class AvariApi {
         name: input.name,
         entry_id: input.entry_id,
         exit_id: input.exit_id,
-        protocol: input.protocol,
+        protocol: canonicalProtocol(input.protocol),
         mode: input.mode ?? 'Double Hop',
         ...(input.policy ? { policy: input.policy } : {}),
         ...(input.exits ? { exits: input.exits } : {}),
@@ -572,7 +577,7 @@ export class AvariApi {
       targetId: id,
       ownerId: input.ownerId,
       expectedVersion: 0,
-      payload: { name: input.name, protocol: input.protocol, route: input.route, owner_id: input.ownerId, server_id: input.serverId, profile_id: id },
+      payload: { name: input.name, protocol: canonicalProtocol(input.protocol), route: input.route, owner_id: input.ownerId, server_id: input.serverId, profile_id: id },
     });
   }
 

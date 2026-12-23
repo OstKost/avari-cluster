@@ -6,7 +6,10 @@ After=network.target avari-server-gate.service
 [Service]
 Type=exec
 EnvironmentFile=/etc/avari-runtime/runtime.env
-ExecCondition=/usr/local/libexec/avari/check-legacy
+# The leading '+' runs this read-only condition with full root privileges so
+# systemctl show can query systemd despite the runtime's minimal capability
+# bounding set. The runtime process itself keeps only CAP_NET_ADMIN CAP_CHOWN.
+ExecCondition=+/usr/local/libexec/avari/check-legacy
 ExecStart=/usr/local/libexec/avari/avari-runtime $AVARI_RUNTIME_ARGS
 StateDirectory=avari-runtime
 StateDirectoryMode=0700

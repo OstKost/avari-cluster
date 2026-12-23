@@ -250,6 +250,130 @@ func TestManualSwitchAndRestartRecovery(t *testing.T) {
 	}
 }
 
+func TestManualSwitchRestartIsIdempotentAndSticky(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "manual-restart.db")
+	healthy := map[string]bool{"exit-1": true, "exit-2": true}
+	probe := func(_ context.Context, exit ExitConfig, _ time.Duration) error {
+		if !healthy[exit.ID] {
+			return errors.New("unhealthy")
+		}
+		return nil
+	}
+	open := func(driver *fakeDriver) *Gate {
+		g, err := Open(path, testFileConfig(), WithDriver(driver), WithProbe(probe), WithNow(func() time.Time { return time.Unix(1_700_000_000, 0) }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	v1 := testCascadeConfig("op-1", 1)
+	manual := testCascadeConfig("op-2", 2)
+	manual.ManualExit = "exit-2"
+	first := open(&fakeDriver{})
+	if err := first.ApplyCascade(ctx, "op-1", v1); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.ApplyCascade(ctx, "op-2", manual); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// First restart after the manual switch must recover the same active exit.
+	d2 := &fakeDriver{}
+	second := open(d2)
+	if err := second.Recover(ctx); err != nil {
+		t.Fatalf("first restart after manual switch: %v", err)
+	}
+	obs, err := second.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.ActiveExit != "exit-2" || obs.Version != 2 || obs.Status != "active" {
+		t.Fatalf("first restart observation: %+v %v", obs, err)
+	}
+	if active, _, _ := d2.state(); active != "exit-2" {
+		t.Fatalf("first restart datapath: %q", active)
+	}
+	if err := second.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// A second restart must not hit cascade version conflict.
+	d3 := &fakeDriver{}
+	third := open(d3)
+	if err := third.Recover(ctx); err != nil {
+		t.Fatalf("second restart after manual switch: %v", err)
+	}
+	obs, err = third.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.ActiveExit != "exit-2" || obs.Version != 2 {
+		t.Fatalf("second restart observation: %+v %v", obs, err)
+	}
+	// Sticky semantics: recovery must not fail back to priority exit-1.
+	if active, _, _ := d3.state(); active != "exit-2" {
+		t.Fatalf("second restart failed back: %q", active)
+	}
+	// Automatic failover after manual switch, then restart keeps the failed-over exit.
+	healthy["exit-2"] = false
+	if err := third.tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	obs, err = third.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.ActiveExit != "exit-1" || obs.LastSwitchReason != "failover" {
+		t.Fatalf("failover after manual switch: %+v %v", obs, err)
+	}
+	if err := third.Close(); err != nil {
+		t.Fatal(err)
+	}
+	d4 := &fakeDriver{}
+	fourth := open(d4)
+	if err := fourth.Recover(ctx); err != nil {
+		t.Fatalf("restart after failover: %v", err)
+	}
+	defer fourth.Close()
+	obs, err = fourth.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.ActiveExit != "exit-1" || obs.Version != 2 || obs.Status != "active" {
+		t.Fatalf("restart after failover observation: %+v %v", obs, err)
+	}
+	if active, _, _ := d4.state(); active != "exit-1" {
+		t.Fatalf("restart after failover datapath: %q", active)
+	}
+}
+
+func TestLegacyManualDigestDatabaseRecovers(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	probe := func(context.Context, ExitConfig, time.Duration) error { return nil }
+	first, err := Open(path, testFileConfig(), WithDriver(&fakeDriver{}), WithProbe(probe))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manual := testCascadeConfig("op-legacy", 2)
+	manual.ManualExit = "exit-2"
+	legacyDigest := manual.LegacyDigests()[0]
+	intent := cascade.Intent{OperationID: manual.OperationID, Digest: legacyDigest, Status: "Applied", Config: manual}
+	if err := first.store.SaveIntent(ctx, intent); err != nil {
+		t.Fatal(err)
+	}
+	legacyState := cascade.State{CascadeID: "c1", Version: 2, PolicyVersion: 1, Protocol: "awg", ConfigDigest: legacyDigest, ActiveExit: "exit-2", Status: "active", OperationID: manual.OperationID}
+	if err := first.store.SaveState(ctx, legacyState); err != nil {
+		t.Fatal(err)
+	}
+	_ = first.Close()
+	second, err := Open(path, testFileConfig(), WithDriver(&fakeDriver{}), WithProbe(probe))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := second.Recover(ctx); err != nil {
+		t.Fatalf("legacy restart: %v", err)
+	}
+	if err := second.Recover(ctx); err != nil {
+		t.Fatalf("legacy second recover: %v", err)
+	}
+	obs, err := second.ObserveCascade(ctx, "c1")
+	if err != nil || obs == nil || obs.ActiveExit != "exit-2" || obs.Version != 2 {
+		t.Fatalf("legacy observation: %+v %v", obs, err)
+	}
+	_ = second.Close()
+}
+
 func TestPendingIntentReconciledAfterRestart(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "pending.db")

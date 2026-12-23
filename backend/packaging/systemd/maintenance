@@ -33,14 +33,49 @@ case "$1" in
         systemctl is-active --quiet "$unit"
         generation=$(systemctl show "$unit" -p InvocationID --value)
         [ -n "$generation" ]
-        # Do not pass root's working directory, lock or environment to Node.
-        (
-            cd /
-            exec 9<&-
-            exec env -i PATH="$PATH" setpriv --reuid=avari-node --regid=avari-node \
-                --clear-groups --no-new-privs --bounding-set=-all \
-                /usr/local/libexec/avari/avari-node -verify-runtime -config /etc/avari-node/node.json
-        )
+        socket=/run/avari-runtime/runtime.sock
+        ready_timeout=${AVARI_RUNTIME_READY_TIMEOUT:-30}
+        case "$ready_timeout" in
+            ''|*[!0-9]*|0) echo 'invalid AVARI_RUNTIME_READY_TIMEOUT' >&2; exit 2 ;;
+        esac
+        deadline=$(( $(date +%s) + ready_timeout ))
+        last_error="runtime socket is not ready: $socket"
+        verified=0
+        # Runtime systemd unit is active before adapters and the Unix socket are
+        # ready. Wait for socket + successful capabilities/inventory verification
+        # but retry only transient runtime-unavailable errors; real Owner/state
+        # mismatches abort immediately and keep node-paused in place.
+        while :; do
+            if [ -S "$socket" ]; then
+                if output=$(
+                    # Do not pass root's working directory, lock or environment to Node.
+                    cd /
+                    exec 9<&-
+                    exec env -i PATH="$PATH" setpriv --reuid=avari-node --regid=avari-node \
+                        --clear-groups --no-new-privs --bounding-set=-all \
+                        /usr/local/libexec/avari/avari-node -verify-runtime -config /etc/avari-node/node.json 2>&1
+                ); then
+                    verified=1
+                    break
+                fi
+                case "$output" in
+                    *'runtime unavailable'*|*'runtime inventory unavailable'*)
+                        last_error=$output ;;
+                    *)
+                        printf '%s\n' "$output" >&2
+                        exit 1 ;;
+                esac
+            else
+                last_error="runtime socket is not ready: $socket"
+            fi
+            [ "$(date +%s)" -lt "$deadline" ] || {
+                printf 'runtime did not become ready within %ss: %s\n' "$ready_timeout" "$last_error" >&2
+                exit 1
+            }
+            sleep 1
+        done
+        [ "$verified" = 1 ]
+        [ -z "$output" ] || printf '%s\n' "$output"
         systemctl is-active --quiet "$unit"
         [ "$(systemctl show "$unit" -p InvocationID --value)" = "$generation" ]
         rmdir node-paused

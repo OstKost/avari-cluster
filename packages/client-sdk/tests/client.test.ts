@@ -4,7 +4,10 @@ import {
   AvariError,
   ERROR_MATRIX,
   MemoryStorage,
+  canonicalProtocol,
+  canonicalProtocols,
   classifyHttpError,
+  protocolDisplayName,
   toBase64,
   utf8,
 } from '../src';
@@ -36,6 +39,90 @@ describe('error matrix', () => {
     expect(classifyHttpError(409, { error: 'operation ID conflict' }).kind).toBe('conflict');
     expect(classifyHttpError(422, { error: 'rejected' }).kind).toBe('rejected');
     expect(classifyHttpError(429, { error: 'rate' }).kind).toBe('rate-limited');
+  });
+});
+
+describe('canonical runtime protocol mapping', () => {
+  it('maps display names and aliases for all four runtime protocols', () => {
+    const cases: Array<[string, string]> = [
+      ['Mieru', 'mieru'],
+      ['mieru', 'mieru'],
+      ['Hysteria 2', 'hy2'],
+      ['hysteria2', 'hy2'],
+      ['HY2', 'hy2'],
+      ['AmneziaWG', 'awg'],
+      ['awg', 'awg'],
+      ['VLESS + REALITY', 'vless'],
+      ['vless+reality', 'vless'],
+      ['vless', 'vless'],
+    ];
+    for (const [input, expected] of cases) {
+      expect(canonicalProtocol(input)).toBe(expected);
+    }
+    expect(canonicalProtocols(['AmneziaWG', 'Hysteria 2', 'Mieru', 'VLESS + REALITY'])).toEqual(['awg', 'hy2', 'mieru', 'vless']);
+    expect(protocolDisplayName('awg')).toBe('AmneziaWG');
+    expect(protocolDisplayName('hy2')).toBe('Hysteria 2');
+    expect(protocolDisplayName('mieru')).toBe('Mieru');
+    expect(protocolDisplayName('vless')).toBe('VLESS + REALITY');
+  });
+
+  it('sends canonical protocol IDs when creating admin and own profiles', async () => {
+    const { client, fixture } = makeClient();
+    await client.connect();
+    await client.loginPassword('admin@avari', 'admin-pass');
+    const adminInputs = [
+      ['AmneziaWG', 'awg'],
+      ['Hysteria 2', 'hy2'],
+      ['Mieru', 'mieru'],
+      ['VLESS + REALITY', 'vless'],
+    ] as const;
+    for (const [display, canonical] of adminInputs) {
+      const operation = await client.api.createProfile({
+        name: `Синтетический ${display}`,
+        ownerId: 'node-a',
+        protocol: display,
+        route: 'Direct',
+      });
+      expect(operation.operationId).toBeTruthy();
+      const call = [...fixture.controller.calls]
+        .reverse()
+        .find((item) => item.method === 'POST' && item.url.endsWith('/api/v1/session/commands') && item.body?.includes(`Синтетический ${display}`));
+      expect(call, `create call for ${display}`).toBeDefined();
+      const payload = (JSON.parse(call!.body!) as { payload: { protocol: string } }).payload;
+      expect(payload.protocol).toBe(canonical);
+    }
+
+    const nodeOp = await client.api.addNode({
+      id: 'node-proto', role: 'Exit', address: 'exit-proto.synthetic.invalid', access: 'public',
+      protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru', 'VLESS + REALITY'],
+    });
+    expect(nodeOp.operationId).toBeTruthy();
+    const nodeCall = [...fixture.controller.calls].reverse().find((item) => item.body?.includes('exit-proto.synthetic.invalid'));
+    expect((JSON.parse(nodeCall!.body!) as { payload: { protocols: string[] } }).payload.protocols).toEqual(['awg', 'hy2', 'mieru', 'vless']);
+
+    await client.logout();
+    await client.loginPassword('user@avari', 'user-pass');
+    const ownInputs = [
+      ['AmneziaWG', 'awg'],
+      ['Hysteria 2', 'hy2'],
+      ['Mieru', 'mieru'],
+      ['VLESS + REALITY', 'vless'],
+    ] as const;
+    for (const [display, canonical] of ownInputs) {
+      const operation = await client.api.createOwnProfile({
+        name: `Свой ${display}`,
+        protocol: display,
+        route: 'Direct',
+        ownerId: 'node-a',
+        serverId: 'node-a',
+      });
+      expect(operation.operationId).toBeTruthy();
+      const call = [...fixture.controller.calls]
+        .reverse()
+        .find((item) => item.method === 'POST' && item.url.endsWith('/api/v1/session/commands') && item.body?.includes(`Свой ${display}`));
+      const payload = (JSON.parse(call!.body!) as { payload: { protocol: string } }).payload;
+      expect(payload.protocol).toBe(canonical);
+    }
   });
 });
 
@@ -262,6 +349,46 @@ describe('AuthSession + Api (POC-010 P10-09/10/11/16)', () => {
     expect(audit.some((entry) => entry.action === 'billing:configure')).toBe(true);
     expect(audit.some((entry) => entry.action === 'billing:review')).toBe(true);
     expect(fixture.controller.calls.some((call) => call.url.endsWith('/api/v1/billing') && call.status === 200)).toBe(true);
+  });
+});
+
+describe('idempotent retry after ambiguous network failure', () => {
+  it('retries a session command once with the same operation_id after a TLS/network error', async () => {
+    const fixture = createFixtureFetch({ persist: false });
+    let failed = false;
+    const attempts: string[] = [];
+    const retryFetch: typeof fixture.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/session/commands')) attempts.push(String(init?.body ?? ''));
+      if (!failed && url.endsWith('/api/v1/session/commands')) {
+        failed = true;
+        throw new TypeError('SSL_read: bad record mac');
+      }
+      return fixture.fetch(input, init);
+    };
+    const client = new AvariClient({
+      cluster: FIXTURE_CONFIG.cluster,
+      pinnedRegistryKeyHex: FIXTURE_CONFIG.pinnedRegistryKeyHex,
+      seedUrls: FIXTURE_CONFIG.seedUrls,
+      fetch: retryFetch,
+      storage: new MemoryStorage(),
+      sessionStorage: new MemoryStorage(),
+    });
+    await client.connect();
+    await client.loginPassword('admin@avari', 'admin-pass');
+    const operation = await client.api.createProfile({
+      name: 'Retry after TLS error',
+      ownerId: 'node-a',
+      protocol: 'Mieru',
+      route: 'Direct',
+    });
+    expect(failed).toBe(true);
+    expect(operation.status).toBe('AcceptedLocally');
+    expect(attempts).toHaveLength(2);
+    const bodies = attempts.map((body) => JSON.parse(body) as { command: { operation_id: string }; payload: { protocol: string } });
+    expect(bodies[0]?.command.operation_id).toBe(bodies[1]?.command.operation_id);
+    expect(bodies[0]?.payload.protocol).toBe('mieru');
+    expect(bodies[1]?.payload.protocol).toBe('mieru');
   });
 });
 

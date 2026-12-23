@@ -503,13 +503,14 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 			return
 		}
 		records := []admin.CascadeRecord{}
+		stale := false
 		if c.Admin != nil {
-			list, err := c.Admin.ListCascades(r.Context())
+			list, listStale, err := c.Admin.ListCascadesLive(r.Context())
 			if err != nil {
 				writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "cascades unavailable")
 				return
 			}
-			records = list
+			records, stale = list, listStale
 		}
 		views, _ := c.Store.ListProfileViews(r.Context())
 		for i := range records {
@@ -521,7 +522,11 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 			}
 			records[i].ProfilesCount = count
 		}
-		writeClientJSON(w, http.StatusOK, map[string]any{"cascades": records, "stale": false})
+		body := map[string]any{"cascades": records, "stale": stale}
+		if stale {
+			body["runtime_error"] = "runtime observation unavailable; showing last known state"
+		}
+		writeClientJSON(w, http.StatusOK, body)
 	})
 	mux.HandleFunc("GET /api/v1/limits", func(w http.ResponseWriter, r *http.Request) {
 		s, ok := c.session(w, r)

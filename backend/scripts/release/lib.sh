@@ -18,6 +18,29 @@ valid_version() {
   printf '%s' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9]+)*$'
 }
 
+# Role-aware activation: core runtime/node are always present, while optional
+# monitoring units are enabled/restarted only when their configuration exists
+# under the target root (no dummy drop-in markers required).
+configured_units() {
+  target_root=$1
+  units="avari-runtime.service avari-node.service"
+  [ -f "$target_root/etc/avari-collector/collector.env" ] && units="$units avari-collector.service"
+  [ -f "$target_root/etc/avari-probe/probe.env" ] && units="$units avari-probe.service"
+  printf '%s\n' "$units"
+}
+
+activate_units() {
+  target_root=$1
+  units=$(configured_units "$target_root")
+  command -v systemctl >/dev/null 2>&1 || die "systemctl not available"
+  log "activating services: $units"
+  systemctl daemon-reload
+  # shellcheck disable=SC2086
+  systemctl enable $units
+  # shellcheck disable=SC2086
+  systemctl restart $units
+}
+
 check_private_file() {
   f=$1
   [ -f "$f" ] || die "missing file: $f"

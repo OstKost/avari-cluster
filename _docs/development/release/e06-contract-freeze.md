@@ -33,6 +33,7 @@
 | `GET /api/v1/node` | публичный, без клиентского сертификата | `200 {"node_id"}` |
 | `GET /api/v1/discovery` | публичный | `200 {"payload","signature"}` (Ed25519 `avari.discovery.v1`); `503` если нет проверенного registry |
 | `GET /live` | публичный | `204` |
+| `GET /healthz` | публичный read-only | `204`/`503` (готовность runtime, пустое тело) |
 | `GET /ready` | операторский mTLS **или** валидная session cookie | `204`/`503` |
 | `GET /ready/runtime` | операторский mTLS **или** session cookie | `204`/`503` |
 | `GET /ready/trust` | операторский mTLS (session wrapper также пропускает cookie) | `204`/`503` |

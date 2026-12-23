@@ -356,3 +356,137 @@ func TestOfflineMembership(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncGrantsFromNodeExportAndIdempotency(t *testing.T) {
+	dir := t.TempDir()
+	rootPub, rootPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(rootPriv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootPath := filepath.Join(dir, "root.pem")
+	if err := os.WriteFile(rootPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	common := []string{"-authority", rootPath, "-db", filepath.Join(dir, "offline.db"), "-cluster", "test"}
+	fixed := time.Now()
+	invoke := func(action string, flags ...string) []byte {
+		t.Helper()
+		var out bytes.Buffer
+		if err := runAt(append(append([]string{action}, common...), flags...), &out, fixed); err != nil {
+			t.Fatalf("%s: %v", action, err)
+		}
+		return out.Bytes()
+	}
+	reject := func(action string, flags ...string) {
+		t.Helper()
+		var out bytes.Buffer
+		if err := runAt(append(append([]string{action}, common...), flags...), &out, fixed); err == nil {
+			t.Fatalf("%s unexpectedly succeeded", action)
+		}
+	}
+	invoke("init")
+	key := func() ed25519.PrivateKey {
+		_, k, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	write := func(name, kind string, data []byte) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: data}), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	tlsKey := key()
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leaf, leaf, tlsKey.Public(), tlsKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resultPub, err := x509.MarshalPKIXPublicKey(key().Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	invoke("enroll", "-node", "a", "-version", "1", "-cert", write("leaf", "CERTIFICATE", leafDER), "-result", write("result", "PUBLIC KEY", resultPub))
+
+	ctx := context.Background()
+	node, err := trust.OpenRegistry(filepath.Join(dir, "node-trust.db"), "test", rootPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer node.Close()
+	var membership []string
+	if err := json.Unmarshal(invoke("export"), &membership); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range membership {
+		if err := node.ApplyMembership(ctx, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Simulate Node-side approval issuing baseline grants directly into trust.db.
+	if err := trust.IssueRegistrationBaselineGrants(ctx, node, rootPriv, "test", "reg-user", fixed, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	events, err := node.GrantHistory(ctx)
+	if err != nil || len(events) != len(trust.RegistrationBaselineActions) {
+		t.Fatalf("node grant export: %d %v", len(events), err)
+	}
+	eventsFile := filepath.Join(dir, "node-grants.json")
+	raw, _ := json.Marshal(events)
+	if err := os.WriteFile(eventsFile, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	out := invoke("sync-grants", "-events", eventsFile)
+	var summary struct{ Events int }
+	if err := json.Unmarshal(out, &summary); err != nil || summary.Events != len(events) {
+		t.Fatalf("sync summary: %s %v", out, err)
+	}
+	// Repeat sync is idempotent and changes no signed history.
+	before := invoke("export-trust")
+	invoke("sync-grants", "-events", eventsFile)
+	if !bytes.Equal(before, invoke("export-trust")) {
+		t.Fatal("repeated sync changed issuer history")
+	}
+	// New checkpoint passes because issuer and Node histories now match.
+	fresh, err := trust.NewFreshness(node, "a", time.Minute, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof := strings.TrimSpace(string(invoke("checkpoint", "-node", "a", "-challenge", fresh.Challenge(), "-ttl", "30s")))
+	if err := fresh.Accept(ctx, proof); err != nil {
+		t.Fatalf("checkpoint after sync: %v", err)
+	}
+
+	// Tampered or foreign-cluster grant events are rejected.
+	tampered := filepath.Join(dir, "tampered.json")
+	tamperedEvents, _ := json.Marshal([]string{events[0] + "tamper"})
+	if err := os.WriteFile(tampered, tamperedEvents, 0600); err != nil {
+		t.Fatal(err)
+	}
+	reject("sync-grants", "-events", tampered)
+	grantToken, err := trust.SignGrantV3(rootPriv, trust.GrantV3{
+		Typ: trust.GrantV3Type, Cluster: "other", GrantID: "foreign-1", ActorID: "reg-x",
+		OwnerID: "*", ProfileID: "*", Action: "self:profile:read", Role: "user",
+		NotBefore: fixed.Unix(), NotAfter: fixed.Add(time.Hour).Unix(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreignEvent, err := trust.SignGrantEvent(rootPriv, "other", "foreign-1", 1, "issue", grantToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign := filepath.Join(dir, "foreign.json")
+	foreignEvents, _ := json.Marshal([]string{foreignEvent})
+	if err := os.WriteFile(foreign, foreignEvents, 0600); err != nil {
+		t.Fatal(err)
+	}
+	reject("sync-grants", "-events", foreign)
+}

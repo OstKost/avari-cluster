@@ -378,6 +378,26 @@ func (r *SignedRegistry) GrantActive(ctx context.Context, cluster, grantID, sign
 	return !revoked && grant == signedGrant, nil
 }
 
+// GrantHistory returns all signed grant events in insertion order. It is used
+// by the operator mTLS export route to synchronize the offline issuer journal
+// after Node-side approval issues baseline grants.
+func (r *SignedRegistry) GrantHistory(ctx context.Context) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT event_jws FROM grant_events ORDER BY rowid")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	events := []string{}
+	for rows.Next() {
+		var event string
+		if err := rows.Scan(&event); err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	return events, rows.Err()
+}
+
 func (r *SignedRegistry) GrantRecord(ctx context.Context, id string) (string, string, bool, error) {
 	var grant, event string
 	var revoked bool

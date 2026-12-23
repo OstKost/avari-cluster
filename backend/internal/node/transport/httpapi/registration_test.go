@@ -240,14 +240,14 @@ func TestRegistrationApprovalFlowCreatesActiveUserWithBaselineGrants(t *testing.
 	}
 	// Self profile create and export use the baseline grants.
 	createGrant := grantsByAction["self:profile:create"]
-	createPayload := `{"name":"My key","protocol":"awg","route":"Direct","owner_id":"node-a","profile_id":"p-self-1"}`
+	createPayload := `{"name":"My key","protocol":"Hysteria 2","route":"Direct","owner_id":"node-a","profile_id":"p-self-1"}`
 	createCmd := trust.SessionCommand{V: "avari-session-command-v1", Cluster: "lab", OperationID: "op-self-1", ActorID: mustActorID(t, f, userLogin), GrantID: createGrant.GrantID, Action: "self:profile:create", OwnerID: "node-a", ProfileID: "p-self-1", ExpectedVersion: 0}
 	createBody := f.sessionCommandBody(t, createGrant.Token, createCmd, createPayload)
 	if w := f.do(http.MethodPost, "/api/v1/session/commands", createBody, map[string]string{"Content-Type": "application/json", "Origin": testOrigin, "X-Avari-CSRF": userCSRF}, userCookie); w.Code != http.StatusAccepted {
 		t.Fatalf("self create: %d %s", w.Code, w.Body.String())
 	}
 	decision, err := f.storage.Decide(ctx, "node-a", "op-self-1")
-	if err != nil || decision.Profile == nil {
+	if err != nil || decision.Profile == nil || decision.Profile.Protocol != "hy2" {
 		t.Fatalf("decide self profile: %+v %v", decision, err)
 	}
 	if userID, err := f.storage.ProfileUserID(ctx, "p-self-1"); err != nil || userID == "" {

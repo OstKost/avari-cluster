@@ -239,4 +239,12 @@ if [[ -d /root/avari-reboot ]]; then
  probe retired
  systemctl stop avari-node.service avari-runtime.service
 fi
+# Immediate resume-node right after starting runtime must wait for socket and
+# capabilities readiness instead of failing with runtime unavailable.
+"$lib/maintenance" pause
+"$lib/maintenance" release-after-verification
+systemctl start "$unit"
+"$lib/maintenance" resume-node
+systemctl is-active --quiet avari-node.service
+systemctl stop avari-node.service "$unit"
 trap 'failed=$LINENO' ERR

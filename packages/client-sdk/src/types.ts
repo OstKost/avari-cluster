@@ -339,6 +339,12 @@ export interface CascadeInfo {
   exits?: CascadeExit[];
 }
 
+export interface CascadeListResult {
+  cascades: CascadeInfo[];
+  stale: boolean;
+  runtime_error?: string;
+}
+
 export interface LimitRecord {
   subject_type: 'role' | 'user';
   subject: string;

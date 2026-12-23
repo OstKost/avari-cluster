@@ -20,7 +20,7 @@ import {
   type LoadedClient,
   type ThemeName,
 } from '@avari/ui-react';
-import { isAvariError, type NodeSelectorSnapshot, type OperationRecord, type Profile } from '@avari/client-sdk';
+import { isAvariError, protocolDisplayName, type NodeSelectorSnapshot, type OperationRecord, type Profile } from '@avari/client-sdk';
 import { useAsyncData } from './hooks';
 import { BillingSection } from './BillingSection';
 
@@ -349,11 +349,11 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
       </nav>
 
       <ConfigExportSheet client={client} profile={exportProfile} open={!!exportProfile} onClose={() => setExportProfile(null)} />
-      <Sheet open={!!selectedProfile} onClose={() => setSelectedProfile(null)} title={selectedProfile?.name ?? 'Профиль'} subtitle={selectedProfile ? `${selectedProfile.protocol} · ${selectedProfile.route} · Owner ${selectedProfile.owner_id}` : undefined}>
+      <Sheet open={!!selectedProfile} onClose={() => setSelectedProfile(null)} title={selectedProfile?.name ?? 'Профиль'} subtitle={selectedProfile ? `${protocolDisplayName(selectedProfile.protocol)} · ${selectedProfile.route} · Owner ${selectedProfile.owner_id}` : undefined}>
         {selectedProfile ? (
           <>
             <div className="av-detail-grid">
-              <div><span>Протокол</span><strong>{selectedProfile.protocol}</strong></div>
+              <div><span>Протокол</span><strong>{protocolDisplayName(selectedProfile.protocol)}</strong></div>
               <div><span>Маршрут</span><strong>{selectedProfile.route}</strong></div>
               <div><span>Узел-владелец</span><strong>{selectedProfile.owner_id}</strong></div>
               <div><span>Статус</span><strong><StatusBadge status={selectedProfile.status} /></strong></div>
@@ -464,7 +464,7 @@ function OverviewSection({ client, opsTick, offline, setExportProfile, setSelect
                 <StatusBadge status={profile.status} />
               </div>
               <div>
-                <h2 className="lk-hero__title">{profile.name} · {profile.protocol} · {profile.route}</h2>
+                <h2 className="lk-hero__title">{profile.name} · {protocolDisplayName(profile.protocol)} · {profile.route}</h2>
                 <p className="av-muted av-small">Узел-владелец {profile.owner_id} · {profile.server ?? '—'} · обновлено {profile.updated_at ? new Date(profile.updated_at).toLocaleString('ru-RU') : '—'}</p>
               </div>
               <div className="lk-hero__actions">
@@ -607,7 +607,7 @@ function KeysSection({
                   <span className="av-key-card__icon" aria-hidden="true"><Icon name="laptop" /></span>
                   <div>
                     <h3>{profile.name}</h3>
-                    <p>{profile.protocol} · {profile.route} · Owner {profile.owner_id}</p>
+                    <p>{protocolDisplayName(profile.protocol)} · {profile.route} · Owner {profile.owner_id}</p>
                   </div>
                 </div>
                 <StatusBadge status={profile.status} />

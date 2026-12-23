@@ -345,16 +345,14 @@ func (g *Gate) applyConfigLocked(ctx context.Context, cfg cascade.Config) error 
 
 func (g *Gate) recoverIntent(ctx context.Context, intent cascade.Intent) error {
 	cfg := intent.Config
-	if cfg.ManualExit != "" {
-		cfg.ManualExit = ""
-		cfg.Force = false
-	}
+	cfg.ManualExit = ""
+	cfg.Force = false
 	if err := g.applyConfigLocked(ctx, cfg); err != nil {
 		return err
 	}
-	if intent.Status == "Applied" {
-		return nil
-	}
+	// Canonicalize legacy rc.1 digests and always persist the reconciled
+	// intent so the stored digest matches the state after recovery.
+	intent.Digest = cfg.Digest()
 	intent.Status = "Applied"
 	if g.state != nil {
 		intent.State = g.state
@@ -379,7 +377,10 @@ func (g *Gate) ApplyCascade(ctx context.Context, operationID string, cfg cascade
 	digest := cfg.Digest()
 	if existing, err := g.store.GetIntent(ctx, operationID); err == nil {
 		if existing.Digest != digest {
-			return cascade.ErrOperationConflict
+			if existing.Config.Digest() != digest || !existing.Config.MatchesDigest(existing.Digest) {
+				return cascade.ErrOperationConflict
+			}
+			existing.Digest = digest
 		}
 		if existing.Status == "Applied" && existing.State != nil {
 			return nil
@@ -392,10 +393,10 @@ func (g *Gate) ApplyCascade(ctx context.Context, operationID string, cfg cascade
 			if existing.Config.Version < prev.Version {
 				return cascade.ErrStaleVersion
 			}
-			if existing.Config.Version == prev.Version && prev.ConfigDigest != existing.Digest {
+			if existing.Config.Version == prev.Version && !existing.Config.MatchesDigest(prev.ConfigDigest) {
 				return cascade.ErrVersionConflict
 			}
-			stateMatches = existing.Config.Version == prev.Version && prev.ConfigDigest == existing.Digest
+			stateMatches = existing.Config.Version == prev.Version && existing.Config.MatchesDigest(prev.ConfigDigest)
 		} else if !errors.Is(err, cascade.ErrUnknownOperation) {
 			return err
 		}
@@ -416,10 +417,10 @@ func (g *Gate) ApplyCascade(ctx context.Context, operationID string, cfg cascade
 		if cfg.Version < prev.Version {
 			return cascade.ErrStaleVersion
 		}
-		if cfg.Version == prev.Version && prev.ConfigDigest != digest {
+		if cfg.Version == prev.Version && !cfg.MatchesDigest(prev.ConfigDigest) {
 			return cascade.ErrVersionConflict
 		}
-		if cfg.Version == prev.Version && prev.ConfigDigest == digest {
+		if cfg.Version == prev.Version && cfg.MatchesDigest(prev.ConfigDigest) {
 			g.latest = &cfg
 			g.state = &prev
 			return nil
@@ -539,6 +540,10 @@ func (g *Gate) Recover(ctx context.Context) error {
 	if intent.Status == "Applied" && !startup && !g.needsReapply && g.latest != nil && g.state != nil && g.latest.OperationID == intent.OperationID {
 		return nil
 	}
+	if intent.Digest != intent.Config.Digest() && intent.Config.MatchesDigest(intent.Digest) {
+		// Migrate rc.1 intents whose digest included one-shot manual fields.
+		intent.Digest = intent.Config.Digest()
+	}
 	stateMatches := false
 	if prev, err := g.store.LoadState(ctx, intent.Config.CascadeID); err == nil {
 		if intent.Config.Version < prev.Version {
@@ -548,12 +553,12 @@ func (g *Gate) Recover(ctx context.Context) error {
 			// A stale pending row must never downgrade a newer confirmed state.
 			return nil
 		}
-		if intent.Config.Version == prev.Version && prev.ConfigDigest != intent.Digest {
+		if intent.Config.Version == prev.Version && !intent.Config.MatchesDigest(prev.ConfigDigest) {
 			g.needsReapply = true
 			failErr := g.driver.FailClosed(ctx, g.cfg.Policy)
 			return errors.Join(cascade.ErrVersionConflict, failErr, g.markUnavailableLocked(ctx, intent.Config.CascadeID, "version_conflict"))
 		}
-		stateMatches = intent.Config.Version == prev.Version && prev.ConfigDigest == intent.Digest
+		stateMatches = intent.Config.Version == prev.Version && intent.Config.MatchesDigest(prev.ConfigDigest)
 	} else if !errors.Is(err, cascade.ErrUnknownOperation) {
 		return err
 	}

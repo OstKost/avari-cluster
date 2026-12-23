@@ -12,6 +12,7 @@ import (
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/commands"
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
+	"github.com/OstKost/avari-cluster/backend/internal/node/protocols"
 )
 
 type Submitter interface {
@@ -70,6 +71,13 @@ type response struct {
 func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	var input createRequest
 	if !decode(w, r, &input) {
+		return
+	}
+	protocol, ok := protocols.Canonical(input.Protocol)
+	if !ok || protocol != input.Protocol {
+		// Legacy signed commands bind the protocol string in the signature;
+		// accept only canonical runtime IDs at this boundary.
+		write(w, http.StatusBadRequest, response{Error: "invalid request"})
 		return
 	}
 	cmd := profiles.Command{OperationID: input.OperationID, ProfileID: input.ProfileID, OwnerID: input.OwnerID, Protocol: input.Protocol, Kind: profiles.Create}

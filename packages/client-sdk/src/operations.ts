@@ -172,11 +172,24 @@ export class OperationTracker {
     };
     this.upsert(sending);
     try {
-      const response = await this.options.transport.request<OperationResponse | { operation_id?: string; status?: string }>(
-        record.request.method,
-        record.request.path,
-        { body: record.request.body },
-      );
+      // One safe retry on ambiguous network/TLS failures (for example nginx
+      // bad record mac) with the exact same OperationID and body; the server
+      // deduplicates by operation_id and payload digest.
+      let response: OperationResponse | { operation_id?: string; status?: string } | undefined;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          response = await this.options.transport.request<OperationResponse | { operation_id?: string; status?: string }>(
+            record.request.method,
+            record.request.path,
+            { body: record.request.body },
+          );
+          break;
+        } catch (error) {
+          if (attempt === 0 && isAvariError(error) && error.kind === 'network') continue;
+          throw error;
+        }
+      }
+      if (!response) throw new AvariError('network', 'Ответ API Node не получен');
       const status = mapServerStatus(response?.status);
       const role = (response as { role?: string } | undefined)?.role;
       const version = (response as { version?: number } | undefined)?.version;

@@ -28,6 +28,8 @@ if [ -n "$node_url" ]; then
   if [ -n "$ca" ] && [ -n "$cert" ] && [ -n "$key" ]; then tls="--cacert $ca --cert $cert --key $key"; fi
   # shellcheck disable=SC2086
   curl_get "$node_url/live" 204 $tls
+  # Public read-only readiness for Probe/nginx; no operator certificate needed.
+  curl_get "$node_url/healthz" 204
   # shellcheck disable=SC2086
   curl_get "$node_url/ready" 204 $tls
   # shellcheck disable=SC2086

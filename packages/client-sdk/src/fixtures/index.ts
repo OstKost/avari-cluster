@@ -116,7 +116,7 @@ interface FixtureState {
 }
 
 export interface FixtureController {
-  calls: { method: string; url: string; status: number }[];
+  calls: { method: string; url: string; status: number; body?: string }[];
   failNode(nodeId: string, failed: boolean): void;
   setScenario(scenario: FixtureScenario): void;
   scenario(): FixtureScenario;
@@ -1496,7 +1496,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     }
     if (method === 'POST' && path === '/api/v1/nodes') return handleMutation(req, nodeId, path, 'admin');
     if (method === 'GET' && path === '/api/v1/cascades') {
-      return jsonResponse({ cascades: state.cascades });
+      return jsonResponse({ cascades: state.cascades, stale: false });
     }
     if ((method === 'POST' || method === 'PUT') && path === '/api/v1/cascades') return handleMutation(req, nodeId, path, 'admin');
     if (method === 'POST' && /^\/api\/v1\/cascades\/[^/]+\/switch$/.test(path)) return handleMutation(req, nodeId, path, 'admin');
@@ -1597,18 +1597,19 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
 
   const fixtureFetch: FetchLike = async (input, init) => {
     const request = new Request(typeof input === 'string' ? input : input.toString(), init);
+    const requestBody = request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.clone().text();
     let response: Response;
     try {
       response = await route(request);
     } catch (error) {
       if (error instanceof TypeError) {
-        calls.push({ method: request.method, url: request.url, status: 0 });
+        calls.push({ method: request.method, url: request.url, status: 0, body: requestBody });
         throw error;
       }
-      calls.push({ method: request.method, url: request.url, status: 500 });
+      calls.push({ method: request.method, url: request.url, status: 500, body: requestBody });
       throw error;
     }
-    calls.push({ method: request.method, url: request.url, status: response.status });
+    calls.push({ method: request.method, url: request.url, status: response.status, body: requestBody });
     return response;
   };
 

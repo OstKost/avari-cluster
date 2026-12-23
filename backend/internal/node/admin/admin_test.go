@@ -768,3 +768,33 @@ func TestCascadeDomainRuntimeFencingAndRecovery(t *testing.T) {
 		t.Fatalf("policy update: %+v", list[0])
 	}
 }
+
+func TestListCascadesReadsLiveObservationAndFallsBackStale(t *testing.T) {
+	e := newTestEnv(t)
+	create := []byte(`{"name":"Entry A → Exit B","entry_id":"node-a","exit_id":"node-b","protocol":"AmneziaWG","mode":"Double Hop","exits":[{"id":"node-b","priority":1,"enabled":true},{"id":"node-a","priority":2,"enabled":true}]}`)
+	in, err := DecodeCascadePayload(create)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, _ := e.createNamedOp("op-cascade-live", "cascade:write", "admin-1", "g-admin", "cluster", "cascade-live", 0, create)
+	if err := e.store.HandleCascadeWrite(e.ctx, op, in); err != nil {
+		t.Fatal(err)
+	}
+	// Runtime fails over active exit without any new admin operation.
+	e.gate.obs = &cascadepkg.Observation{CascadeID: "cascade-live", Version: 1, PolicyVersion: 1, ActiveExit: "node-a", Status: "active", LastSwitchReason: "failover"}
+	list, stale, err := e.store.ListCascadesLive(e.ctx)
+	if err != nil || stale || len(list) != 1 || list[0].ExitID != "node-a" || list[0].Status != "Active" {
+		t.Fatalf("live cascades: list=%+v stale=%v err=%v", list, stale, err)
+	}
+	// Runtime unavailable: return last known observation marked stale, no mutation.
+	e.gate.observeErr = errors.New("runtime unavailable")
+	beforeOps, _ := e.store.ListAudit(e.ctx, "", 100)
+	list, stale, err = e.store.ListCascadesLive(e.ctx)
+	if err != nil || !stale || len(list) != 1 || list[0].ExitID != "node-b" {
+		t.Fatalf("stale cascades: list=%+v stale=%v err=%v", list, stale, err)
+	}
+	afterOps, _ := e.store.ListAudit(e.ctx, "", 100)
+	if len(beforeOps) != len(afterOps) {
+		t.Fatalf("GET cascades created audit mutations: %d -> %d", len(beforeOps), len(afterOps))
+	}
+}

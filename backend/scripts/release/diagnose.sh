@@ -45,6 +45,7 @@ done
 echo "== health =="
 if [ -n "$node_url" ]; then
   curl -sS -o /dev/null -w 'node_live=%{http_code}\n' --max-time 5 "$node_url/live" || true
+  curl -sS -o /dev/null -w 'node_healthz=%{http_code}\n' --max-time 5 "$node_url/healthz" || true
 fi
 if [ -n "$collector_url" ]; then
   curl -sS -o /dev/null -w 'collector_healthz=%{http_code}\n' --max-time 5 "$collector_url/healthz" || true

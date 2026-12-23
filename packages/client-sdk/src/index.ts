@@ -17,6 +17,8 @@ export { DraftStore, OperationTracker } from './operations';
 export type { OperationTrackerOptions, OperationTrackerSnapshot, SubmitOperationInput } from './operations';
 export { OwnerExportClient } from './owner-export';
 export type { ExportProfileResult, OwnerExportOptions } from './owner-export';
+export { canonicalProtocol, canonicalProtocols, protocolDisplayName } from './protocol';
+export type { RuntimeProtocol } from './protocol';
 export { DISCOVERY_PREFIX, REGISTRY_KEY_PREFIX, RegistryClient, normalizeTrustedOrigin, signRegistryPayload, verifyRegistry } from './registry';
 export type { RegistryCache, RegistryClientOptions, RegistryVerifierOptions } from './registry';
 export { ClientStateStore, MemoryStorage, browserLocalStorage, browserSessionStorage, stripSecrets } from './storage';

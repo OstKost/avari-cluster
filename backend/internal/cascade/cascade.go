@@ -261,13 +261,56 @@ func (c Config) Validate() error {
 	return nil
 }
 
+// Digest binds the persistent semantic fields of a cascade version. One-shot
+// manual switch directives (ManualExit/Force) are deliberately excluded: the
+// version number already identifies the switch, and recovery/tick clear these
+// directives before evaluating the persistent configuration. Including them
+// here made the stored state digest diverge from the applied intent digest
+// after a manual exit switch, breaking runtime restarts with version conflict.
 func (c Config) Digest() string {
 	cp := c
-	// Digest binds all semantic fields; operation ID is included because the
-	// same operation ID with different content is a conflict.
+	cp.ManualExit = ""
+	cp.Force = false
+	// Operation ID is included because the same operation ID with different
+	// content is a conflict.
 	raw, _ := json.Marshal(cp)
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
+}
+
+func digestRaw(c Config) string {
+	raw, _ := json.Marshal(c)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// LegacyDigests returns digests written by rc.1 that included the one-shot
+// switch fields, including the variant produced after a health tick cleared
+// them from the persisted config. It exists only to migrate stored databases.
+func (c Config) LegacyDigests() []string {
+	full := digestRaw(c)
+	stripped := c
+	stripped.ManualExit = ""
+	stripped.Force = false
+	without := digestRaw(stripped)
+	if without == full {
+		return []string{full}
+	}
+	return []string{full, without}
+}
+
+// MatchesDigest accepts the canonical digest and legacy rc.1 digests so
+// existing cascade databases migrate without manual edits.
+func (c Config) MatchesDigest(stored string) bool {
+	if stored == c.Digest() {
+		return true
+	}
+	for _, legacy := range c.LegacyDigests() {
+		if stored == legacy {
+			return true
+		}
+	}
+	return false
 }
 
 type ExitState struct {

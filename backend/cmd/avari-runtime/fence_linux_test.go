@@ -88,6 +88,17 @@ func TestUnmarkedStaleSocketRequiresMigration(t *testing.T) {
 	}
 }
 
+func TestQuarantineBlocksWriter(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "maintenance", "quarantine"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := lockState(dir); err == nil {
+		f.Close()
+		t.Fatal("quarantined runtime started")
+	}
+}
+
 func TestMaintenanceBlocksWriter(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "maintenance")

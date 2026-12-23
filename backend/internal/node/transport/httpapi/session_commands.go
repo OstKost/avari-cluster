@@ -16,6 +16,7 @@ import (
 	"github.com/OstKost/avari-cluster/backend/internal/node/catalog"
 	"github.com/OstKost/avari-cluster/backend/internal/node/commands"
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
+	"github.com/OstKost/avari-cluster/backend/internal/node/protocols"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 )
 
@@ -154,6 +155,12 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 				writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid create payload")
 				return
 			}
+			protocol, ok := protocols.Canonical(payload.Protocol)
+			if !ok {
+				writeAuthError(w, http.StatusBadRequest, "invalid_request", "unsupported profile protocol")
+				return
+			}
+			payload.Protocol = protocol
 			if cmd.ProfileID == "-" {
 				if payload.ProfileID == "" {
 					writeAuthError(w, http.StatusBadRequest, "invalid_request", "profile_id required")

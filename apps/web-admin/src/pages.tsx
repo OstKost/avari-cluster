@@ -26,6 +26,7 @@ import type {
   Profile,
   RoleAccount,
 } from '@avari/client-sdk';
+import { protocolDisplayName } from '@avari/client-sdk';
 import { describeError, formatDate, formatTime, useAsyncData } from './hooks';
 import { BILLING_ACTIONS_V7, OUT_OF_RELEASE_MUTATIONS, OUT_OF_RELEASE_SECTIONS, OWNER_SCOPE_DECISION, READ_ONLY_REASON, READ_ONLY_SECTIONS } from './backend-limits';
 import type { PageProps } from './App';
@@ -1181,7 +1182,7 @@ export function ProfilesPage({ client, opsTick, askConfirm, reportOperation }: P
                     <td data-label="Профиль"><div className="ad-table__user"><strong>{profile.name}</strong><span className="ad-mono">{profile.id}</span></div></td>
                     <td data-label="Пользователь"><div className="ad-table__user"><strong>{profile.user_name ?? '—'}</strong><span className="ad-mono">{profile.user_id ?? '—'}</span></div></td>
                     <td data-label="Owner">{profile.owner_id}</td>
-                    <td data-label="Протокол / маршрут">{profile.protocol}<div className="ad-table__hint">{profile.route}</div></td>
+                    <td data-label="Протокол / маршрут">{protocolDisplayName(profile.protocol)}<div className="ad-table__hint">{profile.route}</div></td>
                     <td data-label="Статус"><StatusBadge status={profile.status} />{profile.stale ? <div className="ad-table__hint">устаревшие данные</div> : null}</td>
                     <td data-label="Операция" className="av-mono">{profile.operation_id ?? '—'}</td>
                     <td data-label="Действие" className="ad-cell-actions">
@@ -1431,7 +1432,7 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
 // ============================== Cascades ==============================
 
 export function CascadesPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
-  const { loading, data, error, reload } = useAsyncData(() => client.api.listCascades(), [client, opsTick]);
+  const { loading, data, error, reload } = useAsyncData(() => client.api.listCascadesWithStatus(), [client, opsTick]);
   const canWrite = client.hasGrant('cascade:write');
   const [formOpen, setFormOpen] = useState(false);
   const [editCascade, setEditCascade] = useState<CascadeInfo | null>(null);
@@ -1548,7 +1549,10 @@ export function CascadesPage({ client, fixtureMode, opsTick, askConfirm, reportO
         </Notice>
       ) : null}
       <AsyncContent loading={loading} error={error} data={data} reload={reload} empty={<EmptyState icon="route" title="Каскадов пока нет" />}>
-        {(cascades) => cascades.length === 0 ? <EmptyState icon="route" title="Каскадов пока нет" /> : (
+        {({ cascades, stale, runtime_error }) => (
+          <>
+            {stale ? <Notice variant="warning" role="status" title="Данные runtime устарели">Runtime недоступен для живого наблюдения; показано последнее известное состояние. {runtime_error ?? ''}</Notice> : null}
+            {cascades.length === 0 ? <EmptyState icon="route" title="Каскадов пока нет" /> : (
           <div className="ad-card-grid">
             {cascades.map((cascade) => {
               const alternatives = (cascade.exits ?? []).filter((exit) => exit.id !== cascade.exit_id);
@@ -1589,6 +1593,8 @@ export function CascadesPage({ client, fixtureMode, opsTick, askConfirm, reportO
               );
             })}
           </div>
+            )}
+          </>
         )}
       </AsyncContent>
       <Sheet open={formOpen} onClose={() => setFormOpen(false)} title={editCascade ? 'Изменить каскад' : 'Создать каскад'} subtitle="Версия каскада и policy версионируются; политика валидируется fail-closed">

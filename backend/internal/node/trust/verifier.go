@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
+	"github.com/OstKost/avari-cluster/backend/internal/node/protocols"
 	jose "github.com/go-jose/go-jose/v4"
 )
 
@@ -236,7 +237,10 @@ func (v *Verifier) verifySessionScoped(ctx context.Context, cmd profiles.Command
 		pd := json.NewDecoder(strings.NewReader(tokens[2]))
 		pd.DisallowUnknownFields()
 		if pd.Decode(&payload) != nil || pd.Decode(new(any)) == nil || payload.Protocol == "" || payload.Protocol != cmd.Protocol {
-			return [32]byte{}, ErrUnauthorized
+			canonical, ok := protocols.Canonical(payload.Protocol)
+			if !ok || canonical != cmd.Protocol {
+				return [32]byte{}, ErrUnauthorized
+			}
 		}
 		if payload.OwnerID != "" && payload.OwnerID != cmd.OwnerID || payload.ProfileID != "" && payload.ProfileID != cmd.ProfileID || payload.Name != cmd.Name || payload.Route != cmd.Route || payload.ServerID != cmd.ServerID {
 			return [32]byte{}, ErrUnauthorized

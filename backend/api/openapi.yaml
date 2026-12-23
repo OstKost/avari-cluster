@@ -16,6 +16,34 @@ info:
     дополняется CSRF-заголовком и avari-session-command-v1 с authority grant
     avari-grant-v3. Сервисные команды сохраняют avari-command-v1/avari-grant-v2.
 paths:
+  /live:
+    get:
+      operationId: live
+      security: []
+      summary: Liveness без деталей
+      responses:
+        '204': {description: Процесс Node отвечает}
+  /healthz:
+    get:
+      operationId: healthz
+      security: []
+      summary: Публичная read-only готовность runtime для Probe и локального nginx
+      description: >-
+        Проверяет доступность runtime capabilities и Observe без раскрытия
+        внутренних деталей. Возвращает пустой 204 при готовности и пустой 503
+        при недоступности runtime. Не заменяет operator mTLS /ready/runtime,
+        /ready/trust и административные маршруты.
+      responses:
+        '204': {description: Runtime готов}
+        '503': {description: Runtime недоступен}
+  /ready/runtime:
+    get:
+      operationId: readyRuntime
+      summary: Готовность runtime (operator mTLS или session cookie)
+      responses:
+        '204': {description: Runtime готов}
+        '403': {description: Требуется operator mTLS или сессия}
+        '503': {description: Runtime недоступен}
   /api/v1/node:
     get:
       operationId: publicNode
@@ -584,11 +612,19 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [cascades]
+                required: [cascades, stale]
                 properties:
                   cascades:
                     type: array
                     items: {type: object, additionalProperties: true}
+                  stale:
+                    type: boolean
+                    description: >-
+                      true, когда живое наблюдение runtime недоступно и возвращено
+                      последнее сохранённое состояние.
+                  runtime_error:
+                    type: string
+                    description: Безопасная причина stale без внутренних деталей.
         '401':
           $ref: '#/components/responses/AuthUnauthorized'
   /api/v1/requests:

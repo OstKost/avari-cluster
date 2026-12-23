@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -36,8 +37,9 @@ func (r *httpTestRegistry) HasActiveGrantForRole(_ context.Context, actorID, _ s
 }
 
 type httpTestCascadeGate struct {
-	applied []cascade.Config
-	obs     *cascade.Observation
+	applied    []cascade.Config
+	obs        *cascade.Observation
+	observeErr error
 }
 
 func (g *httpTestCascadeGate) ApplyCascade(_ context.Context, cfg cascade.Config) error {
@@ -60,6 +62,9 @@ func (g *httpTestCascadeGate) ApplyCascade(_ context.Context, cfg cascade.Config
 }
 
 func (g *httpTestCascadeGate) ObserveCascade(context.Context, string) (*cascade.Observation, error) {
+	if g.observeErr != nil {
+		return nil, g.observeErr
+	}
 	return g.obs, nil
 }
 
@@ -449,9 +454,22 @@ func TestAdminSessionMutationsEndToEnd(t *testing.T) {
 		t.Fatalf("cascade switch result: %+v", cOp)
 	}
 	w = f.do(http.MethodGet, "/api/v1/cascades", "", nil, cookie)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"exit_id":"node-a"`) || !strings.Contains(w.Body.String(), `"version":2`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"exit_id":"node-a"`) || !strings.Contains(w.Body.String(), `"version":2`) || !strings.Contains(w.Body.String(), `"stale":false`) {
 		t.Fatalf("cascades after switch: %d %s", w.Code, w.Body.String())
 	}
+	// Automatic runtime failover is reflected by GET /api/v1/cascades without an admin mutation.
+	gate.obs = &cascade.Observation{CascadeID: "cascade-1", Version: 2, PolicyVersion: 1, ActiveExit: "node-c", Status: "active", LastSwitchReason: "failover"}
+	w = f.do(http.MethodGet, "/api/v1/cascades", "", nil, cookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"exit_id":"node-c"`) || !strings.Contains(w.Body.String(), `"stale":false`) {
+		t.Fatalf("cascades live failover: %d %s", w.Code, w.Body.String())
+	}
+	// Runtime unavailable: stale fallback with last known observation.
+	gate.observeErr = errors.New("runtime unavailable")
+	w = f.do(http.MethodGet, "/api/v1/cascades", "", nil, cookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"stale":true`) || !strings.Contains(w.Body.String(), `"runtime_error"`) {
+		t.Fatalf("cascades stale fallback: %d %s", w.Code, w.Body.String())
+	}
+	gate.observeErr = nil
 	// Invalid cascade policy is rejected with 400 and changes nothing.
 	badCascade := `{"name":"Bad","entry_id":"node-a","exit_id":"node-c","protocol":"awg","mode":"Double Hop","policy":{"version":1,"rules":[{"kind":"process","value":"curl","action":"Direct"}]}}`
 	if w := f.adminCommand(t, cookie, csrf, "admin-1", "web-admin", "cascade:write", "cluster", "cascade-2", "op-cascade-bad", 0, badCascade, true); w.Code != http.StatusBadRequest {

@@ -306,6 +306,7 @@ func TestDistributedReplay(t *testing.T) {
 		}
 		t.Cleanup(func() { stop(true) })
 		request(i, "/live", 204, "")
+		request(i, "/healthz", 204, "")
 		request(i, "/ready", 204, "")
 		request(i, "/ready/runtime", 204, "")
 		return stop
