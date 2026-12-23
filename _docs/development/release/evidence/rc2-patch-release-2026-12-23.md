@@ -94,12 +94,37 @@ rc.1) и `avari-0.1.0-rc.2-linux-amd64.tar.gz` из HEAD (`00f7135e5176df060fe9a
 Данные прежнего `admin.db`/профили/billing-история после чистой переустановки не
 восстанавливались автоматически (аккаунты пересозданы через register/approve).
 
+## Исправление AWG runtime (2026-12-23)
+
+После эксплуатационной блокировки локального управления при включённом AWG:
+
+- в `cascaderuntime` убрана классификация локального `output`/host-трафика
+  (`a8a17dd`) — в туннель уходит только пересылаемый клиентский трафик;
+  полный туннель AWG экспортирует `0.0.0.0/0` и DNS, а policy version 2
+  добавляет Direct-правила для `10.77.0.0/24` и `10.91.0.0/16`;
+- `cascaderuntime` поддерживает повторяемый `-cascade-config` (Mieru + AWG
+  одновременно), лимиты gateway не дают локальному трафику попасть в
+  fail-closed blackhole;
+- `8b99b4e`: `Recover` переживает несовпадение версии сохранённой policy,
+  закрывая только проблемный каскад и оставляя runtime и остальные адаптеры
+  работать;
+- на Rivendell установлены AmneziaWG kernel module/tools и `awg-quick`,
+  подняты `awg0` и `ce-bree`/`ce-narsil`/`ce-angmar`, в `/etc/nftables.conf`
+  добавлены NAT для `10.77.0.0/24`, а `/etc/sysctl.d/99-avari-awg.conf`
+  отключает `rp_filter`/`src_valid_mark` на `eth0`, `awg0` и `ce-*`;
+- проверка через изолированный netns-клиент `10.77.0.2`: handshake с `awg0`
+  и `https://example.com` / `https://api.ipify.org` = 200, `http://1.1.1.1/`
+  = 301; при этом SSH и `https://keys.avari.dev` с внешнего адреса остаются
+  доступны, `avari-runtime`/`avari-node`/`avari-auth`/`nginx` active;
+- `cascade-awg-1`: `Active`, version 2, `policy_version` 2, активный exit
+  `exit-bree`, `exit-narsil` Unavailable, `exit-angmar` Reserve;
+  `cascade-mieru-1`: `Active`, активный exit `exit-narsil`.
+
 ## Ограничения и дальнейшие шаги
 
-- В патч-конфигурации по умолчанию AWG-каскад не включается; перед повторным
-  включением AWG нужно исправить классификацию локального output в
-  `cascaderuntime` и добавить регрессионный тест, что SSH/HTTPS не попадают в
-  fail-closed blackhole. Порт 22 остаётся явно разрешённым.
+- AWG-каскад исправлен и проверен на Rivendell; для остальных узлов требуется
+  установка AmneziaWG module/tools и применение найденных sysctl/nftables
+  требований. Порт 22 остаётся явно разрешённым.
 - Для публикации релиза владельцу нужно создать тег `v0.1.0-rc.2` / запустить
   workflow `Release` и подтвердить Environment `release`; после публикации
   проверить manifest/sig и выполнить canary-применение вручную после backup.
