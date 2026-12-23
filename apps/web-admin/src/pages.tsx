@@ -16,6 +16,7 @@ import type {
   BillingPayment,
   CascadeInfo,
   CascadePolicy,
+  CascadePolicyRule,
   CatalogUser,
   LimitRecord,
   MembershipRecord,
@@ -25,6 +26,7 @@ import type {
   OperationRecord,
   Profile,
   RoleAccount,
+  RoutingProposal,
 } from '@avari/client-sdk';
 import { protocolDisplayName } from '@avari/client-sdk';
 import { describeError, formatDate, formatTime, useAsyncData } from './hooks';
@@ -1431,15 +1433,121 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
 
 // ============================== Cascades ==============================
 
+const RULE_KINDS: CascadePolicyRule['kind'][] = ['domain-suffix', 'domain', 'ip-cidr', 'port', 'transport'];
+
+function PolicyRulesEditor({ rules, onChange, disabled }: { rules: CascadePolicyRule[]; onChange: (rules: CascadePolicyRule[]) => void; disabled?: boolean }) {
+  const update = (index: number, patch: Partial<CascadePolicyRule>) => {
+    onChange(rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
+  };
+  return (
+    <div className="av-stack av-stack--sm">
+      {rules.length === 0 ? <span className="av-muted av-small">Правил пока нет: действует default Cascade и автоматический RU Direct-список.</span> : null}
+      {rules.map((rule, index) => (
+        <div key={`${index}-${rule.kind}`} className="av-row" style={{ alignItems: 'flex-end', gap: '8px', flexWrap: 'wrap' }}>
+          <div className="av-field" style={{ minWidth: 150 }}>
+            <label htmlFor={`rule-kind-${index}`}>Тип</label>
+            <select id={`rule-kind-${index}`} className="av-select" value={rule.kind} disabled={disabled} onChange={(event) => update(index, { kind: event.target.value as CascadePolicyRule['kind'] })}>
+              {RULE_KINDS.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
+            </select>
+          </div>
+          <div className="av-field" style={{ flex: '1 1 220px' }}>
+            <label htmlFor={`rule-value-${index}`}>Значение</label>
+            <input id={`rule-value-${index}`} className="av-input" value={rule.value} disabled={disabled} placeholder="example.com, 203.0.113.0/24, 443, udp" onChange={(event) => update(index, { value: event.target.value })} />
+          </div>
+          <div className="av-field" style={{ minWidth: 130 }}>
+            <label htmlFor={`rule-action-${index}`}>Действие</label>
+            <select id={`rule-action-${index}`} className="av-select" value={rule.action} disabled={disabled} onChange={(event) => update(index, { action: event.target.value as CascadePolicyRule['action'] })}>
+              <option value="Direct">Direct</option>
+              <option value="Cascade">Cascade</option>
+            </select>
+          </div>
+          <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={disabled} onClick={() => onChange(rules.filter((_, i) => i !== index))}>Удалить</button>
+        </div>
+      ))}
+      <div>
+        <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={disabled} onClick={() => onChange([...rules, { kind: 'domain-suffix', value: '', action: 'Direct' }])}>Добавить правило</button>
+      </div>
+    </div>
+  );
+}
+
 export function CascadesPage({ client, fixtureMode, opsTick, askConfirm, reportOperation }: PageProps) {
   const { loading, data, error, reload } = useAsyncData(() => client.api.listCascadesWithStatus(), [client, opsTick]);
+  const proposalsState = useAsyncData<RoutingProposal[]>(() => client.hasGrant('cascade:read') ? client.api.listRoutingProposals() : Promise.resolve([]), [client, opsTick]);
   const canWrite = client.hasGrant('cascade:write');
   const [formOpen, setFormOpen] = useState(false);
   const [editCascade, setEditCascade] = useState<CascadeInfo | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [policyRules, setPolicyRules] = useState<CascadePolicyRule[]>([]);
+  const [policyVersion, setPolicyVersion] = useState(1);
+  const [policyBaseline, setPolicyBaseline] = useState('[]');
+  const [proposalError, setProposalError] = useState<string | null>(null);
 
-  const openCreate = () => { setEditCascade(null); setFormError(null); setFormOpen(true); };
-  const openEdit = (cascade: CascadeInfo) => { setEditCascade(cascade); setFormError(null); setFormOpen(true); };
+  const openCreate = () => { setEditCascade(null); setPolicyRules([]); setPolicyVersion(1); setPolicyBaseline('[]'); setFormError(null); setFormOpen(true); };
+  const openEdit = (cascade: CascadeInfo) => {
+    const rules = cascade.policy?.rules ?? [];
+    setEditCascade(cascade);
+    setPolicyRules(rules);
+    setPolicyVersion(cascade.policy?.version ?? cascade.policy_version ?? 1);
+    setPolicyBaseline(JSON.stringify(rules));
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const approveProposal = (proposal: RoutingProposal) => {
+    const cascade = data?.cascades.find((item) => item.id === proposal.cascade_id);
+    if (!cascade) { setProposalError(`Каскад ${proposal.cascade_id} не найден`); return; }
+    const existing = cascade.policy?.rules ?? [];
+    const rule: CascadePolicyRule = { kind: proposal.kind, value: proposal.value, action: proposal.action };
+    if (existing.some((item) => item.kind === rule.kind && item.value === rule.value && item.action === rule.action)) {
+      setProposalError('Это правило уже есть в политике каскада');
+      return;
+    }
+    const nextPolicy: CascadePolicy = { version: Math.max(cascade.policy?.version ?? 1, cascade.policy_version ?? 0) + 1, rules: [...existing, rule] };
+    setProposalError(null);
+    askConfirm({
+      title: 'Одобрить предложение?',
+      targetLabel: 'Каскад',
+      target: `${cascade.name} · ${rule.kind} ${rule.value} → ${rule.action}`,
+      consequence: 'Правило будет добавлено в новую версию политики каскада и применено через ApplyCascade. После принятия команды предложение будет отмечено как одобренное.',
+      confirmLabel: 'Одобрить и применить',
+      danger: true,
+      requirePasskey: true,
+      action: async () => {
+        const operation = await client.api.saveCascade({
+          id: cascade.id, name: cascade.name, entry_id: cascade.entry_id, exit_id: cascade.exit_id, protocol: cascade.protocol, mode: cascade.mode,
+          policy: nextPolicy,
+          exits: (cascade.exits ?? []).map((exit, index) => ({ id: exit.id, priority: exit.priority ?? index + 1, enabled: exit.enabled ?? true })),
+          expectedVersion: cascade.version ?? 0,
+        });
+        reportOperation(operation);
+        await client.api.decideRoutingProposal(proposal.id, 'approved', 'Добавлено в политику каскада');
+        reload();
+        proposalsState.reload();
+        return operation;
+      },
+    });
+  };
+
+  const decideProposal = async (proposal: RoutingProposal, decision: 'rejected') => {
+    setProposalError(null);
+    try {
+      await client.api.decideRoutingProposal(proposal.id, decision, '');
+      proposalsState.reload();
+    } catch (err) {
+      setProposalError(describeError(err).message);
+    }
+  };
+
+  const deleteProposal = async (proposal: RoutingProposal) => {
+    setProposalError(null);
+    try {
+      await client.api.deleteRoutingProposal(proposal.id);
+      proposalsState.reload();
+    } catch (err) {
+      setProposalError(describeError(err).message);
+    }
+  };
 
   const submitForm = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1452,18 +1560,11 @@ export function CascadesPage({ client, fixtureMode, opsTick, askConfirm, reportO
     const mode = 'Double Hop';
     if (!id || !name || !entry_id || !exit_id) { setFormError('Заполните ID, имя, Entry и Exit'); return; }
     let policy: CascadePolicy | undefined;
-    const policyText = String(form.get('policy') ?? '').trim();
-    if (policyText) {
-      try {
-        const parsed = JSON.parse(policyText) as CascadePolicy;
-        if (!parsed || typeof parsed !== 'object' || typeof parsed.version !== 'number' || !Array.isArray(parsed.rules)) {
-          throw new Error('policy');
-        }
-        policy = parsed;
-      } catch {
-        setFormError('Политика должна быть JSON {version, rules:[{kind,value,action}]}; допустимые kind: domain, domain-suffix, ip-cidr, port, transport');
-        return;
-      }
+    if (editCascade || policyRules.length > 0) {
+      const changed = JSON.stringify(policyRules) !== policyBaseline;
+      const version = editCascade ? (changed ? Math.max(policyVersion, editCascade.policy_version ?? 0, editCascade.policy?.version ?? 0) + 1 : policyVersion) : 1;
+      policy = { version, rules: policyRules.map((rule) => ({ ...rule, value: rule.value.trim() })) };
+      if (policy.rules.some((rule) => !rule.value)) { setFormError('Заполните значение у всех правил политики'); return; }
     }
     let exits: { id: string; priority: number; enabled?: boolean }[] | undefined;
     const exitsText = String(form.get('exits') ?? '').trim();
@@ -1608,9 +1709,9 @@ export function CascadesPage({ client, fixtureMode, opsTick, askConfirm, reportO
             <div className="av-field"><label htmlFor="cascade-exits">Exit-пул (id:priority через запятую)</label><input id="cascade-exits" name="exits" className="av-input" defaultValue={(editCascade?.exits ?? []).map((exit, index) => `${exit.id}:${exit.priority ?? index + 1}`).join(', ')} placeholder="node-b:1, node-d:2" /></div>
           </div>
           <div className="av-field">
-            <label htmlFor="cascade-policy">Политика split routing (JSON, необязательно)</label>
-            <textarea id="cascade-policy" name="policy" className="av-input" rows={6} defaultValue={editCascade?.policy ? JSON.stringify(editCascade.policy, null, 2) : ''} placeholder={'{"version":1,"rules":[{"kind":"domain-suffix","value":"example.com","action":"Direct"},{"kind":"ip-cidr","value":"192.0.2.0/24","action":"Direct"},{"kind":"port","value":"443","action":"Cascade"},{"kind":"transport","value":"udp","action":"Cascade"}]}'} />
-            <span className="av-help">Допустимые kind: domain, domain-suffix, ip-cidr, port, transport; action Direct|Cascade. Невалидная политика отклоняется, default — Cascade.</span>
+            <label>Правила split routing</label>
+            <PolicyRulesEditor rules={policyRules} onChange={setPolicyRules} />
+            <span className="av-help">Правила проверяются по порядку; первое совпадение выигрывает. Автоматический RU Direct-список применяется после явных правил. Domain-правила работают для AWG через DNS-прокси Entry.</span>
           </div>
           {formError ? <Notice variant="danger" role="alert" title="Ошибка">{formError}</Notice> : null}
           <div className="av-sheet__actions">
@@ -1619,6 +1720,45 @@ export function CascadesPage({ client, fixtureMode, opsTick, askConfirm, reportO
           </div>
         </form>
       </Sheet>
+      <section className="av-card av-stack" aria-labelledby="routing-proposals-title">
+        <div className="av-card__head" style={{ marginBottom: 0 }}>
+          <div>
+            <h2 className="av-card__title" id="routing-proposals-title">Предложения правил от пользователей</h2>
+            <p className="av-card__sub">Домены и IP-адреса для исключений Double Hop. Предложение не меняет маршрутизацию до одобрения администратором.</p>
+          </div>
+          <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={proposalsState.reload} disabled={proposalsState.loading}>Обновить</button>
+        </div>
+        {proposalError ? <Notice variant="danger" role="alert" title="Ошибка предложения">{proposalError}</Notice> : null}
+        {proposalsState.error ? <Notice variant="warning" title="Предложения недоступны">{describeError(proposalsState.error).message}</Notice> : null}
+        {proposalsState.data && proposalsState.data.length > 0 ? (
+          <div className="av-stack av-stack--sm">
+            {proposalsState.data.map((proposal) => (
+              <article key={proposal.id} className="av-card av-stack av-stack--sm">
+                <div className="av-row" style={{ justifyContent: 'space-between' }}>
+                  <div>
+                    <strong>{proposal.kind} · {proposal.value}</strong>
+                    <div className="av-muted av-small">→ {proposal.action} · {proposal.actor_id} · {proposal.cascade_id} · {formatDate(proposal.created_at)}</div>
+                    {proposal.note ? <div className="av-small">{proposal.note}</div> : null}
+                  </div>
+                  <StatusBadge status={proposal.status === 'pending' ? 'Pending' : proposal.status === 'approved' ? 'Applied' : 'Revoked'} />
+                </div>
+                {proposal.status === 'pending' ? (
+                  <div className="ad-inline-actions">
+                    <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!canWrite} onClick={() => approveProposal(proposal)}>Одобрить и добавить в политику</button>
+                    <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={!canWrite} onClick={() => { void decideProposal(proposal, 'rejected'); }}>Отклонить</button>
+                    <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!canWrite} onClick={() => { void deleteProposal(proposal); }}>Удалить</button>
+                  </div>
+                ) : (
+                  <div className="ad-inline-actions">
+                    <span className="av-muted av-small">Рассмотрено: {proposal.decided_by ?? '—'} {proposal.reason ? `· ${proposal.reason}` : ''}</span>
+                    <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!canWrite} onClick={() => { void deleteProposal(proposal); }}>Удалить</button>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        ) : !proposalsState.loading ? <EmptyState icon="inbox" title="Предложений пока нет" /> : <Skeleton />}
+      </section>
     </section>
   );
 }

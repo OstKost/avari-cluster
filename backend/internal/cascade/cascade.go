@@ -224,6 +224,7 @@ type Config struct {
 	Health        HealthConfig `json:"health"`
 	ManualExit    string       `json:"manual_exit,omitempty"`
 	Force         bool         `json:"force,omitempty"`
+	Policy        *Policy      `json:"policy,omitempty"`
 }
 
 func (c Config) Validate() error {
@@ -236,6 +237,9 @@ func (c Config) Validate() error {
 		return ErrInvalid
 	}
 	if c.Health.Interval <= 0 || c.Health.Timeout <= 0 || c.Health.Timeout > c.Health.Interval || c.Health.UnhealthyThreshold < 1 || c.Health.HealthyThreshold < 1 || c.Health.Cooldown < 0 {
+		return ErrInvalid
+	}
+	if c.Policy != nil && (c.Policy.Validate() != nil || c.Policy.Version != c.PolicyVersion) {
 		return ErrInvalid
 	}
 	seen := map[string]bool{}

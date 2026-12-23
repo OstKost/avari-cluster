@@ -1,6 +1,7 @@
 package cascaderuntime
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -9,7 +10,9 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,17 +37,19 @@ const (
 // Domain-suffix rules cannot be expressed at L3 and are left to the
 // fail-closed default.
 type LinuxDriver struct {
-	mu        sync.Mutex
-	mark      int
-	table     int
-	priority  int
-	closed    bool
-	exits     []ExitConfig
-	policyKey string
+	mu              sync.Mutex
+	mark            int
+	table           int
+	priority        int
+	closed          bool
+	exits           []ExitConfig
+	policyKey       string
+	directFile      string
+	clientInterface string
 }
 
 func NewLinuxDriver(cfg FileConfig) *LinuxDriver {
-	return &LinuxDriver{mark: defaultCascadeMark, table: defaultCascadeTable, priority: defaultCascadePriority, exits: append([]ExitConfig(nil), cfg.Exits...)}
+	return &LinuxDriver{mark: defaultCascadeMark, table: defaultCascadeTable, priority: defaultCascadePriority, exits: append([]ExitConfig(nil), cfg.Exits...), directFile: cfg.DirectIPListFile, clientInterface: cfg.ClientInterface}
 }
 
 func runCommand(ctx context.Context, name string, args ...string) error {
@@ -156,17 +161,23 @@ func (d *LinuxDriver) policyScript(policy cascade.Policy, mark int) string {
 	b.WriteString("table inet " + cascadeTableName + " {\n")
 	b.WriteString(" set domain_direct_v4 { type ipv4_addr; flags timeout; }\n")
 	b.WriteString(" set domain_cascade_v4 { type ipv4_addr; flags timeout; }\n")
+	b.WriteString(" set ru_direct_v4 { type ipv4_addr; flags interval; auto-merge; }\n")
 	b.WriteString(" chain classify {\n")
 	b.WriteString("  ip daddr @domain_direct_v4 meta mark set 0 return\n")
 	b.WriteString("  ip daddr @domain_cascade_v4 meta mark set " + strconv.Itoa(mark) + " return\n")
 	for _, rule := range d.policyRules(policy, mark) {
 		b.WriteString("  " + rule + "\n")
 	}
+	b.WriteString("  ip daddr @ru_direct_v4 meta mark set 0 return\n")
 	b.WriteString("  meta mark set " + strconv.Itoa(mark) + " return\n")
 	b.WriteString(" }\n")
 	b.WriteString(" chain prerouting {\n")
 	b.WriteString("  type filter hook prerouting priority mangle; policy accept;\n")
-	b.WriteString("  jump classify\n")
+	if d.clientInterface != "" {
+		b.WriteString("  iifname \"" + d.clientInterface + "\" jump classify\n")
+	} else {
+		b.WriteString("  jump classify\n")
+	}
 	b.WriteString(" }\n")
 	b.WriteString("}\n")
 	return b.String()
@@ -214,11 +225,66 @@ func (d *LinuxDriver) ensureRule(ctx context.Context, mark, table, priority int)
 	return runCommand(ctx, "ip", "-4", "rule", "add", "fwmark", strconv.Itoa(mark), "lookup", strconv.Itoa(table), "priority", strconv.Itoa(priority))
 }
 
+func (d *LinuxDriver) policyScriptWithList(policy cascade.Policy, mark int) (string, error) {
+	script := d.policyScript(policy, mark)
+	if d.directFile == "" {
+		return script, nil
+	}
+	var prefixes []string
+	f, err := os.Open(filepath.Clean(d.directFile))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return script, nil
+		}
+		return "", err
+	}
+	defer f.Close()
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 4096), 1024*1024)
+	seen := map[string]bool{}
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		p, err := netip.ParsePrefix(line)
+		if err != nil || !p.Addr().Is4() || p.Addr().Is4In6() || p.Masked() != p {
+			continue
+		}
+		value := p.String()
+		if seen[value] {
+			continue
+		}
+		seen[value] = true
+		prefixes = append(prefixes, value)
+		if len(prefixes) > 20000 {
+			return "", errors.New("direct IP list is too large")
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString(script)
+	for start := 0; start < len(prefixes); start += 400 {
+		end := start + 400
+		if end > len(prefixes) {
+			end = len(prefixes)
+		}
+		b.WriteString("add element inet " + cascadeTableName + " ru_direct_v4 { " + strings.Join(prefixes[start:end], ", ") + " }\n")
+	}
+	return b.String(), nil
+}
+
 func (d *LinuxDriver) applyPolicy(ctx context.Context, policy cascade.Policy) error {
 	raw, _ := json.Marshal(policy)
 	key := string(raw)
 	if d.policyKey != key {
-		if err := runCommandInput(ctx, d.policyScript(policy, d.mark), "nft", "-f", "-"); err != nil {
+		script, err := d.policyScriptWithList(policy, d.mark)
+		if err != nil {
+			return err
+		}
+		if err := runCommandInput(ctx, script, "nft", "-f", "-"); err != nil {
 			return err
 		}
 		d.policyKey = key

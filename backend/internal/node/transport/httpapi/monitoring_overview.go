@@ -176,6 +176,11 @@ func (c *ClientAPI) monitoringOverview(ctx context.Context) map[string]any {
 		}
 		sources = append(sources, source)
 		for _, check := range probe.Checks {
+			// Gap markers are historical queue-drop records, not live checks;
+			// they must not keep the overview permanently stale.
+			if check.CheckType == "gap" {
+				continue
+			}
 			observed := check.ObservedAt
 			if observed == nil {
 				observed = at

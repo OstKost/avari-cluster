@@ -179,10 +179,11 @@ func validateCascadeName(name string) bool {
 }
 
 func buildCascadeConfig(op Operation, id string, nextVersion uint64, protocolRT string, policy cascadepkg.Policy, policyVersion uint64, exits []cascadepkg.Exit, manualExit string, force bool) cascadepkg.Config {
+	policyCopy := cascadepkg.Policy{Version: policy.Version, Rules: append([]cascadepkg.Rule(nil), policy.Rules...)}
 	return cascadepkg.Config{
 		OperationID: op.OperationID, CascadeID: id, Version: nextVersion, PolicyVersion: policyVersion,
 		Protocol: protocolRT, Exits: append([]cascadepkg.Exit(nil), exits...), Health: cascadepkg.DefaultHealthConfig(),
-		ManualExit: manualExit, Force: force,
+		ManualExit: manualExit, Force: force, Policy: &policyCopy,
 	}
 }
 

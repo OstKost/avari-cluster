@@ -136,8 +136,8 @@ func dnsAnswersA(packet []byte) ([]netip.Addr, time.Duration) {
 }
 
 func (g *Gate) handleDNSQuery(query []byte) ([]byte, error) {
-	qname, qtype, ok := dnsQuestion(query)
-	if !ok || qtype != 1 {
+	qname, _, ok := dnsQuestion(query)
+	if !ok {
 		return nil, errors.New("unsupported DNS query")
 	}
 	action := g.Route(qname, 53, "udp")

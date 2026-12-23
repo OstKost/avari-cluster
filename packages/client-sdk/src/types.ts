@@ -345,6 +345,22 @@ export interface CascadeListResult {
   runtime_error?: string;
 }
 
+export interface RoutingProposal {
+  id: string;
+  actor_id: string;
+  cascade_id: string;
+  kind: 'domain' | 'domain-suffix' | 'ip-cidr';
+  value: string;
+  action: 'Direct' | 'Cascade';
+  note: string;
+  status: 'pending' | 'approved' | 'rejected';
+  decided_by?: string;
+  decided_at?: string;
+  reason?: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface LimitRecord {
   subject_type: 'role' | 'user';
   subject: string;
