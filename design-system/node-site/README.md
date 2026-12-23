@@ -65,7 +65,9 @@ python3 -B generate.py --all --out preview --archive-out node-stubs.tar.gz
 
 ## Деплой после релиза
 
-- Это post-release компонент: в bundle `0.1.0-rc.1` и контракты e06 не входит.
+- Workflow Release публикует отдельный архив `avari-<версия>-node-sites.tar.gz`
+  с галереей и 11 автономными страницами. Для выкладки возьмите из архива
+  `<slug>/index.html` нужного узла. Архивы backend и pull-updater не меняются.
 - Рекомендуется отдельный лёгкий systemd-сервис/статика на
   `127.0.0.1:8088` за nginx/Caddy, либо `0.0.0.0:8080`; `80/443` — если
   свободны или через reverse proxy.
