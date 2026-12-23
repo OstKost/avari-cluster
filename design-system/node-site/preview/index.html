@@ -15,7 +15,8 @@
     .grid { max-width:1180px; margin:0 auto; display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:14px; }
     .card { display:flex; align-items:center; gap:16px; padding:18px; min-height:128px; text-decoration:none; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:16px; transition:border-color .15s ease, transform .15s ease; }
     .card:hover { border-color:var(--accent); transform:translateY(-1px); }
-    .card__mono { display:grid; place-items:center; width:62px; height:62px; flex:none; border:1px solid var(--line); border-radius:16px; background:var(--surface2); color:var(--accent); font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif; font-size:26px; }
+    .card__icon { display:grid; place-items:center; width:62px; height:62px; flex:none; border:1px solid var(--line); border-radius:16px; background:var(--surface2); color:var(--accent); }
+    .card__icon-svg { width:40px; height:40px; display:block; }
     .card__body { display:grid; gap:4px; min-width:0; }
     .card__role { color:var(--accent); font:600 10px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.12em; text-transform:uppercase; }
     .card__name { font-size:24px; letter-spacing:-.03em; line-height:1.1; overflow-wrap:anywhere; }
@@ -30,7 +31,10 @@
   </header>
   <section class="grid">
       <a class="card" href="m1nas/index.html" style="--bg:#07131C;--surface:#0D1D2A;--surface2:#122636;--accent:#D6A44A;--accent-soft:rgba(214,164,74,.16);--secondary:#8FE4DA;--ink:#F6F0E4;--muted:#A9B8C2">
-        <span class="card__mono" aria-hidden="true">M1</span>
+        <span class="card__icon" style="color:#D6A44A" aria-hidden="true"><svg class="card__icon-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M26 56V19h12v37" fill="currentColor" fill-opacity=".12"/>
+  <path d="M26 19h12M24 19l3-6h10l3 6M30 13V7M30 7l3-3M32 56h14"/>
+  <path d="M29 27h6M29 35h6M29 43h6" stroke-opacity=".75"/>
+  <path d="M47 18l3 6 6 1-4 5 1 7-6-3-6 3 1-7-4-5 6-1z" fill="currentColor" fill-opacity=".22"/></svg></span>
         <span class="card__body">
           <span class="card__role">Россия · Административный узел</span>
           <strong class="card__name">M1nas</strong>
@@ -38,7 +42,9 @@
         </span>
       </a>
       <a class="card" href="rivendell/index.html" style="--bg:#07161A;--surface:#0E2427;--surface2:#143038;--accent:#D6A44A;--accent-soft:rgba(214,164,74,.16);--secondary:#8FE4DA;--ink:#F6F0E4;--muted:#A8BCB8">
-        <span class="card__mono" aria-hidden="true">R</span>
+        <span class="card__icon" style="color:#D6A44A" aria-hidden="true"><svg class="card__icon-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 54 22 28l9 12 8-19 14 22 9-10 10 21z" fill="currentColor" fill-opacity=".12"/>
+  <path d="M6 54 22 28l9 12 8-19 14 22 9-10 10 21M15 54c6-7 10-7 15-2s10 5 16 0 11-5 17 0M22 28l-4 9 6-3"/>
+  <path d="M39 34v-8M39 26c4 0 7 2 7 6M43 17l2 4 4 1-3 3 1 5-4-2-4 2 1-5-3-3 4-1z" stroke-opacity=".8"/></svg></span>
         <span class="card__body">
           <span class="card__role">Россия · Входной узел · основной</span>
           <strong class="card__name">Rivendell</strong>
@@ -46,7 +52,10 @@
         </span>
       </a>
       <a class="card" href="moria/index.html" style="--bg:#0E1114;--surface:#171C21;--surface2:#202830;--accent:#E6B866;--accent-soft:rgba(230,184,102,.15);--secondary:#9FB4C4;--ink:#F6F0E4;--muted:#AEB6BE">
-        <span class="card__mono" aria-hidden="true">M</span>
+        <span class="card__icon" style="color:#E6B866" aria-hidden="true"><svg class="card__icon-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 56V24c0-9 10-16 22-16s22 7 22 16v32" fill="currentColor" fill-opacity=".08"/>
+  <path d="M10 56V24c0-9 10-16 22-16s22 7 22 16v32M18 56V27c0-6 6-11 14-11s14 5 14 11v29"/>
+  <path d="M24 56V34c0-4 3-7 8-7s8 3 8 7v22M26 56V44h12v12M32 17v10M10 56h44"/>
+  <path d="M22 26h20" stroke-opacity=".65"/></svg></span>
         <span class="card__body">
           <span class="card__role">Россия · Входной узел · резервный</span>
           <strong class="card__name">Moria</strong>
@@ -54,7 +63,10 @@
         </span>
       </a>
       <a class="card" href="narsil/index.html" style="--bg:#0B141C;--surface:#132230;--surface2:#1A2E40;--accent:#E6B866;--accent-soft:rgba(230,184,102,.16);--secondary:#BFD4E6;--ink:#F6F0E4;--muted:#A8B8C8">
-        <span class="card__mono" aria-hidden="true">N</span>
+        <span class="card__icon" style="color:#E6B866" aria-hidden="true"><svg class="card__icon-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 54 50 14l4 7-8 8-5 1-1 5-8 8-5 1-1 5-8 5z" fill="currentColor" fill-opacity=".14"/>
+  <path d="M14 54 50 14l4 7-8 8-5 1-1 5-8 8-5 1-1 5-8 5M22 46l20-20M26 50l27-27"/>
+  <path d="M12 20l3 6 6 1-4 5 1 7-6-3-6 3 1-7-4-5 6-1z" fill="currentColor" fill-opacity=".28"/>
+  <path d="M45 42l7 7M49 38l7 7" stroke-opacity=".75"/></svg></span>
         <span class="card__body">
           <span class="card__role">Нидерланды · Выходной узел</span>
           <strong class="card__name">Narsil</strong>
@@ -62,7 +74,10 @@
         </span>
       </a>
       <a class="card" href="bree/index.html" style="--bg:#15120D;--surface:#221B13;--surface2:#2D2418;--accent:#E6B866;--accent-soft:rgba(230,184,102,.16);--secondary:#C9A66B;--ink:#F6F0E4;--muted:#BEB3A2">
-        <span class="card__mono" aria-hidden="true">B</span>
+        <span class="card__icon" style="color:#E6B866" aria-hidden="true"><svg class="card__icon-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M32 8v44M20 22h24" stroke-width="3"/>
+  <path d="M20 14h14l5 4-5 4H20zM44 28H30l-5 4 5 4h14z" fill="currentColor" fill-opacity=".18"/>
+  <path d="M8 56c8-8 16-8 24 0s16 8 24 0M32 52V36M25 42h14" stroke-opacity=".75"/>
+  <circle cx="32" cy="36" r="3" fill="currentColor"/></svg></span>
         <span class="card__body">
           <span class="card__role">Германия · Выходной узел</span>
           <strong class="card__name">Bree</strong>
@@ -70,7 +85,10 @@
         </span>
       </a>
       <a class="card" href="fangorn/index.html" style="--bg:#0A1410;--surface:#11211A;--surface2:#182D23;--accent:#C7B36A;--accent-soft:rgba(199,179,106,.16);--secondary:#7FC8A2;--ink:#F6F0E4;--muted:#A9BEB2">
-        <span class="card__mono" aria-hidden="true">F</span>
+        <span class="card__icon" style="color:#C7B36A" aria-hidden="true"><svg class="card__icon-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M32 58V24M32 38l-9-8M32 44l10-9M32 30l-6-7M32 30l7-8" stroke-width="3"/>
+  <path d="M21 20c2-7 8-11 11-11s9 4 11 11c3-2 6 1 5 4-1 4-5 5-8 5H24c-4 0-7-2-7-5s2-4 4-4z" fill="currentColor" fill-opacity=".16"/>
+  <path d="M26 56v-6M38 56v-7M22 58h20" stroke-opacity=".75"/>
+  <path d="M14 12l2 4 4 1-3 3 1 4-4-2-4 2 1-4-3-3 4-1z" stroke-opacity=".5"/></svg></span>
         <span class="card__body">
           <span class="card__role">Чехия · Выходной узел · резерв</span>
           <strong class="card__name">Fangorn</strong>
@@ -78,7 +96,10 @@
         </span>
       </a>
       <a class="card" href="angmar/index.html" style="--bg:#0D0C14;--surface:#181626;--surface2:#221F35;--accent:#B9A7E6;--accent-soft:rgba(185,167,230,.16);--secondary:#C9C2E8;--ink:#F6F0E4;--muted:#B4B0C4">
-        <span class="card__mono" aria-hidden="true">A</span>
+        <span class="card__icon" style="color:#B9A7E6" aria-hidden="true"><svg class="card__icon-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 55 20 27l8 13 7-18 11 20 7-11 12 24z" fill="currentColor" fill-opacity=".12"/>
+  <path d="M5 55 20 27l8 13 7-18 11 20 7-11 12 24M20 27l-3 8 5-2M35 22l-4 9 5-3M46 31l-3 6 4-2M12 55h46"/>
+  <path d="M49 15l2 4 4 1-3 3 1 4-4-2-4 2 1-4-3-3 4-1z" fill="currentColor" fill-opacity=".25"/>
+  <path d="M16 15v8M12 19h8" stroke-opacity=".6"/></svg></span>
         <span class="card__body">
           <span class="card__role">Финляндия · Выходной узел</span>
           <strong class="card__name">Angmar</strong>
@@ -86,7 +107,10 @@
         </span>
       </a>
       <a class="card" href="isengard/index.html" style="--bg:#14100C;--surface:#211810;--surface2:#2C2116;--accent:#E6A23C;--accent-soft:rgba(230,162,60,.16);--secondary:#B8C0C8;--ink:#F6F0E4;--muted:#BFB4A6">
-        <span class="card__mono" aria-hidden="true">I</span>
+        <span class="card__icon" style="color:#E6A23C" aria-hidden="true"><svg class="card__icon-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M27 57V18h10v39" fill="currentColor" fill-opacity=".14"/>
+  <path d="M27 18h10M24 18l4-7h8l4 7M29 15l3-7 3 7M27 28h10M27 38h10M27 48h10M12 57h40"/>
+  <path d="M12 57c0-7 9-12 20-12s20 5 20 12M17 45c3-5 8-8 15-8s12 3 15 8" stroke-opacity=".7"/>
+  <path d="M49 24a8 8 0 1 1-6-7" stroke-opacity=".75"/></svg></span>
         <span class="card__body">
           <span class="card__role">Германия · Выходной узел · готовится</span>
           <strong class="card__name">Isengard</strong>
@@ -94,7 +118,10 @@
         </span>
       </a>
       <a class="card" href="mithlond/index.html" style="--bg:#0A1218;--surface:#12202B;--surface2:#192E3D;--accent:#D6C08F;--accent-soft:rgba(214,192,143,.16);--secondary:#8FE4DA;--ink:#F6F0E4;--muted:#AABBC5">
-        <span class="card__mono" aria-hidden="true">Mi</span>
+        <span class="card__icon" style="color:#D6C08F" aria-hidden="true"><svg class="card__icon-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M32 12v26M32 16l13 14H19zM32 13l8 5-8 4-8-4z" fill="currentColor" fill-opacity=".15"/>
+  <path d="M32 12v26M32 16l13 14H19zM32 13l8 5-8 4-8-4M8 57c7-6 12-6 19 0s12 6 19 0 12-6 22 0" stroke-width="2.6"/>
+  <path d="M10 51h44M18 58h28" stroke-opacity=".65"/>
+  <path d="M14 20c5-3 9-4 14-4M36 10c4-2 8-2 11 0" stroke-opacity=".5"/></svg></span>
         <span class="card__body">
           <span class="card__role">Нидерланды · Выходной узел · административный резерв</span>
           <strong class="card__name">Mithlond</strong>
@@ -102,7 +129,10 @@
         </span>
       </a>
       <a class="card" href="entmoot/index.html" style="--bg:#0B1410;--surface:#13231A;--surface2:#1B3024;--accent:#D6A44A;--accent-soft:rgba(214,164,74,.16);--secondary:#8FD6A0;--ink:#F6F0E4;--muted:#AABFB0">
-        <span class="card__mono" aria-hidden="true">E</span>
+        <span class="card__icon" style="color:#D6A44A" aria-hidden="true"><svg class="card__icon-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M32 58V27M32 39c-9-6-13-13-15-21M32 44c10-6 15-13 17-22M32 50c-9-4-14-9-18-16" stroke-width="3"/>
+  <path d="M14 26c4-11 14-17 18-17s14 6 18 17c3 3 1 8-4 9H18c-5-1-7-6-4-9z" fill="currentColor" fill-opacity=".14"/>
+  <circle cx="32" cy="56" r="6" stroke-opacity=".75"/>
+  <path d="M18 58h28" stroke-opacity=".6"/></svg></span>
         <span class="card__body">
           <span class="card__role">Нидерланды · Эксклюзивный узел</span>
           <strong class="card__name">Entmoot</strong>
@@ -110,7 +140,10 @@
         </span>
       </a>
       <a class="card" href="dolguldur/index.html" style="--bg:#0B0C10;--surface:#15171E;--surface2:#1E212B;--accent:#C9A15A;--accent-soft:rgba(201,161,90,.15);--secondary:#9B86B8;--ink:#F6F0E4;--muted:#AEAFBC">
-        <span class="card__mono" aria-hidden="true">DG</span>
+        <span class="card__icon" style="color:#C9A15A" aria-hidden="true"><svg class="card__icon-svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 55c16-8 25-24 38-38 14 14 24 30 40 38z" fill="currentColor" fill-opacity=".12"/>
+  <path d="M4 55c16-8 25-24 38-38 14 14 24 30 40 38M18 55c9-6 16-16 24-28 8 12 15 22 24 28"/>
+  <path d="M32 17V7M26 11l6-5 6 5M24 25l8-7 8 7" stroke-width="2.4"/>
+  <path d="M10 58h44" stroke-opacity=".65"/></svg></span>
         <span class="card__body">
           <span class="card__role">США · Выходной узел</span>
           <strong class="card__name">DolGuldur</strong>

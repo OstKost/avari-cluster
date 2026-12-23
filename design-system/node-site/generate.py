@@ -18,118 +18,19 @@ import json
 import re
 import sys
 from pathlib import Path
+from urllib.parse import quote
+
+try:
+    from graphics import ICONS, SCENES
+except ImportError:  # running from another cwd via runpy/importlib
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from graphics import ICONS, SCENES
 
 HERE = Path(__file__).resolve().parent
 PRESETS_PATH = HERE / "presets.json"
 TEMPLATE_PATH = HERE / "template.html"
 COLOR_RE = re.compile(r"^(#[0-9A-Fa-f]{3,8}|rgba?\([0-9., %]+\))$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
-
-MOTIFS = {
-    "watchtower": """
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" stroke="currentColor" stroke-width="1.2">
-  <circle cx="200" cy="200" r="172" stroke-opacity=".55"/>
-  <circle cx="200" cy="200" r="142" stroke-dasharray="2 10" stroke-opacity=".5"/>
-  <path d="M168 318V150h64v168M160 150l40-58 40 58M180 150v-26h40v26M180 118h40M178 196h44M178 236h44M178 276h44" stroke-opacity=".85"/>
-  <path d="M200 54v42M168 92h64M136 318h128M118 340h164" stroke-opacity=".6"/>
-  <path d="M104 174h44M252 174h44M96 214h52M252 214h52" stroke-opacity=".4"/>
-</svg>""",
-    "valley": """
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" stroke="currentColor" stroke-width="1.2">
-  <circle cx="200" cy="200" r="172" stroke-opacity=".45"/>
-  <path d="M28 300c48-58 84-58 122-12s70 50 112 4 70-46 110-8M28 336c48-58 84-58 122-12s70 50 112 4 70-46 110-8M38 254c44-42 78-40 114-10s58 38 96 8 58-28 96-4" stroke-opacity=".7"/>
-  <path d="M108 276V130l44 30 48-64 48 64 44-30v146" stroke-opacity=".85"/>
-  <path d="M152 160v116M200 96v180M248 160v116M108 130l40 32M292 130l-40 32M84 276h232" stroke-opacity=".5"/>
-  <path d="M76 104c34-22 70-30 108-30" stroke-opacity=".35"/>
-</svg>""",
-    "halls": """
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" stroke="currentColor" stroke-width="1.2">
-  <circle cx="200" cy="200" r="172" stroke-opacity=".45"/>
-  <path d="M64 330V164c0-62 60-110 136-110s136 48 136 110v166M92 330V174c0-48 48-88 108-88s108 40 108 88v156" stroke-opacity=".8"/>
-  <path d="M126 330V190c0-30 32-58 74-58s74 28 74 58v140M154 330v-40h92v40M154 242h92M200 74v52M70 330h260" stroke-opacity=".65"/>
-  <path d="M74 112h44M282 112h44M54 330V190M346 330V190" stroke-opacity=".4"/>
-  <path d="M176 202h48" stroke-opacity=".5"/>
-</svg>""",
-    "blade": """
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" stroke="currentColor" stroke-width="1.2">
-  <circle cx="200" cy="200" r="172" stroke-opacity=".45"/>
-  <path d="M92 308 304 76M126 318l30-8 10-34M304 76l8 30-34 10" stroke-opacity=".9"/>
-  <path d="M132 270 250 142M172 330l58-58M216 98l16 16M230 84l18 18" stroke-opacity=".55"/>
-  <path d="M96 116l10 22 22 4-18 14 6 24-20-12-20 12 6-24-18-14 22-4z" stroke-opacity=".75"/>
-  <path d="M302 236l8 16 16 3-13 10 4 18-15-9-15 9 4-18-13-10 16-3z" stroke-opacity=".55"/>
-  <circle cx="200" cy="200" r="112" stroke-dasharray="3 12" stroke-opacity=".4"/>
-  <path d="M118 282h38M244 118h38" stroke-opacity=".4"/>
-</svg>""",
-    "crossroads": """
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" stroke="currentColor" stroke-width="1.2">
-  <circle cx="200" cy="200" r="172" stroke-opacity=".45"/>
-  <path d="M200 36v328M36 200h328M100 100l200 200M300 100 100 300" stroke-opacity=".45"/>
-  <circle cx="200" cy="200" r="68" stroke-opacity=".85"/>
-  <circle cx="200" cy="200" r="106" stroke-dasharray="4 10" stroke-opacity=".5"/>
-  <path d="M200 92l16 26 30 4-22 20 6 30-30-16-30 16 6-30-22-20 30-4z" stroke-opacity=".8"/>
-  <path d="M108 108h64v22h-42v42h-22zM292 292h-64v-22h42v-42h22z" stroke-opacity=".55"/>
-  <path d="M74 326h72M254 74h72" stroke-opacity=".35"/>
-</svg>""",
-    "forest": """
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" stroke="currentColor" stroke-width="1.2">
-  <circle cx="200" cy="200" r="172" stroke-opacity=".4"/>
-  <path d="M110 330V164M110 220l-34-30M110 250l36-34M290 330V176M290 230l32-26M290 262l-34-28M200 330V106M200 170l-42-38M200 194l46-40M200 218l-46-42M200 246l48-42" stroke-opacity=".75"/>
-  <path d="M86 152c14-34 42-44 48-72 10 30 36 44 44 74M266 166c12-30 38-42 46-68 10 28 32 40 42 68M162 96c14-38 46-48 58-78 12 30 42 42 52 78" stroke-opacity=".6"/>
-  <path d="M54 330h292M74 358h252" stroke-opacity=".5"/>
-  <path d="M142 330v-34M258 330v-40" stroke-opacity=".4"/>
-</svg>""",
-    "north": """
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" stroke="currentColor" stroke-width="1.2">
-  <circle cx="200" cy="200" r="172" stroke-opacity=".4"/>
-  <path d="M34 312 132 132l42 72 52-98 56 106 36-54 48 154z" stroke-opacity=".85"/>
-  <path d="M132 132l-22 54 28-14 22 22M226 106l-26 66 32-16 26 30M282 158l-18 46 26-12 18 20M54 312h292" stroke-opacity=".55"/>
-  <circle cx="308" cy="92" r="22" stroke-opacity=".65"/>
-  <path d="M308 62v60M278 92h60M288 72l40 40M328 72l-40 40" stroke-opacity=".35"/>
-  <path d="M92 72l8 18 18 4-14 10 4 20-16-10-16 10 4-20-14-10 18-4z" stroke-opacity=".55"/>
-</svg>""",
-    "tower": """
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" stroke="currentColor" stroke-width="1.2">
-  <circle cx="200" cy="200" r="172" stroke-opacity=".45"/>
-  <path d="M176 336V88h48v248M168 88l32-34 32 34M176 126h48M176 176h48M176 226h48M176 276h48" stroke-opacity=".85"/>
-  <circle cx="200" cy="332" r="112" stroke-opacity=".35"/>
-  <circle cx="200" cy="332" r="144" stroke-dasharray="2 12" stroke-opacity=".35"/>
-  <path d="M96 336h208M72 360h256M136 336V250h128v86" stroke-opacity=".55"/>
-  <path d="M144 198l152 0M144 148l152 0" stroke-opacity=".25"/>
-</svg>""",
-    "haven": """
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" stroke="currentColor" stroke-width="1.2">
-  <circle cx="200" cy="200" r="172" stroke-opacity=".4"/>
-  <path d="M34 286c42-34 72-34 108 0s66 34 108 0 72-34 116 0M34 318c42-34 72-34 108 0s66 34 108 0 72-34 116 0M34 350c42-34 72-34 108 0s66 34 108 0 72-34 116 0" stroke-opacity=".65"/>
-  <path d="M200 82v168M200 118l76 86h-152zM200 84l86 86M200 84l-86 86M200 250v58" stroke-opacity=".85"/>
-  <circle cx="200" cy="130" r="92" stroke-dasharray="3 10" stroke-opacity=".35"/>
-  <path d="M88 230c28-28 56-40 86-40M226 190c30 0 58 12 86 40" stroke-opacity=".4"/>
-</svg>""",
-    "grove": """
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" stroke="currentColor" stroke-width="1.2">
-  <circle cx="200" cy="200" r="172" stroke-opacity=".4"/>
-  <circle cx="200" cy="200" r="118" stroke-dasharray="3 11" stroke-opacity=".45"/>
-  <path d="M200 330V142M200 190c-34-24-54-54-64-88M200 218c38-26 58-58 66-96M200 252c-38-20-62-50-74-86M200 276c40-18 66-46 78-82" stroke-opacity=".75"/>
-  <path d="M120 120c26-32 58-44 84-44s58 12 84 44M86 284c34 30 70 46 114 46s80-16 114-46" stroke-opacity=".55"/>
-  <circle cx="200" cy="330" r="38" stroke-opacity=".6"/>
-  <circle cx="200" cy="330" r="20" stroke-opacity=".35"/>
-</svg>""",
-    "darkhill": """
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" stroke="currentColor" stroke-width="1.2">
-  <circle cx="200" cy="200" r="172" stroke-opacity=".4"/>
-  <path d="M28 320C96 284 140 176 200 112c58 64 104 172 172 208" stroke-opacity=".85"/>
-  <path d="M92 320c40-30 66-78 108-130 42 52 68 100 108 130" stroke-opacity=".55"/>
-  <path d="M200 112V58M176 74l24-24 24 24M168 148l32-26 32 26" stroke-opacity=".75"/>
-  <path d="M76 320h248M42 348h316" stroke-opacity=".45"/>
-  <path d="M142 260h116M158 292h84" stroke-opacity=".35"/>
-</svg>""",
-}
-
-FALLBACK_MOTIF = """
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" stroke="currentColor" stroke-width="1.2">
-  <circle cx="200" cy="200" r="172" stroke-opacity=".45"/>
-  <circle cx="200" cy="200" r="118" stroke-dasharray="4 10" stroke-opacity=".45"/>
-  <path d="M200 74 326 200 200 326 74 200zM200 118 282 200 200 282 118 200zM200 74v252M74 200h252" stroke-opacity=".6"/>
-</svg>"""
 
 FALLBACK_PALETTES = [
     {"bg": "#07131C", "surface": "#0D1D2A", "surface2": "#122636", "accent": "#D6A44A", "accent_soft": "rgba(214,164,74,.16)", "secondary": "#8FE4DA", "ink": "#F6F0E4", "muted": "#A9B8C2"},
@@ -204,6 +105,38 @@ def build_model(name: str, presets: dict, overrides: dict | None = None) -> dict
     return base
 
 
+def icon_inner(motif: str) -> str:
+    return ICONS.get(motif, ICONS["generic"]).strip()
+
+
+def icon_svg(motif: str, css_class: str = "emblem__icon") -> str:
+    return (
+        f'<svg class="{css_class}" viewBox="0 0 64 64" fill="none" stroke="currentColor" '
+        f'stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        f'{icon_inner(motif)}</svg>'
+    )
+
+
+def favicon_href(motif: str, palette: dict) -> str:
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+        f'<rect x="2" y="2" width="60" height="60" rx="15" fill="{palette["bg"]}" '
+        f'stroke="{palette["accent"]}" stroke-opacity=".72" stroke-width="2"/>'
+        f'<g color="{palette["accent"]}" fill="none" stroke="{palette["accent"]}" '
+        f'stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">{icon_inner(motif)}</g>'
+        f'</svg>'
+    )
+    return "data:image/svg+xml," + quote(svg, safe="")
+
+
+def scene_svg(motif: str) -> str:
+    return (
+        '<svg class="scene__svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" '
+        'preserveAspectRatio="xMidYMid slice" aria-hidden="true">'
+        f'{SCENES.get(motif, SCENES["generic"])}</svg>'
+    )
+
+
 def render(model: dict, template: str) -> str:
     esc = lambda value: html.escape(str(value), quote=True)
     palette = model["palette"]
@@ -213,7 +146,7 @@ def render(model: dict, template: str) -> str:
     if model.get("domain"):
         optional.append(f'<span>{esc(model["domain"])}</span>')
     optional_html = "\n        ".join(optional)
-    motif = MOTIFS.get(model.get("motif"), FALLBACK_MOTIF)
+    motif = model.get("motif", "generic")
     replacements = {
         "{{NAME}}": esc(model["name"]),
         "{{ROLE}}": esc(model["role"]),
@@ -221,7 +154,6 @@ def render(model: dict, template: str) -> str:
         "{{COUNTRY}}": esc(model["country"]),
         "{{EPIGRAPH}}": esc(model["epigraph"]),
         "{{TAGLINE}}": esc(model["tagline"]),
-        "{{MONOGRAM}}": esc(model["monogram"]),
         "{{STATUS}}": esc(model["status"]),
         "{{BG}}": palette["bg"],
         "{{SURFACE}}": palette["surface"],
@@ -231,7 +163,9 @@ def render(model: dict, template: str) -> str:
         "{{SECONDARY}}": palette["secondary"],
         "{{INK}}": palette["ink"],
         "{{MUTED}}": palette["muted"],
-        "{{MOTIF_SVG}}": motif,
+        "{{ICON_SVG}}": icon_svg(motif),
+        "{{SCENE_SVG}}": scene_svg(motif),
+        "{{FAVICON_HREF}}": favicon_href(motif, palette),
         "{{OPTIONAL_META}}": optional_html,
     }
     out = template
@@ -249,7 +183,7 @@ def render_gallery(models: list[dict]) -> str:
         palette = model["palette"]
         cards.append(f'''
       <a class="card" href="{esc(model['slug'])}/index.html" style="--bg:{palette['bg']};--surface:{palette['surface']};--surface2:{palette['surface2']};--accent:{palette['accent']};--accent-soft:{palette['accent_soft']};--secondary:{palette['secondary']};--ink:{palette['ink']};--muted:{palette['muted']}">
-        <span class="card__mono" aria-hidden="true">{esc(model['monogram'])}</span>
+        <span class="card__icon" style="color:{palette['accent']}" aria-hidden="true">{icon_svg(model.get('motif', 'generic'), 'card__icon-svg')}</span>
         <span class="card__body">
           <span class="card__role">{esc(model['country'])} · {esc(model['role_ru'])}</span>
           <strong class="card__name">{esc(model['name'])}</strong>
@@ -273,7 +207,8 @@ def render_gallery(models: list[dict]) -> str:
     .grid {{ max-width:1180px; margin:0 auto; display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:14px; }}
     .card {{ display:flex; align-items:center; gap:16px; padding:18px; min-height:128px; text-decoration:none; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:16px; transition:border-color .15s ease, transform .15s ease; }}
     .card:hover {{ border-color:var(--accent); transform:translateY(-1px); }}
-    .card__mono {{ display:grid; place-items:center; width:62px; height:62px; flex:none; border:1px solid var(--line); border-radius:16px; background:var(--surface2); color:var(--accent); font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif; font-size:26px; }}
+    .card__icon {{ display:grid; place-items:center; width:62px; height:62px; flex:none; border:1px solid var(--line); border-radius:16px; background:var(--surface2); color:var(--accent); }}
+    .card__icon-svg {{ width:40px; height:40px; display:block; }}
     .card__body {{ display:grid; gap:4px; min-width:0; }}
     .card__role {{ color:var(--accent); font:600 10px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.12em; text-transform:uppercase; }}
     .card__name {{ font-size:24px; letter-spacing:-.03em; line-height:1.1; overflow-wrap:anywhere; }}

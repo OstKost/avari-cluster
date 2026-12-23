@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="robots" content="noindex, nofollow">
   <title>Narsil · Avari Cluster</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%2260%22%20height%3D%2260%22%20rx%3D%2215%22%20fill%3D%22%230B141C%22%20stroke%3D%22%23E6B866%22%20stroke-opacity%3D%22.72%22%20stroke-width%3D%222%22%2F%3E%3Cg%20color%3D%22%23E6B866%22%20fill%3D%22none%22%20stroke%3D%22%23E6B866%22%20stroke-width%3D%222.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M14%2054%2050%2014l4%207-8%208-5%201-1%205-8%208-5%201-1%205-8%205z%22%20fill%3D%22currentColor%22%20fill-opacity%3D%22.14%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M14%2054%2050%2014l4%207-8%208-5%201-1%205-8%208-5%201-1%205-8%205M22%2046l20-20M26%2050l27-27%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M12%2020l3%206%206%201-4%205%201%207-6-3-6%203%201-7-4-5%206-1z%22%20fill%3D%22currentColor%22%20fill-opacity%3D%22.28%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M45%2042l7%207M49%2038l7%207%22%20stroke-opacity%3D%22.75%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
   <style>
     :root {
       --bg: #0B141C;
@@ -54,13 +55,37 @@
       box-shadow: 0 36px 90px -42px rgba(0, 0, 0, .85);
     }
 
+    .scene {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      opacity: .92;
+    }
+
+    .scene__svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
     .frame::before {
       content: "";
       position: absolute;
       inset: 0;
+      z-index: 1;
       pointer-events: none;
-      background: linear-gradient(135deg, var(--accent-soft) 0%, transparent 38%);
-      opacity: .55;
+      background: linear-gradient(90deg, var(--surface) 8%, transparent 76%);
+      opacity: .9;
+    }
+
+    .frame::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(0, 0, 0, .05) 0%, rgba(0, 0, 0, .42) 100%);
     }
 
     .topbar {
@@ -212,17 +237,6 @@
       isolation: isolate;
     }
 
-    .emblem__motif {
-      position: absolute;
-      inset: -18% -12%;
-      z-index: -1;
-      color: var(--accent);
-      opacity: .16;
-      pointer-events: none;
-    }
-
-    .emblem__motif svg { width: 100%; height: 100%; display: block; }
-
     .emblem__seal {
       position: relative;
       display: grid;
@@ -232,7 +246,8 @@
       border: 1px solid var(--line-strong);
       border-radius: 28px;
       background: var(--surface-2);
-      box-shadow: inset 0 0 0 8px rgba(0, 0, 0, .12);
+      color: var(--accent);
+      box-shadow: inset 0 0 0 8px rgba(0, 0, 0, .12), 0 24px 60px -30px rgba(0, 0, 0, .9);
     }
 
     .emblem__seal::before,
@@ -258,13 +273,12 @@
       border-width: 0 1px 1px 0;
     }
 
-    .emblem__monogram {
-      color: var(--ink);
-      font-family: var(--font-serif);
-      font-size: clamp(64px, 9vw, 112px);
-      font-weight: 600;
-      line-height: 1;
-      letter-spacing: -.06em;
+    .emblem__icon {
+      width: 64%;
+      height: 64%;
+      display: block;
+      color: var(--accent);
+      filter: drop-shadow(0 0 18px var(--accent-soft));
     }
 
     .foot {
@@ -301,7 +315,6 @@
       .hero { grid-template-columns: 1fr; }
       .emblem { order: -1; min-height: 200px; }
       .emblem__seal { width: 144px; border-radius: 22px; }
-      .emblem__monogram { font-size: 64px; }
       .chip { font-size: 10px; padding: 6px 9px; }
     }
 
@@ -312,6 +325,18 @@
 </head>
 <body>
   <main class="frame">
+    <div class="scene" aria-hidden="true"><svg class="scene__svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<rect width="1200" height="700" fill="var(--bg)"/>
+<path d="M0 520c240-80 480-110 710-50s330 90 490 40v190H0z" fill="var(--surface2)" opacity=".8"/>
+<path d="M0 610c310-80 580-80 790-10 170 56 280 50 410 10v90H0z" fill="var(--surface)" opacity=".9"/>
+<path d="M430 500 760 180l58 72-130 130-66 12-14 66-128 128-66 12-14 66-94 42z" fill="var(--surface)" stroke="var(--accent)" stroke-width="7" opacity=".9"/>
+<path d="M520 440 660 300M610 560 720 450" stroke="var(--secondary)" stroke-width="6" opacity=".55"/>
+<path d="M360 540 470 430M470 600l90-90M760 530l70 70M810 490l70 70" stroke="var(--muted)" stroke-width="5" opacity=".55"/>
+<path d="M950 170l12 26 28 4-20 20 5 28-25-14-25 14 5-28-20-20 28-4z" fill="var(--accent)" opacity=".75"/>
+<circle cx="950" cy="200" r="70" fill="var(--accent)" opacity=".08"/>
+<rect x="250" y="560" width="280" height="70" rx="10" fill="var(--surface2)" stroke="var(--accent)" stroke-width="4" opacity=".85"/>
+<path d="M290 610h200M330 640h120" stroke="var(--muted)" stroke-width="4" opacity=".5"/>
+</svg></div>
     <header class="topbar">
       <div class="brand" aria-label="Avari Cluster">
         <span class="brand__mark" aria-hidden="true">A</span>
@@ -333,19 +358,10 @@
       </div>
 
       <div class="emblem" aria-hidden="true">
-        <div class="emblem__motif">
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" stroke="currentColor" stroke-width="1.2">
-  <circle cx="200" cy="200" r="172" stroke-opacity=".45"/>
-  <path d="M92 308 304 76M126 318l30-8 10-34M304 76l8 30-34 10" stroke-opacity=".9"/>
-  <path d="M132 270 250 142M172 330l58-58M216 98l16 16M230 84l18 18" stroke-opacity=".55"/>
-  <path d="M96 116l10 22 22 4-18 14 6 24-20-12-20 12 6-24-18-14 22-4z" stroke-opacity=".75"/>
-  <path d="M302 236l8 16 16 3-13 10 4 18-15-9-15 9 4-18-13-10 16-3z" stroke-opacity=".55"/>
-  <circle cx="200" cy="200" r="112" stroke-dasharray="3 12" stroke-opacity=".4"/>
-  <path d="M118 282h38M244 118h38" stroke-opacity=".4"/>
-</svg></div>
-        <div class="emblem__seal">
-          <span class="emblem__monogram">N</span>
-        </div>
+        <div class="emblem__seal"><svg class="emblem__icon" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 54 50 14l4 7-8 8-5 1-1 5-8 8-5 1-1 5-8 5z" fill="currentColor" fill-opacity=".14"/>
+  <path d="M14 54 50 14l4 7-8 8-5 1-1 5-8 8-5 1-1 5-8 5M22 46l20-20M26 50l27-27"/>
+  <path d="M12 20l3 6 6 1-4 5 1 7-6-3-6 3 1-7-4-5 6-1z" fill="currentColor" fill-opacity=".28"/>
+  <path d="M45 42l7 7M49 38l7 7" stroke-opacity=".75"/></svg></div>
       </div>
     </section>
 

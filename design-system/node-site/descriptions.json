@@ -1,0 +1,57 @@
+{
+  "M1nas": {
+    "role": "Admin",
+    "summary": "Административный узел кластера: обзор, ключи и наблюдение за остальными нодами.",
+    "source": null
+  },
+  "Rivendell": {
+    "role": "Entry",
+    "summary": "Долина-убежище среди скал и водопадов; в легендариуме — тихое эльфийское место силы и начало похода.",
+    "source": "https://en.wikipedia.org/wiki/Rivendell"
+  },
+  "Moria": {
+    "role": "Entry",
+    "summary": "Подгорные залы и шахты под туманными горами: колонны, мосты над бездной и древние чертоги.",
+    "source": "https://en.wikipedia.org/wiki/Moria_(Middle-earth)"
+  },
+  "Narsil": {
+    "role": "Exit",
+    "summary": "Древний сломанный клинок, расколотый в битве и позднее перекованный; символ стойкости и острого выхода.",
+    "source": "https://en.wikipedia.org/wiki/List_of_Middle-earth_weapons"
+  },
+  "Bree": {
+    "role": "Exit",
+    "summary": "Поселение-перекрёсток на большом тракте: постоялый двор с тёплым светом, дороги в разные стороны и встречи путников.",
+    "source": "https://en.wikipedia.org/wiki/Bree_(Middle-earth)"
+  },
+  "Fangorn": {
+    "role": "Exit (reserve)",
+    "summary": "Древний лес с огромными деревьями и духом-хранителем леса; зелёная сень, корни и тишина.",
+    "source": "https://en.wikipedia.org/wiki/Fangorn"
+  },
+  "Angmar": {
+    "role": "Exit",
+    "summary": "Холодное северное королевство железных гор, ледяных пустошей и мрачных крепостей.",
+    "source": "https://en.wikipedia.org/wiki/Angmar"
+  },
+  "Isengard": {
+    "role": "Exit",
+    "summary": "Крепость-кольцо в долине и чёрная башня в её центре; железо, дым и геометрические стены.",
+    "source": "https://en.wikipedia.org/wiki/Isengard"
+  },
+  "Mithlond": {
+    "role": "Exit",
+    "summary": "Серые гавани — тихий эльфийский порт, откуда корабли уходят за море; туман, причалы и серебристая вода.",
+    "source": "https://en.wikipedia.org/wiki/Mithlond"
+  },
+  "Entmoot": {
+    "role": "Exclusive",
+    "summary": "Совет древних существ-деревьев в тихой роще; медленный разговор, мшистые камни и солнечные лучи.",
+    "source": "https://en.wikipedia.org/wiki/Ents"
+  },
+  "DolGuldur": {
+    "role": "Exit",
+    "summary": "Тёмная крепость на холме в глубине чёрного леса; разрушенные шпили, туман и сумеречное небо.",
+    "source": "https://en.wikipedia.org/wiki/Dol_Guldur"
+  }
+}

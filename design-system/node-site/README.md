@@ -2,7 +2,15 @@
 
 Статические одностраничные заглушки для узлов кластера. Один шаблон +
 индивидуальные пресеты под имена из `.vps` (без IP/хостеров/цен в репозитории):
-палитра, монограмма, сюжетный эпитет и фоновая line-art-графика.
+палитра, сюжетный эпитет, оригинальная SVG-иконка/логотип (она же favicon) и
+фоновая SVG-сцена по мотивам описания узла.
+
+Графические образы — оригинальные векторные иллюстрации (не растровые файлы):
+фон встроен inline-SVG в страницу, иконка используется и в гербе, и как
+`<link rel="icon" type="image/svg+xml">` data URI. Страница остаётся полностью
+автономной, без внешних запросов. Описания и источники вдохновения —
+`descriptions.json` (Википедия и роль узла; без копирования чужих
+иллюстраций).
 
 ## Пресеты
 
@@ -46,9 +54,9 @@ python3 -B generate.py --all --out preview --archive-out node-stubs.tar.gz
 `location`/`domain` добавляются только в конфиг на сервере, не в репозиторий.
 
 Поля: `name` (обязателен), `slug`, `role`, `role_ru`, `country`, `epigraph`, `tagline`,
-`motif` (`watchtower|valley|halls|blade|crossroads|forest|north|tower|haven|grove|darkhill`),
-`monogram`, `status`, `location`, `domain`, `palette` (`bg`, `surface`,
-`surface2`, `accent`, `accent_soft`, `secondary`, `ink`, `muted`).
+`motif` (`watchtower|valley|halls|blade|crossroads|forest|north|tower|haven|grove|darkhill|generic`),
+`status`, `location`, `domain`, `palette` (`bg`, `surface`, `surface2`, `accent`,
+`accent_soft`, `secondary`, `ink`, `muted`).
 
 Неизвестное имя получает generic-пресет с детерминированной палитрой и
 монограммой.
@@ -71,4 +79,5 @@ python3 -B generate.py --all --out preview --archive-out node-stubs.tar.gz
 ## Превью
 
 `preview/index.html` — галерея всех 11 заглушек; отдельные страницы —
-`preview/<slug>/index.html`.
+`preview/<slug>/index.html`. В каждой странице: иконка-герб, favicon, страна в
+шапке, фоновая сцена и отдельная палитра под имя.
