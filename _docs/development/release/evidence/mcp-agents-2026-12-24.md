@@ -156,3 +156,42 @@
 - `prepare_export_profile` подтверждается без создания доменной операции, поэтому operation-scoped `GET /api/v1/audit?operation_id=e2e-mcp-op-export` может быть пустым; auth-аудит `mcp_export_artifact` без base64/config/QR проверен backend-тестами W3, в E2E проверены absence секретов в prepare/decision/pending и audit create-операции.
 - Реальный Telegram-бот (отправка файла/QR/подтверждений), реальный внешний MCP-клиент (Claude/ChatGPT/Cursor), многоузловой real E2E и release 1.3.0 (`compat.json` bump, preflight, bundle rehearsal, tag/release) — **W5b**, не выполнялись в W5a; `compat.json` остаётся на 1.2.1 из merge.
 - `sh scripts/check-compatibility.sh` / `gitleaks`: не запускались в W5a (oasdiff/buf/gitleaks в окружении отсутствуют; OpenAPI/backend-контракт W5a не менялся, тестовые данные синтетические); проверить в CI/release.
+
+---
+
+## W5b (release prep 1.3.0, полный регресс, rehearsal, preflight) — 2026-12-24
+
+- **Дата:** 2026-12-24.
+- **Ветка / базовый коммит:** `OstKost/mcp-agent-access` поверх `cfe0b79` (W5a); release-prep изменения (`compat.json` 1.3.0 + документация/evidence), код backend/клиентов не менялся.
+- **Окружение:** macOS arm64, Go `1.27.5`, Node `v26.8.2`, Playwright Chromium; синтетические данные/изолированный root/fake `systemctl`, без реальных серверов/адресов/секретов.
+- **Область:** `compat.json` (`release=1.3.0`, `node_storage_schema=10`, сохранены пары 1.2.1, добавлены `1.2.1 -> 1.3.0` `verified-synthetic` и `1.3.0 -> 1.2.1` `not-verified`/`verified-synthetic`), evidence [`1.3.0-release-2026-12-24.md`](1.3.0-release-2026-12-24.md), ADR-038/M14/release plan/decisions/post-rc matrix/`_docs/README.md`/`client-contract-freeze.md`/backend README.
+
+### Выполненные проверки W5b
+
+| Команда | Результат |
+|---|---|
+| `cd backend && sh scripts/check-boundaries.sh` | PASS (вывод пуст) |
+| `cd backend && go vet ./...` | PASS |
+| `cd backend && go test -race -count=1 -timeout 600s ./...` | PASS: 38 пакетов `ok`, 8 без тестовых файлов, 0 `FAIL` (включая `internal/node/transport/httpapi` 138.806s, `internal/node/mcp` 1.480s, `internal/node/transport/mcp` 5.764s, `internal/telegrambot` 1.827s, `cmd/avari-node` 21.042s) |
+| `python3 -B backend/scripts/release/test_release.py` | PASS: 12/12 OK (8.546s) |
+| `python3 -B backend/scripts/release/release_preflight.py --version 1.3.0 --channel stable` | PASS: `PREFLIGHT OK version=1.3.0 channel=stable matching_pairs=1` |
+| `npm run regression:release` | PASS: lint 0 errors (11 warnings), `tsc -b`, SDK 46/46, UI 19/19, production-сборки Admin/Web ЛК/TMA, fixtures E2E **28/28**, Playwright Web ЛК **4 passed/1 skipped** (`@live`), реальный одноузловой E2E **20/20** (включая `P10-REAL-17`) |
+| `npm run e2e:real:multinode` | FAIL 0/7: macOS `listen EINVAL` на Unix-сокете `tests/e2e/.tmp/real-multinode/runtime-node-a.sock` (длина пути >104 байт в worktree), каскадные UI/connection ошибки; не дефект кода, требует запуска на Linux/коротком пути |
+| `git diff --check` | PASS |
+| `gitleaks dir --redact --no-banner .` | 104 находки в отчёте (94 в логе первого прогона до появления multinode-артефактов): все в игнорируемых `apps/*/dist/`, `tests/e2e/.tmp/**`, `tests/e2e/artifacts/**` и 2 существующих `generic-api-key` false-positive в неизменённом `backend/internal/node/ownerresult/results.go`; реальных секретов в изменениях нет |
+| `cd backend && sh scripts/check-compatibility.sh "$BASE_API"` | SKIPPED: `oasdiff: command not found` (OpenAPI contract-тесты Go проходят; сравнение в CI) |
+| `cd backend && sh scripts/check-proto.sh` | SKIPPED: `protoc: command not found` (proto/generated не менялись) |
+
+### Synthetic rehearsal W5b
+
+- Baseline bundle `avari-1.2.1-linux-amd64.tar.gz` из тега `v1.2.1` (detached worktree, удалён после сборки): SHA-256 `fa5395803806f1a1ede5b92a5be5038d0b792592867b6c1f2784b9e7aaf35fb6` (совпал с опубликованным ассетом 1.2.1), 89 576 744 байт.
+- Bundle `avari-1.3.0-linux-amd64.tar.gz` из текущего worktree (`cfe0b79` + release-prep): SHA-256 `4a6c03ba9bc403852bb849afd5efdd9c215607bb009db0e27b02552b74d1ea61`, 90 157 723 байт.
+- Изолированный `--root` + fake `systemctl` (лог в `<tmp>`): deploy 1.2.1 `--activate` → `current -> releases/1.2.1`; dry-run upgrade 1.2.1→1.3.0 (план, systemctl не вызывался); upgrade 1.2.1→1.3.0 `--activate` → `current -> releases/1.3.0`, `VERSION=1.3.0`, все 9 компонентов; rollback 1.3.0→1.2.1 `--activate` → `current -> releases/1.2.1`; обратный upgrade 1.3.0→1.2.1 отклонён (`upgrade pair 1.3.0 -> 1.2.1 is not accepted`, exit 1); повторный upgrade 1.2.1→1.3.0 → `current -> releases/1.3.0`. Fake systemctl: `daemon-reload`, `enable/restart avari-runtime.service avari-node.service`.
+
+### Пропущенные проверки и ограничения W5b
+
+- Реальный внешний MCP-клиент (Claude/ChatGPT/Cursor), реальный Telegram-бот/токен и реальный runtime gate export не запускались — release-time ручная проверка (E2E использует fake runtime/fake Telegram).
+- Admin MCP-токен в real E2E пропущен (у синтетического ADMIN нет TelegramID; admin-инструменты покрыты unit/HTTP-тестами W1–W3).
+- `e2e:real:multinode` не прошёл из-за ограничения macOS на длину пути Unix-сокета; многоузловой real E2E на 1.3.0 не подтверждён в этом окружении.
+- `oasdiff`/`protoc` отсутствуют; проверки совместимости OpenAPI/proto выполнить в CI (OpenAPI contract-тесты Go проходят, proto не менялся).
+- Публикация (tag `v1.3.0`/workflow `Release`), подпись manifest/ассеты и выкладка на серверы не выполнялись — ожидают координатора/владельца; см. `1.3.0-release-2026-12-24.md`.

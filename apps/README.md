@@ -4,7 +4,7 @@
 
 | Каталог | Назначение | Статус против реального API |
 |---|---|---|
-| [packages/client-sdk](../packages/client-sdk/README.md) | общий TS SDK: registry/RTT, сессия/CSRF, register/approval/role:assign v6, grant v3/v5/v6/v7/v8, billing v7, limits/admin v8, MCP-токены (list/create/revoke), Operation Tracker, Owner export, passkey, Telegram-привязка, fixtures POC-010 | unit 46/46 + UI 19/19 + fixtures E2E 28/28 + реальный E2E pass на `contracts/e06-v8` (18/18 + 6/6) |
+| [packages/client-sdk](../packages/client-sdk/README.md) | общий TS SDK: registry/RTT, сессия/CSRF, register/approval/role:assign v6, grant v3/v5/v6/v7/v8, billing v7, limits/admin v8, MCP-токены (list/create/revoke), Operation Tracker, Owner export, passkey, Telegram-привязка, fixtures POC-010 | unit 46/46 + UI 19/19 + fixtures E2E 28/28 + реальный E2E pass на `contracts/e06-v8` (одноузловой 20/20, включая MCP `P10-REAL-17`; многоузловой real E2E в текущем окружении не подтверждён из-за macOS-лимита пути сокета) |
 | [apps/admin](admin/README.md) | Admin — основной полный админ-контур (E06-S02) | fixtures + A11Y + реальный E2E pass (`contracts/e06-v8`); v6 Заявки/Роли, v7 Биллинг, v8 Trust/Nodes/Каскады/Лимиты, block/unblock/Collector, MCP-токены W4 в настройках; скрытых разделов нет |
 | [apps/web-lk](web-lk/README.md) | Web ЛК — пользовательский кабинет | fixtures + A11Y + реальный E2E pass (`contracts/e06-v8`, включая публичную регистрацию/одобрение, billing v7, self-лимиты, Telegram-привязку, модальное окно после входа и MCP-токены W4) |
 | [apps/tma](tma/README.md) | TMA User — Telegram Mini App (E06-S04) | fixtures + A11Y (включая MCP-токены W4) + реальный E2E pass на v6 (Ed25519 initData, отказ 403); реальные Telegram-клиенты — **release-time QA** (не RC-блокер; [чеклист и фикстуры](../_docs/development/release/tma-real-telegram-qa.md)) |
@@ -20,7 +20,7 @@ npm run typecheck
 npm run lint
 npm run build:apps
 npm run e2e:fixtures   # Playwright/Chrome по production-сборкам + fixtures
-npm run e2e:real       # реальный avari-node (contracts/e06-v8): 18/18 (1 узел, reg/approval/roles/billing/v8 admin/block/reads/Collector/passkey) и 6/6 (2 узла, failover, autopeers, v6 reg/roles)
+npm run e2e:real       # реальный avari-node (contracts/e06-v8): одноузловой 20/20 (включая MCP P10-REAL-17); многоузловой real в текущем окружении не подтверждён (macOS-лимит пути сокета)
 ```
 
 Подробности контракта и блокеров: [_docs/development/client-contract-freeze.md](../_docs/development/client-contract-freeze.md), отчёт POC-010: [_docs/development/poc-010-report.md](../_docs/development/poc-010-report.md), пакет свидетельств: [_docs/development/release/client-release-evidence.md](../_docs/development/release/client-release-evidence.md), запрос контракта v3: [_docs/development/release/e06-contract-v3-request.md](../_docs/development/release/e06-contract-v3-request.md), manual QA TMA: [_docs/development/release/tma-real-telegram-qa.md](../_docs/development/release/tma-real-telegram-qa.md).

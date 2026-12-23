@@ -273,9 +273,12 @@ mTLS не принимаются.
   потребляет и возвращает только base64 `blob` конфигурации и (если есть)
   QR `image/png`; чужой/истёкший/потреблённый → `-32002`, нет scope/роли →
   `-32003`, неверные params → `-32602`. Доставка ботом артефакт не
-  потребляет. UI/SDK (W4) и реальный MCP-клиент/E2E (W5) не реализованы;
-  user `rotate/revoke/block/unblock` не экспонируются действующей политикой
-  ролей.
+  потребляет. UI/SDK (W4) реализованы 24.12.2026; реальный E2E на
+  синтетическом Node (`P10-REAL-17`, 20/20), `compat.json` 1.3.0, preflight и
+  synthetic upgrade/rollback rehearsal (W5) выполнены 24.12.2026; публикация
+  `v1.3.0` и ручная проверка живым MCP-клиентом/Telegram остаются
+  release-time. `user` `rotate/revoke/block/unblock` не экспонируются
+  действующей политикой ролей.
 - Аудит: `mcp_token_issue`, `mcp_token_revoke`, `mcp_tool_call` (actor, tool,
   `Allowed|Denied|Error`, безопасный detail/id или код ошибки),
   `mcp_action_prepare`, `mcp_action_confirm`, `mcp_action_result`,
@@ -285,9 +288,12 @@ mTLS не принимаются.
 - Проверки: `go test -race ./internal/node/mcp ./internal/node/auth/accounts
   ./internal/node/transport/httpapi ./internal/node/transport/mcp
   ./internal/telegrambot ./cmd/avari-node`; `sh scripts/check-boundaries.sh`;
-  `go test -race ./...`; `go vet ./...`. Детали и ограничения:
+  `go test -race ./...`; `go vet ./...`. Детали, результаты 1.3.0 и
+  ограничения (реальный MCP-клиент/Telegram — release-time, `oasdiff`/`protoc`
+  отсутствуют, multinode на macOS не прошёл из-за длины пути сокета):
   `_docs/development/mcp-agent-adr.md`, `_docs/modules/M14-mcp-agent-access.md`,
-  `_docs/development/release/e06-contract-v14-notice.md`.
+  `_docs/development/release/e06-contract-v14-notice.md`,
+  `_docs/development/release/evidence/1.3.0-release-2026-12-24.md`.
 
 ## Наблюдаемость E07: Probe и Collector
 
