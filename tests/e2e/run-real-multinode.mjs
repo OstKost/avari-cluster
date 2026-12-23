@@ -120,7 +120,7 @@ function startFakeRuntime(socketPath) {
       };
       switch (req.url) {
         case '/runtime/v1/capabilities':
-          respond(200, { version: 1, protocols: ['awg', 'hy2', 'mieru', 'vless+reality'], export: true });
+          respond(200, { version: 1, protocols: ['awg', 'hy2', 'mieru'], export: true });
           return;
         case '/runtime/v1/profile-count':
           respond(200, profiles.size);

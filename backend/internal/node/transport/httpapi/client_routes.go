@@ -470,7 +470,7 @@ func RegisterClientRoutes(mux *http.ServeMux, c *ClientAPI) error {
 					self.Error = ""
 				}
 				if len(self.Protocols) == 0 {
-					self.Protocols = []string{"awg", "hy2", "mieru", "vless+reality"}
+					self.Protocols = []string{"awg", "hy2", "mieru"}
 				}
 				if self.Status == "" || self.Status == "Active" {
 					self.Status = "Applied"

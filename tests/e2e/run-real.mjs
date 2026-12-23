@@ -123,7 +123,7 @@ function startFakeRuntime(socketPath) {
       };
       switch (req.url) {
         case '/runtime/v1/capabilities':
-          respond(200, { version: 1, protocols: ['awg', 'hy2', 'mieru', 'vless'], export: true });
+          respond(200, { version: 1, protocols: ['awg', 'hy2', 'mieru'], export: true });
           return;
         case '/runtime/v1/profile-count':
           respond(200, profiles.size);
@@ -131,7 +131,7 @@ function startFakeRuntime(socketPath) {
         case '/runtime/v1/ensure': {
           if (!body.profile || !body.profile.ID || !body.operation_id) { respond(400); return; }
           // Real runtime adapters accept only canonical protocol IDs.
-          if (!['awg', 'hy2', 'mieru', 'vless'].includes(body.profile.Protocol)) { respond(400); return; }
+          if (!['awg', 'hy2', 'mieru'].includes(body.profile.Protocol)) { respond(400); return; }
           profiles.set(body.profile.ID, body.profile);
           respond(204);
           return;

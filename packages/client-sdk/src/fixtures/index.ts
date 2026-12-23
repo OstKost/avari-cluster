@@ -155,7 +155,7 @@ function initialProfiles(): Profile[] {
     },
     {
       id: 'p-work', name: 'Рабочий ноутбук', user_id: 'user-maria', user_name: 'Мария', owner_id: 'node-a',
-      protocol: 'VLESS + REALITY', route: 'Direct', status: 'Conflict', version: 3, operation_id: 'op-5a63d921',
+      protocol: 'Hysteria 2', route: 'Direct', status: 'Conflict', version: 3, operation_id: 'op-5a63d921',
       created_at: iso(-86400000 * 7), updated_at: iso(-7200000), last_activity: iso(-7200000),
       traffic: '3,1 ГБ', server: 'Exit C · Германия',
     },
@@ -259,8 +259,8 @@ function initialState(): FixtureState {
       { subject_type: 'role', subject: 'user', role: 'user', limit_key: 'profiles', value: 5, version: 1, updated_at: iso(-86400000) },
     ],
     nodes: [
-      { id: 'node-a', role: 'Entry', address: 'entry-a.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru', 'VLESS + REALITY'], profiles: 14, online: true, api_rtt_ms: 18 },
-      { id: 'node-b', role: 'Exit', address: 'exit-b.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru', 'VLESS + REALITY'], profiles: 9, online: true, api_rtt_ms: 26 },
+      { id: 'node-a', role: 'Entry', address: 'entry-a.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru'], profiles: 14, online: true, api_rtt_ms: 18 },
+      { id: 'node-b', role: 'Exit', address: 'exit-b.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru'], profiles: 9, online: true, api_rtt_ms: 26 },
       { id: 'node-c', role: 'Exit', address: 'exit-c.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Mieru'], profiles: 4, online: false, api_rtt_ms: null, error: 'не отвечает' },
       { id: 'node-d', role: 'Exit', address: 'exit-d.synthetic.invalid', access: 'exclusive', protocols: ['AmneziaWG'], profiles: 1, online: true, api_rtt_ms: 41 },
     ],
@@ -338,7 +338,7 @@ function initialState(): FixtureState {
           title: 'Требуют внимания',
           checks: [
             { id: 'chk-2', source: 'Remote', kind: 'UDP', target: 'Exit C · Германия', path: 'Direct', protocol: 'AWG', result: 'stale', at: iso(-900000), freshness_seconds: 900, detail: 'Возможна фильтрация UDP' },
-            { id: 'chk-3', source: 'Datapath', kind: 'TLS', target: 'Exit D · Эксклюзив', path: 'Direct', protocol: 'VLESS', result: 'unknown', at: iso(-600000), freshness_seconds: 600, detail: 'Нет свежего наблюдения' },
+            { id: 'chk-3', source: 'Datapath', kind: 'TLS', target: 'Exit D · Эксклюзив', path: 'Direct', protocol: 'Hysteria 2', result: 'unknown', at: iso(-600000), freshness_seconds: 600, detail: 'Нет свежего наблюдения' },
           ],
         },
         {
@@ -1317,6 +1317,22 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       if (!initData.includes('synthetic') && !initData.includes('fixture') && !initData.includes('valid')) return errorResponse(403, 'forbidden');
       const issued = issueSession(nodeId, 'user-alexey', 'user');
       return jsonResponse({ actor_id: issued.actorId, role: issued.role, csrf_token: issued.csrf, node_id: nodeId, cluster: FIXTURE_CLUSTER });
+    }
+    if (method === 'POST' && path === '/api/v1/auth/telegram/web') {
+      const body = await parseBody(req);
+      const data = body.data && typeof body.data === 'object' ? body.data as Record<string, unknown> : null;
+      if (!data || !data.id || !data.hash) return errorResponse(400, 'invalid request');
+      if (String(data.hash).includes('expired')) return authErrorResponse(401, 'invalid_telegram_data', 'telegram authorization expired');
+      if (String(data.hash).includes('invalid')) return authErrorResponse(403, 'invalid_telegram_data', 'invalid telegram authorization');
+      if (String(data.id) === '77') {
+        const issued = issueSession(nodeId, 'admin-main', 'web-admin');
+        return jsonResponse({ actor_id: issued.actorId, role: issued.role, csrf_token: issued.csrf, node_id: nodeId, cluster: FIXTURE_CLUSTER });
+      }
+      if (String(data.id) === '42') {
+        const issued = issueSession(nodeId, 'user-alexey', 'user');
+        return jsonResponse({ actor_id: issued.actorId, role: issued.role, csrf_token: issued.csrf, node_id: nodeId, cluster: FIXTURE_CLUSTER });
+      }
+      return authErrorResponse(403, 'account_not_bound', 'account is not bound');
     }
     if (method === 'POST' && path === '/api/v1/auth/passkey/login/options') {
       return errorResponse(404, 'passkey not configured');

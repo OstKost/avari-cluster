@@ -36,6 +36,16 @@ func main() {
 		log.Fatal(err)
 	}
 }
+
+// checkVlessAvailability blocks VLESS + REALITY configuration while the
+// protocol is temporarily disabled everywhere (owner decision 2026-12-23).
+func checkVlessAvailability(listen, endpoint, target, sni, shortID, key, routes string) error {
+	if listen != "" || endpoint != "" || target != "" || sni != "" || shortID != "" || key != "" || routes != "" {
+		return errors.New("VLESS + REALITY is disabled")
+	}
+	return nil
+}
+
 func run() error {
 	var c awgruntime.Config
 	var cli awgruntime.CLI
@@ -73,8 +83,8 @@ func run() error {
 	hyServiceFile := flag.String("hy2-service-token-file", "", "optional 0600 file with Hy2 exit service token")
 	miServiceFile := flag.String("mieru-service-auth-file", "", "optional 0600 JSON file {user:password} for Mieru exit service")
 	flag.Parse()
-	if *vlListen == "" && (*vlEndpoint != "" || *vlTarget != "" || *vlSNI != "" || *vlShort != "" || *vlKey != "" || *vlRoutes != "") {
-		return errors.New("missing VLESS listen address")
+	if err := checkVlessAvailability(*vlListen, *vlEndpoint, *vlTarget, *vlSNI, *vlShort, *vlKey, *vlRoutes); err != nil {
+		return err
 	}
 	if os.Geteuid() != 0 || *uid <= 0 || *uid >= 1<<31 || !filepath.IsAbs(*socket) || !filepath.IsAbs(*state) || !filepath.IsAbs(*keyPath) {
 		return errors.New("need root, a distinct node UID and absolute paths")
@@ -202,6 +212,8 @@ func run() error {
 		gate.Adapters["awg"] = awg
 	}
 	if *vlListen != "" {
+		// Unreachable while checkVlessAvailability blocks VLESS flags; kept for
+		// an explicit future re-enable of the existing adapter.
 		vc := vlessruntime.Config{Owner: c.Owner, Reality: vlessruntime.Reality{SNI: *vlSNI, ShortID: *vlShort}}
 		if vc.Listen, e = netip.ParseAddrPort(*vlListen); e != nil {
 			return errors.New("invalid VLESS listen address")

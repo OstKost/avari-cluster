@@ -354,6 +354,8 @@ func TestNodeMetadataSignedHandoffAndValidation(t *testing.T) {
 		{ID: "node-c", Role: "Entry", Address: "ok.lab.invalid", Access: "public", Protocols: []string{}},
 		{ID: "node-c", Role: "Node", Address: "ok.lab.invalid", Access: "public", Protocols: []string{"awg"}},
 		{ID: "node-c", Role: "Entry", Address: "ok.lab.invalid", Access: "admin", Protocols: []string{"vless+reality", "awg", "hy2", "mieru", "awg"}},
+		{ID: "node-c", Role: "Entry", Address: "ok.lab.invalid", Access: "public", Protocols: []string{"vless+reality"}},
+		{ID: "node-c", Role: "Entry", Address: "ok.lab.invalid", Access: "public", Protocols: []string{"VLESS + REALITY"}},
 	}
 	for i, bad := range badInputs {
 		if err := e.store.ValidateNodeInput(bad, Operation{TargetID: "node-c"}); !errors.Is(err, ErrInvalid) {

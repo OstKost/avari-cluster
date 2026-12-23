@@ -61,6 +61,14 @@ async function main() {
       assert.match(await adminPage.locator('[data-testid="login-screen"]').innerText(), /Режим fixtures/);
       const passkeyDisabled = await adminPage.locator('[data-testid="passkey-login"]').isDisabled();
       assert.equal(passkeyDisabled, true, 'passkey must be visibly disabled in fixture mode without server contract');
+      const telegramDisabled = await adminPage.locator('[data-testid="telegram-login-button"]').isDisabled();
+      assert.equal(telegramDisabled, true, 'telegram login must be visibly disabled in fixture mode');
+      const telegramAbovePasskey = await adminPage.evaluate(() => {
+        const telegram = document.querySelector('[data-testid="telegram-login"]');
+        const passkey = document.querySelector('[data-testid="passkey-login"]');
+        return !!telegram && !!passkey && Boolean(telegram.compareDocumentPosition(passkey) & Node.DOCUMENT_POSITION_FOLLOWING);
+      });
+      assert.equal(telegramAbovePasskey, true, 'telegram login must be above passkey button');
       await auditPage(adminPage, entry, 'web-admin-login');
       await screenshot(adminPage, entry, 'web-admin-login');
       await login(adminPage, 'admin@avari', 'admin-pass');

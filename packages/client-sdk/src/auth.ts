@@ -138,6 +138,19 @@ export class AuthSession {
     return this.state ?? state;
   }
 
+  async loginTelegramWeb(data: Record<string, string>, nodeId: string): Promise<SessionState> {
+    if (!data || !data.id || !data.hash) {
+      throw new AvariError('invalid', 'Данные Telegram-входа отсутствуют');
+    }
+    const issued = await this.options.transport.request<SessionIssued>('POST', '/api/v1/auth/telegram/web', {
+      body: { data },
+      authenticated: false,
+    });
+    const state = this.setFromIssued(issued, nodeId);
+    await this.loadSessionInfo(nodeId).catch(() => undefined);
+    return this.state ?? state;
+  }
+
   /** Loads role/grants for the current Node session. Contract: GET /api/v1/session. */
   async loadSessionInfo(_nodeId: string): Promise<SessionState | null> {
     if (!this.state) return null;

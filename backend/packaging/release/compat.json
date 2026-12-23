@@ -33,8 +33,7 @@
     "direct": [
       "awg",
       "hy2",
-      "mieru",
-      "vless+reality"
+      "mieru"
     ],
     "double_hop": [
       "awg",

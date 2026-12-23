@@ -21,7 +21,7 @@ import {
   type RuntimeClientConfig,
   type ThemeName,
 } from '@avari/ui-react';
-import { isAvariError, protocolDisplayName, type Profile } from '@avari/client-sdk';
+import { PROTOCOL_CHOICES, isAvariError, isProtocolEnabled, protocolDisplayName, type Profile } from '@avari/client-sdk';
 import { useAsyncData } from './hooks';
 import { HeroSlider } from './HeroSlider';
 
@@ -339,8 +339,9 @@ function TmaWorkspace({
   const openCreate = () => {
     const draft = client.tracker.getDraft('tma-create-profile');
     if (draft) {
+      const draftProtocol = String(draft.payload.protocol ?? 'AmneziaWG');
       setDraftName(String(draft.payload.name ?? ''));
-      setDraftProtocol(String(draft.payload.protocol ?? 'AmneziaWG'));
+      setDraftProtocol(isProtocolEnabled(draftProtocol) ? draftProtocol : 'AmneziaWG');
       setDraftRoute(draft.payload.route === 'Double Hop' ? 'Double Hop' : 'Direct');
       setDraftServer(String(draft.payload.serverId ?? 'node-a'));
     } else {
@@ -531,10 +532,7 @@ function TmaWorkspace({
           <div className="av-field">
             <label htmlFor="tma-create-protocol">Протокол</label>
             <select id="tma-create-protocol" className="av-select" value={draftProtocol} onChange={(event) => { setDraftProtocol(event.target.value); saveDraft({ protocol: event.target.value }); }}>
-              <option>AmneziaWG</option>
-              <option>Hysteria 2</option>
-              <option>Mieru</option>
-              <option>VLESS + REALITY</option>
+              {PROTOCOL_CHOICES.map((protocol) => <option key={protocol}>{protocol}</option>)}
             </select>
           </div>
           <div className="av-field">

@@ -26,7 +26,7 @@ import type {
   Profile,
   RoleAccount,
 } from '@avari/client-sdk';
-import { protocolDisplayName } from '@avari/client-sdk';
+import { PROTOCOL_CHOICES, protocolDisplayName } from '@avari/client-sdk';
 import { describeError, formatDate, formatTime, useAsyncData } from './hooks';
 import { BILLING_ACTIONS_V7, OUT_OF_RELEASE_MUTATIONS, OUT_OF_RELEASE_SECTIONS, OWNER_SCOPE_DECISION, READ_ONLY_REASON, READ_ONLY_SECTIONS } from './backend-limits';
 import type { PageProps } from './App';
@@ -1291,10 +1291,7 @@ export function ProfilesPage({ client, opsTick, askConfirm, reportOperation }: P
             <div className="av-field">
               <label htmlFor="profile-protocol">Протокол</label>
               <select id="profile-protocol" name="protocol" className="av-select" defaultValue="AmneziaWG">
-                <option>AmneziaWG</option>
-                <option>Hysteria 2</option>
-                <option>Mieru</option>
-                <option>VLESS + REALITY</option>
+                {PROTOCOL_CHOICES.map((protocol) => <option key={protocol}>{protocol}</option>)}
               </select>
             </div>
             <div className="av-field">

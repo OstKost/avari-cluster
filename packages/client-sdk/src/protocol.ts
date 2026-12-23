@@ -19,10 +19,22 @@ const ALIASES: Record<string, RuntimeProtocol> = {
   vless: 'vless',
 };
 
+/** Runtime protocols currently enabled for new profiles and node metadata. */
+export const ENABLED_RUNTIME_PROTOCOLS = ['awg', 'hy2', 'mieru'] as const;
+export type EnabledRuntimeProtocol = (typeof ENABLED_RUNTIME_PROTOCOLS)[number];
+
+/** Protocol choices shown by client forms. VLESS is disabled everywhere. */
+export const PROTOCOL_CHOICES = ['AmneziaWG', 'Hysteria 2', 'Mieru'] as const;
+
 /** Maps display names and aliases to the canonical runtime protocol ID. */
 export function canonicalProtocol(input: string): string {
   const normalized = input.trim().toLowerCase().replace(/\s+/g, ' ');
   return ALIASES[normalized] ?? input.trim();
+}
+
+/** Returns true only for protocols currently allowed in new mutations. */
+export function isProtocolEnabled(input: string): boolean {
+  return (ENABLED_RUNTIME_PROTOCOLS as readonly string[]).includes(canonicalProtocol(input));
 }
 
 /** Normalizes a list of protocol aliases, preserving unknown values as-is. */

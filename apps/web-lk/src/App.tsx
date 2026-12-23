@@ -20,7 +20,7 @@ import {
   type LoadedClient,
   type ThemeName,
 } from '@avari/ui-react';
-import { isAvariError, protocolDisplayName, type NodeSelectorSnapshot, type OperationRecord, type Profile } from '@avari/client-sdk';
+import { PROTOCOL_CHOICES, isAvariError, isProtocolEnabled, protocolDisplayName, type NodeSelectorSnapshot, type OperationRecord, type Profile } from '@avari/client-sdk';
 import { useAsyncData } from './hooks';
 import { BillingSection } from './BillingSection';
 
@@ -139,7 +139,7 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
     return (
       <>
         {authError ? <div className="login-shell"><Notice variant="danger" role="alert" title="Доступ ограничен">{authError}</Notice></div> : null}
-        <LoginScreen client={client} audience="web-lk" fixtureMode={fixtureMode} notice={notice} allowRegistration onSuccess={() => { void handleLoginSuccess(); }} />
+        <LoginScreen client={client} audience="web-lk" fixtureMode={fixtureMode} notice={notice} allowRegistration telegramBotUsername={loaded.runtimeConfig?.telegramBotUsername} onSuccess={() => { void handleLoginSuccess(); }} />
       </>
     );
   }
@@ -147,8 +147,9 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
   const openCreate = () => {
     const draft = client.tracker.getDraft('lk-create-profile');
     if (draft) {
+      const draftProtocol = String(draft.payload.protocol ?? 'AmneziaWG');
       setCreateDraftName(String(draft.payload.name ?? ''));
-      setCreateDraftProtocol(String(draft.payload.protocol ?? 'AmneziaWG'));
+      setCreateDraftProtocol(isProtocolEnabled(draftProtocol) ? draftProtocol : 'AmneziaWG');
       setCreateDraftRoute(draft.payload.route === 'Double Hop' ? 'Double Hop' : 'Direct');
       setCreateDraftServer(String(draft.payload.serverId ?? 'node-a'));
     } else {
@@ -384,10 +385,7 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
           <div className="av-field">
             <label htmlFor="lk-create-protocol">Протокол</label>
             <select id="lk-create-protocol" className="av-select" value={createDraftProtocol} onChange={(event) => { setCreateDraftProtocol(event.target.value); saveCreateDraft({ protocol: event.target.value }); }}>
-              <option>AmneziaWG</option>
-              <option>Hysteria 2</option>
-              <option>Mieru</option>
-              <option>VLESS + REALITY</option>
+              {PROTOCOL_CHOICES.map((protocol) => <option key={protocol}>{protocol}</option>)}
             </select>
           </div>
           <div className="av-field">

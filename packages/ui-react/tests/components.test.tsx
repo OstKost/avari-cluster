@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { ConfirmDialog, EmptyState, Icon, IconSprite, Notice, OperationCard, Sheet, StatusBadge, ThemeSwitch } from '../src';
+import { ConfirmDialog, EmptyState, Icon, IconSprite, LoginScreen, Notice, OperationCard, Sheet, StatusBadge, ThemeSwitch } from '../src';
 
 describe('shared UI components', () => {
   it('renders accessible status text and icons without relying on color', () => {
@@ -70,6 +70,37 @@ describe('shared UI components', () => {
     render(<><Notice variant="danger" role="alert" title="Ошибка">Причина</Notice><EmptyState title="Пусто" text="Нет данных" /><Icon name="key" /></>);
     expect(screen.getByRole('alert')).toHaveTextContent('Причина');
     expect(screen.getByText('Нет данных')).toBeInTheDocument();
+  });
+
+  it('LoginScreen renders Telegram login above passkey and maps widget callback data', async () => {
+    const loginTelegramWeb = vi.fn().mockResolvedValue({});
+    const onSuccess = vi.fn();
+    const client = {
+      snapshot: { state: 'connected', selected: { id: 'node-a' }, trustedNodes: [] },
+      auth: { isPasskeySupported: () => false, hasPasskeyCredential: false },
+      connect: vi.fn(),
+      loginPassword: vi.fn(),
+      loginTelegramWeb,
+      loginWithPasskey: vi.fn(),
+    };
+    const { rerender } = render(
+      <LoginScreen client={client as never} audience="web-admin" fixtureMode={false} onSuccess={onSuccess} telegramBotUsername="AvariKeysBot" />,
+    );
+    await waitFor(() => expect(document.querySelector('script[data-telegram-login="AvariKeysBot"]')).toBeInTheDocument());
+    const script = document.querySelector('script[data-telegram-login="AvariKeysBot"]');
+    expect(script?.getAttribute('data-onauth')).toBe('__avariTelegramAuth(user)');
+    const telegram = screen.getByTestId('telegram-login');
+    const passkey = screen.getByTestId('passkey-login');
+    expect(Boolean(telegram.compareDocumentPosition(passkey) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    const callback = (window as Window & { __avariTelegramAuth?: (user: Record<string, unknown>) => Promise<void> }).__avariTelegramAuth;
+    expect(callback).toBeTypeOf('function');
+    await callback?.({ id: 132058094, first_name: 'Admin', auth_date: 1700000000, hash: 'abc', ignored: null });
+    expect(loginTelegramWeb).toHaveBeenCalledWith({ id: '132058094', first_name: 'Admin', auth_date: '1700000000', hash: 'abc' });
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+
+    rerender(<LoginScreen client={client as never} audience="web-admin" fixtureMode onSuccess={onSuccess} />);
+    expect(screen.getByTestId('telegram-login-button')).toBeDisabled();
+    expect(screen.getByTestId('passkey-login')).toBeDisabled();
   });
 
   it('OperationCard renders pending_authority handoff with payload and poll/audit affordances', () => {

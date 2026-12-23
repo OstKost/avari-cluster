@@ -107,6 +107,11 @@ export function classifyHttpError(status: number, body: unknown, context: { path
     }
   }
   if (status === 401) {
+    if (code === 'invalid_telegram_data') {
+      return new AvariError('unauthorized', 'Данные Telegram-входа истекли. Войдите через Telegram ещё раз', {
+        status, code, retryable: false, retryWithSameOperation: false,
+      });
+    }
     return new AvariError('unauthorized', 'Требуется вход или сессия недействительна', {
       status,
       code: code ?? 'unauthorized',
@@ -127,6 +132,15 @@ export function classifyHttpError(status: number, body: unknown, context: { path
     }
     if (code === 'self_role_change_forbidden') {
       return new AvariError('forbidden', 'Нельзя изменить собственную роль', { status, code, retryable: false, retryWithSameOperation: false });
+    }
+    if (code === 'invalid_telegram_data') {
+      return new AvariError('forbidden', 'Не удалось проверить данные Telegram-входа. Попробуйте ещё раз', { status, code, retryable: false, retryWithSameOperation: false });
+    }
+    if (code === 'telegram_login_unavailable') {
+      return new AvariError('forbidden', 'Вход через Telegram не настроен на сервере', { status, code, retryable: false, retryWithSameOperation: false });
+    }
+    if (code === 'account_not_bound') {
+      return new AvariError('forbidden', 'Telegram-аккаунт не привязан к учётной записи', { status, code, retryable: false, retryWithSameOperation: false });
     }
     if (code === 'stale_trust' || text.includes('trust') || text.includes('fresh') || code === 'fresh_trust_required') {
       return new AvariError('stale-trust', 'Требуется свежий trust checkpoint (свежее доверие)', {
