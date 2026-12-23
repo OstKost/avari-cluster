@@ -69,7 +69,9 @@
 - Закрытые каскады для admin/exclusive не создаются. Mithlond Admin Exit и
   Entmoot exclusive — Direct-only, вне публичных каскадов и discovery.
 - Entmoot остаётся Direct-only exclusive навсегда; публичные пользователи
-  Rivendell не получают туда профили автоматически.
+  Rivendell не получают туда профили автоматически. Использование и
+  эксперименты на Entmoot явно разрешены владельцем 2026-12-23; это не меняет
+  его Direct-only/exclusive статус.
 - Moria **не становится Entry**. Она остаётся почтовым сервером и после
   Ubuntu PASS может выполнять вспомогательные роли Exit/Collector/Probe.
   Второй Entry откладывается; возврат возможен только через отдельное решение
@@ -99,10 +101,21 @@
 
 ## 7. Ubuntu и матрица поддержки
 
-- Ubuntu 24.04 и 26 квалифицируются отдельно по чек-листу (ядро/headers,
-  AmneziaWG/DKMS, nftables, systemd, порты, upgrade/rollback, reboot, soak).
-- До PASS Ubuntu-ноды не получают публичных Entry/Exit и не заявляются в
-  `compat.json`. После PASS матрица, runbook и evidence обновляются.
+- Ubuntu 24.04 и 26 **разрешены для использования и экспериментов** (включая
+  Entmoot в Direct-only exclusive и auxiliary/локальные контуры). Абсолютный
+  запрет «Ubuntu не квалифицировано и не может использоваться» снят решением
+  владельца 2026-12-23; вместо него фиксируются фактические свидетельства и
+  ограничения в `_docs/development/release/evidence/`.
+- Чек-лист квалификации (ядро/headers, AmneziaWG/DKMS, Secure Boot,
+  nftables/порты, systemd/права, Direct/каскады, reboot, upgrade/rollback, soak)
+  проходится отдельно для каждой комбинации ОС/архитектуры. Результаты не
+  переносятся между 24.04 и 26.04 или между amd64 и arm64.
+- Публичные Entry/Exit и заявление поддержки в `compat.json`/README требуют
+  полного PASS по обязательным пунктам, отчёта с фактическими командами и
+  выводами и явного решения владельца для публичной роли. `compat.json` может
+  содержать только фактически проверенные комбинации с оговоркой об области
+  (например, experimental Direct-only); непроверенные комбинации не
+  добавляются. После PASS матрица, runbook и evidence обновляются.
 - Moria может быть квалифицирована как почтовый сервер и auxiliary-нода; это не
   делает её Entry.
 
@@ -129,7 +142,7 @@
 | `avari-backup` с `admin.db` | `cmd/avari-backup/archive.go` | `cmd/avari-backup` tests | требуется restore-учение | архив данных включает admin.db; Vault/TLS/конфиги — отдельный restore-kit |
 | Check-only updater | `packaging/systemd/avari-cluster-updater.service` | release tests | требуется canary-окно | таймер не применяет обновления |
 | Делегированный registration key | не реализовано | — | — | root на серверах запрещён; до реализации — компенсирующие меры |
-| Ubuntu 24.04/26 | не заявляется | qualification | до PASS | только после PASS и обновления `compat.json` |
+| Ubuntu 24.04/26 | qualification/evidence | [ubuntu-entmoot-2026-12-23.md](evidence/ubuntu-entmoot-2026-12-23.md) | Entmoot 26.04 amd64: 1.1.0 synthetic Direct-only, upgrade/rollback, reboot, 180s soak; 24h soak pending; 24.04 не проверялась | использование/эксперименты разрешены, включая Entmoot Direct-only exclusive; публичные Entry/Exit не заявляются до полного PASS и проверенной записи в `compat.json` |
 | VLESS + REALITY Direct | временно отключён во всех слоях; пакет и тесты сохранены | unit/HTTP/SDK/E2E fixtures; Linux runtime test скомпилирован | не используется | не заявляется до повторного включения и отдельной приёмки; см. [vless-disabled.md](vless-disabled.md) |
 
 ## 9. VLESS + REALITY
