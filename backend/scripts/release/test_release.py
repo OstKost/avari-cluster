@@ -159,6 +159,8 @@ class ReleaseScriptsTest(unittest.TestCase):
         self.assertIn("-vless-key", runbook)
         self.assertIn("8443/udp", runbook)
         self.assertIn("8445/tcp", runbook)
+        self.assertIn("tcp dport 22 accept", runbook)
+        self.assertNotIn("ip saddr @admin_ips tcp dport 22 accept", runbook)
         example = (ROOT / "backend/packaging/release/runtime.env.example").read_text()
         active = [line for line in example.splitlines() if line.startswith("AVARI_RUNTIME_ARGS=")]
         self.assertTrue(active)
