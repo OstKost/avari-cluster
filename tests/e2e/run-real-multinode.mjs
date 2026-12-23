@@ -1220,7 +1220,7 @@ async function main() {
       await cascadeConfirm.locator('[data-testid="confirm-action"]').click();
       const cascadeOp = await waitRecentOperationCard(adminPage);
       assert.equal(await pollOperationUi(adminPage, cascadeOp.card), 'Applied');
-      await cascadesSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+      await cascadesSection.locator('.ad-page-head').getByRole('button', { name: 'Обновить', exact: true }).click();
       await adminPage.waitForFunction(() => [...document.querySelectorAll('article')].some((item) => item.textContent?.includes('Multi Cascade')));
       const cascadeArticle = cascadesSection.locator('article', { hasText: 'Multi Cascade' });
       await cascadeArticle.getByRole('button', { name: 'Переключить Exit' }).click();

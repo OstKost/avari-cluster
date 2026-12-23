@@ -64,17 +64,26 @@
    - добавить проверенную пару `from -> to` с `upgrade: verified` (или
      `verified-synthetic` для репетиции) и ссылкой на свидетельство в `note`.
 2. Убедиться, что CI на выбранном коммите зелёный.
-3. Локально повторить preflight:
+3. Выполнить обязательный браузерный регресс:
+   ```sh
+   npm run regression:release
+   ```
+   Он включает `verify`, fixtures E2E, Playwright-сценарии Web ЛК и реальный
+   одноузловой E2E. Падение любого шага блокирует релиз; отчёт Playwright
+   сохраняется в `tests/e2e/artifacts/web-report`. Полный цикл с многоузловым
+   E2E — `npm run regression:full`; сценарии и матрица описаны в
+   [документе по ключам](../testing/web-key-regression.md).
+4. Локально повторить preflight:
    ```sh
    python3 -B backend/scripts/release/release_preflight.py --version <V> --channel <stable|rc>
    ```
-4. Для prerelease-версии (`-rc.N`) использовать канал `rc`, для стабильной —
+5. Для prerelease-версии (`-rc.N`) использовать канал `rc`, для стабильной —
    `stable`.
-5. Создать тег `v<V>` или запустить workflow `Release` вручную; подтвердить
+6. Создать тег `v<V>` или запустить workflow `Release` вручную; подтвердить
    Environment `release`.
-6. Проверить опубликованные assets, `release-manifest.json` и
+7. Проверить опубликованные assets, `release-manifest.json` и
    `release-manifest.json.sig`.
-7. На контрольном сервере выполнить `avari-cluster-updater check`, затем
+8. На контрольном сервере выполнить `avari-cluster-updater check`, затем
    ручное применение `avari-cluster-updater apply --config
    /etc/avari-cluster-updater/config.json` после maintenance pause и backup,
    проверить smoke и журнал. Таймер на серверах выполняет только `check` и не

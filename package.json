@@ -22,7 +22,12 @@
     "e2e:real": "npm run e2e:real -w @avari/e2e",
     "e2e:real:single": "npm run e2e:real:single -w @avari/e2e",
     "verify": "npm run lint && npm run typecheck && npm run test && npm run build:apps",
-    "e2e:real:multinode": "npm run e2e:real:multinode -w @avari/e2e"
+    "e2e:real:multinode": "npm run e2e:real:multinode -w @avari/e2e",
+    "e2e:web": "npm run web -w @avari/e2e",
+    "e2e:web:keys": "npm run web:keys -w @avari/e2e",
+    "e2e:web:live": "npm run web:live -w @avari/e2e",
+    "regression:release": "npm run verify && npm run e2e:fixtures && npm run e2e:web && npm run e2e:real:single",
+    "regression:full": "npm run verify && npm run e2e:fixtures && npm run e2e:web && npm run e2e:real"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",

@@ -238,6 +238,8 @@ export function Sheet({
   const titleId = useId();
   const panelRef = useRef<HTMLElement | null>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -246,7 +248,8 @@ export function Sheet({
       const panel = panelRef.current;
       if (!panel) return;
       const target = panel.querySelector<HTMLElement>('[data-autofocus]') ??
-        panel.querySelector<HTMLElement>('button, input, select, textarea, a[href]');
+        panel.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea:not([disabled])') ??
+        panel.querySelector<HTMLElement>('button:not([disabled]), a[href]');
       target?.focus();
     };
     focusFirst();
@@ -254,7 +257,7 @@ export function Sheet({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab') return;
@@ -280,7 +283,7 @@ export function Sheet({
       document.removeEventListener('keydown', onKey);
       previousFocus.current?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   return (
@@ -391,11 +394,14 @@ export function useClientState(client: AvariClient) {
     const unsubSelector = client.subscribeSelector((next) => setSnapshot(next));
     const unsubOps = client.subscribeOperations(() => {
       setOperations(client.tracker.list());
+    });
+    const unsubDrafts = client.subscribeDrafts(() => {
       setDrafts(client.tracker.listDrafts());
     });
     return () => {
       unsubSelector();
       unsubOps();
+      unsubDrafts();
     };
   }, [client]);
   const session = client.auth.session;

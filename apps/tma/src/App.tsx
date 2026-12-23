@@ -187,8 +187,9 @@ function TmaWorkspace({
   const [draftName, setDraftName] = useState('');
   const [draftProtocol, setDraftProtocol] = useState('AmneziaWG');
   const [draftRoute, setDraftRoute] = useState<'Direct' | 'Double Hop'>('Direct');
-  const [draftServer, setDraftServer] = useState('node-a');
+  const [draftServer, setDraftServer] = useState('');
   const [busy, setBusy] = useState(false);
+  const [createBusy, setCreateBusy] = useState(false);
 
   const startUrl = config?.startUrl ?? (typeof location !== 'undefined' ? location.origin : 'https://bootstrap.avari.invalid');
   const fallbackUrl = config?.fallbackStartUrl;
@@ -336,19 +337,25 @@ function TmaWorkspace({
     );
   }
 
+  const trustedServerIds = client.snapshot.trustedNodes.map((node) => node.id);
+  const fallbackServerId = trustedServerIds[0] ?? '';
+  const selectedServerId = trustedServerIds.includes(draftServer) ? draftServer : fallbackServerId;
+  const closeCreate = () => setCreateOpen(false);
+
   const openCreate = () => {
     const draft = client.tracker.getDraft('tma-create-profile');
     if (draft) {
       const draftProtocol = String(draft.payload.protocol ?? 'AmneziaWG');
+      const draftServerId = String(draft.payload.serverId ?? '');
       setDraftName(String(draft.payload.name ?? ''));
       setDraftProtocol(isProtocolEnabled(draftProtocol) ? draftProtocol : 'AmneziaWG');
       setDraftRoute(draft.payload.route === 'Double Hop' ? 'Double Hop' : 'Direct');
-      setDraftServer(String(draft.payload.serverId ?? 'node-a'));
+      setDraftServer(trustedServerIds.includes(draftServerId) ? draftServerId : fallbackServerId);
     } else {
       setDraftName('');
       setDraftProtocol('AmneziaWG');
       setDraftRoute('Direct');
-      setDraftServer('node-a');
+      setDraftServer(fallbackServerId);
     }
     setFormError(null);
     setCreateOpen(true);
@@ -370,22 +377,33 @@ function TmaWorkspace({
 
   const submitCreate = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (createBusy) return;
     if (!draftName.trim()) { setFormError('Укажите название ключа'); return; }
+    if (!selectedServerId) { setFormError('Нет доступного доверенного сервера для создания ключа'); return; }
     setFormError(null);
+    setCreateBusy(true);
     try {
       const operation = await client.api.createOwnProfile({
         name: draftName.trim(),
         protocol: draftProtocol,
         route: draftRoute,
-        ownerId: draftServer,
-        serverId: draftServer,
+        ownerId: selectedServerId,
+        serverId: selectedServerId,
       });
       client.tracker.deleteDraft('tma-create-profile');
-      setCreateOpen(false);
+      closeCreate();
       setMessage(`Команда принята локально: ${operationLabel(operation.status)}. OperationID ${operation.operationId}.`);
       setOpsTick((value) => value + 1);
     } catch (error) {
-      setFormError(describe(error));
+      if (isAvariError(error) && error.kind === 'forbidden') {
+        setFormError('Недостаточно прав для создания ключа: в сессии нет действующего grant self:profile:create. Проверьте сессию или войдите заново.');
+      } else if (isAvariError(error) && error.kind === 'unauthorized') {
+        setFormError('Сессия истекла. Войдите заново — черновик формы сохранён.');
+      } else {
+        setFormError(describe(error));
+      }
+    } finally {
+      setCreateBusy(false);
     }
   };
 
@@ -523,11 +541,11 @@ function TmaWorkspace({
         ) : null}
       </Sheet>
 
-      <Sheet open={createOpen} onClose={() => setCreateOpen(false)} title="Создать ключ" subtitle="Черновик сохраняется без секретов и переживает смену API Node">
+      <Sheet open={createOpen} onClose={closeCreate} title="Создать ключ" subtitle="Черновик сохраняется без секретов и переживает смену API Node">
         <form className="av-stack" onSubmit={submitCreate}>
           <div className="av-field">
             <label htmlFor="tma-create-name">Название</label>
-            <input id="tma-create-name" className="av-input" value={draftName} onChange={(event) => { setDraftName(event.target.value); saveDraft({ name: event.target.value }); }} required />
+            <input id="tma-create-name" className="av-input" value={draftName} onChange={(event) => { setDraftName(event.target.value); saveDraft({ name: event.target.value }); }} required data-autofocus />
           </div>
           <div className="av-field">
             <label htmlFor="tma-create-protocol">Протокол</label>
@@ -544,14 +562,14 @@ function TmaWorkspace({
           </div>
           <div className="av-field">
             <label htmlFor="tma-create-server">Сервер (Owner)</label>
-            <select id="tma-create-server" className="av-select" value={draftServer} onChange={(event) => { setDraftServer(event.target.value); saveDraft({ serverId: event.target.value }); }}>
+            <select id="tma-create-server" className="av-select" value={selectedServerId} onChange={(event) => { setDraftServer(event.target.value); saveDraft({ serverId: event.target.value }); }}>
               {client.snapshot.trustedNodes.map((node) => <option key={node.id} value={node.id}>{node.id}</option>)}
             </select>
           </div>
           {formError ? <Notice variant="danger" role="alert" title="Не удалось создать">{formError}</Notice> : null}
           <div className="av-sheet__actions">
-            <button type="submit" className="av-btn av-btn--primary" disabled={!client.hasGrant('self:profile:create')}>Создать ключ</button>
-            <button type="button" className="av-btn av-btn--ghost" onClick={() => setCreateOpen(false)}>Отмена</button>
+            <button type="submit" className="av-btn av-btn--primary" disabled={createBusy || !client.hasGrant('self:profile:create') || !selectedServerId}>{createBusy ? 'Создаём…' : 'Создать ключ'}</button>
+            <button type="button" className="av-btn av-btn--ghost" onClick={closeCreate}>Отмена</button>
           </div>
         </form>
       </Sheet>

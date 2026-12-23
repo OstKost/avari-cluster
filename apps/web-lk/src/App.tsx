@@ -175,8 +175,9 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
   const [createDraftName, setCreateDraftName] = useState('');
   const [createDraftProtocol, setCreateDraftProtocol] = useState('AmneziaWG');
   const [createDraftRoute, setCreateDraftRoute] = useState<'Direct' | 'Double Hop'>('Direct');
-  const [createDraftServer, setCreateDraftServer] = useState('node-a');
+  const [createDraftServer, setCreateDraftServer] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [createBusy, setCreateBusy] = useState(false);
 
   const session = state.session;
   const isUser = session?.role === 'user';
@@ -205,6 +206,15 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
     setSection(next);
     if (location.hash !== `#${next}`) history.replaceState(null, '', `#${next}`);
   }, []);
+
+  const closeCreate = useCallback(() => setCreateOpen(false), []);
+  const { refresh: refreshClientState } = state;
+  const refreshSession = useCallback(async () => {
+    const selected = client.snapshot.selected;
+    if (!selected) return;
+    await client.auth.loadSessionInfo(selected.id).catch(() => null);
+    refreshClientState();
+  }, [client, refreshClientState]);
 
   const handleLoginSuccess = useCallback(async () => {
     setAuthError(null);
@@ -238,19 +248,24 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
     );
   }
 
+  const trustedServerIds = client.snapshot.trustedNodes.map((node) => node.id);
+  const fallbackServerId = trustedServerIds[0] ?? '';
+  const selectedServerId = trustedServerIds.includes(createDraftServer) ? createDraftServer : fallbackServerId;
+
   const openCreate = () => {
     const draft = client.tracker.getDraft('lk-create-profile');
     if (draft) {
       const draftProtocol = String(draft.payload.protocol ?? 'AmneziaWG');
+      const draftServer = String(draft.payload.serverId ?? '');
       setCreateDraftName(String(draft.payload.name ?? ''));
       setCreateDraftProtocol(isProtocolEnabled(draftProtocol) ? draftProtocol : 'AmneziaWG');
       setCreateDraftRoute(draft.payload.route === 'Double Hop' ? 'Double Hop' : 'Direct');
-      setCreateDraftServer(String(draft.payload.serverId ?? 'node-a'));
+      setCreateDraftServer(trustedServerIds.includes(draftServer) ? draftServer : fallbackServerId);
     } else {
       setCreateDraftName('');
       setCreateDraftProtocol('AmneziaWG');
       setCreateDraftRoute('Direct');
-      setCreateDraftServer('node-a');
+      setCreateDraftServer(fallbackServerId);
     }
     setFormError(null);
     setCreateOpen(true);
@@ -273,26 +288,37 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
 
   const submitCreate = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (createBusy) return;
     if (!createDraftName.trim()) { setFormError('Укажите название ключа'); return; }
+    if (!selectedServerId) { setFormError('Нет доступного доверенного сервера для создания ключа'); return; }
     setFormError(null);
+    setCreateBusy(true);
     try {
       const operation = await client.api.createOwnProfile({
         name: createDraftName.trim(),
         protocol: createDraftProtocol,
         route: createDraftRoute,
-        ownerId: createDraftServer,
-        serverId: createDraftServer,
+        ownerId: selectedServerId,
+        serverId: selectedServerId,
       });
       client.tracker.deleteDraft('lk-create-profile');
-      setCreateOpen(false);
+      closeCreate();
       setMessage(`Команда принята локально: ${operationLabel(operation.status)}. OperationID ${operation.operationId}.`);
       setOpsTick((value) => value + 1);
     } catch (error) {
-      setFormError(describe(error));
+      if (isAvariError(error) && error.kind === 'forbidden') {
+        setFormError('Недостаточно прав для создания ключа: в сессии нет действующего grant self:profile:create. Проверьте сессию или войдите заново.');
+      } else if (isAvariError(error) && error.kind === 'unauthorized') {
+        setFormError('Сессия истекла. Войдите заново — черновик формы сохранён.');
+      } else {
+        setFormError(describe(error));
+      }
+    } finally {
+      setCreateBusy(false);
     }
   };
 
-  const profileProps = { client, opsTick, offline: state.snapshot.state !== 'connected', setExportProfile, setSelectedProfile, navigate, openCreate };
+  const profileProps = { client, opsTick, offline: state.snapshot.state !== 'connected', setExportProfile, setSelectedProfile, navigate, openCreate, refreshSession };
   return (
     <div className="lk-shell" data-lk-shell>
       <div className="lk-ambient" aria-hidden="true" />
@@ -465,7 +491,7 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
           </>
         ) : null}
       </Sheet>
-      <Sheet open={createOpen} onClose={() => setCreateOpen(false)} title="Создать ключ" subtitle="Черновик формы сохраняется без секретов и переживает смену API Node">
+      <Sheet open={createOpen} onClose={closeCreate} title="Создать ключ" subtitle="Черновик формы сохраняется без секретов и переживает смену API Node" testId="create-key-sheet">
         <form className="av-stack" onSubmit={submitCreate}>
           <div className="av-field">
             <label htmlFor="lk-create-name">Название</label>
@@ -474,6 +500,8 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
               className="av-input"
               value={createDraftName}
               onChange={(event) => { setCreateDraftName(event.target.value); saveCreateDraft({ name: event.target.value }); }}
+              data-autofocus
+              data-testid="create-key-name"
               required
             />
           </div>
@@ -492,15 +520,30 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
           </div>
           <div className="av-field">
             <label htmlFor="lk-create-server">Сервер (Owner)</label>
-            <select id="lk-create-server" className="av-select" value={createDraftServer} onChange={(event) => { setCreateDraftServer(event.target.value); saveCreateDraft({ serverId: event.target.value }); }}>
+            <select id="lk-create-server" className="av-select" value={selectedServerId} onChange={(event) => { setCreateDraftServer(event.target.value); saveCreateDraft({ serverId: event.target.value }); }}>
               {client.snapshot.trustedNodes.map((node) => <option key={node.id} value={node.id}>{node.id}</option>)}
             </select>
           </div>
           {!client.hasGrant('self:profile:create') ? <Notice variant="warning" title="Создание недоступно">Нет выданного grant self:profile:create.</Notice> : null}
-          {formError ? <Notice variant="danger" role="alert" title="Не удалось создать">{formError}</Notice> : null}
+          {formError ? (
+            <Notice
+              variant="danger"
+              role="alert"
+              title="Не удалось создать"
+              actions={client.hasGrant('self:profile:create') ? undefined : (
+                <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => { void refreshSession(); }}>
+                  Проверить сессию
+                </button>
+              )}
+            >
+              {formError}
+            </Notice>
+          ) : null}
           <div className="av-sheet__actions">
-            <button type="submit" className="av-btn av-btn--primary" disabled={!client.hasGrant('self:profile:create')}>Создать ключ</button>
-            <button type="button" className="av-btn av-btn--ghost" onClick={() => setCreateOpen(false)}>Отмена</button>
+            <button type="submit" className="av-btn av-btn--primary" disabled={createBusy || !client.hasGrant('self:profile:create') || !selectedServerId} data-testid="create-key-submit">
+              {createBusy ? 'Создаём…' : 'Создать ключ'}
+            </button>
+            <button type="button" className="av-btn av-btn--ghost" onClick={closeCreate}>Отмена</button>
           </div>
         </form>
       </Sheet>
@@ -516,13 +559,55 @@ interface ProfileSectionProps {
   setSelectedProfile: (profile: Profile | null) => void;
   navigate: (section: LkSection) => void;
   openCreate: () => void;
+  refreshSession: () => Promise<void>;
 }
 
 function useOwnProfiles(client: LoadedClient['client'], opsTick: number) {
   return useAsyncData(() => client.api.listOwnProfiles(), [client, opsTick]);
 }
 
-function OverviewSection({ client, opsTick, offline, setExportProfile, setSelectedProfile, navigate, openCreate }: ProfileSectionProps & { availabilityTick?: number }) {
+function ProfilesLoadNotice({
+  error,
+  reload,
+  refreshSession,
+  title,
+}: {
+  error: unknown;
+  reload: () => void;
+  refreshSession: () => Promise<void>;
+  title: string;
+}) {
+  if (isAvariError(error) && (error.kind === 'forbidden' || error.kind === 'unauthorized')) {
+    const expired = error.kind === 'unauthorized';
+    return (
+      <Notice
+        variant="danger"
+        role="alert"
+        title={expired ? 'Сессия истекла' : 'Нет доступа к списку ключей'}
+        testId="profiles-access-error"
+        actions={(
+          <>
+            <button
+              type="button"
+              className="av-btn av-btn--secondary av-btn--sm"
+              onClick={() => { void refreshSession().then(reload); }}
+            >
+              Проверить сессию
+            </button>
+            <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={reload}>Повторить</button>
+          </>
+        )}
+      >
+        {expired
+          ? 'Требуется повторный вход. Черновик формы и незавершённые операции сохранены.'
+          : 'В сессии нет действующего grant self:profile:read или срок его действия истёк. Проверьте сессию; если доступ не вернулся, войдите заново.'}
+      </Notice>
+    );
+  }
+  return <ErrorState title={title} error={describe(error)} retry={reload} />;
+}
+
+function OverviewSection({ client, opsTick, offline, setExportProfile, setSelectedProfile, navigate, openCreate, refreshSession }: ProfileSectionProps & { availabilityTick?: number }) {
   const { loading, data, error, reload } = useOwnProfiles(client, opsTick);
   const active = (data?.profiles ?? []).filter((profile) => profile.status === 'Applied');
   const pending = (data?.profiles ?? []).filter((profile) => profile.status === 'Pending');
@@ -542,11 +627,7 @@ function OverviewSection({ client, opsTick, offline, setExportProfile, setSelect
           Связь с API Node потеряна. Показаны сохранённые данные{data?.synced_at ? ` на ${new Date(data.synced_at).toLocaleTimeString('ru-RU')}` : ''}; они не выдаются за актуальные. VPN-подключение не прерывается.
         </Notice>
       ) : null}
-      {error ? (
-        isAvariError(error) && (error.kind === 'forbidden' || error.kind === 'unauthorized')
-          ? <Notice variant="danger" role="alert" title="Отказ прав">{error.message}</Notice>
-          : <ErrorState title="Не удалось загрузить профили" error={describe(error)} retry={reload} />
-      ) : null}
+      {error ? <ProfilesLoadNotice error={error} reload={reload} refreshSession={refreshSession} title="Не удалось загрузить профили" /> : null}
       {loading && !data ? <Skeleton label="Загрузка профилей" /> : null}
       {heroProfiles.length > 0 ? (
         heroProfiles.map((profile, index) => (
@@ -612,6 +693,7 @@ function KeysSection({
   setExportProfile,
   setSelectedProfile,
   openCreate,
+  refreshSession,
   filter,
   setFilter,
   search,
@@ -623,7 +705,32 @@ function KeysSection({
   setSearch: (value: string) => void;
 }) {
   const { loading, data, error, reload } = useOwnProfiles(client, opsTick);
+  const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [checkNotice, setCheckNotice] = useState<{ variant: 'info' | 'success' | 'danger'; text: string } | null>(null);
   const profiles = data?.profiles ?? [];
+  const checkStatus = async (profile: Profile) => {
+    if (!profile.operation_id) {
+      setSelectedProfile(profile);
+      return;
+    }
+    setCheckingId(profile.id);
+    setCheckNotice(null);
+    try {
+      const operation = await client.tracker.pollUntilTerminal(profile.operation_id, { intervalMs: 200, timeoutMs: 5000 });
+      if (operation.status === 'Applied') {
+        setCheckNotice({ variant: 'success', text: `Ключ «${profile.name}» применён.` });
+      } else if (['Rejected', 'Conflict', 'Forbidden', 'StaleTrust'].includes(operation.status)) {
+        setCheckNotice({ variant: 'danger', text: `Операция завершилась: ${operationLabel(operation.status)}${operation.error ? ` — ${operation.error}` : ''}` });
+      } else {
+        setCheckNotice({ variant: 'info', text: `Статус операции: ${operationLabel(operation.status)}. Проверьте ещё раз чуть позже.` });
+      }
+      reload();
+    } catch (cause) {
+      setCheckNotice({ variant: 'danger', text: describe(cause) });
+    } finally {
+      setCheckingId(null);
+    }
+  };
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return profiles.filter((profile) => {
@@ -667,7 +774,7 @@ function KeysSection({
             ['archived', 'Архив', counts.archived],
           ] as const).map(([id, label, count]) => (
             <button key={id} type="button" role="tab" aria-selected={filter === id} className={`av-tab ${filter === id ? 'is-active' : ''}`.trim()} onClick={() => setFilter(id)}>
-              {label}<span className="av-tab__count">{count}</span>
+              {label}<span className="av-tab__count">{data ? count : '—'}</span>
             </button>
           ))}
         </div>
@@ -676,10 +783,16 @@ function KeysSection({
           <input id="lk-search" className="av-input" type="search" placeholder="Название, протокол, сервер" value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
       </div>
-      {error ? (
-        isAvariError(error) && (error.kind === 'forbidden' || error.kind === 'unauthorized')
-          ? <Notice variant="danger" role="alert" title="Отказ прав">{error.message}</Notice>
-          : <ErrorState title="Не удалось загрузить ключи" error={describe(error)} retry={reload} />
+      {error ? <ProfilesLoadNotice error={error} reload={reload} refreshSession={refreshSession} title="Не удалось загрузить ключи" /> : null}
+      {checkNotice ? (
+        <Notice
+          variant={checkNotice.variant}
+          role={checkNotice.variant === 'danger' ? 'alert' : 'status'}
+          title="Проверка статуса ключа"
+          testId="key-check-status"
+        >
+          {checkNotice.text}
+        </Notice>
       ) : null}
       {loading && !data ? <Skeleton label="Загрузка ключей" /> : null}
       {data && filtered.length === 0 ? (
@@ -724,7 +837,9 @@ function KeysSection({
                   <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setExportProfile(profile)}>Получить конфигурацию</button>
                 ) : null}
                 {stateName === 'pending' ? (
-                  <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setSelectedProfile(profile)}>Проверить статус</button>
+                  <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={checkingId === profile.id} onClick={() => { void checkStatus(profile); }}>
+                    {checkingId === profile.id ? 'Проверяем…' : 'Проверить статус'}
+                  </button>
                 ) : null}
                 <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setSelectedProfile(profile)}>Открыть</button>
               </div>

@@ -64,6 +64,7 @@ export class OperationTracker {
   private operations: OperationRecord[] = [];
   private drafts: DraftRecord[] = [];
   private readonly listeners = new Set<Listener>();
+  private readonly draftListeners = new Set<Listener>();
 
   constructor(private readonly options: OperationTrackerOptions) {
     this.store = new ClientStateStore(options.storage);
@@ -93,16 +94,30 @@ export class OperationTracker {
     return () => this.listeners.delete(listener);
   }
 
-  private emit(): void {
-    this.store.saveOperations(this.options.cluster, this.operations);
-    this.store.saveDrafts(this.options.cluster, this.drafts);
-    for (const listener of this.listeners) {
+  /** Draft autosave must not look like a new/updated operation to consumers. */
+  subscribeDrafts(listener: Listener): () => void {
+    this.draftListeners.add(listener);
+    return () => this.draftListeners.delete(listener);
+  }
+
+  private notify(listeners: Set<Listener>): void {
+    for (const listener of listeners) {
       try {
         listener();
       } catch {
         // ignore listener failure
       }
     }
+  }
+
+  private emit(): void {
+    this.store.saveOperations(this.options.cluster, this.operations);
+    this.notify(this.listeners);
+  }
+
+  private emitDrafts(): void {
+    this.store.saveDrafts(this.options.cluster, this.drafts);
+    this.notify(this.draftListeners);
   }
 
   private upsert(record: OperationRecord): OperationRecord {
@@ -123,13 +138,13 @@ export class OperationTracker {
     const index = this.drafts.findIndex((item) => item.id === record.id);
     if (index >= 0) this.drafts[index] = record;
     else this.drafts.push(record);
-    this.emit();
+    this.emitDrafts();
     return record;
   }
 
   deleteDraft(id: string): void {
     this.drafts = this.drafts.filter((draft) => draft.id !== id);
-    this.emit();
+    this.emitDrafts();
   }
 
   async submit(input: SubmitOperationInput): Promise<OperationRecord> {

@@ -45,7 +45,7 @@ export const FIXTURE_CONFIG = {
   allowInsecureLoopback: false,
 };
 
-export type FixtureScenario = 'normal' | 'stale-trust' | 'conflict' | 'forbidden' | 'owner-unavailable' | 'collector-unavailable' | 'node-b-down' | 'all-down' | 'registration-rate-limited';
+export type FixtureScenario = 'normal' | 'stale-trust' | 'conflict' | 'forbidden' | 'owner-unavailable' | 'collector-unavailable' | 'node-b-down' | 'all-down' | 'registration-rate-limited' | 'self-read-forbidden' | 'single-node';
 
 const ADMIN_ACTIONS = [
   'create', 'revoke', 'block', 'unblock', 'rotate', 'export',
@@ -1266,11 +1266,14 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       return jsonResponse({ node_id: nodeId });
     }
     if (method === 'GET' && path === '/api/v1/discovery') {
+      const nodes = currentScenario === 'single-node'
+        ? FIXTURE_NODES.filter((node) => node.id === 'node-b').map((node) => ({ ...node }))
+        : FIXTURE_NODES.map((node) => ({ ...node }));
       const envelope = signRegistryPayload({
         cluster: FIXTURE_CLUSTER,
         version: 2,
         expires: 4102444800,
-        nodes: FIXTURE_NODES.map((node) => ({ ...node })),
+        nodes,
       }, fixturePrivateKey);
       return jsonResponse(envelope);
     }
@@ -1574,6 +1577,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     }
     if (method === 'GET' && path === '/api/v1/self/profiles') {
       if (!session) return errorResponse(401, 'reauthentication required');
+      if (currentScenario === 'self-read-forbidden') return errorResponse(403, 'forbidden');
       return jsonResponse({ owner_id: nodeId, stale: false, profiles: ownProfiles(session.actorId), synced_at: iso(-30000) });
     }
     if (method === 'POST' && path === '/api/v1/self/profiles') {

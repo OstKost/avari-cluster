@@ -34,6 +34,31 @@ describe('shared UI components', () => {
     expect(trigger).toHaveFocus();
   });
 
+  it('Sheet keeps focus while parent rerenders and prioritizes the first input', () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      const [value, setValue] = useState('');
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>Открыть форму</button>
+          <Sheet open={open} onClose={() => setOpen(false)} title="Создать ключ">
+            <input aria-label="Название" value={value} onChange={(event) => setValue(event.target.value)} />
+            <button type="button">Отмена</button>
+          </Sheet>
+        </>
+      );
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть форму' }));
+    const input = screen.getByLabelText('Название');
+    expect(input).toHaveFocus();
+    fireEvent.change(input, { target: { value: 'a' } });
+    expect(input).toHaveFocus();
+    fireEvent.change(input, { target: { value: 'abcdef' } });
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('abcdef');
+  });
+
   it('ConfirmDialog starts focus on the safe cancel action', () => {
     const onConfirm = vi.fn();
     const onCancel = vi.fn();

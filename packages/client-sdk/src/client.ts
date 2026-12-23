@@ -107,6 +107,10 @@ export class AvariClient {
     return this.tracker.subscribe(listener);
   }
 
+  subscribeDrafts(listener: () => void): () => void {
+    return this.tracker.subscribeDrafts(listener);
+  }
+
   /** Session is accepted only on the Node that issued it. */
   isSessionAccepted(): boolean {
     const session = this.auth.session;

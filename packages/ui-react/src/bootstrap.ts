@@ -53,8 +53,9 @@ export async function loadClient(): Promise<LoadedClient> {
   if (forceFixtures) {
     const { createFixtureFetch, FIXTURE_CONFIG, FIXTURE_CLUSTER } = await import('@avari/client-sdk/fixtures');
     const scenarioParam = params.get('fixtureScenario');
-    const scenario = scenarioParam && ['normal', 'stale-trust', 'conflict', 'forbidden', 'owner-unavailable', 'collector-unavailable', 'node-b-down', 'all-down'].includes(scenarioParam)
-      ? (scenarioParam as 'normal' | 'stale-trust' | 'conflict' | 'forbidden' | 'owner-unavailable' | 'collector-unavailable' | 'node-b-down' | 'all-down')
+    const scenarios = ['normal', 'stale-trust', 'conflict', 'forbidden', 'owner-unavailable', 'collector-unavailable', 'node-b-down', 'all-down', 'registration-rate-limited', 'self-read-forbidden', 'single-node'] as const;
+    const scenario = scenarioParam && (scenarios as readonly string[]).includes(scenarioParam)
+      ? (scenarioParam as (typeof scenarios)[number])
       : 'normal';
     const handle = createFixtureFetch({ scenario, persist: true });
     window.__avariFixture = handle.controller;

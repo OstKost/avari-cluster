@@ -8,9 +8,15 @@
     "e2e:fixtures": "node run-fixtures.mjs",
     "e2e:real": "node run-real.mjs && node run-real-multinode.mjs",
     "e2e:real:single": "node run-real.mjs",
-    "e2e:real:multinode": "node run-real-multinode.mjs"
+    "e2e:real:multinode": "node run-real-multinode.mjs",
+    "web": "playwright test -c web/playwright.config.ts",
+    "web:keys": "playwright test -c web/playwright.config.ts keys.spec.ts",
+    "web:live": "playwright test -c web/playwright.config.ts --grep @live"
   },
   "dependencies": {
     "playwright-core": "1.66.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
   }
 }

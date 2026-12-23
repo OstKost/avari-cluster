@@ -97,3 +97,33 @@ func TestProfileMetadataMigrationBackfillsExistingProfiles(t *testing.T) {
 		t.Fatalf("profile user after migration: %q %v", userID, err)
 	}
 }
+
+func TestProfileViewsIncludePendingSelfCreate(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	create := profiles.Command{OperationID: "op-pending", ProfileID: "p-pending", OwnerID: "node-b", Protocol: "awg", Kind: profiles.Create, Name: "Pending phone", Route: "Double Hop", UserID: "user-1", ServerID: "node-b"}
+	if _, err := store.Accept(ctx, create); err != nil {
+		t.Fatal(err)
+	}
+	views, err := store.ListProfileViewsForUser(ctx, "user-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(views) != 1 || views[0].ID != "p-pending" || views[0].Status != "Pending" || views[0].Name != "Pending phone" || views[0].Route != "Double Hop" || views[0].OperationID != "op-pending" {
+		t.Fatalf("pending self create not projected: %+v", views)
+	}
+	if other, err := store.ListProfileViewsForUser(ctx, "user-2"); err != nil || len(other) != 0 {
+		t.Fatalf("pending self create leaked to another user: %+v %v", other, err)
+	}
+	if _, err := store.Decide(ctx, "node-b", create.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	views, err = store.ListProfileViewsForUser(ctx, "user-1")
+	if err != nil || len(views) != 1 || views[0].ID != "p-pending" {
+		t.Fatalf("pending view must not duplicate after owner decision: %+v %v", views, err)
+	}
+}

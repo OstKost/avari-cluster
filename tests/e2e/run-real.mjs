@@ -1554,7 +1554,7 @@ async function main() {
           await cascadeConfirm.locator('[data-testid="confirm-action"]').click();
           const cascadeOp = await waitRecentOperationCard(v8Page);
           assert.equal(await pollOperationUi(v8Page, cascadeOp.card), 'Applied');
-          await cascadesSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+          await cascadesSection.locator('.ad-page-head').getByRole('button', { name: 'Обновить', exact: true }).click();
           await v8Page.waitForFunction(() => [...document.querySelectorAll('article')].some((item) => item.textContent?.includes('E2E Cascade')));
           const cascadeArticle = cascadesSection.locator('article', { hasText: 'E2E Cascade' });
           assert.match(await cascadeArticle.innerText(), /node-b/);
@@ -1569,7 +1569,7 @@ async function main() {
           await switchConfirm.locator('[data-testid="confirm-action"]').click();
           const switchOp = await waitRecentOperationCard(v8Page);
           assert.equal(await pollOperationUi(v8Page, switchOp.card), 'Applied');
-          await cascadesSection.getByRole('button', { name: 'Обновить', exact: true }).click();
+          await cascadesSection.locator('.ad-page-head').getByRole('button', { name: 'Обновить', exact: true }).click();
           await v8Page.waitForFunction(() => [...document.querySelectorAll('article')].some((item) => item.textContent?.includes('E2E Cascade') && item.textContent?.includes('v2')));
           const cascadesRead = await fetchNodeJson(v8Page, NODE_ORIGIN, '/api/v1/cascades');
           const cascadeRecord = cascadesRead.body.cascades.find((item) => item.id === 'cascade-e2e');

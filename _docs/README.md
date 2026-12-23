@@ -13,6 +13,7 @@
 - [Billing evidence](development/release/billing-release-evidence.md) — проверки backend/SDK/UI/fixtures/реальный E2E биллинга.
 - [Уведомление о контракте v8 (Admin)](development/release/e06-contract-v8-notice.md) — membership, trust checkpoint, grants, узлы, каскады, лимиты поверх v7.
 - [Admin evidence](development/release/evidence/admin-mutations-v8.md) — проверки admin-мутаций v8 и authority handoff.
+- [Web ЛК: сценарии и регресс ключей](development/testing/web-key-regression.md) — Playwright-набор, `test@avari.dev`, обязательный `regression:release` и полный цикл.
 - [Чеклист релиза и pull-обновления](development/release/release-checklist.md) — автоматические проверки CI, действия владельца перед релизом и на серверах, обязанности агента при подготовке тега.
 - [Послерелизные решения](development/release/post-rc-decisions.md) — один Control Node, Mithlond без standby, Direct-only закрытые Exit, бэкапы, делегированный registration key, check-only updater и статусы документации.
 - [VLESS + REALITY временно отключён](development/release/vless-disabled.md) — решение владельца 23.12.2026, затронутые слои, эксплуатационные ограничения и проверки.

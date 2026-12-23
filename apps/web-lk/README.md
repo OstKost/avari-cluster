@@ -33,4 +33,5 @@ npm run preview -w @avari/web-lk     # http://127.0.0.1:4174/
 
 - `npm run typecheck`, `npm run build -w @avari/web-lk`
 - Fixtures E2E: `P10-S02-LK-04` (v6 регистрация/pending/errors), `P10-S02-LK-01`, `P10-S02-LK-02`, `P10-S02-LK-03` (биллинг v7), `P10-09/P10-10`, `P10-LK-A11Y` (`node tests/e2e/run-fixtures.mjs`, 21/21).
+- Playwright Web ЛК: `npm run e2e:web:keys` — фокус в форме, Pending→Applied, 403-состояние, автоматический Owner при одном узле; сценарии и release-gate см. в [_docs/development/testing/web-key-regression.md](../../_docs/development/testing/web-key-regression.md).
 - Реальный API: `P10-REAL-05`, `P10-REAL-08` — **pass** на `avari-node` (CORS direct, свои профили, создание→Applied, Owner export, 403 на чужие ресурсы, passkey register/login/step-up, self-list/export после rotate); `P10-REAL-12` — биллинг v7 (статус/реквизиты/snooze/pending/история/аудит); `P10-REAL-14/15` — v6 публичная регистрация → pending denied → approve → login → self create/export, reject, role:assign promote/demote/stale 409/self 403; `P10-MULTI-REAL-03/05/06` — **pass** two-node failover + v6 регистрация/одобрение/создание/Owner export/role:assign на node-b.

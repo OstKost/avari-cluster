@@ -250,6 +250,27 @@ describe('AuthSession + Api (POC-010 P10-09/10/11/16)', () => {
     expect(fixture.controller.calls.some((call) => call.url.startsWith('https://node-b'))).toBe(true);
   });
 
+  it('keeps draft autosave separate from operation notifications', () => {
+    const { client } = makeClient();
+    let operations = 0;
+    let drafts = 0;
+    const unsubOperations = client.subscribeOperations(() => { operations += 1; });
+    const unsubDrafts = client.subscribeDrafts(() => { drafts += 1; });
+    client.tracker.saveDraft({
+      id: 'draft-only',
+      kind: 'self',
+      action: 'self:profile:create',
+      payload: { name: 'Черновик без запроса' },
+    });
+    expect(operations).toBe(0);
+    expect(drafts).toBe(1);
+    client.tracker.deleteDraft('draft-only');
+    expect(operations).toBe(0);
+    expect(drafts).toBe(2);
+    unsubOperations();
+    unsubDrafts();
+  });
+
   it('shows forbidden and stale trust without automatic retry (403)', async () => {
     const { client, fixture } = makeClient({ scenario: 'stale-trust' });
     await client.connect();

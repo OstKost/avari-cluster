@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
 )
@@ -131,7 +132,84 @@ func (s *Store) ListProfileViewsForUser(ctx context.Context, userID string) ([]P
 	if userID == "" {
 		return nil, profiles.ErrInvalid
 	}
-	return s.listProfileViews(ctx, "(m.user_id = ? OR EXISTS(SELECT 1 FROM operations o WHERE json_extract(o.command_json,'$.ProfileID')=p.profile_id AND json_extract(o.command_json,'$.UserID')=?))", userID, userID)
+	views, err := s.listProfileViews(ctx, "(m.user_id = ? OR EXISTS(SELECT 1 FROM operations o WHERE json_extract(o.command_json,'$.ProfileID')=p.profile_id AND json_extract(o.command_json,'$.UserID')=?))", userID, userID)
+	if err != nil {
+		return nil, err
+	}
+	pending, err := s.listPendingCreateViewsForUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if len(pending) == 0 {
+		return views, nil
+	}
+	seen := make(map[string]bool, len(views))
+	for _, view := range views {
+		seen[view.ID] = true
+	}
+	for _, view := range pending {
+		if !seen[view.ID] {
+			views = append(views, view)
+		}
+	}
+	sort.Slice(views, func(i, j int) bool { return views[i].ID < views[j].ID })
+	return views, nil
+}
+
+// listPendingCreateViewsForUser projects accepted self-service create
+// operations before the Owner has inserted a profiles row. Without this union
+// a pending key exists in operations but is invisible in GET /self/profiles.
+func (s *Store) listPendingCreateViewsForUser(ctx context.Context, userID string) ([]ProfileView, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT o.operation_id, o.command_json
+		FROM operations o
+		WHERE o.status IN (?, ?)
+		  AND json_extract(o.command_json, '$.Kind') = ?
+		  AND COALESCE(json_extract(o.command_json, '$.UserID'), '') = ?
+		  AND NOT EXISTS (
+			SELECT 1 FROM profiles p
+			WHERE p.profile_id = json_extract(o.command_json, '$.ProfileID')
+		  )
+		ORDER BY json_extract(o.command_json, '$.ProfileID')`,
+		string(AcceptedLocally), string(Applying), string(profiles.Create), userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ProfileView
+	for rows.Next() {
+		var operationID, commandJSON string
+		if err := rows.Scan(&operationID, &commandJSON); err != nil {
+			return nil, err
+		}
+		var cmd profiles.Command
+		if err := json.Unmarshal([]byte(commandJSON), &cmd); err != nil {
+			return nil, err
+		}
+		if cmd.ProfileID == "" {
+			continue
+		}
+		name := cmd.Name
+		if name == "" {
+			name = cmd.ProfileID
+		}
+		route := cmd.Route
+		if route == "" {
+			route = "Direct"
+		}
+		out = append(out, ProfileView{
+			ID:          cmd.ProfileID,
+			Name:        name,
+			OwnerID:     cmd.OwnerID,
+			Protocol:    cmd.Protocol,
+			Route:       route,
+			UserID:      userID,
+			ServerID:    cmd.ServerID,
+			Status:      "Pending",
+			Version:     0,
+			OperationID: operationID,
+		})
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) ProfileView(ctx context.Context, id string) (ProfileView, error) {

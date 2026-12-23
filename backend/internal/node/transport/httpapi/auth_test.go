@@ -595,6 +595,10 @@ func TestClientRoutesSessionProfilesAndSelf(t *testing.T) {
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("self create: %d %s", w.Code, w.Body.String())
 	}
+	w = f.do(http.MethodGet, "/api/v1/self/profiles", "", nil, userCookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"id":"p-2"`) || !strings.Contains(w.Body.String(), `"status":"Pending"`) {
+		t.Fatalf("self profiles before owner decision: %d %s", w.Code, w.Body.String())
+	}
 	if _, err := f.storage.Decide(context.Background(), "node-b", "op-p2"); err != nil {
 		t.Fatalf("owner decide self: %v", err)
 	}
