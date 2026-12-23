@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/OstKost/avari-cluster/backend/internal/node/actions"
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts"
 )
 
@@ -54,7 +55,7 @@ func (a TokenAuthenticator) Authenticate(ctx context.Context, raw string) (Princ
 	}
 	return Principal{
 		ActorID:       acc.ActorID,
-		Role:          acc.Role,
+		Role:          actions.NormalizeRole(acc.Role),
 		TokenID:       token.ID,
 		Scopes:        scopes,
 		TelegramBound: acc.TelegramUserID > 0,

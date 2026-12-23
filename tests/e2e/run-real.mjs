@@ -377,6 +377,7 @@ async function startRealStack() {
       Passkey: { RPID: 'localhost', Origins: [FRONTEND_ORIGIN] },
     },
     Monitoring: { CollectorURL: collector.url, CollectorToken: collector.token },
+    MCP: { enabled: true, token_ttl_days: 90 },
   };
   const configPath = path.join(tmpRoot, 'node.json');
   await writeFile(configPath, JSON.stringify(config, null, 2));
@@ -1697,6 +1698,309 @@ async function main() {
         await screenshot(lkPage, entry, 'real-web-lk');
       });
 
+      await runner.run('P10-REAL-17', 'MCP реальный API: токен из Web ЛК, /mcp/v1 Streamable HTTP, prepare create/export с подтверждением оператора, QR/файл, resources/read один раз, отзыв токена', async (entry) => {
+        await lkPage.locator('.lk-sidebar a[href="#settings"]').click();
+        await lkPage.waitForSelector('#lk-settings-title');
+        await lkPage.waitForSelector('[data-testid="mcp-tokens-card"]');
+        assert.equal(await lkPage.locator('[data-testid="mcp-tokens-card"]').getAttribute('data-role'), 'user');
+        assert.equal(await lkPage.locator('[data-testid="mcp-telegram-required"]').count(), 0, 'bound Telegram account must not show telegram-required notice');
+        const mcpSession = await fetchNodeJson(lkPage, NODE_ORIGIN, '/api/v1/session');
+        assert.equal(mcpSession.status, 200);
+        assert.equal(mcpSession.body?.telegram_bound, true, 'session reports bound Telegram');
+        await lkPage.locator('[data-testid="mcp-preset-keys"]').click();
+        for (const scope of ['profiles:read', 'profiles:write', 'profiles:export']) {
+          assert.equal(await lkPage.locator(`[data-testid="mcp-scope-${scope.replaceAll(':', '-')}"]`).isChecked(), true, `${scope} selected by keys preset`);
+        }
+
+        const tokenName = 'Real E2E MCP';
+        await lkPage.locator('[data-testid="mcp-token-name"]').fill(tokenName);
+        await lkPage.locator('[data-testid="mcp-token-create"]').click();
+        await lkPage.waitForSelector('[data-testid="mcp-token-created"]', { timeout: 10000 });
+        const rawToken = await lkPage.locator('[data-testid="mcp-token-value"]').inputValue();
+        assert.ok(rawToken.length >= 40 && !rawToken.startsWith('fx-mcp-'), 'raw token comes from the real backend');
+        const storedAfterCreate = await lkPage.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }));
+        assert.equal(storedAfterCreate.includes(rawToken), false, 'raw MCP token must not be stored in localStorage/sessionStorage');
+        await lkPage.waitForSelector('.mcp-token-row', { timeout: 10000 });
+        const tokenRow = lkPage.locator('.mcp-token-row', { hasText: tokenName }).first();
+        await tokenRow.waitFor({ timeout: 10000 });
+        const tokenId = (await tokenRow.getAttribute('data-testid'))?.replace('mcp-token-', '') ?? '';
+        assert.ok(tokenId.startsWith('mcp-'), `token id ${tokenId}`);
+        assert.equal(await tokenRow.getAttribute('data-status'), 'active');
+        const tokenRowText = await tokenRow.innerText();
+        assert.match(tokenRowText, /Real E2E MCP/);
+        for (const scope of ['profiles:read', 'profiles:write', 'profiles:export']) {
+          assert.equal(tokenRowText.includes(scope), true, `token row lists ${scope}`);
+        }
+        assert.equal(tokenRowText.includes(rawToken), false, 'token list must not render the raw token');
+
+        let rpcSeq = 0;
+        const mcpRpc = async (token, method, params, id = ++rpcSeq) => {
+          const response = await httpsRequest({
+            port: stack.port, path: '/mcp/v1', method: 'POST', certDir: stack.certDir, withClientCert: false,
+            contentType: 'application/json',
+            headers: { Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+          });
+          let json = null;
+          try { json = response.body ? JSON.parse(response.body) : null; } catch { json = null; }
+          return { status: response.status, headers: response.headers, body: response.body, json };
+        };
+        const mcpNotify = async (token, method) => {
+          const response = await httpsRequest({
+            port: stack.port, path: '/mcp/v1', method: 'POST', certDir: stack.certDir, withClientCert: false,
+            contentType: 'application/json',
+            headers: { Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ jsonrpc: '2.0', method }),
+          });
+          return { status: response.status, headers: response.headers, body: response.body };
+        };
+        const mcpTool = async (token, name, args = {}) => {
+          const response = await mcpRpc(token, 'tools/call', { name, arguments: args });
+          assert.equal(response.status, 200, `${name} HTTP ${response.status}: ${response.body}`);
+          assert.ok(response.json?.result, `${name} result: ${response.body}`);
+          const result = response.json.result;
+          assert.equal(result.isError, false, `${name} tool error: ${response.body}`);
+          const text = Array.isArray(result.content) ? result.content.map((item) => item.text ?? '').join('\n') : '';
+          let data = result.structuredContent;
+          if (!data) data = text ? JSON.parse(text) : {};
+          return { data, text, result };
+        };
+
+        const init = await mcpRpc(rawToken, 'initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'real-e2e', version: '1' } });
+        assert.equal(init.status, 200, `initialize HTTP ${init.status}: ${init.body}`);
+        assert.equal(init.json?.jsonrpc, '2.0');
+        assert.ok(init.json?.result?.protocolVersion);
+        assert.ok(init.json.result.capabilities && Object.prototype.hasOwnProperty.call(init.json.result.capabilities, 'tools'));
+        assert.ok(Object.prototype.hasOwnProperty.call(init.json.result.capabilities, 'resources'));
+        const notified = await mcpNotify(rawToken, 'notifications/initialized');
+        assert.equal(notified.status, 202, `initialized notification HTTP ${notified.status}`);
+
+        const listed = await mcpRpc(rawToken, 'tools/list', {});
+        assert.equal(listed.status, 200, `tools/list HTTP ${listed.status}: ${listed.body}`);
+        const toolNames = (listed.json?.result?.tools ?? []).map((tool) => tool.name);
+        for (const expected of ['get_me', 'list_profiles', 'get_operation', 'prepare_create_profile', 'prepare_export_profile']) {
+          assert.ok(toolNames.includes(expected), `tools/list missing ${expected}: ${toolNames.join(',')}`);
+        }
+        assert.equal(toolNames.includes('check_servers'), false, 'user token must not see admin tools');
+        assert.equal(toolNames.includes('list_requests'), false, 'user token must not see admin request tools');
+
+        const me = await mcpTool(rawToken, 'get_me');
+        assert.equal(me.data.actor_id, USER.actorId);
+        assert.equal(me.data.role, 'user');
+        assert.equal(me.data.telegram_bound, true);
+        assert.ok(Array.isArray(me.data.scopes) && me.data.scopes.includes('profiles:read'));
+
+        const profilesBefore = await mcpTool(rawToken, 'list_profiles');
+        assert.equal(profilesBefore.data.owner_id, NODE_ID);
+        assert.ok(Array.isArray(profilesBefore.data.profiles));
+        assert.equal(profilesBefore.text.includes(rawToken), false, 'list_profiles must not leak raw token');
+        assert.equal(profilesBefore.text.includes('avari://synthetic'), false, 'list_profiles must not expose config');
+        for (const profile of profilesBefore.data.profiles) {
+          assert.equal('config' in profile || 'private_key' in profile || 'privateKey' in profile || 'payload' in profile, false, 'profile view must be safe');
+        }
+
+        const createOp = 'e2e-mcp-op-create';
+        const profileId = 'p-real-mcp-e2e';
+        const profileName = 'Real MCP Profile';
+        const createPrepared = await mcpTool(rawToken, 'prepare_create_profile', {
+          operation_id: createOp, name: profileName, protocol: 'awg', route: 'Direct', profile_id: profileId,
+        });
+        assert.equal(createPrepared.data.status, 'pending');
+        assert.equal(createPrepared.data.operation_id, createOp);
+        assert.equal(createPrepared.data.tool, 'prepare_create_profile');
+        assert.ok(createPrepared.data.action_id);
+        assert.match(createPrepared.data.summary, /Real MCP Profile/);
+        assert.equal(createPrepared.text.includes(rawToken), false, 'prepare_create_profile must not leak raw token');
+
+        const pendingCreateRes = await httpsRequest({ port: stack.port, path: '/admin/v1/mcp/confirmations/pending', certDir: stack.certDir });
+        assert.equal(pendingCreateRes.status, 200, `pending confirmations HTTP ${pendingCreateRes.status}: ${pendingCreateRes.body}`);
+        const pendingCreateBody = JSON.parse(pendingCreateRes.body);
+        assert.ok(Array.isArray(pendingCreateBody.confirmations));
+        const createConfirmation = pendingCreateBody.confirmations.find((item) => item.id === createPrepared.data.action_id);
+        assert.ok(createConfirmation, 'operator pending list includes prepared create confirmation');
+        assert.equal(createConfirmation.tool, 'prepare_create_profile');
+        assert.equal(createConfirmation.telegram_user_id, USER.telegramId);
+        assert.match(createConfirmation.summary, /Real MCP Profile/);
+        assert.deepEqual(Object.keys(createConfirmation).sort(), ['created_at', 'expires_at', 'id', 'summary', 'telegram_user_id', 'tool']);
+        assert.equal(pendingCreateRes.body.includes(rawToken), false, 'pending confirmation must not leak raw token');
+        assert.equal(pendingCreateRes.body.includes('config_base64'), false, 'pending confirmation must not include config');
+
+        const notifiedCreateRes = await httpsRequest({
+          port: stack.port, path: `/admin/v1/mcp/confirmations/${encodeURIComponent(createPrepared.data.action_id)}/notified`,
+          method: 'POST', certDir: stack.certDir,
+        });
+        assert.equal(notifiedCreateRes.status, 204, `notified HTTP ${notifiedCreateRes.status}: ${notifiedCreateRes.body}`);
+        const createDecisionRes = await httpsRequest({
+          port: stack.port, path: `/admin/v1/mcp/confirmations/${encodeURIComponent(createPrepared.data.action_id)}/decision`,
+          method: 'POST', certDir: stack.certDir, contentType: 'application/json',
+          body: JSON.stringify({ decision: 'approve', telegram_user_id: USER.telegramId }),
+        });
+        assert.equal(createDecisionRes.status, 200, `create decision HTTP ${createDecisionRes.status}: ${createDecisionRes.body}`);
+        const createDecision = JSON.parse(createDecisionRes.body);
+        assert.equal(createDecision.operation_id, createOp);
+        assert.ok(['accepted', 'applied'].includes(createDecision.status), `create decision status ${createDecision.status}`);
+        assert.equal(createDecisionRes.body.includes(rawToken), false, 'create decision must not leak raw token');
+
+        const createOpResult = await pollOperationApi(lkPage, NODE_ORIGIN, createOp, 20000);
+        assert.equal(createOpResult.body?.status, 'Applied', `MCP create operation status ${createOpResult.body?.status}`);
+        const createSummary = await mcpTool(rawToken, 'get_operation', { operation_id: createOp });
+        assert.equal(createSummary.data.operation_id, createOp);
+        assert.equal(createSummary.data.status, 'Applied');
+        assert.equal(createSummary.data.profile_id, profileId);
+        assert.equal(createSummary.text.includes('avari://synthetic'), false, 'get_operation must not expose config');
+
+        const profilesAfterCreate = await mcpTool(rawToken, 'list_profiles');
+        const createdProfile = profilesAfterCreate.data.profiles?.find((item) => item.id === profileId);
+        assert.ok(createdProfile, `MCP list_profiles includes ${profileId}`);
+        assert.equal(createdProfile.name, profileName);
+        assert.equal(createdProfile.status, 'Applied');
+        assert.equal(createdProfile.protocol, 'awg');
+        assert.equal(createdProfile.user_id, USER.actorId);
+
+        const exportOp = 'e2e-mcp-op-export';
+        const exportPrepared = await mcpTool(rawToken, 'prepare_export_profile', { profile_id: profileId, operation_id: exportOp });
+        assert.equal(exportPrepared.data.status, 'pending');
+        assert.equal(exportPrepared.data.operation_id, exportOp);
+        assert.equal(exportPrepared.data.tool, 'prepare_export_profile');
+        assert.ok(exportPrepared.data.action_id);
+        assert.match(exportPrepared.data.summary, /Real MCP Profile/);
+        assert.equal(exportPrepared.text.includes('config_base64'), false, 'prepare_export_profile must not return config');
+        assert.equal(exportPrepared.text.includes('avari://'), false, 'prepare_export_profile must not return a connection link');
+
+        const pendingExportRes = await httpsRequest({ port: stack.port, path: '/admin/v1/mcp/confirmations/pending', certDir: stack.certDir });
+        assert.equal(pendingExportRes.status, 200, `pending export confirmations HTTP ${pendingExportRes.status}: ${pendingExportRes.body}`);
+        const pendingExportBody = JSON.parse(pendingExportRes.body);
+        const exportConfirmation = pendingExportBody.confirmations.find((item) => item.id === exportPrepared.data.action_id);
+        assert.ok(exportConfirmation, 'operator pending list includes prepared export confirmation');
+        assert.equal(exportConfirmation.tool, 'prepare_export_profile');
+        assert.equal(exportConfirmation.telegram_user_id, USER.telegramId);
+        assert.match(exportConfirmation.summary, /Real MCP Profile/);
+        assert.deepEqual(Object.keys(exportConfirmation).sort(), ['created_at', 'expires_at', 'id', 'summary', 'telegram_user_id', 'tool']);
+        assert.equal(pendingExportRes.body.includes(rawToken), false, 'pending export confirmation must not leak raw token');
+        assert.equal(pendingExportRes.body.includes('config_base64'), false, 'pending export confirmation must not include config');
+
+        const notifiedExportRes = await httpsRequest({
+          port: stack.port, path: `/admin/v1/mcp/confirmations/${encodeURIComponent(exportPrepared.data.action_id)}/notified`,
+          method: 'POST', certDir: stack.certDir,
+        });
+        assert.equal(notifiedExportRes.status, 204, `export notified HTTP ${notifiedExportRes.status}: ${notifiedExportRes.body}`);
+        const exportDecisionRes = await httpsRequest({
+          port: stack.port, path: `/admin/v1/mcp/confirmations/${encodeURIComponent(exportPrepared.data.action_id)}/decision`,
+          method: 'POST', certDir: stack.certDir, contentType: 'application/json',
+          body: JSON.stringify({ decision: 'approve', telegram_user_id: USER.telegramId }),
+        });
+        assert.equal(exportDecisionRes.status, 200, `export decision HTTP ${exportDecisionRes.status}: ${exportDecisionRes.body}`);
+        const exportDecision = JSON.parse(exportDecisionRes.body);
+        assert.equal(exportDecision.operation_id, exportOp);
+        assert.equal(exportDecision.status, 'applied');
+        assert.equal(exportDecision.result?.status, 'Applied');
+        assert.equal(exportDecision.result?.operation_id, exportOp);
+        const artifact = exportDecision.artifact;
+        assert.ok(artifact && typeof artifact.config_base64 === 'string' && artifact.config_base64.length > 0, 'decision returns export artifact');
+        const configBytes = Buffer.from(artifact.config_base64, 'base64');
+        assert.ok(configBytes.length > 0 && configBytes.length <= 12000, `config bytes ${configBytes.length}`);
+        assert.equal(configBytes.length, artifact.size);
+        assert.equal(crypto.createHash('sha256').update(configBytes).digest('hex'), artifact.sha256);
+        const configText = configBytes.toString('utf8');
+        assert.equal(artifact.qr_available, true, 'synthetic config must produce QR');
+        assert.ok(typeof artifact.qr_png_base64 === 'string' && artifact.qr_png_base64.length > 0, 'QR PNG base64 present');
+        const qrBytes = Buffer.from(artifact.qr_png_base64, 'base64');
+        assert.deepEqual([...qrBytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'QR PNG magic bytes');
+
+        const artifactId = exportDecision.result?.artifact_id;
+        assert.ok(artifactId, 'export result has artifact_id');
+        const decisionWithoutArtifact = JSON.stringify({
+          action_id: exportDecision.action_id, operation_id: exportDecision.operation_id,
+          status: exportDecision.status, result: exportDecision.result, artifact_meta: {
+            filename: artifact.filename, size: artifact.size, sha256: artifact.sha256, qr_available: artifact.qr_available,
+          },
+        });
+        for (const [label, text] of [['prepare export', exportPrepared.text], ['decision result', decisionWithoutArtifact], ['pending confirmation', pendingExportRes.body]]) {
+          assert.equal(text.includes(artifact.config_base64), false, `${label} must not include config base64`);
+          assert.equal(text.includes(configText), false, `${label} must not include plaintext config`);
+          assert.equal(text.includes('avari://synthetic'), false, `${label} must not include connection link`);
+          assert.equal(text.includes('vless://'), false, `${label} must not include VLESS link`);
+        }
+
+        const resourceUri = `avari://exports/${artifactId}`;
+        const resourcesList = await mcpRpc(rawToken, 'resources/list', {});
+        assert.equal(resourcesList.status, 200, `resources/list HTTP ${resourcesList.status}: ${resourcesList.body}`);
+        assert.ok(Array.isArray(resourcesList.json?.result?.resources));
+        assert.ok(resourcesList.json.result.resources.some((resource) => resource.uri === resourceUri), 'resources/list includes export artifact');
+        const resourceRead = await mcpRpc(rawToken, 'resources/read', { uri: resourceUri });
+        assert.equal(resourceRead.status, 200, `resources/read HTTP ${resourceRead.status}: ${resourceRead.body}`);
+        const contents = resourceRead.json?.result?.contents;
+        assert.ok(Array.isArray(contents) && contents.length >= 1, 'resources/read returns contents');
+        const fileContent = contents.find((item) => item.uri === resourceUri);
+        assert.ok(fileContent, 'resources/read returns config entry');
+        assert.equal(fileContent.mimeType, 'application/octet-stream');
+        assert.equal(fileContent.blob, artifact.config_base64);
+        const qrContent = contents.find((item) => item.uri === `${resourceUri}#qr`);
+        assert.ok(qrContent, 'resources/read returns QR entry');
+        assert.equal(qrContent.mimeType, 'image/png');
+        assert.equal(qrContent.blob, artifact.qr_png_base64);
+        const resourceReadAgain = await mcpRpc(rawToken, 'resources/read', { uri: resourceUri });
+        assert.equal(resourceReadAgain.status, 200);
+        assert.equal(resourceReadAgain.json?.result, undefined, 'second resources/read must not return content');
+        assert.equal(resourceReadAgain.json?.error?.code, -32002, 'second resources/read returns resource not found');
+
+        let auditCounts = { create: 0, export: 0 };
+        const auditCtx = await browser.newContext({ viewport: { width: 1440, height: 960 }, ignoreHTTPSErrors: true });
+        try {
+          const auditPage = await auditCtx.newPage();
+          await auditPage.goto(`${FRONTEND_ORIGIN}/admin/`);
+          await auditPage.waitForSelector('[data-testid="login-screen"]');
+          await auditPage.fill('#login-name', ADMIN.login);
+          await auditPage.fill('#login-password', ADMIN.password);
+          await auditPage.click('[data-testid="login-submit"]');
+          await auditPage.waitForSelector('.ad-shell', { timeout: 15000 });
+          const auditCreate = await fetchNodeJson(auditPage, NODE_ORIGIN, `/api/v1/audit?operation_id=${encodeURIComponent(createOp)}`);
+          assert.equal(auditCreate.status, 200, `create audit HTTP ${auditCreate.status}: ${auditCreate.text}`);
+          assert.ok(Array.isArray(auditCreate.body?.entries) && auditCreate.body.entries.length > 0, 'create operation audit entries');
+          const auditExport = await fetchNodeJson(auditPage, NODE_ORIGIN, `/api/v1/audit?operation_id=${encodeURIComponent(exportOp)}`);
+          assert.equal(auditExport.status, 200, `export audit HTTP ${auditExport.status}: ${auditExport.text}`);
+          // MCP export confirmation produces a one-time artifact without a
+          // domain operation row; the operation-scoped audit slice may be
+          // empty. Its auth audit (`mcp_export_artifact`) is covered by
+          // backend HTTP tests and never contains config bytes.
+          assert.ok(Array.isArray(auditExport.body?.entries), 'export audit response shape');
+          auditCounts = { create: auditCreate.body.entries.length, export: auditExport.body.entries.length };
+          for (const [label, text] of [['create audit', auditCreate.text], ['export audit', auditExport.text]]) {
+            assert.equal(text.includes(rawToken), false, `${label} must not include raw token`);
+            assert.equal(text.includes(artifact.config_base64), false, `${label} must not include config base64`);
+            assert.equal(text.includes(configText), false, `${label} must not include plaintext config`);
+            assert.equal(text.includes('avari://synthetic'), false, `${label} must not include connection link`);
+            assert.equal(text.includes('vless://'), false, `${label} must not include VLESS link`);
+          }
+        } finally {
+          await auditCtx.close();
+        }
+
+        await lkPage.locator(`[data-testid="mcp-token-revoke-${tokenId}"]`).click();
+        await lkPage.waitForSelector(`[data-testid="mcp-token-${tokenId}"][data-status="revoked"]`, { timeout: 10000 });
+        const revokedRow = lkPage.locator(`[data-testid="mcp-token-${tokenId}"]`);
+        assert.match(await revokedRow.innerText(), /Отозван/);
+        assert.equal(await revokedRow.locator(`[data-testid="mcp-token-revoke-${tokenId}"]`).count(), 0, 'revoked token must not offer revoke');
+        assert.equal(await lkPage.locator('[data-testid="mcp-token-created"]').count(), 0, 'revoking created token clears one-time panel');
+        const tokenList = await fetchNodeJson(lkPage, NODE_ORIGIN, '/api/v1/self/mcp/tokens');
+        assert.equal(tokenList.status, 200);
+        const tokenView = tokenList.body.tokens?.find((item) => item.id === tokenId);
+        assert.ok(tokenView && tokenView.revoked_at && tokenView.active === false, 'revoked token metadata persisted');
+        const revokedCall = await mcpRpc(rawToken, 'initialize', {});
+        assert.equal(revokedCall.status, 401, `revoked token HTTP ${revokedCall.status}: ${revokedCall.body}`);
+        assert.equal(revokedCall.json?.error?.code, 'unauthenticated');
+        const storedAfterRevoke = await lkPage.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }));
+        assert.equal(storedAfterRevoke.includes(rawToken), false, 'raw MCP token must never enter browser storage');
+        await screenshot(lkPage, entry, 'real-web-lk-mcp-revoked');
+        entry.evidence.push({
+          tokenId, tokenName, createOperationId: createOp, profileId, profileName,
+          createActionId: createPrepared.data.action_id, createDecisionStatus: createDecision.status,
+          exportOperationId: exportOp, exportActionId: exportPrepared.data.action_id,
+          artifactId, artifactSize: artifact.size, qrAvailable: artifact.qr_available,
+          resourceReadOnce: true, revokedStatus: revokedCall.status, mcpRpcCount: rpcSeq, auditCounts,
+        });
+      });
+
       await runner.run('P10-A11Y-REAL-LK', 'Web ЛК реальный API: доступность/консоль', async (entry) => {
         assert.equal(lkErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web LK console errors: ${lkErrors.join('; ')}`);
         await lkPage.locator('.lk-sidebar .av-nav a[href="#overview"]').click();
@@ -2359,7 +2663,7 @@ async function main() {
       environment: 'local macOS isolated real avari-node + fake Unix runtime + separate HTTPS static frontend origin; browser calls real node origin cross-origin via Node credentialed CORS (no API/CORS proxy); synthetic Auth.Accounts, TMA test key, Auth.Passkey (Chromium CDP virtual authenticator), grant v3/v5/v6/v7/v8, signed discovery, synthetic profiles/config/billing only',
       backend_dir: process.env.AVARI_BACKEND_DIR || path.join(repoRoot, 'backend'),
     },
-    note: 'Real avari-node E2E on contracts/e06-v8 (full v6+v7+v8): trusted-origin CORS, password login/cookie/CSRF, grant v3/v5/v6/v7/v8 session commands, read slices/read forms, Collector proxy, block/unblock, rotate metadata/self-export, v6 self-registration/pending denied/approve/reject/self create/Owner export, role:assign promote/demote/stale 409/self 403/revoke session/no escalation, billing v7 (admin settings/requisites, user due/snooze/pending, confirm/reject with reason, manual payment, history/audit/no secrets, foreign 403, XSS text), v8 admin mutations (membership/trust checkpoint handoff + signed checkpoint/grant issue+revoke handoff/node:write/limit:write/cascade:write) with authority signing, stale_trust 403/conflict 409/invalid 400/audit; TMA Ed25519/403 and passkey WebAuthn; real Telegram QA is release-time and not an RC blocker.',
+    note: 'Real avari-node E2E on contracts/e06-v8 (full v6+v7+v8+MCP): trusted-origin CORS, password login/cookie/CSRF, grant v3/v5/v6/v7/v8 session commands, read slices/read forms, Collector proxy, block/unblock, rotate metadata/self-export, v6 self-registration/pending denied/approve/reject/self create/Owner export, role:assign promote/demote/stale 409/self 403/revoke session/no escalation, billing v7 (admin settings/requisites, user due/snooze/pending, confirm/reject with reason, manual payment, history/audit/no secrets, foreign 403, XSS text), v8 admin mutations (membership/trust checkpoint handoff + signed checkpoint/grant issue+revoke handoff/node:write/limit:write/cascade:write) with authority signing, stale_trust 403/conflict 409/invalid 400/audit, MCP real node E2E (UI token issue/revoke without browser storage leak, /mcp/v1 initialize/notifications/tools/list/tools/call get_me/list_profiles/get_operation/prepare_create_profile/prepare_export_profile, operator mTLS pending/notified/decision, create Applied via fake runtime, export artifact config+QR and one-time MCP resources/list/read, audit without secrets, revoked bearer 401); TMA Ed25519/403 and passkey WebAuthn; real Telegram QA is release-time and not an RC blocker.',
   });
   if (report.summary.fail > 0) process.exitCode = 1;
 }

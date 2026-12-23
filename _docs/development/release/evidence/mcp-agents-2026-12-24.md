@@ -131,3 +131,28 @@
 - `npm run e2e:web` live-smoke (`@live`): **SKIPPED** Playwright — внешний стенд не задан; 4 локальных сценария ключей Web ЛК прошли.
 - `gitleaks`: не запускался; использованы только синтетические идентификаторы/аккаунты/`fx-mcp-...` токены в fixtures/тестах, реальные адреса и секреты отсутствуют.
 - Ограничения W4: реальный сервер может вернуть `403 telegram_required` при расхождении локального `telegram_bound` — карточка показывает ошибку и предупреждение без формы; сырой MCP-токен живёт только в React-состоянии до reload/отзыва; подтверждения W2/W3 по-прежнему отправляет бот, UI не управляет pending-действиями; rate limit/метрики и release 1.3.0 остаются W5.
+
+---
+
+## W5a (merge 1.2.1 + реальный MCP E2E) — 2026-12-24
+
+- **Дата:** 2026-12-24.
+- **Ветка / базовый коммит:** `OstKost/mcp-agent-access`; merge-коммит `be712ec` объединяет `origin/main` `a654af5` (hotfix 1.2.1) поверх W4 `dea644d`; изменения W5a — в коммите `feat(mcp): add real-node MCP E2E and legacy role normalization`.
+- **Окружение:** macOS, Go из `backend/go.mod`, Node/npm workspace, production-сборки Web ЛК/Admin/TMA, локальный синтетический `avari-node` + fake Unix runtime + synthetic `Auth.Accounts` (`USER` с `telegramId: 424242`); в E2E-конфигурации узла включён `MCP: { enabled: true, token_ttl_days: 90 }`; реальные Telegram/адреса/секреты не использовались.
+- **Область:** merge 1.2.1 — конфликт только в `_docs/README.md` (сохранены ссылка на 1.2.1 evidence и ссылка на MCP W1+W2 evidence), автоматически сохранены `actions.NormalizeRole`, `trust.NormalizeRole`/legacy `permits`, миграция legacy-ролей сессий и аккаунтов, `compat.json` с парами 1.2.1; MCP scopes/principal нормализуют legacy `web-admin`/`desktop-admin` к `admin` (`internal/node/mcp/scopes.go`, `internal/node/transport/mcp/auth.go`, тесты `scopes_test.go`/`auth_test.go`). Реальный E2E: `startRealStack` включает MCP; сценарий `P10-REAL-17` — вход `USER` в Web ЛК, `#settings` → `mcp-tokens-card`, проверка Telegram binding, создание токена через UI (preset keys, `profiles:read/write/export`), проверка отсутствия raw token в `localStorage`/`sessionStorage` и в списке; `/mcp/v1` с `Authorization: Bearer` (client cert не нужен) — `initialize` (capabilities `tools`+`resources`), `notifications/initialized` → `202`, `tools/list` (read + `prepare_create_profile`/`prepare_export_profile`, без admin-инструментов), `tools/call` `get_me`/`list_profiles`, `prepare_create_profile` (`e2e-mcp-op-create`, `p-real-mcp-e2e`, `Real MCP Profile`, `awg`, `Direct`), operator mTLS `pending` → `notified` → `decision approve` с Telegram ID, poll операции до `Applied`, MCP `get_operation`/`list_profiles` (профиль `Applied`), `prepare_export_profile` (`e2e-mcp-op-export`) → подтверждение → `artifact` (`config_base64` декодируется, SHA-256/размер совпадают, QR PNG magic bytes), отсутствие config/base64/connection link в prepare/decision result/pending/audit-срезе; `resources/list` содержит `avari://exports/<artifact_id>`, `resources/read` возвращает config и QR, повторный read → `-32002`; отзыв токена через UI, строка `revoked`, повторный bearer → `401 unauthenticated`; audit `create` операции без секретов; обновлено примечание отчёта `run-real.mjs`.
+
+### Выполненные проверки W5a
+
+| Команда (из корня, если не указано иное) | Результат |
+|---|---|
+| `npm run e2e:real:single` | PASS: **20/20**, 0 fail, 0 blocked (`tests/e2e/artifacts/real-api-report.json`), включая новый `P10-REAL-17` |
+| `npm run verify` | PASS: `eslint` 0 errors (11 существующих warnings), `tsc -b`, SDK **46/46**, UI **19/19**, `build:apps` (admin/web-lk/tma) |
+| `cd backend && sh scripts/check-boundaries.sh && go vet ./... && go test -race -timeout 600s ./...` | PASS: границы импортов соблюдены, `go vet` без замечаний, все пакеты `ok`/без тестов, `FAIL` нет; новые тесты `TestValidateScopesNormalizesLegacyRoles` (`internal/node/mcp`), `TestTokenAuthenticatorNormalizesLegacyRole` (`internal/node/transport/mcp`) |
+| `git diff --check` | PASS (без пробельных ошибок) |
+
+### Пропущенные проверки и ограничения W5a
+
+- `P10-REAL-17` не создаёт admin MCP-токен: у `ADMIN` в синтетической конфигурации нет `TelegramUserID` (чтобы не менять существующие real E2E сценарии); admin-инструменты (`check_servers`, `list_requests`, `prepare_approve_request`/`prepare_reject_request`) покрыты backend unit/HTTP-тестами W1–W3.
+- `prepare_export_profile` подтверждается без создания доменной операции, поэтому operation-scoped `GET /api/v1/audit?operation_id=e2e-mcp-op-export` может быть пустым; auth-аудит `mcp_export_artifact` без base64/config/QR проверен backend-тестами W3, в E2E проверены absence секретов в prepare/decision/pending и audit create-операции.
+- Реальный Telegram-бот (отправка файла/QR/подтверждений), реальный внешний MCP-клиент (Claude/ChatGPT/Cursor), многоузловой real E2E и release 1.3.0 (`compat.json` bump, preflight, bundle rehearsal, tag/release) — **W5b**, не выполнялись в W5a; `compat.json` остаётся на 1.2.1 из merge.
+- `sh scripts/check-compatibility.sh` / `gitleaks`: не запускались в W5a (oasdiff/buf/gitleaks в окружении отсутствуют; OpenAPI/backend-контракт W5a не менялся, тестовые данные синтетические); проверить в CI/release.

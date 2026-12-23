@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+
+	"github.com/OstKost/avari-cluster/backend/internal/node/actions"
 )
 
 const (
@@ -58,7 +60,7 @@ func KnownScope(scope string) bool {
 // AllowedScopes returns the sorted scopes a role may hold. Unknown roles get
 // nil.
 func AllowedScopes(role string) []string {
-	set, ok := allowedByRole[role]
+	set, ok := allowedByRole[actions.NormalizeRole(role)]
 	if !ok {
 		return nil
 	}
@@ -74,7 +76,7 @@ func AllowedScopes(role string) []string {
 // duplicate and role-incompatible scopes are rejected. The returned slice is
 // a sorted copy suitable for canonical storage.
 func ValidateScopes(role string, scopes []string) ([]string, error) {
-	set, ok := allowedByRole[role]
+	set, ok := allowedByRole[actions.NormalizeRole(role)]
 	if !ok {
 		return nil, fmt.Errorf("%w: unknown role", ErrInvalidRole)
 	}
