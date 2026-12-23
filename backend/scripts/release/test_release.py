@@ -188,7 +188,7 @@ class ReleaseScriptsTest(unittest.TestCase):
     def test_runtime_unit_check_legacy_runs_with_privilege_prefix(self):
         unit = (ROOT / "backend/packaging/systemd/avari-runtime.service").read_text()
         self.assertIn("ExecCondition=+/usr/local/libexec/avari/check-legacy", unit)
-        self.assertIn("CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN\n", unit)
+        self.assertIn("CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN CAP_NET_BIND_SERVICE\n", unit)
         self.assertNotIn("CAP_DAC_READ_SEARCH", unit)
         # Verify check-legacy logic still requires a persistent mask and inactive state.
         fakebin = self.tmp / "fakebin"
@@ -293,7 +293,8 @@ class ReleaseScriptsTest(unittest.TestCase):
         self.assertIn("compat.json", bad.stderr)
 
         wrong_channel = subprocess.run(
-            [sys.executable, "-B", str(script), "--version", release, "--channel", "stable"],
+            [sys.executable, "-B", str(script), "--version", release,
+             "--channel", "rc" if channel == "stable" else "stable"],
             text=True, capture_output=True,
         )
         self.assertNotEqual(wrong_channel.returncode, 0)

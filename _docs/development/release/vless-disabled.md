@@ -50,5 +50,5 @@
 - `npm run build:apps` — PASS;
 - `npm run e2e:fixtures` — 21/21 PASS;
 - `python3 -B backend/scripts/release/test_release.py` — 12/12 PASS;
-- `python3 -B backend/scripts/release/release_preflight.py --version 0.1.0-rc.4 --channel rc` — `PREFLIGHT OK`;
+- `python3 -B backend/scripts/release/release_preflight.py --version 1.1.0 --channel stable` — `PREFLIGHT OK`.
 - `git diff --check` — чисто.

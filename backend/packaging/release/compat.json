@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "release": "0.1.0-rc.4",
+  "release": "1.1.0",
   "components": [
     "avari-node",
     "avari-runtime",
@@ -126,6 +126,20 @@
       "upgrade": "not-verified",
       "rollback": "verified-synthetic",
       "note": "Rollback rc.4 -> rc.3 with unchanged Node storage schema 10 on isolated root; consistent pre-upgrade backup required by runbook. Evidence: _docs/development/release/evidence/rc4-patch-release-2026-12-23.md"
+    },
+    {
+      "from": "0.1.0-rc.4",
+      "to": "1.1.0",
+      "upgrade": "verified-synthetic",
+      "rollback": "verified-synthetic",
+      "note": "Isolated-root upgrade rehearsal 2026-12-23 on rc.4 -> 1.1.0 bundle with unchanged Node storage schema 10; stable release adds VLESS disablement, Telegram Web login, AWG Direct/Double Hop split routing and maintenance window; role-aware activation PASS. Evidence: _docs/development/release/evidence/1.1.0-release-2026-12-23.md"
+    },
+    {
+      "from": "1.1.0",
+      "to": "0.1.0-rc.4",
+      "upgrade": "not-verified",
+      "rollback": "verified-synthetic",
+      "note": "Rollback 1.1.0 -> rc.4 with unchanged Node storage schema 10 on isolated root; consistent pre-upgrade backup required by runbook and VLESS runtime flags must stay removed when rolling back to a client-supported build. Evidence: _docs/development/release/evidence/1.1.0-release-2026-12-23.md"
     }
   ],
   "rollback_requires_backup": true
