@@ -1,6 +1,7 @@
 {
   "M1nas": {
     "slug": "m1nas",
+    "photo": "m1nas",
     "name": "M1nas",
     "role": "Admin",
     "role_ru": "Административный узел",
@@ -22,6 +23,7 @@
   },
   "Rivendell": {
     "slug": "rivendell",
+    "photo": "rivendell",
     "name": "Rivendell",
     "role": "Entry",
     "role_ru": "Входной узел · основной",
@@ -43,6 +45,7 @@
   },
   "Moria": {
     "slug": "moria",
+    "photo": "moria-doors",
     "name": "Moria",
     "role": "Entry",
     "role_ru": "Входной узел · резервный",
@@ -64,6 +67,7 @@
   },
   "Narsil": {
     "slug": "narsil",
+    "photo": "narsil",
     "name": "Narsil",
     "role": "Exit",
     "role_ru": "Выходной узел",
@@ -85,6 +89,7 @@
   },
   "Bree": {
     "slug": "bree",
+    "photo": "bree",
     "name": "Bree",
     "role": "Exit",
     "role_ru": "Выходной узел",
@@ -106,6 +111,7 @@
   },
   "Fangorn": {
     "slug": "fangorn",
+    "photo": "fangorn",
     "name": "Fangorn",
     "role": "Exit",
     "role_ru": "Выходной узел · резерв",
@@ -127,6 +133,7 @@
   },
   "Angmar": {
     "slug": "angmar",
+    "photo": "angmar",
     "name": "Angmar",
     "role": "Exit",
     "role_ru": "Выходной узел",
@@ -148,6 +155,7 @@
   },
   "Isengard": {
     "slug": "isengard",
+    "photo": "isengard",
     "name": "Isengard",
     "role": "Exit",
     "role_ru": "Выходной узел · готовится",
@@ -169,6 +177,7 @@
   },
   "Mithlond": {
     "slug": "mithlond",
+    "photo": "mithlond",
     "name": "Mithlond",
     "role": "Exit",
     "role_ru": "Выходной узел · административный резерв",
@@ -190,6 +199,7 @@
   },
   "Entmoot": {
     "slug": "entmoot",
+    "photo": "entmoot",
     "name": "Entmoot",
     "role": "Exclusive",
     "role_ru": "Эксклюзивный узел",
@@ -211,6 +221,7 @@
   },
   "DolGuldur": {
     "slug": "dolguldur",
+    "photo": "dolguldur",
     "name": "DolGuldur",
     "role": "Exit",
     "role_ru": "Выходной узел",

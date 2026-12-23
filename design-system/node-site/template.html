@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="robots" content="noindex, nofollow">
   <title>{{NAME}} · Avari Cluster</title>
-  <link rel="icon" type="image/svg+xml" href="{{FAVICON_HREF}}">
+  <link rel="icon" type="{{FAVICON_TYPE}}" href="{{FAVICON_HREF}}">
   <style>
     :root {
       --bg: {{BG}};
@@ -144,7 +144,14 @@
       white-space: nowrap;
     }
 
-    .chip::before {
+    .country { white-space: nowrap; }
+    .country__flag {
+      font: normal 13px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+      letter-spacing: 0;
+      vertical-align: middle;
+    }
+
+    .chip:not(:has(.country__flag))::before {
       content: "";
       width: 7px;
       height: 7px;
@@ -322,11 +329,11 @@
     @media (prefers-reduced-motion: reduce) {
       * { transition: none !important; animation: none !important; }
     }
-  </style>
+{{SCENE_STYLE}}  </style>
 </head>
 <body>
-  <main class="frame">
-    <div class="scene" aria-hidden="true">{{SCENE_SVG}}</div>
+  <main class="frame{{SCENE_MODIFIER}}">
+    <div class="scene" aria-hidden="true">{{SCENE_CONTENT}}</div>
     <header class="topbar">
       <div class="brand" aria-label="Avari Cluster">
         <span class="brand__mark" aria-hidden="true">A</span>
@@ -348,7 +355,7 @@
       </div>
 
       <div class="emblem" aria-hidden="true">
-        <div class="emblem__seal">{{ICON_SVG}}</div>
+        <div class="emblem__seal">{{ICON}}</div>
       </div>
     </section>
 

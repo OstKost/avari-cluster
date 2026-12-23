@@ -7,11 +7,12 @@ Usage:
   python3 generate.py --config site.json --out /var/www/node-site
 
 No dependencies beyond the Python standard library. The generated HTML is
-fully self-contained: inline CSS and inline SVG, no external requests.
+fully self-contained: inline CSS and media, no external requests.
 """
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import html
 import json
@@ -143,6 +144,33 @@ def favicon_href(motif: str, palette: dict) -> str:
     return "data:image/svg+xml," + quote(svg, safe="")
 
 
+COUNTRY_FLAGS = {
+    "Россия": "🇷🇺",
+    "Нидерланды": "🇳🇱",
+    "Германия": "🇩🇪",
+    "Чехия": "🇨🇿",
+    "Финляндия": "🇫🇮",
+    "США": "🇺🇸",
+}
+
+
+def country_label(country: str) -> str:
+    name = html.escape(country)
+    flag = COUNTRY_FLAGS.get(country)
+    if not flag:
+        return name
+    return f'<span class="country"><span class="country__flag" aria-hidden="true">{flag}</span> {name}</span>'
+
+
+def asset_uri(filename: str, media_type: str) -> str:
+    data = base64.b64encode((HERE / "assets" / filename).read_bytes()).decode("ascii")
+    return f"data:image/{media_type};base64,{data}"
+
+
+def png_icon(photo: str, css_class: str) -> str:
+    return f'<img class="{css_class}" src="{asset_uri(f"icons/{photo}-128.png", "png")}" alt="">'
+
+
 def mix_hex(a: str, b: str, t: float) -> str:
     a = a.lstrip("#")
     b = b.lstrip("#")
@@ -191,6 +219,50 @@ def scene_svg(motif: str, palette: dict) -> str:
     )
 
 
+PHOTO_SCENE_STYLE = """
+    .frame--photo .scene { filter: none; }
+    .frame--photo .scene__image {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: 79% 59%;
+    }
+    .frame--photo::before {
+      background: linear-gradient(90deg, rgba(9, 12, 16, .94), rgba(9, 12, 16, .72) 36%, transparent 67%);
+    }
+    .frame--photo .hero { row-gap: 18px; }
+    .frame--photo .hero > * { grid-column: 1; }
+    .frame--photo .emblem {
+      order: -1;
+      min-height: 0;
+      justify-self: start;
+    }
+    .frame--photo .emblem__seal {
+      width: clamp(72px, 8vw, 94px);
+      border: 0;
+      background: none;
+      box-shadow: none;
+    }
+    .frame--photo .emblem__icon {
+      width: 100%;
+      height: 100%;
+      filter: none;
+    }
+    .frame--photo .emblem__seal::before,
+    .frame--photo .emblem__seal::after { display: none; }
+    @media (max-width: 760px) {
+      .frame--photo .hero { padding-bottom: clamp(180px, 52vw, 350px); }
+      .frame--photo .scene {
+        top: auto;
+        height: clamp(240px, 68vw, 480px);
+        mask-image: linear-gradient(transparent, black 27%);
+      }
+      .frame--photo .scene__image { object-position: right 55%; }
+      .frame--photo::before { background: none; }
+    }"""
+
+
 def render(model: dict, template: str) -> str:
     esc = lambda value: html.escape(str(value), quote=True)
     palette = model["palette"]
@@ -201,11 +273,25 @@ def render(model: dict, template: str) -> str:
         optional.append(f'<span>{esc(model["domain"])}</span>')
     optional_html = "\n        ".join(optional)
     motif = model.get("motif", "generic")
+    photo = model.get("photo")
+    if photo:
+        if not isinstance(photo, str) or not SLUG_RE.fullmatch(photo):
+            raise ValueError(f"invalid photo asset name: {photo!r}")
+        scene = f'<img class="scene__image" alt="" src="{asset_uri(f"{photo}.webp", "webp")}">'
+        icon = png_icon(photo, "emblem__icon")
+        favicon = asset_uri(f"icons/{photo}-128.png", "png")
+        favicon_type = "image/png"
+    else:
+        scene = scene_svg(motif, palette)
+        icon = icon_svg(motif, palette)
+        favicon = favicon_href(motif, palette)
+        favicon_type = "image/svg+xml"
+
     replacements = {
         "{{NAME}}": esc(model["name"]),
         "{{ROLE}}": esc(model["role"]),
         "{{ROLE_RU}}": esc(model["role_ru"]),
-        "{{COUNTRY}}": esc(model["country"]),
+        "{{COUNTRY}}": country_label(model["country"]),
         "{{EPIGRAPH}}": esc(model["epigraph"]),
         "{{TAGLINE}}": esc(model["tagline"]),
         "{{STATUS}}": esc(model["status"]),
@@ -217,9 +303,12 @@ def render(model: dict, template: str) -> str:
         "{{SECONDARY}}": palette["secondary"],
         "{{INK}}": palette["ink"],
         "{{MUTED}}": palette["muted"],
-        "{{ICON_SVG}}": icon_svg(motif, palette),
-        "{{SCENE_SVG}}": scene_svg(motif, palette),
-        "{{FAVICON_HREF}}": favicon_href(motif, palette),
+        "{{ICON}}": icon,
+        "{{SCENE_CONTENT}}": scene,
+        "{{SCENE_MODIFIER}}": " frame--photo" if photo else "",
+        "{{SCENE_STYLE}}": PHOTO_SCENE_STYLE + "\n" if photo else "",
+        "{{FAVICON_HREF}}": favicon,
+        "{{FAVICON_TYPE}}": favicon_type,
         "{{OPTIONAL_META}}": optional_html,
     }
     out = template
@@ -235,11 +324,19 @@ def render_gallery(models: list[dict]) -> str:
     cards = []
     for model in models:
         palette = model["palette"]
+        photo = model.get("photo")
+        if photo:
+            scene = f'<img class="card__scene" src="{asset_uri(f"{photo}.webp", "webp")}" alt="" loading="lazy">'
+            icon = png_icon(photo, "card__badge")
+        else:
+            scene = ""
+            icon = icon_svg(model.get("motif", "generic"), palette, "card__badge")
         cards.append(f'''
       <a class="card" href="{esc(model['slug'])}/index.html" style="--bg:{palette['bg']};--surface:{palette['surface']};--surface2:{palette['surface2']};--accent:{palette['accent']};--accent-soft:{palette['accent_soft']};--secondary:{palette['secondary']};--ink:{palette['ink']};--muted:{palette['muted']}">
-        <span class="card__icon" aria-hidden="true">{icon_svg(model.get('motif', 'generic'), palette, 'card__icon-svg')}</span>
+        {scene}
         <span class="card__body">
-          <span class="card__role">{esc(model['country'])} · {esc(model['role_ru'])}</span>
+          {icon}
+          <span class="card__role">{country_label(model['country'])} · {esc(model['role_ru'])}</span>
           <strong class="card__name">{esc(model['name'])}</strong>
           <span class="card__epigraph">{esc(model['epigraph'])}</span>
         </span>
@@ -258,22 +355,33 @@ def render_gallery(models: list[dict]) -> str:
     .eyebrow {{ margin:0 0 10px; color:#D6A44A; font:600 11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.16em; text-transform:uppercase; }}
     h1 {{ margin:0; font-size:clamp(34px,5vw,56px); letter-spacing:-.04em; line-height:1.05; }}
     p {{ color:var(--muted); max-width:70ch; margin:12px 0 0; }}
-    .grid {{ max-width:1180px; margin:0 auto; display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:14px; }}
-    .card {{ display:flex; align-items:center; gap:16px; padding:18px; min-height:128px; text-decoration:none; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:16px; transition:border-color .15s ease, transform .15s ease; }}
-    .card:hover {{ border-color:var(--accent); transform:translateY(-1px); }}
-    .card__icon {{ display:grid; place-items:center; width:62px; height:62px; flex:none; border:1px solid var(--line); border-radius:16px; background:var(--surface2); color:var(--accent); }}
-    .card__icon-svg {{ width:40px; height:40px; display:block; }}
-    .card__body {{ display:grid; gap:4px; min-width:0; }}
+    .grid {{ max-width:1180px; margin:0 auto; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 320px),1fr)); gap:16px; }}
+    .card {{
+      position:relative; isolation:isolate; display:grid; align-items:end; min-height:220px;
+      overflow:hidden; padding:22px; text-decoration:none; color:var(--ink); background:var(--surface);
+      border:1px solid var(--line); border-radius:18px; transition:border-color .15s ease;
+    }}
+    .card:hover, .card:focus-visible {{ border-color:var(--accent); }}
+    .card:focus-visible {{ outline:2px solid var(--accent); outline-offset:3px; }}
+    .card__scene {{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:80% 56%; z-index:-2; }}
+    .card::before {{
+      content:""; position:absolute; inset:0; z-index:-1;
+      background:linear-gradient(90deg, rgba(6,9,13,.94), rgba(6,9,13,.73) 36%, transparent 76%),
+        linear-gradient(0deg, rgba(6,9,13,.62), transparent 49%);
+    }}
+    .card__badge {{ display:block; width:64px; height:64px; margin-bottom:13px; }}
+    .card__body {{ display:grid; justify-items:start; gap:5px; min-width:0; max-width:73%; }}
+    .country {{ white-space:nowrap; }}
+    .country__flag {{ font:normal 13px/1 "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif; letter-spacing:0; vertical-align:middle; }}
     .card__role {{ color:var(--accent); font:600 10px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.12em; text-transform:uppercase; }}
-    .card__name {{ font-size:24px; letter-spacing:-.03em; line-height:1.1; overflow-wrap:anywhere; }}
+    .card__name {{ font-size:clamp(25px,3vw,34px); letter-spacing:-.03em; line-height:1.1; overflow-wrap:anywhere; }}
     .card__epigraph {{ color:var(--secondary); font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif; font-style:italic; font-size:14px; }}
   </style>
 </head>
 <body>
   <header>
-    <p class="eyebrow">Avari Cluster · node stubs</p>
-    <h1>Заглушки узлов</h1>
-    <p>Один шаблон — индивидуальная палитра, иконка и кинематографичная SVG-сцена под имя каждого узла. Файлы статические, без внешних запросов и секретов.</p>
+    <p class="eyebrow">Avari Cluster</p>
+    <h1>Узлы сети</h1>
   </header>
   <section class="grid">{''.join(cards)}
   </section>
