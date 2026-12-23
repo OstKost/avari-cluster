@@ -28,7 +28,7 @@ func TestOfflineRoundTrip(t *testing.T) {
 	}
 	check(os.WriteFile(node+"/node.id", []byte("b"), 0600))
 	check(os.WriteFile(rt+"/key", []byte("excluded-vault-key"), 0600))
-	for _, path := range []string{node + "/operations.db", node + "/trust.db", node + "/auth.db", rt + "/mieru.db", rt + "/cascade.db"} {
+	for _, path := range []string{node + "/operations.db", node + "/trust.db", node + "/auth.db", node + "/admin.db", rt + "/mieru.db", rt + "/cascade.db"} {
 		db, e := sql.Open("sqlite", path)
 		check(e)
 		_, e = db.Exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('synthetic-private-record')")
@@ -79,6 +79,11 @@ func TestOfflineRoundTrip(t *testing.T) {
 		t.Fatal("wrong identity accepted")
 	}
 	check(restore(archive, stage, "b", digest, key))
+	for _, p := range []string{"runtime/maintenance/quarantine", "node/quarantine"} {
+		if st, e := os.Stat(stage + "/" + p); e != nil || !st.IsDir() {
+			t.Fatalf("missing quarantine %s: %v", p, e)
+		}
+	}
 	if os.Remove(stage+"/runtime/maintenance") == nil {
 		t.Fatal("ordinary maintenance released an unverified restore")
 	}
@@ -97,7 +102,7 @@ func TestOfflineRoundTrip(t *testing.T) {
 		}
 		check(f.Close())
 	}
-	for _, name := range []string{"node/trust.db", "node/auth.db", "runtime/mieru.db", "node/operations.db-wal"} {
+	for _, name := range []string{"node/trust.db", "node/auth.db", "node/admin.db", "runtime/mieru.db", "node/operations.db-wal"} {
 		path := stage + "/" + name
 		check(os.Rename(path, path+".saved"))
 		if compareCurrent(node, rt, stage, "b") == nil {

@@ -1,11 +1,11 @@
 [Unit]
-Description=Avari Cluster pull-based updater
+Description=Avari Cluster update check (manual apply)
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/libexec/avari/avari-cluster-updater apply --config /etc/avari-cluster-updater/config.json
+ExecStart=/usr/local/libexec/avari/avari-cluster-updater check --config /etc/avari-cluster-updater/config.json
 StateDirectory=avari-cluster-updater
 StateDirectoryMode=0700
 CacheDirectory=avari-cluster-updater

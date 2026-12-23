@@ -75,9 +75,11 @@
 6. Проверить опубликованные assets, `release-manifest.json` и
    `release-manifest.json.sig`.
 7. На контрольном сервере выполнить `avari-cluster-updater check`, затем
-   принудительное обновление/`systemctl start avari-cluster-updater.service`,
-   проверить smoke и журнал; после этого полагаться на таймер на остальных
-   серверах.
+   ручное применение `avari-cluster-updater apply --config
+   /etc/avari-cluster-updater/config.json` после maintenance pause и backup,
+   проверить smoke и журнал. Таймер на серверах выполняет только `check` и не
+   применяет обновления автоматически; остальные серверы обновляются вручную
+   по canary-порядку.
 
 ## Что должен сделать агент при релизе
 

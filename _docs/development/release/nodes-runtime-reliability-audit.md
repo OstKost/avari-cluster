@@ -1,5 +1,12 @@
 # Аудит надёжности `avari-node` и `avari-runtime` относительно `avari-server-gate`
 
+> **Актуальный статус на 2026-12-23.** Аудит зафиксирован на ветке `Nodes` до
+> интеграции v8. В текущем коде Node уже хранит несколько каскадов и вызывает
+> `ApplyCascade`/`ObserveCascade`; ограничение осталось в runtime: один
+> процесс обслуживает один `-cascade-config`. Утверждения ниже об отсутствии
+> Node-интеграции каскадов и о «post-RC» статусе `cascade:write` считать
+> историческими. См. [post-rc-decisions.md](post-rc-decisions.md).
+
 Дата: 2026-12-22 (локально; UTC 2026-12-21/22). Поток: `Nodes`, ветка
 `feat/nodes-reliability`. База: `origin/main` = `460b205` (merge PR #147:
 E05 Hy2/Mieru double-hop, DNS-aware domain-suffix split, атомарные/защищённые
