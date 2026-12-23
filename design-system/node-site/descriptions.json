@@ -1,0 +1,78 @@
+{
+  "M1nas": {
+    "role": "Admin",
+    "summary": "Минас Тирит — город-крепость Гондора у горы Миндоллуин, с семью ярусами стен и Белой башней. Для имени M1nas это художественная отсылка.",
+    "source": "https://tolkiengateway.net/wiki/Minas_Tirith",
+    "scene": "С сумрачного гребня на переднем плане видны семь ярусов крепости справа. Облака застилают нижние стены, а Белая башня ловит первый свет.",
+    "image_prompt": "Original photorealistic live-action cinematic location still for a dark fantasy server card, landscape 16:9. Minas Tirith-inspired Tower of Guard. Across a dark ridgeline at blue hour, seven stepped defensive terraces hug Mount Mindolluin, a prow of rock bisects the layers, and a slender white watchtower on the upper citadel catches the first ivory sunlight; low cloud drifts across the lower walls. Left foreground is shadowed mountainside and blue cloud. Composition is asymmetrical: recognizable main subject centered at 72–76% of width and at mid-height, entirely inside x=51–93%, with breathing room top and bottom; preserve the subject in a tall crop from the right edge. The left 45% is low contrast and naturally dark for white UI overlay. One continuous picture, realistic materials, restrained lighting and color, strong sense of scale, no people, no typography, no interface, no watermark."
+  },
+  "Rivendell": {
+    "role": "Entry",
+    "summary": "Ривенделл спрятан в узком ущелье реки Бруинен у подножия Мглистых гор.",
+    "source": "https://tolkiengateway.net/wiki/Rivendell",
+    "scene": "Из тени сосен взгляд падает на дом Элронда справа. Каменные аркады и тёплые окна нависают над серебряным каскадом, осенняя листва освещает склон.",
+    "image_prompt": "Original photorealistic live-action cinematic location still for a dark fantasy server card, landscape 16:9. Rivendell, the Last Homely House in the hidden gorge of the Bruinen. View from a shadowed pine ledge toward a secluded house with fine stone arcades, steep slate roofs and amber windows on a shelf above a silver cascade. Autumn gold, cold blue river and copper light. Left is shaded pine-strewn rock and mist. Composition is asymmetrical: recognizable main subject centered at 72–76% of width and at mid-height, entirely inside x=51–93%, with breathing room top and bottom; preserve the subject in a tall crop from the right edge. The left 45% is low contrast and naturally dark for white UI overlay. One continuous picture, realistic materials, restrained lighting and color, strong sense of scale, no people, no typography, no interface, no watermark."
+  },
+  "Moria": {
+    "role": "Entry",
+    "summary": "Западные врата Мории скрыты в отвесной скале над чёрным озером. По сторонам растут два падуба, а лунный свет вычерчивает на камне узор из итильдина.",
+    "source": "https://en.wikipedia.org/wiki/Moria_(Middle-earth)",
+    "scene": "Низкий ракурс от воды. Справа закрытые Врата Дурина между двумя падубами, слева тихая тёмная вода и тень скалы."
+  },
+  "Narsil": {
+    "role": "Exit",
+    "summary": "Меч Элендила сломался на две части. Его обломки хранились в Ривенделле до перековки.",
+    "source": "https://tolkiengateway.net/wiki/Sword_of_Elendil",
+    "scene": "Два обломка лежат справа на тёмном сукне. Узкий холодный свет подчёркивает разлом и потёртости стали.",
+    "image_prompt": "Original photorealistic live-action cinematic location still for a dark fantasy server card, landscape 16:9. The shards of Narsil, Elendil's broken sword kept in Rivendell. Intimate oblique still life of exactly two separated pieces of the same steel longsword, the hilt section and the broken blade piece, on dark wool atop an old stone table. A thin shaft of cold dusk light reveals both jagged matching fracture edges. Muted steel, indigo and a touch of worn gold; left side is quiet charcoal cloth in shade. Composition is asymmetrical: recognizable main subject centered at 72–76% of width and at mid-height, entirely inside x=51–93%, with breathing room top and bottom; preserve the subject in a tall crop from the right edge. The left 45% is low contrast and naturally dark for white UI overlay. One continuous picture, realistic materials, restrained lighting and color, strong sense of scale, no people, no typography, no interface, no watermark."
+  },
+  "Bree": {
+    "role": "Exit",
+    "summary": "«Гарцующий пони» — трёхэтажный постоялый двор у поворота Восточного тракта под холмом Бри.",
+    "source": "https://tolkiengateway.net/wiki/Prancing_Pony",
+    "scene": "Трактир справа освещает мокрую дорогу. Под фонарём висит вывеска с пони, арка ведёт во двор, слева дорога уходит в сумерки.",
+    "image_prompt": "Original photorealistic live-action cinematic location still for a dark fantasy server card, landscape 16:9. Bree, at the bend of the East Road beneath Bree-hill. A welcoming three-storey coaching inn built into the slope, archway to an inner court, amber windows and a small hanging sign with the painted silhouette of a rearing pony, no lettering. Recent rain, damp rutted road reflecting lantern light, blue dusk. Left is dark roadside and fence, right is the illuminated Prancing Pony. Composition is asymmetrical: recognizable main subject centered at 72–76% of width and at mid-height, entirely inside x=51–93%, with breathing room top and bottom; preserve the subject in a tall crop from the right edge. The left 45% is low contrast and naturally dark for white UI overlay. One continuous picture, realistic materials, restrained lighting and color, strong sense of scale, no people, no typography, no interface, no watermark."
+  },
+  "Fangorn": {
+    "role": "Exit (reserve)",
+    "summary": "Фангорн — древний густой лес на восточной стороне южной оконечности Мглистых гор.",
+    "source": "https://tolkiengateway.net/wiki/Fangorn_Forest",
+    "scene": "С уровня земли видны спутанные корни и тёмные стволы. Косой луч справа освещает древнее дерево, мох и влажную кору.",
+    "image_prompt": "Original photorealistic live-action cinematic location still for a dark fantasy server card, landscape 16:9. Fangorn Forest at ground level: immense ancient gnarled trunks crowd together above tangled roots, deep moss, damp bark and muted fern green. A narrow oblique ray of daylight on the right reveals a great twisted tree with buttressed roots amid fine suspended mist. Left stays in velvet green-black forest shadow. The canopy feels ancient and close. Composition is asymmetrical: recognizable main subject centered at 72–76% of width and at mid-height, entirely inside x=51–93%, with breathing room top and bottom; preserve the subject in a tall crop from the right edge. The left 45% is low contrast and naturally dark for white UI overlay. One continuous picture, realistic materials, restrained lighting and color, strong sense of scale, no people, no typography, no interface, no watermark."
+  },
+  "Angmar": {
+    "role": "Exit",
+    "summary": "Карн Дум стоял на северо-западном краю гор Ангмара, продолжения Мглистых гор.",
+    "source": "https://tolkiengateway.net/wiki/Carn_D%C3%BBm",
+    "scene": "Крепость справа стоит на чёрном горном отроге. По перевалу несётся позёмка, слева склон растворяется в серой мгле.",
+    "image_prompt": "Original photorealistic live-action cinematic location still for a dark fantasy server card, landscape 16:9. Carn Dum in the mountains of Angmar, fortress on a jagged northwestern spur. Snow ribbons and spindrift stream across black stone ramparts and a frozen pass during a winter storm. Compressed cold slate and iron palette; storm-filtered light picks out the right-side stronghold, while the left falls into subdued dark snow haze and ridgeline shadow. Composition is asymmetrical: recognizable main subject centered at 72–76% of width and at mid-height, entirely inside x=51–93%, with breathing room top and bottom; preserve the subject in a tall crop from the right edge. The left 45% is low contrast and naturally dark for white UI overlay. One continuous picture, realistic materials, restrained lighting and color, strong sense of scale, no people, no typography, no interface, no watermark."
+  },
+  "Isengard": {
+    "role": "Exit",
+    "summary": "Каменное кольцо Изенгарда замыкало долину Нан Курунир. Внутри стояла башня Ортханк.",
+    "source": "https://tolkiengateway.net/wiki/Isengard",
+    "scene": "Вид со склона на кольцо стен и чёрную башню справа. В сумерках между стеной и башней видны дым и отсветы печей.",
+    "image_prompt": "Original photorealistic live-action cinematic location still for a dark fantasy server card, landscape 16:9. Isengard in the valley of Nan Curunir. View down from a rocky slope into a distinct circular stone curtain wall and at its heart Orthanc, a severe tall four-horned tower of black stone. Thin smoke and dim copper light from excavations at dusk, with the mountains receding behind. Left is dark foreground ridge and diffuse charcoal smoke, with the circle and tower together on the right. Composition is asymmetrical: recognizable main subject centered at 72–76% of width and at mid-height, entirely inside x=51–93%, with breathing room top and bottom; preserve the subject in a tall crop from the right edge. The left 45% is low contrast and naturally dark for white UI overlay. One continuous picture, realistic materials, restrained lighting and color, strong sense of scale, no people, no typography, no interface, no watermark."
+  },
+  "Mithlond": {
+    "role": "Exit",
+    "summary": "Митлонд, или Серые Гавани, — эльфийские порты по обеим сторонам залива Лун, откуда корабли уходили на Запад.",
+    "source": "https://tolkiengateway.net/wiki/Grey_Havens",
+    "scene": "На рассвете корабль с серебристым парусом отходит от каменных причалов справа. Слева темнеет спокойная вода, за гаванью лежит туман.",
+    "image_prompt": "Original photorealistic live-action cinematic location still for a dark fantasy server card, landscape 16:9. Mithlond, the Grey Havens at the Gulf of Lune. View low across deep quiet water toward pale Elven stone quays and a single elegant wooden ship with a silver-white sail easing away. Mist softens the far shore; old wet stone and soft pearly dawn, silver reflections. Left is the dark open gulf, right holds ship and harbour. Composition is asymmetrical: recognizable main subject centered at 72–76% of width and at mid-height, entirely inside x=51–93%, with breathing room top and bottom; preserve the subject in a tall crop from the right edge. The left 45% is low contrast and naturally dark for white UI overlay. One continuous picture, realistic materials, restrained lighting and color, strong sense of scale, no people, no typography, no interface, no watermark."
+  },
+  "Entmoot": {
+    "role": "Exclusive",
+    "summary": "Энты собирались в Дерндингле, круглой ложбине среди вечнозелёных деревьев. Внутри росли три серебристые берёзы.",
+    "source": "https://tolkiengateway.net/wiki/Derndingle",
+    "scene": "Вид с края ложбины. Три берёзы справа в пятне утреннего света, слева густая тень изгороди и влажная лесная подстилка.",
+    "image_prompt": "Original photorealistic live-action cinematic location still for a dark fantasy server card, landscape 16:9. Derndingle hollow in southern Fangorn, meeting place of the Entmoot. Low view from just outside a natural, steep round grassy hollow bordered by a tall dark evergreen hedge. Exactly three slender silver birches grow together in the otherwise open bowl at the right, lit by one quiet morning shaft, with dew and leaf litter. Left is shadowed hedge and soft forest floor. No standing stones or other monuments. Composition is asymmetrical: recognizable main subject centered at 72–76% of width and at mid-height, entirely inside x=51–93%, with breathing room top and bottom; preserve the subject in a tall crop from the right edge. The left 45% is low contrast and naturally dark for white UI overlay. One continuous picture, realistic materials, restrained lighting and color, strong sense of scale, no people, no typography, no interface, no watermark."
+  },
+  "DolGuldur": {
+    "role": "Exit",
+    "summary": "Дол Гулдур — крепость Саурона на вершине Амон Ланк, в юго-западной части Лихолесья.",
+    "source": "https://tolkiengateway.net/wiki/Dol_Guldur",
+    "scene": "Из низины видны тёмные стены на оголённой вершине справа. Слева густой лес тонет в сумерках, туман стелется над кронами.",
+    "image_prompt": "Original photorealistic live-action cinematic location still for a dark fantasy server card, landscape 16:9. Dol Guldur, Sauron's stone stronghold atop Amon Lanc on the highest ground in southwestern Mirkwood. View from the lower forest towards worn black walls and fractured battlements on a steep bare rocky summit. Dense blue-black woods below, layers of shadowy fog and a little distant gray twilight behind the hill. Left is quiet dark forest and fog; summit and keep clearly silhouetted on right. Composition is asymmetrical: recognizable main subject centered at 72–76% of width and at mid-height, entirely inside x=51–93%, with breathing room top and bottom; preserve the subject in a tall crop from the right edge. The left 45% is low contrast and naturally dark for white UI overlay. One continuous picture, realistic materials, restrained lighting and color, strong sense of scale, no people, no typography, no interface, no watermark."
+  }
+}
