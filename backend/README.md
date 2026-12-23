@@ -229,18 +229,36 @@ mTLS не принимаются.
   владение объектом.
 - `POST /mcp/v1`: JSON-RPC 2.0 Streamable HTTP (`initialize` с
   `protocolVersion: 2025-03-26`, notifications → `202`, `ping`, `tools/list`,
-  `tools/call`). Реализованные read-only инструменты (манифест
-  `api/mcp/tools-v1.json`, `avari-mcp-tools-v1`): `get_me` (любой валидный
-  токен); `user` (`profiles:read`): `list_profiles`, `get_profile`,
-  `get_availability`, `get_limits`, `get_operation` (только свои объекты);
-  `admin`: `list_requests`/`get_request` (`requests:read`), `list_nodes`/
-  `get_node`/`check_servers` (`servers:read`), `get_operation`
-  (`operations:read`). `check_servers` отражает Collector down/partial/stale и
-  stale trust без секретов и Collector-токена. Write/Telegram confirm/export
-  файлом/QR/rate limit в W1 не реализованы; user `rotate/revoke/block/unblock`
-  не экспонируются действующей политикой ролей.
+  `tools/call`). Rate limit — in-memory fixed window 60 запросов/минуту на
+  `token_id` (fallback actor): HTTP `429 rate_limited` + `Retry-After: 60` +
+  аудит без токена. Актуальный манифест `api/mcp/tools-v2.json`
+  (`avari-mcp-tools-v2`, 14 инструментов; `tools-v1.json` — исторический
+  read-only): read-only `get_me` (любой валидный токен); `user`
+  (`profiles:read`): `list_profiles`, `get_profile`, `get_availability`,
+  `get_limits`, `get_operation` (только свои объекты); `admin`:
+  `list_requests`/`get_request` (`requests:read`), `list_nodes`/`get_node`/
+  `check_servers` (`servers:read`), `get_operation` (`operations:read`).
+  `check_servers` отражает Collector down/partial/stale и stale trust без
+  секретов и Collector-токена. Write-инструменты W2: `prepare_create_profile`
+  (`user`, `profiles:write`, `self:profile:create`; canonical protocol/route/name
+  и id), `prepare_approve_request`/`prepare_reject_request` (`admin`,
+  `requests:decide`, `request:decide`; reason обязателен для reject); они не
+  меняют состояние, а создают pending-действие в аддитивной `auth.db`
+  `auth_mcp_pending` (TTL 10 минут, digest параметров, идемпотентность по
+  `(actor_id, operation_id)`). Подтверждение — только operator mTLS endpoints
+  `GET /admin/v1/mcp/confirmations/pending`, `POST .../{id}/notified` и
+  `POST .../{id}/decision` (`{"decision":"approve"|"reject",
+  "telegram_user_id":...}`), которые перепроверяют токен/роль/scope,
+  привязку Telegram, TTL, свежий trust для `request:decide`, лимит профилей
+  и исполняют действие существующим session/request pipeline. Telegram-бот
+  (блок `mcp` в конфиге, см. `cmd/avari-bot/README.md`) опрашивает pending по
+  operator mTLS и показывает inline-кнопки; бот не получает MCP-токены.
+  `prepare_export_profile` (W3), экспорт файлом/QR, UI/SDK (W4) и реальный
+  MCP-клиент (W5) не реализованы; user `rotate/revoke/block/unblock` не
+  экспонируются действующей политикой ролей.
 - Аудит: `mcp_token_issue`, `mcp_token_revoke`, `mcp_tool_call` (actor, tool,
-  `Allowed|Denied|Error`, безопасный detail/id или код ошибки) без сырого
+  `Allowed|Denied|Error`, безопасный detail/id или код ошибки),
+  `mcp_action_prepare`, `mcp_action_confirm`, `mcp_action_result` без сырого
   токена, хеша, паролей и секретов.
 - Проверки: `go test -race ./internal/node/mcp ./internal/node/auth/accounts
   ./internal/node/transport/httpapi ./internal/node/transport/mcp

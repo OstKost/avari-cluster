@@ -190,7 +190,27 @@ func Open(path string) (*Store, error) {
 		revoked_at INTEGER NOT NULL DEFAULT 0,
 		last_used_at INTEGER NOT NULL DEFAULT 0
 	);
-	CREATE INDEX IF NOT EXISTS auth_mcp_tokens_actor ON auth_mcp_tokens(actor_id);`); err != nil {
+	CREATE INDEX IF NOT EXISTS auth_mcp_tokens_actor ON auth_mcp_tokens(actor_id);
+	CREATE TABLE IF NOT EXISTS auth_mcp_pending (
+		action_id TEXT PRIMARY KEY NOT NULL,
+		actor_id TEXT NOT NULL REFERENCES auth_accounts(actor_id) ON DELETE CASCADE,
+		token_id TEXT NOT NULL,
+		operation_id TEXT NOT NULL,
+		tool TEXT NOT NULL,
+		target_id TEXT NOT NULL DEFAULT '',
+		params_json TEXT NOT NULL,
+		params_digest TEXT NOT NULL,
+		summary TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','executing','applied','accepted','rejected','failed','expired')),
+		created_at INTEGER NOT NULL,
+		expires_at INTEGER NOT NULL,
+		notified_at INTEGER NOT NULL DEFAULT 0,
+		decided_at INTEGER NOT NULL DEFAULT 0,
+		decided_by TEXT NOT NULL DEFAULT '',
+		result_json TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX IF NOT EXISTS auth_mcp_pending_status ON auth_mcp_pending(status, expires_at);
+	CREATE UNIQUE INDEX IF NOT EXISTS auth_mcp_pending_operation ON auth_mcp_pending(actor_id, operation_id);`); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("initialize auth schema: %w", err)
 	}

@@ -385,6 +385,7 @@ func run(ctx context.Context, c config) error {
 	authSvc.Catalog = users
 	authSvc.Registry = reg
 	authSvc.Freshness = freshness
+	authSvc.Submitter = service
 	authSvc.NodeID = id
 	authSvc.ClusterID = c.Cluster
 	authSvc.Admin = adminStore
@@ -570,6 +571,11 @@ func run(ctx context.Context, c config) error {
 		return err
 	}
 	if err := httpapi.RegisterOperatorTelegramLink(mux, authSvc, func(r *http.Request) bool {
+		return auth.AuthorizeOperation(r.Context(), r, "") == nil
+	}); err != nil {
+		return err
+	}
+	if err := httpapi.RegisterOperatorMCPConfirmations(mux, authSvc, freshness.RequireFresh, func(r *http.Request) bool {
 		return auth.AuthorizeOperation(r.Context(), r, "") == nil
 	}); err != nil {
 		return err

@@ -158,9 +158,10 @@ func TestMCPToolsListFilteredByRoleAndScopes(t *testing.T) {
 			t.Fatalf("tool schema: %+v", tool)
 		}
 	}
-	// A write-only scope cannot list profile read tools; get_me always works.
+	// A write-only scope cannot list profile read tools; get_me and
+	// prepare_create_profile are available.
 	writeTools := toolNames(f.listTools(t, f.userWriteToken))
-	if !reflect.DeepEqual(writeTools, []string{"get_me"}) {
+	if !reflect.DeepEqual(writeTools, []string{"get_me", "prepare_create_profile"}) {
 		t.Fatalf("write-only tools=%v", writeTools)
 	}
 	// All admin scopes.
@@ -432,7 +433,7 @@ func TestMCPAuditAndNoSecretLeakage(t *testing.T) {
 }
 
 func TestToolsManifestContract(t *testing.T) {
-	path := filepath.Join("..", "..", "..", "..", "api", "mcp", "tools-v1.json")
+	path := filepath.Join("..", "..", "..", "..", "api", "mcp", "tools-v2.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -456,7 +457,7 @@ func TestToolsManifestContract(t *testing.T) {
 	if !reflect.DeepEqual(fileJSON, codeJSON) {
 		t.Fatalf("manifest mismatch:\nfile=%s\ncode=%s", raw, generatedRaw)
 	}
-	if generated.Manifest != "avari-mcp-tools-v1" || generated.ProtocolVersion != "2025-03-26" {
+	if generated.Manifest != "avari-mcp-tools-v2" || generated.ProtocolVersion != "2025-03-26" {
 		t.Fatalf("manifest header: %+v", generated)
 	}
 	seen := map[string]bool{}
@@ -465,15 +466,39 @@ func TestToolsManifestContract(t *testing.T) {
 			t.Fatalf("duplicate tool %s", tool.Name)
 		}
 		seen[tool.Name] = true
-		if strings.HasPrefix(tool.Name, "prepare_") || strings.Contains(tool.Name, "export") {
-			t.Fatalf("write/export tool present in v1 read manifest: %s", tool.Name)
-		}
 		schema := tool.InputSchema
 		if schema["type"] != "object" || schema["additionalProperties"] != false {
 			t.Fatalf("invalid schema for %s: %+v", tool.Name, schema)
 		}
 	}
-	if len(generated.Tools) != 11 {
+	for _, name := range []string{"prepare_create_profile", "prepare_approve_request", "prepare_reject_request"} {
+		if !seen[name] {
+			t.Fatalf("manifest missing W2 tool %s", name)
+		}
+	}
+	if seen["prepare_export_profile"] {
+		t.Fatal("W3 export tool must not be present in v2")
+	}
+	if len(generated.Tools) != 14 {
 		t.Fatalf("unexpected tool count %d", len(generated.Tools))
+	}
+
+	// The historical v1 manifest remains available and read-only.
+	v1Path := filepath.Join("..", "..", "..", "..", "api", "mcp", "tools-v1.json")
+	v1Raw, err := os.ReadFile(v1Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v1 mcptransport.ToolManifest
+	if err := json.Unmarshal(v1Raw, &v1); err != nil {
+		t.Fatal(err)
+	}
+	if v1.Manifest != "avari-mcp-tools-v1" || len(v1.Tools) != 11 {
+		t.Fatalf("historical v1 manifest: %+v", v1)
+	}
+	for _, tool := range v1.Tools {
+		if strings.HasPrefix(tool.Name, "prepare_") {
+			t.Fatalf("write tool present in historical v1 manifest: %s", tool.Name)
+		}
 	}
 }

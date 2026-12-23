@@ -9,14 +9,19 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
-	protocolVersion = "2025-03-26"
-	serverName      = "avari-node"
-	serverVersion   = "1"
-	defaultMaxBody  = 256 << 10
+	protocolVersion     = "2025-03-26"
+	serverName          = "avari-node"
+	serverVersion       = "1"
+	defaultMaxBody      = 256 << 10
+	defaultRateLimit    = 60
+	rateLimitWindowSecs = 60
+	rateLimitRetryAfter = "60"
+	rateLimitMaxEntries = 4096
 )
 
 var supportedProtocolVersions = map[string]bool{
@@ -45,6 +50,14 @@ type Options struct {
 	Audit        func(ctx context.Context, actorID, action, outcome, detail string) error
 	Now          func() time.Time
 	MaxBody      int64
+	// RateLimitPerMinute bounds requests per bearer token per one-minute
+	// fixed window. Zero or negative uses the default (60).
+	RateLimitPerMinute int
+}
+
+type rateWindow struct {
+	window int64
+	count  int
 }
 
 // Handler serves POST /mcp/v1 with Streamable HTTP JSON-RPC 2.0 responses.
@@ -53,7 +66,11 @@ type Handler struct {
 	backend      Backend
 	audit        func(ctx context.Context, actorID, action, outcome, detail string) error
 	maxBody      int64
+	now          func() time.Time
 	tools        []toolDef
+	rateLimit    int
+	rateMu       sync.Mutex
+	rateWindows  map[string]rateWindow
 }
 
 // NewHandler validates dependencies and builds the MCP handler.
@@ -65,13 +82,48 @@ func NewHandler(opts Options) (*Handler, error) {
 	if maxBody <= 0 {
 		maxBody = defaultMaxBody
 	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	rateLimit := opts.RateLimitPerMinute
+	if rateLimit <= 0 {
+		rateLimit = defaultRateLimit
+	}
 	return &Handler{
 		authenticate: opts.Authenticate,
 		backend:      opts.Backend,
 		audit:        opts.Audit,
 		maxBody:      maxBody,
+		now:          now,
 		tools:        newToolDefs(),
+		rateLimit:    rateLimit,
+		rateWindows:  map[string]rateWindow{},
 	}, nil
+}
+
+func (h *Handler) allowRate(key string) bool {
+	h.rateMu.Lock()
+	defer h.rateMu.Unlock()
+	window := h.now().Unix() / rateLimitWindowSecs
+	if len(h.rateWindows) > rateLimitMaxEntries {
+		for k, entry := range h.rateWindows {
+			if entry.window != window {
+				delete(h.rateWindows, k)
+			}
+		}
+	}
+	entry := h.rateWindows[key]
+	if entry.window != window {
+		entry = rateWindow{window: window}
+	}
+	if entry.count >= h.rateLimit {
+		h.rateWindows[key] = entry
+		return false
+	}
+	entry.count++
+	h.rateWindows[key] = entry
+	return true
 }
 
 func (h *Handler) recordAudit(ctx context.Context, actorID, action, outcome, detail string) {
@@ -225,6 +277,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if principal.Scopes == nil {
 		principal.Scopes = []string{}
+	}
+	rateKey := principal.TokenID
+	if rateKey == "" {
+		rateKey = principal.ActorID
+	}
+	if !h.allowRate(rateKey) {
+		w.Header().Set("Retry-After", rateLimitRetryAfter)
+		h.recordAudit(r.Context(), principal.ActorID, "mcp_tool_call", "Denied", "reason=rate_limited")
+		writeHTTPError(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
+		return
 	}
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
@@ -381,6 +443,10 @@ func (h *Handler) callTool(w http.ResponseWriter, r *http.Request, id json.RawMe
 			code, message, outcome = "not_found", "not found", "Error"
 		case errors.Is(err, ErrForbidden):
 			code, message, outcome = "forbidden", "forbidden", "Denied"
+		case errors.Is(err, ErrConflict):
+			code, message, outcome = "conflict", "conflict", "Error"
+		case errors.Is(err, ErrInvalid):
+			code, message, outcome = "invalid_request", "invalid request", "Denied"
 		}
 		h.recordAudit(r.Context(), p.ActorID, "mcp_tool_call", outcome, auditDetail(def.Name, target, code))
 		writeRPCResult(w, id, toolErrorResult(code, message))

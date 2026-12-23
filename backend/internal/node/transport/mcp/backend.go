@@ -6,12 +6,21 @@ package mcp
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/admin"
+	"github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts"
+	"github.com/OstKost/avari-cluster/backend/internal/node/commands"
+	mcpaccess "github.com/OstKost/avari-cluster/backend/internal/node/mcp"
+	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
+	"github.com/OstKost/avari-cluster/backend/internal/node/protocols"
 	"github.com/OstKost/avari-cluster/backend/internal/node/storage"
 	"github.com/OstKost/avari-cluster/backend/internal/node/transport/httpapi"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
@@ -21,6 +30,8 @@ var (
 	ErrNotFound    = errors.New("mcp resource not found")
 	ErrForbidden   = errors.New("mcp permission denied")
 	ErrUnavailable = errors.New("mcp backend unavailable")
+	ErrConflict    = errors.New("mcp conflict")
+	ErrInvalid     = errors.New("mcp invalid request")
 )
 
 // OperationSummary is the safe operation projection returned by
@@ -34,7 +45,7 @@ type OperationSummary struct {
 	Result          json.RawMessage `json:"result,omitempty"`
 }
 
-// Backend is the read application facade used by MCP tools. The production
+// Backend is the application facade used by MCP tools. The production
 // implementation is NodeBackend wired in cmd/avari-node/main.go; tests may
 // provide a fake.
 type Backend interface {
@@ -46,6 +57,31 @@ type Backend interface {
 	ListRequests(ctx context.Context) ([]httpapi.RegistrationRequestView, error)
 	ListNodes(ctx context.Context) ([]httpapi.NodeView, error)
 	CheckServers(ctx context.Context, actorID string) (map[string]any, error)
+	PrepareCreateProfile(ctx context.Context, p Principal, input PrepareCreateProfileInput) (PendingActionView, error)
+	PrepareApproveRequest(ctx context.Context, p Principal, requestID, operationID string) (PendingActionView, error)
+	PrepareRejectRequest(ctx context.Context, p Principal, requestID, reason, operationID string) (PendingActionView, error)
+}
+
+// PrepareCreateProfileInput is the validated argument set for
+// prepare_create_profile. It never contains credentials or secrets.
+type PrepareCreateProfileInput struct {
+	OperationID string
+	Name        string
+	Protocol    string
+	Route       string
+	ServerID    string
+	ProfileID   string
+}
+
+// PendingActionView is the safe result of a prepare_* tool. It contains no
+// tokens, hashes or raw domain payloads.
+type PendingActionView struct {
+	ActionID    string `json:"action_id"`
+	OperationID string `json:"operation_id"`
+	Status      string `json:"status"`
+	Tool        string `json:"tool"`
+	Summary     string `json:"summary"`
+	ExpiresAt   string `json:"expires_at"`
 }
 
 // NodeBackend is the Node read-model adapter for the MCP handler. It calls
@@ -288,4 +324,260 @@ func (b *NodeBackend) CheckServers(ctx context.Context, actorID string) (map[str
 		"trust":      trustView,
 		"checked_at": b.now().UTC().Format(time.RFC3339),
 	}, nil
+}
+
+func mcpNowTime(b *NodeBackend) time.Time {
+	if b != nil && b.Now != nil {
+		return b.Now()
+	}
+	return time.Now()
+}
+
+func newMCPOperationID() string {
+	return "mcp-op-" + strings.ToLower(rand.Text())
+}
+
+func mcpParamsDigest(params []byte) string {
+	sum := sha256.Sum256(params)
+	return hex.EncodeToString(sum[:])
+}
+
+func deterministicProfileID(operationID string) string {
+	sum := sha256.Sum256([]byte(operationID))
+	return "p-mcp-" + hex.EncodeToString(sum[:8])
+}
+
+func validHumanText(value string, max int) (string, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" || len(value) > max {
+		return "", false
+	}
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f {
+			return "", false
+		}
+	}
+	return value, true
+}
+
+func sanitizeMCPText(value string, max int) string {
+	value = strings.TrimSpace(value)
+	var out strings.Builder
+	count := 0
+	for _, r := range value {
+		if count >= max {
+			break
+		}
+		if r < 0x20 || r == 0x7f {
+			r = ' '
+		}
+		out.WriteRune(r)
+		count++
+	}
+	return strings.TrimSpace(out.String())
+}
+
+func mapMCPPendingError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, accounts.ErrMCPActionConflict):
+		return ErrConflict
+	case errors.Is(err, accounts.ErrNotFound):
+		return ErrNotFound
+	case errors.Is(err, accounts.ErrInvalid):
+		return ErrInvalid
+	default:
+		return ErrUnavailable
+	}
+}
+
+func pendingActionView(action accounts.MCPPendingAction) PendingActionView {
+	return PendingActionView{
+		ActionID: action.ID, OperationID: action.OperationID, Status: action.Status,
+		Tool: action.Tool, Summary: action.Summary,
+		ExpiresAt: time.Unix(action.ExpiresAt, 0).UTC().Format(time.RFC3339),
+	}
+}
+
+type mcpCreateProfileParams struct {
+	OperationID string `json:"operation_id"`
+	Tool        string `json:"tool"`
+	ProfileID   string `json:"profile_id"`
+	Name        string `json:"name"`
+	Protocol    string `json:"protocol"`
+	Route       string `json:"route"`
+	ServerID    string `json:"server_id,omitempty"`
+}
+
+// PrepareCreateProfile validates the profile creation intent and stores a
+// pending action. It does not create or mutate domain state; execution happens
+// only after Telegram confirmation.
+func (b *NodeBackend) PrepareCreateProfile(ctx context.Context, p Principal, input PrepareCreateProfileInput) (PendingActionView, error) {
+	if b == nil || b.Auth == nil || b.Auth.Accounts == nil || b.Store == nil || b.NodeID == "" {
+		return PendingActionView{}, ErrUnavailable
+	}
+	if p.Role != "user" || !mcpaccess.HasScope(p.Scopes, mcpaccess.ScopeProfilesWrite) ||
+		!trust.RoleAllows(p.Role, "self:profile:create") || p.TokenID == "" {
+		return PendingActionView{}, ErrForbidden
+	}
+	operationID := strings.TrimSpace(input.OperationID)
+	if operationID == "" {
+		operationID = newMCPOperationID()
+	} else if !validID(operationID) {
+		return PendingActionView{}, ErrInvalid
+	}
+	name, ok := validHumanText(input.Name, 128)
+	if !ok {
+		return PendingActionView{}, ErrInvalid
+	}
+	canonical, ok := protocols.Canonical(input.Protocol)
+	if !ok || canonical != input.Protocol || canonical == "" {
+		return PendingActionView{}, ErrInvalid
+	}
+	if input.Route != "Direct" && input.Route != "Double Hop" {
+		return PendingActionView{}, ErrInvalid
+	}
+	if input.ServerID != "" && !validID(input.ServerID) {
+		return PendingActionView{}, ErrInvalid
+	}
+	profileID := strings.TrimSpace(input.ProfileID)
+	if profileID == "" {
+		// Deterministic per operation so retries with the same operation_id
+		// produce the same canonical parameters and digest.
+		profileID = deterministicProfileID(operationID)
+	} else if !validID(profileID) {
+		return PendingActionView{}, ErrInvalid
+	}
+	payload, err := json.Marshal(commands.ProfilePayload{
+		Protocol: canonical, Name: name, Route: input.Route,
+		OwnerID: b.NodeID, ProfileID: profileID, ServerID: input.ServerID,
+	})
+	if err != nil {
+		return PendingActionView{}, ErrUnavailable
+	}
+	base := profiles.Command{OperationID: operationID, ProfileID: profileID, OwnerID: b.NodeID, ExpectedVersion: 0}
+	cmd, err := commands.BuildProfileCommand("self:profile:create", payload, base, p.ActorID)
+	if err != nil || cmd.Validate() != nil {
+		return PendingActionView{}, ErrInvalid
+	}
+	params := mcpCreateProfileParams{
+		OperationID: operationID, Tool: "prepare_create_profile", ProfileID: profileID,
+		Name: name, Protocol: canonical, Route: input.Route, ServerID: input.ServerID,
+	}
+	encoded, err := json.Marshal(params)
+	if err != nil {
+		return PendingActionView{}, ErrUnavailable
+	}
+	summary := sanitizeMCPText(fmt.Sprintf("Создать профиль «%s» (%s, %s)", name, canonical, input.Route), 512)
+	action, err := b.Auth.Accounts.CreateMCPPendingAction(ctx, accounts.CreateMCPPendingActionInput{
+		ActorID: p.ActorID, TokenID: p.TokenID, OperationID: operationID,
+		Tool: "prepare_create_profile", TargetID: profileID,
+		Params: encoded, ParamsDigest: mcpParamsDigest(encoded), Summary: summary,
+		TTL: accounts.MCPPendingActionTTL, Now: mcpNowTime(b),
+	})
+	if err != nil {
+		return PendingActionView{}, mapMCPPendingError(err)
+	}
+	return pendingActionView(action), nil
+}
+
+func (b *NodeBackend) prepareRequestDecision(ctx context.Context, p Principal, requestID, reason, operationID, decision string) (PendingActionView, error) {
+	if b == nil || b.Auth == nil || b.Auth.Accounts == nil {
+		return PendingActionView{}, ErrUnavailable
+	}
+	if p.Role != "admin" || !mcpaccess.HasScope(p.Scopes, mcpaccess.ScopeRequestsDecide) ||
+		!trust.RoleAllows(p.Role, "request:decide") || p.TokenID == "" {
+		return PendingActionView{}, ErrForbidden
+	}
+	operationID = strings.TrimSpace(operationID)
+	if operationID == "" {
+		operationID = newMCPOperationID()
+	} else if !validID(operationID) {
+		return PendingActionView{}, ErrInvalid
+	}
+	requestID = strings.TrimSpace(requestID)
+	if !validID(requestID) {
+		return PendingActionView{}, ErrInvalid
+	}
+	if decision != "approve" && decision != "reject" {
+		return PendingActionView{}, ErrInvalid
+	}
+	reason = strings.TrimSpace(reason)
+	if decision == "reject" {
+		if _, ok := validHumanText(reason, 512); !ok {
+			return PendingActionView{}, ErrInvalid
+		}
+	} else {
+		reason = ""
+	}
+	list, err := b.Auth.ListRequests(ctx)
+	if err != nil {
+		return PendingActionView{}, ErrUnavailable
+	}
+	var target *httpapi.RegistrationRequestView
+	for i := range list {
+		if list[i].ID == requestID {
+			target = &list[i]
+			break
+		}
+	}
+	if target == nil {
+		return PendingActionView{}, ErrNotFound
+	}
+	if target.Status != "New" {
+		return PendingActionView{}, ErrConflict
+	}
+	tool := "prepare_approve_request"
+	if decision == "reject" {
+		tool = "prepare_reject_request"
+	}
+	params := mcpRequestDecisionParams{
+		OperationID: operationID, Tool: tool, RequestID: requestID,
+		Decision: decision, Reason: reason,
+	}
+	encoded, err := json.Marshal(params)
+	if err != nil {
+		return PendingActionView{}, ErrUnavailable
+	}
+	subject := sanitizeMCPText(target.Subject, 80)
+	if subject == "" {
+		subject = sanitizeMCPText(target.Username, 80)
+	}
+	var summary string
+	if decision == "approve" {
+		summary = sanitizeMCPText(fmt.Sprintf("Одобрить заявку %s %s (%s)", target.Kind, requestID, subject), 512)
+	} else {
+		summary = sanitizeMCPText(fmt.Sprintf("Отклонить заявку %s %s (%s): %s", target.Kind, requestID, subject, reason), 512)
+	}
+	action, err := b.Auth.Accounts.CreateMCPPendingAction(ctx, accounts.CreateMCPPendingActionInput{
+		ActorID: p.ActorID, TokenID: p.TokenID, OperationID: operationID,
+		Tool: tool, TargetID: requestID,
+		Params: encoded, ParamsDigest: mcpParamsDigest(encoded), Summary: summary,
+		TTL: accounts.MCPPendingActionTTL, Now: mcpNowTime(b),
+	})
+	if err != nil {
+		return PendingActionView{}, mapMCPPendingError(err)
+	}
+	return pendingActionView(action), nil
+}
+
+type mcpRequestDecisionParams struct {
+	OperationID string `json:"operation_id"`
+	Tool        string `json:"tool"`
+	RequestID   string `json:"request_id"`
+	Decision    string `json:"decision"`
+	Reason      string `json:"reason,omitempty"`
+}
+
+// PrepareApproveRequest prepares an admin approval of a pending registration
+// or password-reset request without executing it.
+func (b *NodeBackend) PrepareApproveRequest(ctx context.Context, p Principal, requestID, operationID string) (PendingActionView, error) {
+	return b.prepareRequestDecision(ctx, p, requestID, "", operationID, "approve")
+}
+
+// PrepareRejectRequest prepares an admin rejection of a pending request. A
+// non-empty trimmed reason is mandatory.
+func (b *NodeBackend) PrepareRejectRequest(ctx context.Context, p Principal, requestID, reason, operationID string) (PendingActionView, error) {
+	return b.prepareRequestDecision(ctx, p, requestID, reason, operationID, "reject")
 }

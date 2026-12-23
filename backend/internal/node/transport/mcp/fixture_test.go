@@ -44,6 +44,7 @@ type mcpFixture struct {
 	freshness *trust.Freshness
 	auth      *httpapi.AuthService
 	clientAPI *httpapi.ClientAPI
+	backend   mcptransport.Backend
 	handler   *mcptransport.Handler
 	mux       *http.ServeMux
 	auditMu   sync.Mutex
@@ -167,6 +168,7 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 		Store: opStore, Admin: adminStore, Auth: f.auth, Registry: reg, Freshness: fresh,
 		ClientAPI: f.clientAPI, NodeID: "node-a", ClusterID: "lab", Now: nowFunc,
 	}
+	f.backend = backend
 	handler, err := mcptransport.NewHandler(mcptransport.Options{
 		Authenticate: mcptransport.TokenAuthenticator{Store: authStore, Now: nowFunc}.Authenticate,
 		Backend:      backend,

@@ -56,6 +56,9 @@ type AuthService struct {
 	// authorization of session commands. When nil, the role policy is applied
 	// and critical actions require a configured Freshness gate.
 	AuthorizeAction func(context.Context, string, string) error
+	// Submitter executes verified session commands for MCP confirmation flows
+	// using the same command service as /api/v1/session/commands.
+	Submitter Submitter
 	// Admin domain store and profile reader used by session mutations and
 	// profile-limit enforcement. Production composition always sets both.
 	Admin    *admin.Store

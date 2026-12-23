@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 
 	mcpaccess "github.com/OstKost/avari-cluster/backend/internal/node/mcp"
+	"github.com/OstKost/avari-cluster/backend/internal/node/protocols"
 	"github.com/OstKost/avari-cluster/backend/internal/node/transport/httpapi"
 	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
 )
@@ -26,8 +28,8 @@ type ToolSpec struct {
 	InputSchema map[string]any        `json:"inputSchema"`
 }
 
-// ToolManifest is the versioned v1 MCP tool contract. It contains only
-// implemented tools; later write/export tools extend a new manifest version.
+// ToolManifest is the versioned MCP tool contract. It contains only
+// implemented tools; composition changes create a new manifest version.
 type ToolManifest struct {
 	Manifest        string     `json:"manifest"`
 	ProtocolVersion string     `json:"protocol_version"`
@@ -187,6 +189,107 @@ func parseListRequestsArgs(raw json.RawMessage) (any, string, error) {
 		return nil, "", errors.New("invalid arguments")
 	}
 	return args, "", nil
+}
+
+type prepareCreateProfileArgs struct {
+	OperationID string `json:"operation_id"`
+	Name        string `json:"name"`
+	Protocol    string `json:"protocol"`
+	Route       string `json:"route"`
+	ServerID    string `json:"server_id"`
+	ProfileID   string `json:"profile_id"`
+}
+
+func validOptionalID(value string) bool {
+	return value == "" || validID(value)
+}
+
+func validArgumentText(value string, max int) (string, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" || len(value) > max {
+		return "", false
+	}
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f {
+			return "", false
+		}
+	}
+	return value, true
+}
+
+func parsePrepareCreateProfileArgs(raw json.RawMessage) (any, string, error) {
+	var args prepareCreateProfileArgs
+	if err := decodeStrictArgs(raw, &args); err != nil {
+		return nil, "", errors.New("invalid arguments")
+	}
+	args.OperationID = strings.TrimSpace(args.OperationID)
+	if !validOptionalID(args.OperationID) {
+		return nil, "", errors.New("invalid arguments")
+	}
+	name, ok := validArgumentText(args.Name, 128)
+	if !ok {
+		return nil, "", errors.New("invalid arguments")
+	}
+	args.Name = name
+	canonical, ok := protocols.Canonical(args.Protocol)
+	if !ok || canonical != args.Protocol {
+		return nil, "", errors.New("invalid arguments")
+	}
+	if args.Route != "Direct" && args.Route != "Double Hop" {
+		return nil, "", errors.New("invalid arguments")
+	}
+	args.ServerID = strings.TrimSpace(args.ServerID)
+	args.ProfileID = strings.TrimSpace(args.ProfileID)
+	if !validOptionalID(args.ServerID) || !validOptionalID(args.ProfileID) {
+		return nil, "", errors.New("invalid arguments")
+	}
+	target := ""
+	if args.ProfileID != "" {
+		target = "profile_id=" + args.ProfileID
+	}
+	return args, target, nil
+}
+
+type prepareApproveRequestArgs struct {
+	RequestID   string `json:"request_id"`
+	OperationID string `json:"operation_id"`
+}
+
+func parsePrepareApproveRequestArgs(raw json.RawMessage) (any, string, error) {
+	var args prepareApproveRequestArgs
+	if err := decodeStrictArgs(raw, &args); err != nil {
+		return nil, "", errors.New("invalid arguments")
+	}
+	args.RequestID = strings.TrimSpace(args.RequestID)
+	args.OperationID = strings.TrimSpace(args.OperationID)
+	if !validID(args.RequestID) || !validOptionalID(args.OperationID) {
+		return nil, "", errors.New("invalid arguments")
+	}
+	return args, "request_id=" + args.RequestID, nil
+}
+
+type prepareRejectRequestArgs struct {
+	RequestID   string `json:"request_id"`
+	Reason      string `json:"reason"`
+	OperationID string `json:"operation_id"`
+}
+
+func parsePrepareRejectRequestArgs(raw json.RawMessage) (any, string, error) {
+	var args prepareRejectRequestArgs
+	if err := decodeStrictArgs(raw, &args); err != nil {
+		return nil, "", errors.New("invalid arguments")
+	}
+	args.RequestID = strings.TrimSpace(args.RequestID)
+	args.OperationID = strings.TrimSpace(args.OperationID)
+	if !validID(args.RequestID) || !validOptionalID(args.OperationID) {
+		return nil, "", errors.New("invalid arguments")
+	}
+	reason, ok := validArgumentText(args.Reason, 512)
+	if !ok {
+		return nil, "", errors.New("invalid arguments")
+	}
+	args.Reason = reason
+	return args, "request_id=" + args.RequestID, nil
 }
 
 func newToolDefs() []toolDef {
@@ -386,6 +489,77 @@ func newToolDefs() []toolDef {
 				return b.CheckServers(ctx, p.ActorID)
 			},
 		},
+		{
+			ToolSpec: ToolSpec{
+				Name:        "prepare_create_profile",
+				Description: "Prepare creation of a profile owned by the authenticated user. Returns a pending action that must be confirmed in the bound Telegram chat; no state changes until confirmation.",
+				Access:      access("user", mcpaccess.ScopeProfilesWrite, "self:profile:create"),
+				InputSchema: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"operation_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Optional idempotency operation identifier"},
+						"name":         map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Profile display name"},
+						"protocol":     map[string]any{"type": "string", "enum": []string{"awg", "hy2", "mieru"}, "description": "Canonical enabled runtime protocol id"},
+						"route":        map[string]any{"type": "string", "enum": []string{"Direct", "Double Hop"}, "description": "Profile route mode"},
+						"server_id":    map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Optional server/node identifier"},
+						"profile_id":   map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Optional profile identifier"},
+					},
+					"required":             []string{"name", "protocol", "route"},
+					"additionalProperties": false,
+				},
+			},
+			parse: parsePrepareCreateProfileArgs,
+			call: func(ctx context.Context, b Backend, p Principal, args any) (any, error) {
+				in := args.(prepareCreateProfileArgs)
+				return b.PrepareCreateProfile(ctx, p, PrepareCreateProfileInput{
+					OperationID: in.OperationID, Name: in.Name, Protocol: in.Protocol,
+					Route: in.Route, ServerID: in.ServerID, ProfileID: in.ProfileID,
+				})
+			},
+		},
+		{
+			ToolSpec: ToolSpec{
+				Name:        "prepare_approve_request",
+				Description: "Prepare approval of a pending registration or password-reset request. Returns a pending action requiring Telegram confirmation by the bound administrator.",
+				Access:      access("admin", mcpaccess.ScopeRequestsDecide, "request:decide"),
+				InputSchema: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"request_id":   map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Pending request identifier"},
+						"operation_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Optional idempotency operation identifier"},
+					},
+					"required":             []string{"request_id"},
+					"additionalProperties": false,
+				},
+			},
+			parse: parsePrepareApproveRequestArgs,
+			call: func(ctx context.Context, b Backend, p Principal, args any) (any, error) {
+				in := args.(prepareApproveRequestArgs)
+				return b.PrepareApproveRequest(ctx, p, in.RequestID, in.OperationID)
+			},
+		},
+		{
+			ToolSpec: ToolSpec{
+				Name:        "prepare_reject_request",
+				Description: "Prepare rejection of a pending registration or password-reset request with a mandatory reason. Returns a pending action requiring Telegram confirmation by the bound administrator.",
+				Access:      access("admin", mcpaccess.ScopeRequestsDecide, "request:decide"),
+				InputSchema: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"request_id":   map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Pending request identifier"},
+						"reason":       map[string]any{"type": "string", "minLength": 1, "maxLength": 512, "description": "Mandatory rejection reason"},
+						"operation_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": "Optional idempotency operation identifier"},
+					},
+					"required":             []string{"request_id", "reason"},
+					"additionalProperties": false,
+				},
+			},
+			parse: parsePrepareRejectRequestArgs,
+			call: func(ctx context.Context, b Backend, p Principal, args any) (any, error) {
+				in := args.(prepareRejectRequestArgs)
+				return b.PrepareRejectRequest(ctx, p, in.RequestID, in.Reason, in.OperationID)
+			},
+		},
 	}
 }
 
@@ -407,7 +581,7 @@ func toolAllowed(def toolDef, p Principal) bool {
 	return true
 }
 
-// ToolsManifest returns the versioned v1 tool contract derived from the same
+// ToolsManifest returns the versioned v2 tool contract derived from the same
 // registry used by tools/list.
 func ToolsManifest() ToolManifest {
 	defs := newToolDefs()
@@ -416,7 +590,7 @@ func ToolsManifest() ToolManifest {
 		tools = append(tools, def.ToolSpec)
 	}
 	return ToolManifest{
-		Manifest:        "avari-mcp-tools-v1",
+		Manifest:        "avari-mcp-tools-v2",
 		ProtocolVersion: protocolVersion,
 		Tools:           tools,
 	}

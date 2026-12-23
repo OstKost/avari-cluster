@@ -45,6 +45,7 @@ type Config struct {
 	MaxUpdateAgeSeconds int          `json:"max_update_age_seconds,omitempty"`
 	Admin               *AdminConfig `json:"admin,omitempty"`
 	Link                *LinkConfig  `json:"link,omitempty"`
+	MCP                 *MCPConfig   `json:"mcp,omitempty"`
 
 	pollTimeout  time.Duration
 	maxUpdateAge time.Duration
@@ -79,6 +80,21 @@ type LinkConfig struct {
 	OperatorCertFile      string `json:"operator_cert_file"`
 	OperatorKeyFile       string `json:"operator_key_file"`
 	RequestTimeoutSeconds int    `json:"request_timeout_seconds,omitempty"`
+}
+
+// MCPConfig enables polling of pending MCP write confirmations from Node over
+// operator mTLS and inline confirmation buttons in Telegram. The bot never
+// receives MCP tokens.
+type MCPConfig struct {
+	NodeURL               string `json:"node_url"`
+	ServerName            string `json:"server_name,omitempty"`
+	CAFile                string `json:"ca_file"`
+	OperatorCertFile      string `json:"operator_cert_file"`
+	OperatorKeyFile       string `json:"operator_key_file"`
+	RequestTimeoutSeconds int    `json:"request_timeout_seconds,omitempty"`
+	PollIntervalSeconds   int    `json:"poll_interval_seconds,omitempty"`
+
+	pollInterval time.Duration
 }
 
 // LoadConfig reads and validates one JSON configuration object.
@@ -160,6 +176,49 @@ func (c *Config) normalize() error {
 			return err
 		}
 	}
+	if c.MCP != nil {
+		if err := c.MCP.normalize(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *MCPConfig) normalize() error {
+	u, err := url.Parse(c.NodeURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return errors.New("mcp.node_url must be an absolute https URL without path, query or fragment")
+	}
+	c.NodeURL = strings.TrimRight(c.NodeURL, "/")
+	if c.ServerName != "" && (len(c.ServerName) > 253 || strings.ContainsAny(c.ServerName, " \t\r\n/\\@")) {
+		return errors.New("mcp.server_name is invalid")
+	}
+	paths := []struct {
+		name  string
+		value string
+	}{
+		{"ca_file", c.CAFile},
+		{"operator_cert_file", c.OperatorCertFile},
+		{"operator_key_file", c.OperatorKeyFile},
+	}
+	for _, item := range paths {
+		if item.value == "" || !filepath.IsAbs(item.value) {
+			return fmt.Errorf("mcp.%s must be an absolute path", item.name)
+		}
+	}
+	if c.RequestTimeoutSeconds == 0 {
+		c.RequestTimeoutSeconds = defaultTrustRequestTimeoutSeconds
+	}
+	if c.RequestTimeoutSeconds < 1 || c.RequestTimeoutSeconds > 60 {
+		return errors.New("mcp.request_timeout_seconds must be between 1 and 60")
+	}
+	if c.PollIntervalSeconds == 0 {
+		c.PollIntervalSeconds = 2
+	}
+	if c.PollIntervalSeconds < 1 || c.PollIntervalSeconds > 60 {
+		return errors.New("mcp.poll_interval_seconds must be between 1 and 60")
+	}
+	c.pollInterval = time.Duration(c.PollIntervalSeconds) * time.Second
 	return nil
 }
 

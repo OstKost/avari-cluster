@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -56,8 +57,18 @@ type botUser struct {
 }
 
 type update struct {
-	UpdateID int64    `json:"update_id"`
-	Message  *message `json:"message"`
+	UpdateID      int64          `json:"update_id"`
+	Message       *message       `json:"message"`
+	CallbackQuery *callbackQuery `json:"callback_query"`
+}
+
+type callbackQuery struct {
+	ID   string `json:"id"`
+	From *struct {
+		ID int64 `json:"id"`
+	} `json:"from"`
+	Message *message `json:"message"`
+	Data    string   `json:"data"`
 }
 
 type message struct {
@@ -78,9 +89,10 @@ type inlineKeyboard struct {
 }
 
 type inlineButton struct {
-	Text   string      `json:"text"`
-	WebApp *webAppInfo `json:"web_app,omitempty"`
-	URL    string      `json:"url,omitempty"`
+	Text         string      `json:"text"`
+	WebApp       *webAppInfo `json:"web_app,omitempty"`
+	URL          string      `json:"url,omitempty"`
+	CallbackData string      `json:"callback_data,omitempty"`
 }
 
 type webAppInfo struct {
@@ -96,6 +108,10 @@ type Bot struct {
 	now    func() time.Time
 	admin  trustAdminService
 	link   telegramLinkClaimer
+	mcp    mcpConfirmationService
+
+	mcpSeenMu sync.Mutex
+	mcpSeen   map[string]struct{}
 }
 
 // New validates the configuration and token and returns a bot. The logger is
@@ -133,14 +149,31 @@ func New(cfg Config, token string, logger *log.Logger) (*Bot, error) {
 		}
 		link = svc
 	}
+	var mcpService mcpConfirmationService
+	if cfg.MCP != nil {
+		svc, err := newAdminTrust(AdminConfig{
+			NodeURL:               cfg.MCP.NodeURL,
+			ServerName:            cfg.MCP.ServerName,
+			CAFile:                cfg.MCP.CAFile,
+			OperatorCertFile:      cfg.MCP.OperatorCertFile,
+			OperatorKeyFile:       cfg.MCP.OperatorKeyFile,
+			RequestTimeoutSeconds: cfg.MCP.RequestTimeoutSeconds,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("telegram mcp configuration: %w", err)
+		}
+		mcpService = svc
+	}
 	return &Bot{
-		cfg:    cfg,
-		token:  token,
-		logger: logger,
-		client: &http.Client{},
-		now:    time.Now,
-		admin:  admin,
-		link:   link,
+		cfg:     cfg,
+		token:   token,
+		logger:  logger,
+		client:  &http.Client{},
+		now:     time.Now,
+		admin:   admin,
+		link:    link,
+		mcp:     mcpService,
+		mcpSeen: map[string]struct{}{},
 	}, nil
 }
 
@@ -162,6 +195,20 @@ func (b *Bot) Run(ctx context.Context) error {
 		return fmt.Errorf("telegram setChatMenuButton failed: %w", err)
 	}
 	b.logger.Printf("avari-bot started username=@%s start_url=%s", me.Username, b.cfg.StartURL)
+
+	if b.mcp != nil {
+		pollCtx, pollCancel := context.WithCancel(ctx)
+		var pollWG sync.WaitGroup
+		pollWG.Add(1)
+		go func() {
+			defer pollWG.Done()
+			b.runMCPConfirmationPolling(pollCtx)
+		}()
+		defer func() {
+			pollCancel()
+			pollWG.Wait()
+		}()
+	}
 
 	var offset int64
 	backoff := time.Second
@@ -215,6 +262,10 @@ func (b *Bot) Run(ctx context.Context) error {
 }
 
 func (b *Bot) handleUpdate(ctx context.Context, item update) {
+	if item.CallbackQuery != nil {
+		b.handleCallbackQuery(ctx, item.CallbackQuery)
+		return
+	}
 	if item.Message == nil || item.Message.Chat.ID == 0 {
 		return
 	}
@@ -420,7 +471,7 @@ func (b *Bot) setMenuButton(ctx context.Context) error {
 func (b *Bot) getUpdates(ctx context.Context, offset int64) ([]update, error) {
 	payload := map[string]any{
 		"timeout":         b.cfg.PollTimeoutSeconds,
-		"allowed_updates": []string{"message"},
+		"allowed_updates": []string{"message", "callback_query"},
 	}
 	if offset > 0 {
 		payload["offset"] = offset

@@ -1,0 +1,342 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts"
+	"github.com/OstKost/avari-cluster/backend/internal/node/commands"
+	mcpaccess "github.com/OstKost/avari-cluster/backend/internal/node/mcp"
+	"github.com/OstKost/avari-cluster/backend/internal/node/profiles"
+	"github.com/OstKost/avari-cluster/backend/internal/node/trust"
+)
+
+type operatorMCPDecision struct {
+	Decision       string `json:"decision"`
+	TelegramUserID int64  `json:"telegram_user_id"`
+}
+
+type storedCreateProfileParams struct {
+	OperationID string `json:"operation_id"`
+	Tool        string `json:"tool"`
+	ProfileID   string `json:"profile_id"`
+	Name        string `json:"name"`
+	Protocol    string `json:"protocol"`
+	Route       string `json:"route"`
+	ServerID    string `json:"server_id,omitempty"`
+}
+
+type storedRequestDecisionParams struct {
+	OperationID string `json:"operation_id"`
+	Tool        string `json:"tool"`
+	RequestID   string `json:"request_id"`
+	Decision    string `json:"decision"`
+	Reason      string `json:"reason,omitempty"`
+}
+
+// RegisterOperatorMCPConfirmations mounts the internal operator mTLS
+// endpoints used by avari-bot to poll pending MCP write confirmations and
+// return the bound Telegram user's decision. Sessions are not accepted here
+// even though the outer HTTPS server admits session cookies.
+func RegisterOperatorMCPConfirmations(mux *http.ServeMux, auth *AuthService, requireFresh func(context.Context) error, operatorAllowed func(*http.Request) bool) error {
+	if mux == nil || auth == nil || auth.Accounts == nil || requireFresh == nil || operatorAllowed == nil {
+		return errors.New("operator mcp confirmation dependencies are required")
+	}
+	requireOperator := func(w http.ResponseWriter, r *http.Request) bool {
+		if !operatorAllowed(r) {
+			writeAuthError(w, http.StatusForbidden, "forbidden", "operator mTLS required")
+			return false
+		}
+		return true
+	}
+	mux.HandleFunc("GET /admin/v1/mcp/confirmations/pending", func(w http.ResponseWriter, r *http.Request) {
+		if !requireOperator(w, r) {
+			return
+		}
+		list, err := auth.Accounts.ListMCPPendingConfirmations(r.Context(), auth.now(), 50)
+		if err != nil {
+			if errors.Is(err, accounts.ErrInvalid) {
+				writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+			} else {
+				writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "confirmations unavailable")
+			}
+			return
+		}
+		views := make([]map[string]any, 0, len(list))
+		for _, item := range list {
+			views = append(views, map[string]any{
+				"id": item.ID, "telegram_user_id": item.TelegramUserID,
+				"tool": item.Tool, "summary": item.Summary,
+				"expires_at": time.Unix(item.ExpiresAt, 0).UTC().Format(time.RFC3339),
+				"created_at": time.Unix(item.CreatedAt, 0).UTC().Format(time.RFC3339),
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"confirmations": views})
+	})
+	mux.HandleFunc("POST /admin/v1/mcp/confirmations/{id}/notified", func(w http.ResponseWriter, r *http.Request) {
+		if !requireOperator(w, r) {
+			return
+		}
+		actionID := r.PathValue("id")
+		if err := auth.Accounts.MarkMCPPendingNotified(r.Context(), actionID, auth.now()); err != nil {
+			writeMCPActionHTTPError(w, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /admin/v1/mcp/confirmations/{id}/decision", func(w http.ResponseWriter, r *http.Request) {
+		if !requireOperator(w, r) {
+			return
+		}
+		actionID := r.PathValue("id")
+		if actionID == "" || len(actionID) > 128 {
+			writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid confirmation id")
+			return
+		}
+		var input operatorMCPDecision
+		if !decodeRequest(w, r, &input) {
+			return
+		}
+		input.Decision = strings.TrimSpace(input.Decision)
+		if (input.Decision != "approve" && input.Decision != "reject") || input.TelegramUserID <= 0 {
+			writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid confirmation decision")
+			return
+		}
+		action, err := auth.Accounts.DecideMCPPendingAction(r.Context(), actionID, input.Decision, input.TelegramUserID, auth.now())
+		if err != nil {
+			writeMCPActionHTTPError(w, err)
+			return
+		}
+		switch action.Status {
+		case accounts.MCPPendingStatusRejected, accounts.MCPPendingStatusApplied,
+			accounts.MCPPendingStatusAccepted, accounts.MCPPendingStatusFailed:
+			writeJSON(w, http.StatusOK, pendingActionResponse(action))
+			return
+		case accounts.MCPPendingStatusExecuting:
+			switch action.Tool {
+			case "prepare_create_profile":
+				executeMCPCreateProfile(w, r, auth, action)
+			case "prepare_approve_request", "prepare_reject_request":
+				executeMCPRequestDecision(w, r, auth, action, requireFresh)
+			default:
+				finishMCPActionFailure(w, r, auth, action, "failed", "unavailable", http.StatusServiceUnavailable, "unavailable", "action unavailable")
+			}
+			return
+		default:
+			writeAuthError(w, http.StatusConflict, "conflict", "confirmation conflict")
+		}
+	})
+	return nil
+}
+
+func pendingActionResponse(action accounts.MCPPendingAction) map[string]any {
+	out := map[string]any{
+		"action_id": action.ID, "operation_id": action.OperationID, "status": action.Status,
+	}
+	if strings.TrimSpace(action.ResultJSON) != "" && json.Valid([]byte(action.ResultJSON)) {
+		out["result"] = json.RawMessage(action.ResultJSON)
+	}
+	return out
+}
+
+func writeMCPActionHTTPError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, accounts.ErrMCPActionInvalidDecision), errors.Is(err, accounts.ErrInvalid):
+		writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+	case errors.Is(err, accounts.ErrMCPActionNotFound):
+		writeAuthError(w, http.StatusNotFound, "not_found", "not found")
+	case errors.Is(err, accounts.ErrMCPActionForbidden):
+		writeAuthError(w, http.StatusForbidden, "forbidden", "forbidden")
+	case errors.Is(err, accounts.ErrMCPActionExpired):
+		writeAuthError(w, http.StatusGone, "expired", "confirmation expired")
+	case errors.Is(err, accounts.ErrMCPActionConflict):
+		writeAuthError(w, http.StatusConflict, "conflict", "confirmation conflict")
+	default:
+		writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "confirmation unavailable")
+	}
+}
+
+func finishMCPActionFailure(w http.ResponseWriter, r *http.Request, auth *AuthService, action accounts.MCPPendingAction, status, reason string, httpStatus int, code, message string) {
+	result, _ := json.Marshal(map[string]any{
+		"operation_id": action.OperationID, "status": "Failed", "tool": action.Tool, "reason": reason,
+	})
+	if updated, err := auth.Accounts.FinishMCPPendingAction(r.Context(), action.ID, status, result, auth.now()); err == nil {
+		_ = updated
+	}
+	writeAuthError(w, httpStatus, code, message)
+}
+
+func recheckMCPActionActor(ctx context.Context, auth *AuthService, action accounts.MCPPendingAction, role, actionName, scope string, now time.Time) (accounts.Account, accounts.MCPToken, error) {
+	if auth == nil || auth.Accounts == nil {
+		return accounts.Account{}, accounts.MCPToken{}, errors.New("auth unavailable")
+	}
+	token, err := auth.Accounts.CheckMCPTokenActive(ctx, action.ActorID, action.TokenID, now)
+	if err != nil {
+		return accounts.Account{}, accounts.MCPToken{}, err
+	}
+	acc, err := auth.Accounts.FindByActor(ctx, action.ActorID)
+	if err != nil {
+		return accounts.Account{}, accounts.MCPToken{}, err
+	}
+	if acc.Status != accounts.StatusActive || acc.TelegramUserID <= 0 || acc.Role != role ||
+		!trust.RoleAllows(acc.Role, actionName) || !mcpaccess.HasScope(token.Scopes, scope) {
+		return accounts.Account{}, accounts.MCPToken{}, errors.New("actor no longer permitted")
+	}
+	return acc, token, nil
+}
+
+func executeMCPCreateProfile(w http.ResponseWriter, r *http.Request, auth *AuthService, action accounts.MCPPendingAction) {
+	ctx := r.Context()
+	now := auth.now()
+	acc, _, err := recheckMCPActionActor(ctx, auth, action, "user", "self:profile:create", mcpaccess.ScopeProfilesWrite, now)
+	if err != nil {
+		finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "forbidden", http.StatusForbidden, "forbidden", "forbidden")
+		return
+	}
+	var params storedCreateProfileParams
+	if err := json.Unmarshal([]byte(action.ParamsJSON), &params); err != nil ||
+		params.OperationID != action.OperationID || params.Tool != "prepare_create_profile" ||
+		!validProfileID(params.ProfileID) || params.Name == "" || params.Protocol == "" ||
+		(params.Route != "Direct" && params.Route != "Double Hop") {
+		finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "invalid_request", http.StatusBadRequest, "invalid_request", "invalid prepared action")
+		return
+	}
+	payload, err := json.Marshal(commands.ProfilePayload{
+		Protocol: params.Protocol, Name: params.Name, Route: params.Route,
+		OwnerID: auth.NodeID, ProfileID: params.ProfileID, ServerID: params.ServerID,
+	})
+	if err != nil {
+		finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "unavailable", http.StatusServiceUnavailable, "unavailable", "operation unavailable")
+		return
+	}
+	if auth.NodeID == "" || auth.ClusterID == "" || auth.Submitter == nil {
+		finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "unavailable", http.StatusServiceUnavailable, "unavailable", "operation unavailable")
+		return
+	}
+	base := profiles.Command{OperationID: action.OperationID, ProfileID: params.ProfileID, OwnerID: auth.NodeID, ExpectedVersion: 0}
+	cmd, err := commands.BuildProfileCommand("self:profile:create", payload, base, action.ActorID)
+	if err != nil || cmd.Validate() != nil {
+		finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "invalid_request", http.StatusBadRequest, "invalid_request", "invalid prepared action")
+		return
+	}
+	if err := checkProfileLimit(ctx, auth, action.ActorID, acc.Role, action.OperationID, action.ActorID); err != nil {
+		if errors.Is(err, errProfileLimitExceeded) {
+			finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "limit_exceeded", http.StatusConflict, "limit_exceeded", "profile limit exceeded")
+		} else {
+			finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "unavailable", http.StatusServiceUnavailable, "unavailable", "limits unavailable")
+		}
+		return
+	}
+	sum := sha256.Sum256(payload)
+	sc := trust.SessionCommand{
+		V: "avari-session-command-v1", Cluster: auth.ClusterID, OperationID: action.OperationID,
+		ActorID: action.ActorID, Role: acc.Role, Action: "self:profile:create",
+		OwnerID: auth.NodeID, ProfileID: params.ProfileID, ExpectedVersion: 0,
+		PayloadSHA256: hex.EncodeToString(sum[:]),
+	}
+	commandJSON, err := json.Marshal(sc)
+	if err != nil {
+		finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "unavailable", http.StatusServiceUnavailable, "unavailable", "operation unavailable")
+		return
+	}
+	envelope, err := json.Marshal([]string{"role:" + acc.Role, string(commandJSON), string(payload)})
+	if err != nil || len(envelope) > 65536 {
+		finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "unavailable", http.StatusServiceUnavailable, "unavailable", "operation unavailable")
+		return
+	}
+	if _, err := auth.Submitter.Submit(ctx, cmd, envelope); err != nil {
+		switch {
+		case errors.Is(err, trust.ErrStale):
+			finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "stale_trust", http.StatusForbidden, "stale_trust", "fresh trust required")
+		case errors.Is(err, profiles.ErrInvalid):
+			finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "invalid_request", http.StatusBadRequest, "invalid_request", "invalid request")
+		case errors.Is(err, commands.ErrAuthorization):
+			finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "forbidden", http.StatusForbidden, "forbidden", "forbidden")
+		case errors.Is(err, profiles.ErrOperationIDReuse), errors.Is(err, profiles.ErrEnvelopeMismatch):
+			finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "conflict", http.StatusConflict, "conflict", "operation conflict")
+		default:
+			finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "unavailable", http.StatusServiceUnavailable, "unavailable", "operation unavailable")
+		}
+		return
+	}
+	result, _ := json.Marshal(map[string]any{
+		"operation_id": action.OperationID, "status": "AcceptedLocally", "tool": action.Tool, "profile_id": params.ProfileID,
+	})
+	updated, err := auth.Accounts.FinishMCPPendingAction(ctx, action.ID, accounts.MCPPendingStatusAccepted, result, now)
+	if err != nil {
+		writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "confirmation unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, pendingActionResponse(updated))
+}
+
+func executeMCPRequestDecision(w http.ResponseWriter, r *http.Request, auth *AuthService, action accounts.MCPPendingAction, requireFresh func(context.Context) error) {
+	ctx := r.Context()
+	now := auth.now()
+	_, _, err := recheckMCPActionActor(ctx, auth, action, "admin", "request:decide", mcpaccess.ScopeRequestsDecide, now)
+	if err != nil {
+		finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "forbidden", http.StatusForbidden, "forbidden", "forbidden")
+		return
+	}
+	var params storedRequestDecisionParams
+	if err := json.Unmarshal([]byte(action.ParamsJSON), &params); err != nil ||
+		params.OperationID != action.OperationID || params.RequestID != action.TargetID ||
+		(params.Decision != "approve" && params.Decision != "reject") ||
+		(params.Decision == "reject" && strings.TrimSpace(params.Reason) == "") {
+		finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "invalid_request", http.StatusBadRequest, "invalid_request", "invalid prepared action")
+		return
+	}
+	if err := requireFresh(ctx); err != nil {
+		if errors.Is(err, trust.ErrStale) {
+			finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "stale_trust", http.StatusForbidden, "stale_trust", "fresh trust required")
+		} else {
+			finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "unavailable", http.StatusServiceUnavailable, "unavailable", "trust freshness unavailable")
+		}
+		return
+	}
+	view, err := auth.decideAnyRequest(ctx, action.ActorID, params.RequestID, params.Decision, params.Reason, "")
+	if err != nil {
+		switch {
+		case errors.Is(err, accounts.ErrInvalid):
+			finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "invalid_request", http.StatusBadRequest, "invalid_request", "invalid request")
+		case errors.Is(err, accounts.ErrNotFound):
+			finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "not_found", http.StatusNotFound, "not_found", "request not found")
+		case errors.Is(err, errRegistrationConflict):
+			finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "conflict", http.StatusConflict, "conflict", "request already decided")
+		default:
+			finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "unavailable", http.StatusServiceUnavailable, "unavailable", "request decision unavailable")
+		}
+		return
+	}
+	result, _ := json.Marshal(map[string]any{
+		"operation_id": action.OperationID, "status": "Applied", "tool": action.Tool,
+		"request_id": view.ID, "decision": params.Decision, "request_status": view.Status,
+	})
+	updated, err := auth.Accounts.FinishMCPPendingAction(ctx, action.ID, accounts.MCPPendingStatusApplied, result, now)
+	if err != nil {
+		writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "confirmation unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, pendingActionResponse(updated))
+}
+
+func validProfileID(value string) bool {
+	if value == "" || len(value) > 128 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}

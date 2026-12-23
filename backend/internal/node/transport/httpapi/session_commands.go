@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -156,9 +157,11 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 	return nil
 }
 
-func enforceProfileLimit(w http.ResponseWriter, r *http.Request, auth *AuthService, actorID, actorRole, operationID, userID string) bool {
-	if auth.Admin == nil || auth.Profiles == nil {
-		return true
+var errProfileLimitExceeded = errors.New("profile limit exceeded")
+
+func checkProfileLimit(ctx context.Context, auth *AuthService, actorID, actorRole, operationID, userID string) error {
+	if auth == nil || auth.Admin == nil || auth.Profiles == nil {
+		return nil
 	}
 	target := userID
 	if target == "" {
@@ -166,22 +169,20 @@ func enforceProfileLimit(w http.ResponseWriter, r *http.Request, auth *AuthServi
 	}
 	role := actorRole
 	if target != actorID && auth.Accounts != nil {
-		if acc, err := auth.Accounts.FindByActor(r.Context(), target); err == nil {
+		if acc, err := auth.Accounts.FindByActor(ctx, target); err == nil {
 			role = acc.Role
 		}
 	}
-	limit, found, err := auth.Admin.FlexibleProfileLimit(r.Context(), target, role)
+	limit, found, err := auth.Admin.FlexibleProfileLimit(ctx, target, role)
 	if err != nil {
-		writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "limits unavailable")
-		return false
+		return err
 	}
 	if !found {
-		return true
+		return nil
 	}
-	views, err := auth.Profiles.ListProfileViewsForUser(r.Context(), target)
+	views, err := auth.Profiles.ListProfileViewsForUser(ctx, target)
 	if err != nil {
-		writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "profiles unavailable")
-		return false
+		return err
 	}
 	used := int64(0)
 	for _, v := range views {
@@ -190,8 +191,19 @@ func enforceProfileLimit(w http.ResponseWriter, r *http.Request, auth *AuthServi
 		}
 	}
 	if used >= limit {
-		_ = auth.Admin.RecordAudit(r.Context(), operationID, actorID, "limit:enforce", target, "Denied", "profile limit exceeded")
-		writeAuthError(w, http.StatusConflict, "limit_exceeded", "profile limit exceeded")
+		_ = auth.Admin.RecordAudit(ctx, operationID, actorID, "limit:enforce", target, "Denied", "profile limit exceeded")
+		return errProfileLimitExceeded
+	}
+	return nil
+}
+
+func enforceProfileLimit(w http.ResponseWriter, r *http.Request, auth *AuthService, actorID, actorRole, operationID, userID string) bool {
+	if err := checkProfileLimit(r.Context(), auth, actorID, actorRole, operationID, userID); err != nil {
+		if errors.Is(err, errProfileLimitExceeded) {
+			writeAuthError(w, http.StatusConflict, "limit_exceeded", "profile limit exceeded")
+		} else {
+			writeAuthError(w, http.StatusServiceUnavailable, "unavailable", "limits unavailable")
+		}
 		return false
 	}
 	return true

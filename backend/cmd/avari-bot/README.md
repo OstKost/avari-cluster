@@ -107,6 +107,29 @@ install -m 0600 -o avari-bot -g avari-bot operator.key /etc/avari-bot/operator.k
 публичным ключом Telegram, а fallback запускается отдельным внутренним сервисом
 без раздачи Bot Token всем Node.
 
+### Подтверждения MCP-действий
+
+При наличии блока `mcp` (`node_url`, опциональный `server_name`, `ca_file`,
+`operator_cert_file`, `operator_key_file`, `request_timeout_seconds` 1..60 по
+умолчанию 15, `poll_interval_seconds` 1..60 по умолчанию 2) бот периодически
+опрашивает `GET /admin/v1/mcp/confirmations/pending` по operator mTLS и
+отправляет привязанному Telegram-пользователю сообщение с описанием действия и
+inline-кнопками «✅ Подтвердить» / «❌ Отклонить». Нажатие обрабатывается как
+`callback_query` (`callback_data` `mcp:<action_id>:a|r`): бот отвечает на
+callback, вызывает `POST /admin/v1/mcp/confirmations/{id}/decision` с
+`telegram_user_id` нажавшего пользователя и обновляет сообщение безопасным
+итогом (`accepted`/`applied`/`rejected`/ошибка). После успешной отправки
+сообщения бот отмечает уведомление через
+`POST /admin/v1/mcp/confirmations/{id}/notified`; повторные опросы не дублируют
+отправку.
+
+- Бот не получает и не логирует MCP-токены, не хранит authority-ключ; в
+  сообщениях только безопасное описание и ID действия, без параметров-секретов.
+- Только личный чат и `from.id > 0`; чужие Telegram ID отклоняет Node (`403`),
+  истёкшее подтверждение — `410 expired`, конфликт/повтор — `409 conflict`.
+- Без блока `mcp` опрос подтверждений выключен, поведение бота прежнее.
+  Пример с блоком `mcp` — `packaging/release/avari-bot.admin.config.example.json`.
+
 ## Проверки
 
 ```sh

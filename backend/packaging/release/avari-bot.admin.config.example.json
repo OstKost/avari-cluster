@@ -26,5 +26,14 @@
     "operator_cert_file": "/etc/avari-bot/operator.crt",
     "operator_key_file": "/etc/avari-bot/operator.key",
     "request_timeout_seconds": 15
+  },
+  "mcp": {
+    "node_url": "https://127.0.0.1:28443",
+    "server_name": "rivendell.avari.dev",
+    "ca_file": "/etc/avari-bot/cluster-ca.pem",
+    "operator_cert_file": "/etc/avari-bot/operator.crt",
+    "operator_key_file": "/etc/avari-bot/operator.key",
+    "request_timeout_seconds": 15,
+    "poll_interval_seconds": 2
   }
 }

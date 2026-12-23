@@ -76,6 +76,10 @@ func (f *fakeTelegram) handler(w http.ResponseWriter, r *http.Request) {
 	case "sendMessage":
 		writeOK(map[string]any{"message_id": 1})
 		f.sendOnce.Do(func() { close(f.sent) })
+	case "editMessageText":
+		writeOK(map[string]any{"message_id": 1})
+	case "answerCallbackQuery":
+		writeOK(true)
 	default:
 		http.NotFound(w, r)
 	}
