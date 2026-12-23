@@ -194,4 +194,4 @@
 - Admin MCP-токен в real E2E пропущен (у синтетического ADMIN нет TelegramID; admin-инструменты покрыты unit/HTTP-тестами W1–W3).
 - `e2e:real:multinode` не прошёл из-за ограничения macOS на длину пути Unix-сокета; многоузловой real E2E на 1.3.0 не подтверждён в этом окружении.
 - `oasdiff`/`protoc` отсутствуют; проверки совместимости OpenAPI/proto выполнить в CI (OpenAPI contract-тесты Go проходят, proto не менялся).
-- Публикация (tag `v1.3.0`/workflow `Release`), подпись manifest/ассеты и выкладка на серверы не выполнялись — ожидают координатора/владельца; см. `1.3.0-release-2026-12-24.md`.
+- Публикация: `v1.3.0` опубликован 24.12.2026 (GitHub Release, workflow `Release` run [51455115099](https://github.com/OstKost/avari-cluster/actions/runs/51455115099) успешно, Environment `release` подтверждён; assets `amd64`/`arm64`/`node-sites`/`release-manifest.json`/`.sig` проверены, `manifest signature OK`, SHA-256 `amd64` совпал с rehearsal). Выкладка на серверы/флот не выполнялась — остаётся ручными шагами владельца; см. `1.3.0-release-2026-12-24.md`.
