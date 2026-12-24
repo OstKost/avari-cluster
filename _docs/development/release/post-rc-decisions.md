@@ -213,3 +213,8 @@
   реальные Telegram/MCP/runtime — release-time, группировка Admin-разделов не
   выполнялась. Evidence:
   [2.4.0-release-2026-12-24.md](evidence/2.4.0-release-2026-12-24.md).
+- Публикация: `v2.4.0` опубликован как стабильный GitHub Release 24.12.2026
+  (workflow `Release` run `51469969265`; Environment `release` подтверждён;
+  assets/`release-manifest.json`/`.sig` проверены; `amd64` SHA-256 совпал с
+  rehearsal). Выкладка на серверы не выполнялась — ручные шаги canary/
+  maintenance/backup и release-time проверки остаются владельцу.
