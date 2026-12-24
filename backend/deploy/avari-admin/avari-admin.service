@@ -1,0 +1,21 @@
+[Unit]
+Description=Avari Cluster launch admin API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=avari-admin
+Group=avari-admin
+ExecStart=/usr/local/bin/avari-admin -config /etc/avari-admin/config.json
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/avari-admin
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

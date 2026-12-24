@@ -1,0 +1,36 @@
+{
+  "listen": "127.0.0.1:8080",
+  "admin_password_file": "/etc/avari-admin/admin.password",
+  "admin_token_file": "/etc/avari-admin/admin.token",
+  "state_file": "/var/lib/avari-admin/state.json",
+  "allowed_origins": [
+    "https://admin.avari.dev",
+    "http://localhost:5173"
+  ],
+  "entry_node": "entry",
+  "timeout_seconds": 8,
+  "nodes": [
+    {
+      "id": "entry",
+      "role": "entry",
+      "access": "public",
+      "gate_url": "http://127.0.0.1:19081",
+      "token_file": "/etc/avari-admin/gate-entry.token",
+      "server_host": "moria.avari.dev"
+    },
+    {
+      "id": "exit-a",
+      "role": "exit",
+      "access": "public",
+      "gate_url": "http://127.0.0.1:19082",
+      "token_file": "/etc/avari-admin/gate-exit-a.token"
+    },
+    {
+      "id": "exit-b",
+      "role": "exit",
+      "access": "public",
+      "gate_url": "http://127.0.0.1:19083",
+      "token_file": "/etc/avari-admin/gate-exit-b.token"
+    }
+  ]
+}
