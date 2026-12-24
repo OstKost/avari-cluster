@@ -1171,6 +1171,123 @@ func TestMonitoringOverviewProxiesCollector(t *testing.T) {
 	}
 }
 
+func TestTelegramBotLogin(t *testing.T) {
+	f := newAuthFixture(t)
+	ctx := context.Background()
+	if err := f.store.BindTelegram(ctx, "admin-1", 77); err != nil {
+		t.Fatal(err)
+	}
+	botLoginMux := http.NewServeMux()
+	if err := httpapi.RegisterOperatorTelegramLogin(botLoginMux, f.auth, func(*http.Request) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	headers := map[string]string{"Content-Type": "application/json", "Origin": testOrigin}
+	startLogin := func() (string, string) {
+		w := f.do(http.MethodPost, "/api/v1/auth/telegram/bot/start", `{}`, headers)
+		if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("start bot login: %d %s", w.Code, w.Body.String())
+		}
+		var out struct {
+			Token     string `json:"token"`
+			PollToken string `json:"poll_token"`
+			ExpiresAt string `json:"expires_at"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Token == "" || out.PollToken == "" || out.ExpiresAt == "" || out.Token == out.PollToken {
+			t.Fatalf("start response: %s", w.Body.String())
+		}
+		return out.Token, out.PollToken
+	}
+	exchange := func(token, pollToken string) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(map[string]string{"token": token, "poll_token": pollToken})
+		return f.do(http.MethodPost, "/api/v1/auth/telegram/bot/exchange", string(raw), headers)
+	}
+	claim := func(token string, telegramID int64) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(map[string]any{"token": token, "telegram_user_id": telegramID})
+		req := httptest.NewRequest(http.MethodPost, "/admin/v1/telegram/login/claim", strings.NewReader(string(raw)))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		botLoginMux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Untrusted Origin is rejected before issuing a login request.
+	if w := f.do(http.MethodPost, "/api/v1/auth/telegram/bot/start", `{}`, map[string]string{"Content-Type": "application/json", "Origin": "https://evil.test"}); w.Code != http.StatusForbidden {
+		t.Fatalf("untrusted start origin: %d %s", w.Code, w.Body.String())
+	}
+
+	token, pollToken := startLogin()
+	// Before bot confirmation polling returns 202 pending without a cookie.
+	w := exchange(token, pollToken)
+	if w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"status":"pending"`) || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("pending exchange: %d %s", w.Code, w.Body.String())
+	}
+	// Wrong poll token does not reveal or consume the request.
+	if w := exchange(token, "wrong-poll-token"); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "telegram_login_invalid") {
+		t.Fatalf("wrong poll token: %d %s", w.Code, w.Body.String())
+	}
+	// An unbound Telegram account is rejected and consumes the request.
+	unboundToken, unboundPoll := startLogin()
+	if rec := claim(unboundToken, 999); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "account_not_bound") {
+		t.Fatalf("unbound claim: %d %s", rec.Code, rec.Body.String())
+	}
+	if w := exchange(unboundToken, unboundPoll); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "telegram_login_invalid") {
+		t.Fatalf("unbound request exchange: %d %s", w.Code, w.Body.String())
+	}
+	// Bot confirmation approves exactly one session exchange.
+	if rec := claim(token, 77); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"approved":true`) || !strings.Contains(rec.Body.String(), `"actor_id":"admin-1"`) || strings.Contains(rec.Body.String(), token) {
+		t.Fatalf("claim login: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := claim(token, 77); rec.Code != http.StatusNotFound {
+		t.Fatalf("repeated claim: %d %s", rec.Code, rec.Body.String())
+	}
+	w = exchange(token, pollToken)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"actor_id":"admin-1"`) || !strings.Contains(w.Body.String(), `"role":"admin"`) || len(w.Result().Cookies()) == 0 {
+		t.Fatalf("approved exchange: %d %s", w.Code, w.Body.String())
+	}
+	var sessionCookie *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == session.CookieName {
+			sessionCookie = c
+		}
+	}
+	if sessionCookie == nil || !sessionCookie.Secure || !sessionCookie.HttpOnly {
+		t.Fatalf("session cookie: %+v", sessionCookie)
+	}
+	if w := exchange(token, pollToken); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "telegram_login_invalid") {
+		t.Fatalf("reused exchange: %d %s", w.Code, w.Body.String())
+	}
+	// Expired requests answer 410 at exchange and claim.
+	expiredToken, expiredPoll := startLogin()
+	expiredClaim, _ := startLogin()
+	f.now = f.now.Add(accounts.TelegramLoginTokenTTL + time.Minute)
+	if w := exchange(expiredToken, expiredPoll); w.Code != http.StatusGone || !strings.Contains(w.Body.String(), "telegram_login_expired") {
+		t.Fatalf("expired exchange: %d %s", w.Code, w.Body.String())
+	}
+	if rec := claim(expiredClaim, 77); rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "login_token_expired") {
+		t.Fatalf("expired claim: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Audit contains outcomes and actor without raw deep-link/poll secrets.
+	events, err := f.store.Audit(ctx, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawAudit, _ := json.Marshal(events)
+	for _, event := range events {
+		if event.Action == "telegram_bot_login" && event.Outcome == "Allowed" && event.ActorID == "admin-1" {
+			// found
+			goto auditChecked
+		}
+	}
+	t.Fatalf("telegram bot login audit missing: %s", rawAudit)
+auditChecked:
+	for _, secret := range []string{token, pollToken, expiredToken, expiredPoll} {
+		if strings.Contains(string(rawAudit), secret) {
+			t.Fatalf("telegram bot login secret leaked into audit: %s", secret)
+		}
+	}
+}
+
 func TestTelegramLinkTokenDeepLink(t *testing.T) {
 	f := newAuthFixture(t)
 	_, cookie, csrf := f.login("admin", "correct horse battery staple")

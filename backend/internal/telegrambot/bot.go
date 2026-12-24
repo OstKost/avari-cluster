@@ -112,6 +112,7 @@ type Bot struct {
 	now    func() time.Time
 	admin  trustAdminService
 	link   telegramLinkClaimer
+	login  telegramLoginApprover
 	mcp    mcpConfirmationService
 
 	mcpSeenMu sync.Mutex
@@ -139,6 +140,7 @@ func New(cfg Config, token string, logger *log.Logger) (*Bot, error) {
 		admin = svc
 	}
 	var link telegramLinkClaimer
+	var login telegramLoginApprover
 	if cfg.Link != nil {
 		svc, err := newAdminTrust(AdminConfig{
 			NodeURL:               cfg.Link.NodeURL,
@@ -152,6 +154,7 @@ func New(cfg Config, token string, logger *log.Logger) (*Bot, error) {
 			return nil, fmt.Errorf("telegram link configuration: %w", err)
 		}
 		link = svc
+		login = svc
 	}
 	var mcpService mcpConfirmationService
 	if cfg.MCP != nil {
@@ -176,6 +179,7 @@ func New(cfg Config, token string, logger *log.Logger) (*Bot, error) {
 		now:     time.Now,
 		admin:   admin,
 		link:    link,
+		login:   login,
 		mcp:     mcpService,
 		mcpSeen: map[string]struct{}{},
 	}, nil
@@ -287,6 +291,10 @@ func (b *Bot) handleUpdate(ctx context.Context, item update) {
 	}
 	if command == "start" && strings.HasPrefix(args, "link_") {
 		b.handleLinkCommand(ctx, item.Message, strings.TrimPrefix(args, "link_"))
+		return
+	}
+	if command == "start" && strings.HasPrefix(args, "login_") {
+		b.handleLoginCommand(ctx, item.Message, strings.TrimPrefix(args, "login_"))
 		return
 	}
 	switch command {

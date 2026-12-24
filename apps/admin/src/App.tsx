@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  APP_VERSION_LABEL,
   AppShellError,
   Brand,
   ConfirmDialog,
@@ -358,7 +359,7 @@ function AdminWorkspace({
           <span className="av-brand__mark" aria-hidden="true"><span className="av-brand__water" /></span>
           <span className="av-brand__text">
             <span className="av-brand__name">Avari<span className="av-brand__accent">.Keys</span></span>
-            <small>v2.0 · Admin</small>
+            <small>{APP_VERSION_LABEL} · Admin</small>
           </span>
         </a>
         <div className="ad-sidebar__group">

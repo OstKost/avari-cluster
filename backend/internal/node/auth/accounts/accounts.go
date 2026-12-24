@@ -31,12 +31,19 @@ var (
 	ErrInvalidRole           = errors.New("role is not assignable in this release")
 	ErrLinkTokenInvalid      = errors.New("telegram link token invalid")
 	ErrLinkTokenExpired      = errors.New("telegram link token expired")
+	ErrLoginTokenInvalid     = errors.New("telegram login token invalid")
+	ErrLoginTokenExpired     = errors.New("telegram login token expired")
 	ErrTelegramAlreadyBound  = errors.New("account already linked to another telegram account")
 	ErrTelegramAlreadyLinked = errors.New("telegram account already linked")
 )
 
 // TelegramLinkTokenTTL is the lifetime of a one-time Telegram deep-link token.
 const TelegramLinkTokenTTL = 10 * time.Minute
+
+// TelegramLoginTokenTTL is the lifetime of a one-time Telegram bot sign-in
+// request. The browser polls with a separate poll token while the bot confirms
+// the Telegram user id.
+const TelegramLoginTokenTTL = 10 * time.Minute
 
 const (
 	StatusPending  = "pending"
@@ -166,6 +173,16 @@ func Open(path string) (*Store, error) {
 		created_at INTEGER NOT NULL
 	);
 	CREATE INDEX IF NOT EXISTS auth_telegram_link_tokens_actor ON auth_telegram_link_tokens(actor_id);
+	CREATE TABLE IF NOT EXISTS auth_telegram_login_tokens (
+		token_hash TEXT PRIMARY KEY NOT NULL,
+		poll_token_hash TEXT UNIQUE NOT NULL,
+		status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved')),
+		telegram_user_id INTEGER NOT NULL DEFAULT 0,
+		expires_at INTEGER NOT NULL,
+		created_at INTEGER NOT NULL,
+		approved_at INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE INDEX IF NOT EXISTS auth_telegram_login_tokens_expires ON auth_telegram_login_tokens(expires_at);
 	CREATE TABLE IF NOT EXISTS auth_password_resets (
 		request_id TEXT PRIMARY KEY NOT NULL,
 		actor_id TEXT NOT NULL REFERENCES auth_accounts(actor_id) ON DELETE CASCADE,
@@ -866,6 +883,170 @@ func (s *Store) ClaimTelegramLinkToken(ctx context.Context, raw string, telegram
 		return Account{}, err
 	}
 	return s.FindByActor(ctx, actorID)
+}
+
+// TelegramLoginStart is a one-time browser sign-in request. Token is placed in
+// the bot deep link; PollToken stays in the browser and is required to exchange
+// the approved request for a session.
+type TelegramLoginStart struct {
+	Token     string
+	PollToken string
+	ExpiresAt time.Time
+}
+
+func randomToken() (string, error) {
+	rawBytes := make([]byte, 32)
+	if _, err := rand.Read(rawBytes); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(rawBytes), nil
+}
+
+func tokenHash(raw string) string {
+	hash := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(hash[:])
+}
+
+// IssueTelegramLoginToken creates a one-time bot sign-in request. Only
+// SHA-256 hashes of both secrets are stored; expired requests are pruned.
+func (s *Store) IssueTelegramLoginToken(ctx context.Context, now time.Time) (TelegramLoginStart, error) {
+	if now.IsZero() {
+		now = time.Now()
+	}
+	token, err := randomToken()
+	if err != nil {
+		return TelegramLoginStart{}, fmt.Errorf("generate telegram login token: %w", err)
+	}
+	pollToken, err := randomToken()
+	if err != nil {
+		return TelegramLoginStart{}, fmt.Errorf("generate telegram login poll token: %w", err)
+	}
+	expiresAt := now.UTC().Add(TelegramLoginTokenTTL)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return TelegramLoginStart{}, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM auth_telegram_login_tokens WHERE expires_at <= ?`, now.UTC().Unix()); err != nil {
+		return TelegramLoginStart{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO auth_telegram_login_tokens(token_hash,poll_token_hash,status,telegram_user_id,expires_at,created_at)
+		VALUES(?,?,'pending',0,?,?)`, tokenHash(token), tokenHash(pollToken), expiresAt.Unix(), now.UTC().Unix()); err != nil {
+		return TelegramLoginStart{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return TelegramLoginStart{}, err
+	}
+	return TelegramLoginStart{Token: token, PollToken: pollToken, ExpiresAt: expiresAt}, nil
+}
+
+// ClaimTelegramLoginToken approves a pending sign-in request for the Telegram
+// user id supplied by the trusted bot. The request is consumed on any terminal
+// outcome: invalid account bindings reject and delete it; an approved request
+// remains available for exactly one browser exchange.
+func (s *Store) ClaimTelegramLoginToken(ctx context.Context, raw string, telegramID int64, now time.Time) (Account, error) {
+	if raw == "" || len(raw) > 128 || telegramID <= 0 {
+		return Account{}, ErrInvalid
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	hash := tokenHash(raw)
+	var status string
+	var expiresAt int64
+	err := s.db.QueryRowContext(ctx, `SELECT status,expires_at FROM auth_telegram_login_tokens WHERE token_hash=?`, hash).Scan(&status, &expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Account{}, ErrLoginTokenInvalid
+	}
+	if err != nil {
+		return Account{}, err
+	}
+	if expiresAt <= now.UTC().Unix() {
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM auth_telegram_login_tokens WHERE token_hash=?`, hash)
+		return Account{}, ErrLoginTokenExpired
+	}
+	if status != "pending" {
+		return Account{}, ErrLoginTokenInvalid
+	}
+	acc, err := s.FindByTelegramID(ctx, telegramID)
+	if err != nil {
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM auth_telegram_login_tokens WHERE token_hash=?`, hash)
+		if errors.Is(err, ErrNotFound) {
+			return Account{}, ErrNotFound
+		}
+		return Account{}, err
+	}
+	if acc.Status != StatusActive {
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM auth_telegram_login_tokens WHERE token_hash=?`, hash)
+		return Account{}, ErrInactive
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE auth_telegram_login_tokens
+		SET status='approved',telegram_user_id=?,approved_at=?
+		WHERE token_hash=? AND status='pending' AND expires_at>?`,
+		telegramID, now.UTC().Unix(), hash, now.UTC().Unix())
+	if err != nil {
+		return Account{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Account{}, ErrLoginTokenInvalid
+	}
+	return acc, nil
+}
+
+// ExchangeTelegramLoginToken polls a sign-in request with both browser
+// secrets. Pending returns pending=true with no error. An approved request is
+// consumed atomically and returns the bound account for a single session
+// issuance. Invalid, mismatched and reused credentials all return the same
+// ErrLoginTokenInvalid error.
+func (s *Store) ExchangeTelegramLoginToken(ctx context.Context, rawToken, rawPollToken string, now time.Time) (bool, Account, error) {
+	if rawToken == "" || len(rawToken) > 128 || rawPollToken == "" || len(rawPollToken) > 128 {
+		return false, Account{}, ErrInvalid
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	hash := tokenHash(rawToken)
+	pollHash := tokenHash(rawPollToken)
+	var status string
+	var telegramID int64
+	var expiresAt int64
+	err := s.db.QueryRowContext(ctx, `SELECT status,telegram_user_id,expires_at
+		FROM auth_telegram_login_tokens WHERE token_hash=? AND poll_token_hash=?`, hash, pollHash).
+		Scan(&status, &telegramID, &expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, Account{}, ErrLoginTokenInvalid
+	}
+	if err != nil {
+		return false, Account{}, err
+	}
+	if expiresAt <= now.UTC().Unix() {
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM auth_telegram_login_tokens WHERE token_hash=?`, hash)
+		return false, Account{}, ErrLoginTokenExpired
+	}
+	if status == "pending" {
+		return true, Account{}, nil
+	}
+	if status != "approved" || telegramID <= 0 {
+		return false, Account{}, ErrLoginTokenInvalid
+	}
+	res, err := s.db.ExecContext(ctx, `DELETE FROM auth_telegram_login_tokens WHERE token_hash=? AND poll_token_hash=? AND status='approved'`, hash, pollHash)
+	if err != nil {
+		return false, Account{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return false, Account{}, ErrLoginTokenInvalid
+	}
+	acc, err := s.FindByTelegramID(ctx, telegramID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return false, Account{}, ErrNotFound
+		}
+		return false, Account{}, err
+	}
+	if acc.Status != StatusActive {
+		return false, Account{}, ErrInactive
+	}
+	return false, acc, nil
 }
 
 func (s *Store) BindTelegram(ctx context.Context, actorID string, telegramID int64) error {

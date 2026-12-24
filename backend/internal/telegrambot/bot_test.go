@@ -413,6 +413,108 @@ func TestStartDeepLinkErrorsAreSafe(t *testing.T) {
 	}
 }
 
+type fakeLoginApprover struct {
+	token string
+	user  int64
+	res   telegramLoginResult
+	err   error
+}
+
+func (f *fakeLoginApprover) ClaimTelegramLogin(_ context.Context, token string, userID int64) (telegramLoginResult, error) {
+	f.token = token
+	f.user = userID
+	return f.res, f.err
+}
+
+func TestStartDeepLinkConfirmsBrowserLoginAfterButton(t *testing.T) {
+	fake, server := startFakeTelegram(t, testToken)
+	bot, err := New(testConfig(server.URL), testToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approver := &fakeLoginApprover{res: telegramLoginResult{ActorID: "user-1", Login: "user@avari", Name: "Алексей", Role: "user"}}
+	bot.login = approver
+	bot.now = func() time.Time { return time.Unix(10000, 0) }
+	token := "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
+	chat := struct {
+		ID   int64  `json:"id"`
+		Type string `json:"type"`
+	}{ID: 42, Type: "private"}
+	from := &struct {
+		ID int64 `json:"id"`
+	}{ID: 4242}
+	bot.handleUpdate(context.Background(), update{UpdateID: 1, Message: &message{
+		Text: "/start login_" + token, Date: 10000, Chat: chat, From: from,
+	}})
+	if approver.token != "" {
+		t.Fatal("login must not be approved on /start without explicit confirmation")
+	}
+	calls := fake.snapshot()
+	if len(calls) != 1 || calls[0].Method != "sendMessage" {
+		t.Fatalf("prompt calls = %#v", calls)
+	}
+	prompt := calls[0].Body["text"].(string)
+	if !strings.Contains(prompt, "Подтвердите вход") || strings.Contains(prompt, token) {
+		t.Fatalf("unexpected prompt text: %q", prompt)
+	}
+	keyboard := calls[0].Body["reply_markup"].(map[string]any)["inline_keyboard"].([]any)
+	row := keyboard[0].([]any)
+	confirm := row[0].(map[string]any)
+	cancel := row[1].(map[string]any)
+	if confirm["callback_data"] != "login:ok:"+token || cancel["callback_data"] != "login:no" {
+		t.Fatalf("callback buttons = %#v", row)
+	}
+
+	bot.handleUpdate(context.Background(), update{UpdateID: 2, CallbackQuery: &callbackQuery{
+		ID: "cbq-login-1", From: from, Data: "login:ok:" + token,
+		Message: &message{MessageID: 7, Chat: chat},
+	}})
+	if approver.token != token || approver.user != 4242 {
+		t.Fatalf("claim = %q %d", approver.token, approver.user)
+	}
+	calls = fake.snapshot()
+	if len(calls) != 3 || calls[1].Method != "answerCallbackQuery" || calls[2].Method != "editMessageText" {
+		t.Fatalf("confirmation calls = %#v", calls)
+	}
+	text := calls[2].Body["text"].(string)
+	if !strings.Contains(text, "Вход в Avari Cluster подтверждён") || !strings.Contains(text, "Алексей") || !strings.Contains(text, "пользователь") || strings.Contains(text, token) {
+		t.Fatalf("unexpected login confirmation text: %q", text)
+	}
+}
+
+func TestStartDeepLinkLoginErrorsAreSafe(t *testing.T) {
+	fake, server := startFakeTelegram(t, testToken)
+	bot, err := New(testConfig(server.URL), testToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot.login = &fakeLoginApprover{err: newAdminError(nil, "Ссылка входа недействительна или уже использована. Начните вход снова.")}
+	bot.now = func() time.Time { return time.Unix(10000, 0) }
+	token := "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
+	chat := struct {
+		ID   int64  `json:"id"`
+		Type string `json:"type"`
+	}{ID: 42, Type: "private"}
+	from := &struct {
+		ID int64 `json:"id"`
+	}{ID: 4242}
+	bot.handleUpdate(context.Background(), update{UpdateID: 1, Message: &message{
+		Text: "/start login_" + token, Date: 10000, Chat: chat, From: from,
+	}})
+	bot.handleUpdate(context.Background(), update{UpdateID: 2, CallbackQuery: &callbackQuery{
+		ID: "cbq-login-2", From: from, Data: "login:ok:" + token,
+		Message: &message{MessageID: 7, Chat: chat},
+	}})
+	calls := fake.snapshot()
+	if len(calls) != 3 {
+		t.Fatalf("calls = %#v", calls)
+	}
+	text := calls[2].Body["text"].(string)
+	if !strings.Contains(text, "Не удалось подтвердить вход") || strings.Contains(text, token) {
+		t.Fatalf("unexpected login error text: %q", text)
+	}
+}
+
 func TestMCPCommandExplainsWebSettingsAndUsesSafeURLJoin(t *testing.T) {
 	fake, server := startFakeTelegram(t, testToken)
 	cfg := testConfig(server.URL)

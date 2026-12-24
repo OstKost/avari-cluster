@@ -324,6 +324,8 @@ func RegisterAuth(mux *http.ServeMux, a *AuthService) error {
 	mux.HandleFunc("POST /api/v1/auth/password/login", a.loginPassword)
 	mux.HandleFunc("POST /api/v1/auth/tma", a.loginTMA)
 	mux.HandleFunc("POST /api/v1/auth/telegram/web", a.loginTelegramWeb)
+	mux.HandleFunc("POST /api/v1/auth/telegram/bot/start", a.startTelegramBotLogin)
+	mux.HandleFunc("POST /api/v1/auth/telegram/bot/exchange", a.exchangeTelegramBotLogin)
 	mux.HandleFunc("POST /api/v1/self/telegram/link", a.linkTelegramSelf)
 	mux.HandleFunc("POST /api/v1/self/telegram/link-token", a.createTelegramLinkToken)
 	mux.HandleFunc("PATCH /api/v1/self/account", a.updateSelfAccount)
@@ -538,6 +540,88 @@ func (a *AuthService) loginTelegramWeb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{ActorID: acc.ActorID, Action: "telegram_web_login", Outcome: "Allowed"})
+	writeJSON(w, http.StatusOK, map[string]string{"actor_id": acc.ActorID, "role": acc.Role, "csrf_token": csrf})
+}
+
+// startTelegramBotLogin issues a one-time browser sign-in request for the
+// Telegram bot deep link. The response contains the deep-link token and a
+// separate poll token that never leaves the browser.
+func (a *AuthService) startTelegramBotLogin(w http.ResponseWriter, r *http.Request) {
+	if !a.checkOriginIfPresent(w, r) {
+		return
+	}
+	var input struct{}
+	if !decodeRequest(w, r, &input) {
+		return
+	}
+	started, err := a.Accounts.IssueTelegramLoginToken(r.Context(), a.now())
+	if err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "unavailable", "telegram login unavailable")
+		return
+	}
+	_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{Action: "telegram_login_token", Outcome: "Allowed"})
+	writeJSON(w, http.StatusOK, map[string]string{
+		"token":      started.Token,
+		"poll_token": started.PollToken,
+		"expires_at": started.ExpiresAt.UTC().Format(time.RFC3339),
+	})
+}
+
+// exchangeTelegramBotLogin polls a bot sign-in request. Pending requests
+// answer 202; an approved request issues exactly one session and consumes the
+// request. The separate poll token prevents a leaked deep link from being
+// exchanged for a session.
+func (a *AuthService) exchangeTelegramBotLogin(w http.ResponseWriter, r *http.Request) {
+	if !a.checkOriginIfPresent(w, r) {
+		return
+	}
+	var input struct {
+		Token     string `json:"token"`
+		PollToken string `json:"poll_token"`
+	}
+	if !decodeRequest(w, r, &input) {
+		return
+	}
+	if input.Token == "" || len(input.Token) > 128 || input.PollToken == "" || len(input.PollToken) > 128 {
+		writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	pending, acc, err := a.Accounts.ExchangeTelegramLoginToken(r.Context(), input.Token, input.PollToken, a.now())
+	if err != nil {
+		switch {
+		case errors.Is(err, accounts.ErrInvalid):
+			writeAuthError(w, http.StatusBadRequest, "invalid_request", "invalid request")
+			return
+		case errors.Is(err, accounts.ErrLoginTokenExpired):
+			_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{Action: "telegram_bot_login", Outcome: "Denied", Detail: "expired"})
+			writeAuthError(w, http.StatusGone, "telegram_login_expired", "telegram login expired")
+			return
+		case errors.Is(err, accounts.ErrLoginTokenInvalid), errors.Is(err, accounts.ErrNotFound):
+			_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{Action: "telegram_bot_login", Outcome: "Denied", Detail: "invalid_token"})
+			writeAuthError(w, http.StatusNotFound, "telegram_login_invalid", "telegram login invalid")
+			return
+		case errors.Is(err, accounts.ErrInactive):
+			_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{Action: "telegram_bot_login", Outcome: "Denied", Detail: "inactive"})
+			writeAuthError(w, http.StatusForbidden, "account_not_active", "account is not active")
+			return
+		default:
+			writeAuthError(w, http.StatusInternalServerError, "unavailable", "session unavailable")
+			return
+		}
+	}
+	if pending {
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "pending"})
+		return
+	}
+	if a.rejectInactiveAccount(w, r, acc, "telegram_bot_login") {
+		return
+	}
+	csrf, err := a.issueSession(r.Context(), w, acc.ActorID, acc.Role)
+	if err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "unavailable", "session unavailable")
+		return
+	}
+	_ = a.Accounts.RecordAudit(r.Context(), accounts.AuditEvent{ActorID: acc.ActorID, Action: "telegram_bot_login", Outcome: "Allowed", Detail: "bot_deep_link"})
 	writeJSON(w, http.StatusOK, map[string]string{"actor_id": acc.ActorID, "role": acc.Role, "csrf_token": csrf})
 }
 

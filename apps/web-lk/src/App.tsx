@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  APP_VERSION_LABEL,
   AppShellError,
   ConfigExportSheet,
   ConnectionBanner,
@@ -279,7 +280,7 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
             <span className="av-brand__mark" aria-hidden="true"><span className="av-brand__water" /></span>
             <span className="av-brand__text">
               <span className="av-brand__name">Avari<span className="av-brand__accent">.Keys</span></span>
-              <small>Личный кабинет</small>
+              <small>{APP_VERSION_LABEL} · Личный кабинет</small>
             </span>
           </a>
         </div>
@@ -317,7 +318,10 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
         <header className="lk-topbar">
           <div className="lk-topbar__brand av-brand" aria-hidden="true">
             <span className="av-brand__mark"><span className="av-brand__water" /></span>
-            <span className="av-brand__name">Avari<span className="av-brand__accent">.Keys</span></span>
+            <span className="av-brand__text">
+              <span className="av-brand__name">Avari<span className="av-brand__accent">.Keys</span></span>
+              <small>{APP_VERSION_LABEL} · Личный кабинет</small>
+            </span>
           </div>
           <div className="lk-topbar__title">Личный кабинет <span className="av-muted">/ {currentSection.label}</span></div>
           <div className="lk-topbar__actions">

@@ -430,6 +430,10 @@ func (b *Bot) handleCallbackQuery(ctx context.Context, cq *callbackQuery) {
 	if cq == nil || cq.ID == "" || len(cq.ID) > 256 {
 		return
 	}
+	if strings.HasPrefix(cq.Data, "login:") {
+		b.handleLoginCallbackQuery(ctx, cq)
+		return
+	}
 	if !strings.HasPrefix(cq.Data, "mcp:") {
 		return
 	}

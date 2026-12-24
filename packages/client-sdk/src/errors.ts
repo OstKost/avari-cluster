@@ -144,6 +144,9 @@ export function classifyHttpError(status: number, body: unknown, context: { path
     if (code === 'account_not_bound') {
       return new AvariError('forbidden', 'Telegram-аккаунт не привязан к учётной записи', { status, code, retryable: false, retryWithSameOperation: false });
     }
+    if (code === 'account_not_active') {
+      return new AvariError('forbidden', 'Учётная запись не активна', { status, code, retryable: false, retryWithSameOperation: false });
+    }
     if (code === 'telegram_required') {
       return new AvariError('forbidden', 'Привяжите Telegram-аккаунт, чтобы создавать MCP-токены', {
         status,
@@ -208,10 +211,20 @@ export function classifyHttpError(status: number, body: unknown, context: { path
     });
   }
   if (status === 404) {
+    if (code === 'telegram_login_invalid') {
+      return new AvariError('not-found', 'Ссылка входа через Telegram недействительна или уже использована. Начните вход заново', {
+        status, code, retryable: false, retryWithSameOperation: false,
+      });
+    }
     return new AvariError('not-found', 'Ресурс не найден', {
       status,
       code: code ?? 'not_found',
       retryable: false,
+    });
+  }
+  if (status === 410 && code === 'telegram_login_expired') {
+    return new AvariError('unauthorized', 'Время входа через Telegram истекло. Начните вход заново', {
+      status, code, retryable: false, retryWithSameOperation: false,
     });
   }
   if (status === 429) {

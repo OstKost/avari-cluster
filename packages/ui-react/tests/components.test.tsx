@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { ClusterArchitecture, ConfigExportSheet, ConfirmDialog, EmptyState, Icon, IconSprite, LoginScreen, Notice, OperationCard, Sheet, StatusBadge, ThemeSwitch } from '../src';
+import { APP_VERSION_LABEL, ClusterArchitecture, ConfigExportSheet, ConfirmDialog, EmptyState, Icon, IconSprite, LoginScreen, Notice, OperationCard, Sheet, StatusBadge, ThemeSwitch } from '../src';
 import { encodeQr } from '../src/qr';
 
 describe('shared UI components', () => {
@@ -98,35 +98,53 @@ describe('shared UI components', () => {
     expect(screen.getByText('Нет данных')).toBeInTheDocument();
   });
 
-  it('LoginScreen renders Telegram login above passkey and maps widget callback data', async () => {
-    const loginTelegramWeb = vi.fn().mockResolvedValue({});
+  it('LoginScreen starts Telegram bot deep-link login in one row with passkey and polls to session', async () => {
+    let resolvePoll: ((value: Record<string, unknown>) => void) | null = null;
+    const pollTelegramLogin = vi.fn().mockReturnValue(new Promise<Record<string, unknown>>((resolve) => { resolvePoll = resolve; }));
+    const startTelegramLogin = vi.fn().mockResolvedValue({
+      token: 'tg-token',
+      poll_token: 'poll-secret',
+      expires_at: new Date(Date.now() + 600000).toISOString(),
+    });
+    const loginTelegramWeb = vi.fn();
     const onSuccess = vi.fn();
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
     const client = {
       snapshot: { state: 'connected', selected: { id: 'node-a' }, trustedNodes: [] },
       auth: { isPasskeySupported: () => false, hasPasskeyCredential: false },
       connect: vi.fn(),
       loginPassword: vi.fn(),
       loginTelegramWeb,
+      startTelegramLogin,
+      pollTelegramLogin,
       loginWithPasskey: vi.fn(),
     };
     const { rerender } = render(
       <LoginScreen client={client as never} audience="admin" fixtureMode={false} onSuccess={onSuccess} telegramBotUsername="AvariKeysBot" />,
     );
-    await waitFor(() => expect(document.querySelector('script[data-telegram-login="AvariKeysBot"]')).toBeInTheDocument());
-    const script = document.querySelector('script[data-telegram-login="AvariKeysBot"]');
-    expect(script?.getAttribute('data-onauth')).toBe('__avariTelegramAuth(user)');
-    const telegram = screen.getByTestId('telegram-login');
+    expect(document.querySelector('script[data-telegram-login]')).not.toBeInTheDocument();
+    expect(screen.getByText(`${APP_VERSION_LABEL} · Админка`)).toBeInTheDocument();
+    const methods = screen.getByTestId('login-methods');
+    const telegramButton = screen.getByTestId('telegram-login-button');
     const passkey = screen.getByTestId('passkey-login');
-    expect(Boolean(telegram.compareDocumentPosition(passkey) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
-    const callback = (window as Window & { __avariTelegramAuth?: (user: Record<string, unknown>) => Promise<void> }).__avariTelegramAuth;
-    expect(callback).toBeTypeOf('function');
-    await callback?.({ id: 132058094, first_name: 'Admin', auth_date: 1700000000, hash: 'abc', ignored: null });
-    expect(loginTelegramWeb).toHaveBeenCalledWith({ id: '132058094', first_name: 'Admin', auth_date: '1700000000', hash: 'abc' });
-    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(methods).toContainElement(telegramButton);
+    expect(methods).toContainElement(passkey);
+    expect(telegramButton.parentElement?.parentElement).toBe(passkey.parentElement);
+    fireEvent.click(telegramButton);
+    await waitFor(() => expect(startTelegramLogin).toHaveBeenCalledTimes(1));
+    expect(openSpy).toHaveBeenCalledWith('https://t.me/AvariKeysBot?start=login_tg-token', '_blank', 'noopener,noreferrer');
+    await waitFor(() => expect(screen.getByTestId('telegram-login-pending')).toBeInTheDocument());
+    expect(pollTelegramLogin).toHaveBeenCalledWith('tg-token', 'poll-secret');
+    expect(loginTelegramWeb).not.toHaveBeenCalled();
+    await act(async () => {
+      resolvePoll?.({ actorId: 'admin-main', role: 'admin', csrfToken: 'x'.repeat(32), authenticated: true });
+    });
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
 
     rerender(<LoginScreen client={client as never} audience="admin" fixtureMode onSuccess={onSuccess} />);
     expect(screen.getByTestId('telegram-login-button')).toBeDisabled();
     expect(screen.getByTestId('passkey-login')).toBeDisabled();
+    openSpy.mockRestore();
   });
 
   it('OperationCard renders pending_authority handoff with payload and poll/audit affordances', () => {

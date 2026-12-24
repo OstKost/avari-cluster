@@ -18,17 +18,20 @@ npm run dev -w @avari/admin         # http://127.0.0.1:5173/
     "pinnedRegistryKeyHex": "<64 hex>",
     "seedUrls": ["https://node-a.example", "https://node-b.example"],
     "allowInsecureLoopback": false,
-    "passkeyEnabled": false
+    "passkeyEnabled": false,
+    "telegramBotUsername": "AvariKeysBot"
   }
   ```
+  `telegramBotUsername` включает вход через Telegram-бота (deep-link `t.me/<bot>?start=login_<token>`); без него кнопка Telegram показана отключённой с причиной.
   Если конфигурация не задана, приложение показывает явную ошибку конфигурации, а не mock-данные.
 - **Fixtures (только демо/дизайн/UI E2E):** `/?fixtures=1` (сценарий: `&fixtureScenario=stale-trust|conflict|forbidden|owner-unavailable|collector-unavailable|node-b-down|all-down`). В шапке и на экране входа отображается бейдж «Fixtures — не свидетельство готовности». Демо-доступ: `admin@avari / admin-pass`.
+- **Версия:** рядом с логотипом в сайдбаре и на экране входа показывается текущая версия релиза из `backend/packaging/release/compat.json` (`release`, например `v2.4.0`).
 
 ## Реализованный контур
 
 | Срез | Что работает |
 |---|---|
-| Вход | логин/пароль (`POST /api/v1/auth/password/login`), ошибки 401/429, offline/повторная проверка, passkey-кнопка как дополнительный способ (WebAuthn-клиент в SDK; включается при серверной поддержке, в fixtures отключена с причиной) |
+| Вход | логин/пароль (`POST /api/v1/auth/password/login`), ошибки 401/429, offline/повторная проверка, Telegram-бот deep-link (`t.me/<bot>?start=login_<token>` с подтверждением в боте и автополлингом, `telegramBotUsername` в `avari-config.json`), passkey-кнопка как дополнительный способ (WebAuthn-клиент в SDK; включается при серверной поддержке, в fixtures отключена с причиной); кнопки Telegram и passkey в одной строке |
 | Профили | список с фильтрами Все/Активные/Ожидают/Черновик/Архив и поиском, создание, блокировка/разблокировка, ротация, отзыв, Pending/Conflict/Failed/Forbidden/StaleTrust, подтверждение критических действий, Audit ID, экспорт с Owner (включая QR-код конфигурации по явному действию) |
 | Пользователи/каталог | список, поиск, создание, переименование, удаление с подтверждением, stale-реплика, OperationID с `kind=catalog` |
 | Membership/trust/grants | состояние доверия, stale-trust, trust checkpoint, активация/отзыв membership, выдача/отзыв grants (legacy/authority) — критические действия с подтверждением и отказом 403 без автоповтора; доступ определяется ролью |

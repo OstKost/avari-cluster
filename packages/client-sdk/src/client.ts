@@ -153,6 +153,18 @@ export class AvariClient {
     return this.auth.loginTelegramWeb(data, selected.id);
   }
 
+  async startTelegramLogin() {
+    const selected = this.selector.getSelected();
+    if (!selected) throw new AvariError('no-trusted-nodes', 'Нет активного API Node');
+    return this.auth.startTelegramLogin();
+  }
+
+  async pollTelegramLogin(token: string, pollToken: string) {
+    const selected = this.selector.getSelected();
+    if (!selected) throw new AvariError('no-trusted-nodes', 'Нет активного API Node');
+    return this.auth.pollTelegramLogin(token, pollToken, selected.id);
+  }
+
   async loginWithPasskey(login?: string) {
     const selected = this.selector.getSelected();
     if (!selected) throw new AvariError('no-trusted-nodes', 'Нет активного API Node');

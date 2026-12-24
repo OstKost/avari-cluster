@@ -455,6 +455,34 @@ describe('AuthSession + Api (POC-010 P10-09/10/11/16)', () => {
     expect(admin.actorId).toBe('admin-main');
   });
 
+  it('logs in web apps via Telegram bot deep link with pending poll, approval and one-time exchange', async () => {
+    const { client, fixture } = makeClient();
+    await client.connect();
+    const started = await client.startTelegramLogin();
+    expect(started.token).toBeTruthy();
+    expect(started.poll_token).toBeTruthy();
+    expect(started.expires_at).toBeTruthy();
+    expect(await client.pollTelegramLogin(started.token, started.poll_token)).toBeNull();
+    await expect(client.pollTelegramLogin(started.token, 'wrong-poll-token')).rejects.toMatchObject({ kind: 'not-found', code: 'telegram_login_invalid' });
+    expect(fixture.controller.approveTelegramLogin(started.token, 42)).toBe(true);
+    const session = await client.pollTelegramLogin(started.token, started.poll_token);
+    expect(session?.role).toBe('user');
+    expect(session?.actorId).toBe('user-alexey');
+    await expect(client.pollTelegramLogin(started.token, started.poll_token)).rejects.toMatchObject({ kind: 'not-found', code: 'telegram_login_invalid' });
+
+    const unbound = await client.startTelegramLogin();
+    expect(fixture.controller.approveTelegramLogin(unbound.token, 999)).toBe(true);
+    await expect(client.pollTelegramLogin(unbound.token, unbound.poll_token)).rejects.toMatchObject({ kind: 'forbidden', code: 'account_not_bound' });
+    await expect(client.pollTelegramLogin('expired-token', 'expired-poll')).rejects.toMatchObject({ kind: 'unauthorized', code: 'telegram_login_expired' });
+
+    await client.logout();
+    const adminStarted = await client.startTelegramLogin();
+    expect(fixture.controller.approveTelegramLogin(adminStarted.token, 77)).toBe(true);
+    const admin = await client.pollTelegramLogin(adminStarted.token, adminStarted.poll_token);
+    expect(admin?.role).toBe('admin');
+    expect(admin?.actorId).toBe('admin-main');
+  });
+
   it('links a Telegram account in settings and surfaces session status', async () => {
     const { client, fixture } = makeClient();
     await client.connect();

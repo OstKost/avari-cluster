@@ -12,6 +12,7 @@ npm run preview -w @avari/tma-user   # http://127.0.0.1:4175/
 - **Реальный Telegram:** стартовый URL Mini App ведёт на доверенный bootstrap-хост; приложение читает `Telegram.WebApp.initData` и отправляет его на `POST /api/v1/auth/tma`. Bot Token в клиент не попадает. Проверка Ed25519 выполняется на Node; fallback auth-сервис включается сервером только без `signature` (неверная подпись — отказ без downgrade).
 - **Конфигурация:** `/avari-config.json` или `window.__AVARI_CONFIG__`; дополнительные поля `startUrl` и `fallbackStartUrl` используются в экране восстановления стартового URL.
 - **Fixtures:** `/?fixtures=1` (+ `fixtureScenario=all-down` для проверки recovery-экрана, `fixtureScenario=self-read-forbidden` для forbidden-состояния профилей); в fixture-режиме без Telegram подставляется синтетический `init_data` и показывается бейдж `Fixtures`.
+- **Версия:** рядом с логотипом в шапке и на экране восстановления показывается текущая версия релиза из `backend/packaging/release/compat.json` (`release`, например `v2.4.0`).
 
 ## Реализованный контур
 

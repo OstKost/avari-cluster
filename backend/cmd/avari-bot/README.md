@@ -8,6 +8,8 @@ Telegram-бот Avari Cluster для TMA User (release-time QA/эксплуат�
 - отвечает на `/start`, `/app`, `/url`, `/help` сообщением с основным и резервным стартовым URL и inline-кнопкой Mini App (плюс кнопка «Личный кабинет», если задан `web_lk_url`);
 - отвечает на `/mcp` безопасным сообщением: долгоживущие MCP-токены создаются только в Web ЛК/Web Admin (раздел настроек), бот их не печатает и не создаёт; подтверждения действий приходят inline-кнопками. Если задан `web_lk_url`, добавляет кнопку «Open MCP settings» на `<web_lk_url>#settings`, иначе — кнопку стартового URL;
 - при наличии блока `link` обрабатывает deep-link `/start link_<token>` из Web ЛК: через operator mTLS вызывает `POST /admin/v1/telegram/link/claim`, привязывает Telegram user.id к аккаунту и отвечает кнопкой Mini App; токен одноразовый, в логи не пишется;
+- при наличии блока `link` обслуживает и вход через бота: `/start login_<token>` показывает inline-кнопки «Подтвердить вход»/«Отмена», по нажатию вызывает `POST /admin/v1/telegram/login/claim`; только после подтверждения браузер получает сессию через `/api/v1/auth/telegram/bot/exchange`, токен одноразовый и не логируется;
+- при отсутствии блока `link` deep-link входа отвечает, что вход через бота не настроен, и предлагает логин/пароль или passkey;
 - использует только исходящий HTTPS (`getUpdates` long polling и operator mTLS к Node), входящий порт не открывает;
 - игнорирует устаревшие обновления старше `max_update_age_seconds`, чтобы после запуска не рассылать ссылку по старому backlog;
 - ошибки Telegram API санитизируются: URL с токеном и сам токен не попадают в ошибки/логи;
@@ -74,6 +76,10 @@ go build ./cmd/avari-bot
 ```
 
 Без блока `link` команда `/start link_...` отвечает, что привязка через бота не настроена, и предлагает Web ЛК. Бот не хранит токены и не принимает секреты в аргументах команд.
+
+### Вход через Telegram через бота
+
+На экране входа Admin/Web ЛК кнопка «Войти через Telegram» создаёт одноразовый запрос (`POST /api/v1/auth/telegram/bot/start`) и открывает `t.me/<bot>?start=login_<token>` — в установленном Telegram Desktop/мобильном приложении или в веб-версии. Бот получает `/start login_<token>` в личном чате, показывает inline-кнопки «Подтвердить вход» и «Отмена» и только после нажатия «Подтвердить вход» вызывает operator mTLS `POST /admin/v1/telegram/login/claim` с Telegram user.id. Браузер опрашивает `POST /api/v1/auth/telegram/bot/exchange` с `token` и отдельным `poll_token`, не покидая страницу, и получает сессию после подтверждения. Нужен тот же блок `link` с operator mTLS-доступом к Node; `telegramBotUsername` в `avari-config.json` должен указывать на этого бота. Токены одноразовые (TTL 10 минут), в логи и ответы не попадают; непривязанный Telegram-аккаунт получает отказ с подсказкой привязать Telegram в профиле Web ЛК.
 
 Пример базовой конфигурации: [`packaging/release/avari-bot.config.example.json`](../../packaging/release/avari-bot.config.example.json). Пример с admin-режимом: [`packaging/release/avari-bot.admin.config.example.json`](../../packaging/release/avari-bot.admin.config.example.json). Unit: [`packaging/systemd/avari-bot.service`](../../packaging/systemd/avari-bot.service).
 
