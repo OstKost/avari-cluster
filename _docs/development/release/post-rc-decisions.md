@@ -232,8 +232,10 @@
 - `compat.json`: `release=2.5.0`, сохранены все прежние пары, добавлены
   `1.2.1 -> 2.5.0` и `2.4.0 -> 2.5.0` (`upgrade/rollback:
   verified-synthetic`) и обратные пары (`upgrade: not-verified`, `rollback:
-  verified-synthetic`); preflight PASS (`matching_pairs=2`), synthetic
-  upgrade/rollback rehearsal на изолированном root PASS.
+  verified-synthetic`); после инвентаризации Isengard (`1.1.0`) добавлены
+  `1.1.0 -> 2.5.0` и `2.5.0 -> 1.1.0` (в опубликованный manifest `2.5.0` они
+  не входят); preflight PASS (`matching_pairs=2`, затем `3`), synthetic
+  upgrade/rollback rehearsal `1.2.1`/`2.4.0`/`1.1.0` <-> `2.5.0` PASS.
 - Проверки: `regression:release` PASS (SDK 56/56, UI 19/19, fixtures 31/31,
   Playwright 4 passed/1 skipped, real single 20/20), backend `go test -race
   -count=1 ./...` 38 ok/8 без тестов/0 FAIL, `go vet`,
@@ -244,8 +246,14 @@
 - Публикация: `v2.5.0` опубликован как стабильный GitHub Release 24.12.2026
   (workflow `Release` run `51524670116`; Environment `release` подтверждён;
   assets/`release-manifest.json`/`.sig` проверены, подпись `manifest
-  signature OK`, `amd64` SHA-256 совпал с rehearsal). Выкладка на серверы не
-  выполнялась: окно 03:00–06:00 МСК закрыто, Rivendell недоступен; read-only
-  инвентаризация и оставшиеся ручные шаги (canary/backup, static assets,
+  signature OK`, `amd64` SHA-256 совпал с rehearsal).
+- По явному указанию владельца 24.12.2026 выполнена принудительная выкладка
+  `2.5.0` вне окна обслуживания: Mithlond (canary), Bree, Narsil, Angmar,
+  Dolguldur — через `avari-cluster-updater apply` с maintenance pause,
+  pre-apply backup, dry-run/activate, resume и healthcheck; Isengard
+  (`1.1.0`) — вручную через `upgrade.sh --compat` после rehearsal пары
+  `1.1.0 <-> 2.5.0`. Статические интерфейсы Mithlond/Bree обновлены с
+  бэкапом до production-сборок `2.5.0`. Rivendell остаётся недоступным;
   authority-подписанные `node:write` metadata, проверки availability/Web
-  ЛК/TMA, живой Telegram) перечислены в evidence.
+  ЛК/TMA под `forve@avari.dev` и живой Telegram остаются ручными шагами
+  (evidence [2.5.0-release-2026-12-24.md](evidence/2.5.0-release-2026-12-24.md)).

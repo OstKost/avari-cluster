@@ -250,6 +250,20 @@
       "upgrade": "not-verified",
       "rollback": "verified-synthetic",
       "note": "Rollback 2.5.0 -> 2.4.0 with unchanged Node storage schema 10 on isolated root; consistent pre-upgrade backup required by runbook (auth.db additive auth_telegram_login_tokens table is ignored by 2.4.0). Evidence: _docs/development/release/evidence/2.5.0-release-2026-12-24.md"
+    },
+    {
+      "from": "1.1.0",
+      "to": "2.5.0",
+      "upgrade": "verified-synthetic",
+      "rollback": "verified-synthetic",
+      "note": "Isolated-root upgrade/rollback rehearsal 2026-12-24 on 1.1.0 -> 2.5.0 bundle with unchanged Node storage schema 10 (node.db unchanged; legacy role normalization from 1.2.1, admin.db additive name/country, auth.db additive MCP/Telegram login tables); added after read-only fleet inventory found reserve node Isengard on 1.1.0; manual node upgrade uses this measured pair and evidence. Evidence: _docs/development/release/evidence/2.5.0-release-2026-12-24.md"
+    },
+    {
+      "from": "2.5.0",
+      "to": "1.1.0",
+      "upgrade": "not-verified",
+      "rollback": "verified-synthetic",
+      "note": "Rollback 2.5.0 -> 1.1.0 with unchanged Node storage schema 10 on isolated root; consistent pre-upgrade backup required by runbook (legacy 1.1.0 ignores additive admin.db/auth.db columns/tables). Evidence: _docs/development/release/evidence/2.5.0-release-2026-12-24.md"
     }
   ],
   "rollback_requires_backup": true
