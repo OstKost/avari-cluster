@@ -90,6 +90,6 @@ func (c *ClientAPI) registerProfileRoutes(mux *http.ServeMux) {
 		if !c.requirePermission(w, r, s, "self:profile:read", "profile:read") {
 			return
 		}
-		writeJSON(w, http.StatusOK, AvailabilityView(r.Context(), c.NodeID, c.Admin, c.now()))
+		writeJSON(w, http.StatusOK, AvailabilityView(r.Context(), c.NodeID, c.Admin, c.Registry, c.now()))
 	})
 }

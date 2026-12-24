@@ -530,6 +530,37 @@ async function readStoredOperations(page, cluster = CLUSTER) {
   }, cluster);
 }
 
+async function waitForCreateServer(page, selector, timeout = 15000) {
+  await page.waitForFunction((sel) => {
+    const select = document.querySelector(sel);
+    return !!(select && select.value);
+  }, selector, { timeout });
+}
+
+async function waitForProfileCardActive(page, testId, timeout = 30000) {
+  await page.waitForFunction((id) => document.querySelector(`[data-testid="${id}"]`)?.getAttribute('data-key-state') === 'active', testId, { timeout });
+}
+
+async function waitForSelectedNode(page, nodeId, cluster = CLUSTER, timeout = 15000) {
+  await page.waitForFunction(({ clusterId, expected }) => {
+    try {
+      const raw = localStorage.getItem(`avari.selector.v1.${clusterId}`);
+      return !!(raw && JSON.parse(raw).selectedNodeId === expected);
+    } catch {
+      return false;
+    }
+  }, { clusterId: cluster, expected: nodeId }, { timeout });
+}
+
+async function openDetails(page, testId) {
+  const details = page.locator(`details[data-testid="${testId}"]`);
+  await details.waitFor({ state: 'visible' });
+  if ((await details.getAttribute('open')) === null) {
+    await details.locator('summary').click();
+  }
+  await page.waitForFunction((id) => document.querySelector(`details[data-testid="${id}"]`)?.hasAttribute('open'), testId);
+}
+
 async function readBrowserSessionInfo(page, cluster = CLUSTER) {
   return page.evaluate((clusterId) => {
     const raw = sessionStorage.getItem(`avari-session.auth.v1.${clusterId}`);
@@ -1105,32 +1136,35 @@ async function main() {
         await v6LkPage.fill('#login-password', v6State.password);
         await v6LkPage.click('[data-testid="login-submit"]');
         await v6LkPage.waitForSelector('[data-lk-shell]', { timeout: 15000 });
-        await v6LkPage.waitForSelector('.lk-api');
-        assert.match(await v6LkPage.locator('.lk-api').innerText(), /node-a/);
-        await v6LkPage.waitForSelector('[data-testid="telegram-link-prompt"]');
-        assert.match(await v6LkPage.locator('[data-testid="telegram-link-prompt"]').innerText(), /Быстрый вход через Telegram|TMA/);
-        await v6LkPage.click('[data-testid="telegram-later"]');
-        await v6LkPage.waitForSelector('[data-testid="telegram-link-prompt"]', { state: 'detached' });
-        await v6LkPage.locator('.lk-sidebar a[href="#keys"]').click();
+        await waitForSelectedNode(v6LkPage, 'node-a');
+        await v6LkPage.waitForSelector('#lk-keys-title');
+        await v6LkPage.waitForTimeout(200);
+        assert.equal(await v6LkPage.locator('[data-testid="telegram-link-prompt"]').count(), 0, 'Telegram auto modal must be gone');
+        assert.equal(await v6LkPage.locator('[role="dialog"]').count(), 0, 'no automatic modal after login');
+        await v6LkPage.locator('.lk-sidebar .av-nav a[href="#keys"]').click();
         await v6LkPage.waitForSelector('#lk-keys-title');
         await v6LkPage.getByRole('button', { name: 'Создать ключ' }).first().click();
         const createDialog = v6LkPage.getByRole('dialog');
-        await createDialog.locator('#lk-create-name').fill('Registered User Key');
-        await createDialog.getByRole('button', { name: 'Создать ключ' }).click();
-        await v6LkPage.waitForTimeout(300);
-        await v6LkPage.locator('.lk-sidebar a[href="#operations"]').click();
-        await v6LkPage.waitForSelector('[data-testid="lk-operation-list"] .operation-card');
-        const opCard = v6LkPage.locator('[data-testid="lk-operation-list"] .operation-card').first();
-        const opId = (await opCard.getAttribute('data-testid'))?.replace('operation-', '') ?? '';
-        const finalStatus = await pollOperationUi(v6LkPage, opCard, 30000);
+        await createDialog.locator('[data-testid="create-key-name"]').fill('Registered User Key');
+        await waitForCreateServer(v6LkPage, '#lk-create-server');
+        const registeredAutoName = await createDialog.locator('[data-testid="create-key-auto-name"]').inputValue();
+        assert.match(registeredAutoName, /· Прямой · AmneziaWG · /, `registered user auto name: ${registeredAutoName}`);
+        await createDialog.locator('[data-testid="create-key-submit"]').click();
+        await v6LkPage.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 10000 });
+        const storedAfterCreate = await readStoredOperations(v6LkPage);
+        const createRecord = storedAfterCreate.find((item) => item.action === 'self:profile:create' && item.title?.includes('Registered User Key'));
+        assert.ok(createRecord?.operationId, 'registered user create operation saved');
+        const opId = createRecord.operationId;
+        v6State.profileId = createRecord.targetId ?? '';
+        assert.ok(v6State.profileId.length > 8, 'registered user profile id');
+        await waitForProfileCardActive(v6LkPage, `lk-profile-${v6State.profileId}`, 30000);
+        const storedFinal = (await readStoredOperations(v6LkPage)).find((item) => item.operationId === opId);
+        const finalStatus = storedFinal?.status ?? '';
         assert.equal(finalStatus, 'Applied', `registered user create status ${finalStatus}`);
-        await v6LkPage.waitForTimeout(500);
-        await v6LkPage.locator('.lk-sidebar a[href="#keys"]').click();
-        await v6LkPage.waitForSelector('#lk-keys-title');
-        const article = v6LkPage.locator('article.av-key-card', { hasText: 'Registered User Key' });
+        const article = v6LkPage.locator(`[data-testid="lk-profile-${v6State.profileId}"]`);
         await article.waitFor({ timeout: 10000 });
-        v6State.profileId = (await article.getAttribute('data-testid'))?.replace('lk-profile-', '') ?? '';
-        await article.getByRole('button', { name: 'Получить конфигурацию' }).click();
+        assert.match(await article.innerText(), /Registered User Key/);
+        await article.getByRole('button', { name: 'Подключиться' }).click();
         await v6LkPage.waitForSelector('[data-testid="export-ready"]', { timeout: 10000 });
         const exportText = await v6LkPage.locator('[data-testid="config-export-sheet"]').innerText();
         assert.match(exportText, /node-a/);
@@ -1632,34 +1666,38 @@ async function main() {
         await lkPage.fill('#login-password', USER.password);
         await lkPage.click('[data-testid="login-submit"]');
         await lkPage.waitForSelector('[data-lk-shell]', { timeout: 15000 });
-        await lkPage.waitForSelector('.lk-api');
-        assert.match(await lkPage.locator('.lk-api').innerText(), /node-a/);
+        await waitForSelectedNode(lkPage, 'node-a');
+        await lkPage.waitForSelector('#lk-keys-title');
+        assert.equal(await lkPage.locator('[data-testid="telegram-link-prompt"]').count(), 0, 'Telegram auto prompt must be gone');
         // user page: keys list must not include admin profile
-        await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+        await lkPage.locator('.lk-sidebar .av-nav a[href="#keys"]').click();
         await lkPage.waitForSelector('#lk-keys-title');
         await lkPage.getByRole('button', { name: 'Создать ключ' }).first().click();
         const dialog = lkPage.getByRole('dialog');
-        await dialog.locator('#lk-create-name').fill('Real LK Key');
-        await dialog.getByRole('button', { name: 'Создать ключ' }).click();
-        await lkPage.waitForTimeout(300);
-        await lkPage.locator('.lk-sidebar a[href="#operations"]').click();
-        await lkPage.waitForSelector('[data-testid="lk-operation-list"] .operation-card');
-        const opCard = lkPage.locator('[data-testid="lk-operation-list"] .operation-card').first();
-        const operationId = (await opCard.getAttribute('data-testid'))?.replace('operation-', '') ?? '';
-        const finalStatus = await pollOperationUi(lkPage, opCard);
+        await dialog.locator('[data-testid="create-key-name"]').fill('Real LK Key');
+        await waitForCreateServer(lkPage, '#lk-create-server');
+        assert.equal(await dialog.locator('[data-testid="create-key-server"]').inputValue(), 'node-a', 'real availability auto-selects local node');
+        const realLkAutoName = await dialog.locator('[data-testid="create-key-auto-name"]').inputValue();
+        assert.match(realLkAutoName, /· Прямой · AmneziaWG · /, `real LK auto name: ${realLkAutoName}`);
+        await dialog.locator('[data-testid="create-key-submit"]').click();
+        await lkPage.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 10000 });
+        const storedAfterCreate = await readStoredOperations(lkPage);
+        const createRecord = storedAfterCreate.find((item) => item.action === 'self:profile:create' && item.title?.includes('Real LK Key'));
+        assert.ok(createRecord?.operationId, 'LK create operation saved');
+        const operationId = createRecord.operationId;
+        lkProfileId = createRecord.targetId ?? '';
+        assert.ok(lkProfileId.length > 8, 'LK profile id');
+        await waitForProfileCardActive(lkPage, `lk-profile-${lkProfileId}`, 30000);
+        const storedFinal = (await readStoredOperations(lkPage)).find((item) => item.operationId === operationId);
+        const finalStatus = storedFinal?.status ?? '';
         assert.equal(finalStatus, 'Applied', `LK create status ${finalStatus}`);
-        await lkPage.waitForTimeout(600);
-        await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
-        await lkPage.waitForSelector('#lk-keys-title');
-        const article = lkPage.locator('article.av-key-card', { hasText: 'Real LK Key' });
+        const article = lkPage.locator(`[data-testid="lk-profile-${lkProfileId}"]`);
         await article.waitFor({ timeout: 10000 });
-        lkProfileId = (await article.getAttribute('data-testid'))?.replace('lk-profile-', '') ?? '';
-        assert.ok(lkProfileId.length > 0);
         await lkPage.waitForTimeout(300);
         const keysText = await lkPage.locator('.lk-feed').innerText();
         assert.match(keysText, /Real LK Key/);
         assert.doesNotMatch(keysText, /Real Admin Profile/);
-        await article.getByRole('button', { name: 'Получить конфигурацию' }).click();
+        await article.getByRole('button', { name: 'Подключиться' }).click();
         await lkPage.waitForSelector('[data-testid="export-ready"]', { timeout: 10000 });
         const exportText = await lkPage.locator('[data-testid="config-export-sheet"]').innerText();
         assert.match(exportText, /node-a/);
@@ -1685,7 +1723,7 @@ async function main() {
           return { status: response.status, body: await response.json().catch(() => null) };
         }, NODE_ORIGIN);
         assert.equal(adminListResponse.status, 403);
-        await lkPage.locator('.lk-sidebar a[href="#settings"]').click();
+        await lkPage.locator('.lk-sidebar .av-nav a[href="#settings"]').click();
         await lkPage.waitForSelector('#lk-settings-title');
         const accountNameInput = lkPage.locator('[data-testid="account-name-input"]');
         assert.equal(await accountNameInput.inputValue(), '');
@@ -1699,8 +1737,9 @@ async function main() {
       });
 
       await runner.run('P10-REAL-17', 'MCP реальный API: токен из Web ЛК, /mcp/v1 Streamable HTTP, prepare create/export с подтверждением оператора, QR/файл, resources/read один раз, отзыв токена', async (entry) => {
-        await lkPage.locator('.lk-sidebar a[href="#settings"]').click();
+        await lkPage.locator('.lk-sidebar .av-nav a[href="#settings"]').click();
         await lkPage.waitForSelector('#lk-settings-title');
+        await openDetails(lkPage, 'lk-profile-advanced');
         await lkPage.waitForSelector('[data-testid="mcp-tokens-card"]');
         assert.equal(await lkPage.locator('[data-testid="mcp-tokens-card"]').getAttribute('data-role'), 'user');
         assert.equal(await lkPage.locator('[data-testid="mcp-telegram-required"]').count(), 0, 'bound Telegram account must not show telegram-required notice');
@@ -2001,11 +2040,17 @@ async function main() {
         });
       });
 
-      await runner.run('P10-A11Y-REAL-LK', 'Web ЛК реальный API: доступность/консоль', async (entry) => {
+      await runner.run('P10-A11Y-REAL-LK', 'Web ЛК реальный API: доступность/консоль, архитектура и ключи', async (entry) => {
         assert.equal(lkErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web LK console errors: ${lkErrors.join('; ')}`);
-        await lkPage.locator('.lk-sidebar .av-nav a[href="#overview"]').click();
-        await auditPage(lkPage, entry, 'real-web-lk-overview');
-        await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+        await lkPage.locator('.lk-sidebar .av-nav a[href="#architecture"]').click();
+        await lkPage.waitForSelector('#lk-architecture-title');
+        await lkPage.waitForSelector('[data-testid="lk-architecture"]');
+        const architectureText = await lkPage.locator('[data-testid="lk-architecture"]').innerText();
+        assert.match(architectureText, /node-a/);
+        assert.match(architectureText, /Доступен/);
+        assert.doesNotMatch(architectureText, /address|hidden\.lab\.invalid/i);
+        await auditPage(lkPage, entry, 'real-web-lk-architecture');
+        await lkPage.locator('.lk-sidebar .av-nav a[href="#keys"]').click();
         await lkPage.waitForSelector('#lk-keys-title');
         await auditPage(lkPage, entry, 'real-web-lk-keys');
       });
@@ -2047,9 +2092,12 @@ async function main() {
           assert.equal(configured.body.settings.requisites.sbp_bank, 'Т-Банк');
 
           // User sees own status/requisites and empty history.
-          await lkPage.locator('.lk-sidebar a[href="#billing"]').click();
+          await lkPage.locator('.lk-sidebar .av-nav a[href="#billing"]').click();
           await lkPage.waitForSelector('#lk-billing-title');
           await lkPage.waitForSelector('[data-testid="lk-billing-due"]');
+          await lkPage.waitForSelector('[data-testid="lk-billing-balance"]');
+          const balanceText = await lkPage.locator('[data-testid="lk-billing-balance"]').innerText();
+          assert.match(balanceText, /К оплате 250,00 ₽/);
           const lkInitial = await fetchNodeJson(lkPage, NODE_ORIGIN, '/api/v1/self/billing');
           assert.equal(lkInitial.status, 200);
           assert.equal(lkInitial.body.status, 'due');
@@ -2057,6 +2105,7 @@ async function main() {
           assert.equal(lkInitial.body.recommended_amount_kopecks, 25000);
           assert.equal(lkInitial.body.requisites.sbp_phone, '+7 (919) 000-00-01');
           assert.deepEqual(lkInitial.body.history, []);
+          await openDetails(lkPage, 'lk-billing-details');
           const lkBillingText = await lkPage.locator('.lk-feed').innerText();
           assert.match(lkBillingText, /250,00 ₽/);
           assert.match(lkBillingText, /\+7 \(919\) 000-00-01/);
@@ -2075,6 +2124,8 @@ async function main() {
           await lkPage.locator('#lk-billing-note').fill('<script>window.__avariXss=1</script> перевод');
           await lkPage.getByRole('button', { name: 'Отправить подтверждение оплаты' }).click();
           await lkPage.waitForSelector('[data-testid="lk-billing-pending"]');
+          await openDetails(lkPage, 'lk-billing-details');
+          await lkPage.waitForFunction(() => document.body.innerText.includes('<script>window.__avariXss=1</script> перевод'), null, { timeout: 8000 });
           const pendingBody = await lkPage.locator('.lk-feed').innerText();
           assert.match(pendingBody, /Оплата|На проверке/);
           assert.equal(await lkPage.evaluate(() => typeof window.__avariXss), 'undefined', 'note is not executed as HTML');
@@ -2264,44 +2315,49 @@ async function main() {
           });
         }, initData);
         await tmaPage.goto(`${FRONTEND_ORIGIN}/tma/`);
-        await tmaPage.waitForSelector('[data-testid="tma-home"]', { timeout: 15000 });
+        await tmaPage.waitForSelector('[data-testid="tma-profiles"]', { timeout: 15000 });
         await tmaPage.waitForSelector('.tma-api');
         assert.match(await tmaPage.locator('.tma-api').innerText(), /node-a/);
+        const tabItems = await tmaPage.locator('.tma-tabbar a').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+        assert.deepEqual(tabItems, ['#profiles', '#monitor', '#billing']);
         await tmaPage.waitForFunction(() => document.body.innerText.includes('Real LK Key'), null, { timeout: 10000 });
-        const homeText = await tmaPage.locator('.tma-shell').innerText();
-        assert.match(homeText, /Real LK Key/);
-        assert.doesNotMatch(homeText, /Real Admin Profile/);
-        await tmaPage.locator('.tma-tabbar a[href="#keys"]').click();
-        await tmaPage.waitForSelector('#tma-keys-title');
-        await tmaPage.getByRole('button', { name: 'Создать ключ' }).first().click();
-        const dialog = tmaPage.getByRole('dialog');
-        await dialog.locator('#tma-create-name').fill('Real TMA Key');
-        await dialog.getByRole('button', { name: 'Создать ключ' }).click();
-        await tmaPage.waitForTimeout(300);
-        await tmaPage.locator('.tma-tabbar a[href="#home"]').click();
-        await tmaPage.waitForSelector('[data-testid="tma-home"] .operation-card');
-        const opCard = tmaPage.locator('[data-testid="tma-home"] .operation-card').first();
-        const operationId = (await opCard.getAttribute('data-testid'))?.replace('operation-', '') ?? '';
-        const finalStatus = await pollOperationUi(tmaPage, opCard);
+        const profilesText = await tmaPage.locator('.tma-shell').innerText();
+        assert.match(profilesText, /Real LK Key/);
+        assert.doesNotMatch(profilesText, /Real Admin Profile/);
+        await tmaPage.locator('[data-testid="tma-create-key"]').click();
+        const dialog = tmaPage.getByTestId('create-key-sheet');
+        await dialog.waitFor();
+        await dialog.locator('[data-testid="create-key-name"]').fill('Real TMA Key');
+        await waitForCreateServer(tmaPage, '#tma-create-server');
+        assert.equal(await dialog.locator('[data-testid="create-key-server"]').inputValue(), 'node-a', 'real TMA availability auto-selects local node');
+        const realTmaAutoName = await dialog.locator('[data-testid="create-key-auto-name"]').inputValue();
+        assert.match(realTmaAutoName, /· Прямой · AmneziaWG · node-a/, `real TMA auto name: ${realTmaAutoName}`);
+        await dialog.locator('[data-testid="create-key-submit"]').click();
+        await tmaPage.waitForSelector('[data-testid="create-key-sheet"]', { state: 'detached', timeout: 10000 });
+        const storedAfterCreate = await readStoredOperations(tmaPage);
+        const createRecord = storedAfterCreate.find((item) => item.action === 'self:profile:create' && item.title?.includes('Real TMA Key'));
+        assert.ok(createRecord?.operationId, 'TMA create operation saved');
+        const operationId = createRecord.operationId;
+        const tmaProfileId = createRecord.targetId ?? '';
+        assert.ok(tmaProfileId.length > 8, 'TMA profile id');
+        await waitForProfileCardActive(tmaPage, `tma-profile-${tmaProfileId}`, 30000);
+        const storedFinal = (await readStoredOperations(tmaPage)).find((item) => item.operationId === operationId);
+        const finalStatus = storedFinal?.status ?? '';
         assert.equal(finalStatus, 'Applied', `TMA create status ${finalStatus}`);
-        await tmaPage.waitForTimeout(600);
-        await tmaPage.locator('.tma-tabbar a[href="#keys"]').click();
-        await tmaPage.waitForSelector('#tma-keys-title');
-        const article = tmaPage.locator('article.av-key-card', { hasText: 'Real TMA Key' });
+        const article = tmaPage.locator(`[data-testid="tma-profile-${tmaProfileId}"]`);
         await article.waitFor({ timeout: 10000 });
-        const tmaProfileId = (await article.getAttribute('data-testid'))?.replace('tma-profile-', '') ?? '';
-        assert.ok(tmaProfileId.length > 0);
+        assert.match(await article.innerText(), /Real TMA Key/);
         const keysText = await tmaPage.locator('.tma-main').innerText();
         assert.match(keysText, /Real TMA Key/);
         assert.match(keysText, /Real LK Key/);
         assert.doesNotMatch(keysText, /Real Admin Profile/);
-        await article.getByRole('button', { name: 'Конфигурация' }).click();
+        await article.getByRole('button', { name: 'Подключиться' }).click();
         await tmaPage.waitForSelector('[data-testid="export-ready"]', { timeout: 10000 });
         const exportText = await tmaPage.locator('[data-testid="config-export-sheet"]').innerText();
         assert.match(exportText, /node-a/);
         await tmaPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
         await screenshot(tmaPage, entry, 'real-tma');
-        entry.evidence.push({ operationId, tmaProfileId, auth: 'Ed25519 Telegram initData verified on Node', exportOwner: 'node-a' });
+        entry.evidence.push({ operationId, tmaProfileId, auth: 'Ed25519 Telegram initData verified on Node', exportOwner: 'node-a', autoName: realTmaAutoName });
       });
 
       await runner.run('P10-REAL-07', 'TMA через реальный API: неверная подпись initData → 403 без downgrade, recovery-экран', async (entry) => {
@@ -2432,12 +2488,12 @@ async function main() {
         await lkPasskeyPage.click('[data-testid="login-submit"]');
         await lkPasskeyPage.waitForSelector('[data-lk-shell]', { timeout: 15000 });
         // v4 regression: self list/export still works after the user profile was rotated by admin.
-        await lkPasskeyPage.locator('.lk-sidebar a[href="#keys"]').click();
+        await lkPasskeyPage.locator('.lk-sidebar .av-nav a[href="#keys"]').click();
         await lkPasskeyPage.waitForSelector('#lk-keys-title');
         const lkCardAfterRotate = lkPasskeyPage.locator(`[data-testid="lk-profile-${lkProfileId}"]`);
         await lkCardAfterRotate.waitFor({ timeout: 10000 });
         assert.match(await lkCardAfterRotate.innerText(), /Real LK Key/);
-        await lkCardAfterRotate.getByRole('button', { name: 'Получить конфигурацию' }).click();
+        await lkCardAfterRotate.getByRole('button', { name: 'Подключиться' }).click();
         await lkPasskeyPage.waitForSelector('[data-testid="export-ready"]', { timeout: 10000 });
         const lkExportAfterRotate = await lkPasskeyPage.locator('[data-testid="config-export-sheet"]').innerText();
         assert.match(lkExportAfterRotate, /node-a/);
@@ -2445,6 +2501,7 @@ async function main() {
         await lkPasskeyPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
         await lkPasskeyPage.locator('.lk-sidebar .av-nav a[href="#settings"]').click();
         await lkPasskeyPage.waitForSelector('#lk-settings-title');
+        await openDetails(lkPasskeyPage, 'lk-profile-advanced');
         await lkPasskeyPage.locator('[data-testid="register-passkey"]').click();
         await lkPasskeyPage.waitForFunction(() => document.body.innerText.includes('Passkey зарегистрирован'), null, { timeout: 10000 });
         await lkPasskeyPage.getByRole('button', { name: 'Выйти' }).click();
@@ -2640,12 +2697,29 @@ async function main() {
         }
       });
 
-      await runner.run('P10-A11Y-REAL-TMA', 'TMA реальный API: доступность/консоль/ширина', async (entry) => {
+      await runner.run('P10-A11Y-REAL-TMA', 'TMA реальный API: доступность/консоль/ширина на всех вкладках', async (entry) => {
         assert.equal(tmaErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `TMA console errors: ${tmaErrors.join('; ')}`);
-        const overflow = await tmaPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-        assert.ok(overflow <= 1, `TMA horizontal overflow ${overflow}px`);
-        await tmaPage.locator('.tma-tabbar a[href="#home"]').click();
-        await auditPage(tmaPage, entry, 'real-tma-home');
+        let overflow = await tmaPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(overflow <= 1, `TMA horizontal overflow profiles ${overflow}px`);
+        await tmaPage.locator('.tma-tabbar a[href="#profiles"]').click();
+        await tmaPage.waitForSelector('[data-testid="tma-profiles"]');
+        await auditPage(tmaPage, entry, 'real-tma-profiles');
+        await tmaPage.locator('.tma-tabbar a[href="#monitor"]').click();
+        await tmaPage.waitForSelector('[data-testid="tma-monitor"]');
+        await tmaPage.waitForSelector('[data-testid="tma-monitor-server-node-a"]');
+        const monitorText = await tmaPage.locator('[data-testid="tma-monitor"]').innerText();
+        assert.match(monitorText, /node-a/);
+        assert.match(monitorText, /Доступен/);
+        assert.doesNotMatch(monitorText, /address|hidden\.lab\.invalid/i);
+        overflow = await tmaPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(overflow <= 1, `TMA horizontal overflow monitor ${overflow}px`);
+        await auditPage(tmaPage, entry, 'real-tma-monitor');
+        await tmaPage.locator('.tma-tabbar a[href="#billing"]').click();
+        await tmaPage.waitForSelector('[data-testid="tma-billing"]');
+        await tmaPage.waitForSelector('[data-testid="tma-billing-headline"]', { timeout: 10000 });
+        overflow = await tmaPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(overflow <= 1, `TMA horizontal overflow billing ${overflow}px`);
+        await auditPage(tmaPage, entry, 'real-tma-billing');
       });
       await tmaContext.close();
     } finally {

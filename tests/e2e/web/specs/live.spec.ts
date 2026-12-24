@@ -14,14 +14,15 @@ test.describe('@live Web ЛК · безопасный smoke на внешнем 
     await page.fill('#login-password', livePassword!);
     await page.click('[data-testid="login-submit"]');
     await page.waitForSelector('[data-lk-shell]');
-    await page.locator('.lk-sidebar a[href="#keys"]').click();
+    await page.waitForSelector('#lk-keys-title');
+    await page.locator('.lk-sidebar .av-nav a[href="#keys"]').click();
     await page.waitForSelector('#lk-keys-title');
 
     await expect(page.getByTestId('profiles-access-error')).toHaveCount(0);
     await expect(async () => {
       const loading = await page.locator('.av-skeleton').count();
       const cards = await page.locator('.lk-keys-list article').count();
-      const empty = await page.getByText('В этом разделе пока нет ключей').count();
+      const empty = await page.getByText('Ключей пока нет').count();
       expect(loading === 0 && (cards > 0 || empty > 0)).toBeTruthy();
     }).toPass({ timeout: 10_000 });
     await expect(page.getByTestId('profiles-access-error')).toHaveCount(0);
@@ -35,7 +36,7 @@ test.describe('@live Web ЛК · безопасный smoke на внешнем 
     profileReads = 0;
 
     await page.getByRole('button', { name: 'Создать ключ' }).first().click();
-    const name = page.locator('#lk-create-name');
+    const name = page.getByTestId('create-key-name');
     await expect(name).toBeFocused();
     for (const char of 'smoke') {
       await page.keyboard.type(char);

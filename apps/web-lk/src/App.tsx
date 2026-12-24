@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AppShellError,
-  ClusterArchitecture,
   ConfigExportSheet,
   ConnectionBanner,
   EmptyState,
@@ -10,134 +9,184 @@ import {
   LoginScreen,
   McpTokensCard,
   Notice,
-  OperationCard,
   Sheet,
   Skeleton,
   StatusBadge,
   ThemeSwitch,
-  operationLabel,
   loadClient,
   useClientState,
   useTheme,
   errorMessage,
-  profileState,
   useAsyncData,
-  type ArchitectureNode,
   type LoadedClient,
   type ThemeName,
 } from '@avari/ui-react';
-import { PROTOCOL_CHOICES, isAvariError, isProtocolEnabled, protocolDisplayName, type NodeSelectorSnapshot, type OperationRecord, type OwnAvailability, type Profile } from '@avari/client-sdk';
+import {
+  generateClientKeyName,
+  isAvariError,
+  isProtocolEnabled,
+  protocolDisplayName,
+  type NodeSelectorSnapshot,
+  type OwnAvailabilityServer,
+  type Profile,
+} from '@avari/client-sdk';
 import { BillingSection } from './BillingSection';
 import { TelegramLinkCard } from './TelegramLinkCard';
 
-type LkSection = 'overview' | 'keys' | 'routing' | 'billing' | 'availability' | 'operations' | 'settings';
+type LkSection = 'keys' | 'architecture' | 'billing' | 'settings';
+type Route = 'Direct' | 'Double Hop';
 
-const SECTIONS: { id: LkSection; label: string; icon: 'home' | 'key' | 'route' | 'wallet' | 'server' | 'archive' | 'sliders' }[] = [
-  { id: 'overview', label: 'Обзор', icon: 'home' },
-  { id: 'keys', label: 'Мои ключи', icon: 'key' },
-  { id: 'routing', label: 'Маршрутизация', icon: 'route' },
+const SECTIONS: { id: LkSection; label: string; icon: 'key' | 'server' | 'wallet' | 'sliders' }[] = [
+  { id: 'keys', label: 'Ключи', icon: 'key' },
+  { id: 'architecture', label: 'Архитектура', icon: 'server' },
   { id: 'billing', label: 'Оплата', icon: 'wallet' },
-  { id: 'availability', label: 'Доступность', icon: 'server' },
-  { id: 'operations', label: 'Операции', icon: 'archive' },
   { id: 'settings', label: 'Профиль', icon: 'sliders' },
 ];
 
 function readSection(): LkSection {
   const hash = (typeof location !== 'undefined' ? location.hash : '').replace(/^#\/?/, '');
-  return SECTIONS.some((item) => item.id === hash) ? (hash as LkSection) : 'overview';
+  return SECTIONS.some((item) => item.id === hash) ? (hash as LkSection) : 'keys';
 }
 
-function RoutingProposalSection({ client }: { client: LoadedClient['client'] }) {
-  const { loading, data, error, reload } = useAsyncData(() => client.api.listMyRoutingProposals(), [client]);
-  const [kind, setKind] = useState<'domain-suffix' | 'domain' | 'ip-cidr'>('domain-suffix');
-  const [value, setValue] = useState('');
-  const [action, setAction] = useState<'Direct' | 'Cascade'>('Direct');
-  const [note, setNote] = useState('');
-  const [message, setMessage] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+function formatDateTime(value?: string | null): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString('ru-RU');
+}
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!value.trim()) { setFormError('Укажите домен или IP/CIDR'); return; }
-    setBusy(true); setFormError(null); setMessage(null);
-    try {
-      await client.api.proposeRoutingRule({ kind, value: value.trim(), action, note: note.trim() });
-      setValue(''); setNote('');
-      setMessage('Предложение отправлено администратору. Оно не меняет маршрутизацию до одобрения.');
-      reload();
-    } catch (err) {
-      setFormError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
+function keyStatusLabel(status: string): string | undefined {
+  switch (status) {
+    case 'Applied':
+      return 'Работает';
+    case 'Pending':
+    case 'Applying':
+      return 'Настраивается';
+    case 'Draft':
+      return 'На проверке у администратора';
+    case 'Revoked':
+    case 'Blocked':
+      return 'Отключён';
+    default:
+      return undefined;
+  }
+}
 
-  const cancel = async (id: string) => {
-    setFormError(null);
-    try { await client.api.deleteRoutingProposal(id); reload(); } catch (err) { setFormError(errorMessage(err)); }
-  };
+function keyState(profile: Profile): 'active' | 'pending' | 'draft' | 'archived' {
+  const status = profile.status as string;
+  if (status === 'Draft') return 'draft';
+  if (status === 'Pending' || status === 'Applying') return 'pending';
+  if (status === 'Revoked' || status === 'Blocked') return 'archived';
+  return 'active';
+}
 
-  return (
-    <section className="av-card av-stack" aria-labelledby="lk-routing-title">
-      <div className="av-card__head" style={{ marginBottom: 0 }}>
-        <div>
-          <h2 className="av-card__title" id="lk-routing-title">Особые домены и IP для Double Hop</h2>
-          <p className="av-card__sub">Предложите сайт или подсеть, которым нужен Direct или Cascade. Администратор проверит и добавит правило в политику.</p>
-        </div>
-      </div>
-      <form className="av-stack av-stack--sm" onSubmit={submit}>
-        <div className="av-row" style={{ alignItems: 'flex-end', gap: '8px', flexWrap: 'wrap' }}>
-          <div className="av-field" style={{ minWidth: 160 }}>
-            <label htmlFor="lk-proposal-kind">Тип</label>
-            <select id="lk-proposal-kind" className="av-select" value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>
-              <option value="domain-suffix">Домен и поддомены</option>
-              <option value="domain">Точный домен</option>
-              <option value="ip-cidr">IP / CIDR</option>
-            </select>
-          </div>
-          <div className="av-field" style={{ flex: '1 1 220px' }}>
-            <label htmlFor="lk-proposal-value">Домен или IP/CIDR</label>
-            <input id="lk-proposal-value" className="av-input" value={value} onChange={(event) => setValue(event.target.value)} placeholder="example.com или 203.0.113.0/24" required />
-          </div>
-          <div className="av-field" style={{ minWidth: 130 }}>
-            <label htmlFor="lk-proposal-action">Маршрут</label>
-            <select id="lk-proposal-action" className="av-select" value={action} onChange={(event) => setAction(event.target.value as typeof action)}>
-              <option value="Direct">Direct</option>
-              <option value="Cascade">Cascade</option>
-            </select>
-          </div>
-        </div>
-        <div className="av-field">
-          <label htmlFor="lk-proposal-note">Комментарий (необязательно)</label>
-          <input id="lk-proposal-note" className="av-input" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder="Почему нужен особый маршрут" />
-        </div>
-        {message ? <Notice variant="info" role="status" title="Отправлено">{message}</Notice> : null}
-        {formError ? <Notice variant="danger" role="alert" title="Ошибка">{formError}</Notice> : null}
-        <div><button type="submit" className="av-btn av-btn--primary av-btn--sm" disabled={busy || !client.hasPermission('self:profile:read')}>{busy ? 'Отправляем…' : 'Предложить правило'}</button></div>
-      </form>
-      <div className="av-stack av-stack--sm">
-        <h3 className="av-card__title">Мои предложения</h3>
-        {error ? <Notice variant="warning" title="Не удалось загрузить предложения">{errorMessage(error)}</Notice> : null}
-        {loading && !data ? <Skeleton /> : null}
-        {data && data.length === 0 ? <p className="av-muted av-small">Предложений пока нет.</p> : null}
-        {(data ?? []).map((proposal) => (
-          <article key={proposal.id} className="av-card av-stack av-stack--sm">
-            <div className="av-row" style={{ justifyContent: 'space-between' }}>
-              <div>
-                <strong>{proposal.kind} · {proposal.value}</strong>
-                <div className="av-muted av-small">→ {proposal.action} · {proposal.cascade_id}</div>
-                {proposal.note ? <div className="av-small">{proposal.note}</div> : null}
-                {proposal.reason ? <div className="av-muted av-small">Причина: {proposal.reason}</div> : null}
-              </div>
-              <StatusBadge status={proposal.status === 'pending' ? 'Pending' : proposal.status === 'approved' ? 'Applied' : 'Revoked'} />
-            </div>
-            {proposal.status === 'pending' ? <div><button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => { void cancel(proposal.id); }}>Отменить</button></div> : null}
-          </article>
-        ))}
-      </div>
-    </section>
-  );
+function routeLabel(route: string): string {
+  return route === 'Double Hop' ? 'Каскад' : 'Прямой';
+}
+
+function routeExplanation(route: Route): string {
+  return route === 'Double Hop'
+    ? 'Трафик проходит цепочкой через два сервера.'
+    : 'Трафик идёт напрямую через выбранный сервер.';
+}
+
+function availabilityStatusLabel(status: string): string {
+  switch (status) {
+    case 'Available':
+      return 'Доступен';
+    case 'Checking':
+      return 'Проверка';
+    case 'Unavailable':
+      return 'Недоступен';
+    default:
+      return status;
+  }
+}
+
+function displayProtocols(protocols: readonly string[] | undefined): string[] {
+  const labels: string[] = [];
+  for (const raw of protocols ?? []) {
+    if (typeof raw !== 'string' || !raw.trim()) continue;
+    const label = protocolDisplayName(raw);
+    if (label && !labels.includes(label)) labels.push(label);
+  }
+  return labels;
+}
+
+function enabledServerProtocols(server: OwnAvailabilityServer): string[] {
+  return displayProtocols(server.protocols).filter((label) => isProtocolEnabled(label));
+}
+
+function pickPreferredProtocol(protocols: readonly string[]): string {
+  if (protocols.includes('AmneziaWG')) return 'AmneziaWG';
+  return protocols[0] ?? '';
+}
+
+function serverSupportsRoute(server: OwnAvailabilityServer, route: Route): boolean {
+  if (route === 'Double Hop') return server.supports_double_hop === true;
+  return server.supports_direct !== false;
+}
+
+function isServerSelectable(server: OwnAvailabilityServer, route: Route): boolean {
+  if (server.status !== 'Available') return false;
+  if (!serverSupportsRoute(server, route)) return false;
+  return enabledServerProtocols(server).length > 0;
+}
+
+function selectableServersFor(servers: OwnAvailabilityServer[], route: Route): OwnAvailabilityServer[] {
+  return servers.filter((server) => isServerSelectable(server, route));
+}
+
+function serverDisabledReason(server: OwnAvailabilityServer, route: Route): string {
+  if (server.status === 'Checking') return 'Проверка';
+  if (server.status !== 'Available') return server.reason?.trim() || 'Недоступен';
+  if (!serverSupportsRoute(server, route)) {
+    return route === 'Double Hop' ? 'Не поддерживает каскад' : 'Не поддерживает прямое подключение';
+  }
+  if (enabledServerProtocols(server).length === 0) return 'Нет доступных протоколов';
+  return '';
+}
+
+function groupServersByCountry(servers: OwnAvailabilityServer[]): { country: string; servers: OwnAvailabilityServer[] }[] {
+  const grouped = new Map<string, OwnAvailabilityServer[]>();
+  for (const server of servers) {
+    const country = server.country?.trim() || 'Другие серверы';
+    const list = grouped.get(country) ?? [];
+    list.push(server);
+    grouped.set(country, list);
+  }
+  return [...grouped.entries()].map(([country, list]) => ({ country, servers: list }));
+}
+
+function resolveProfileServer(profile: Profile, servers: OwnAvailabilityServer[]): OwnAvailabilityServer | undefined {
+  if (profile.server_id) return servers.find((server) => server.id === profile.server_id);
+  const label = profile.server;
+  if (!label) return undefined;
+  return servers.find((server) => (
+    label === server.name
+    || label === `${server.name} · ${server.country ?? ''}`
+    || (server.country ? label === `${server.name} · ${server.country}` : false)
+    || label.startsWith(`${server.name} · `)
+  ));
+}
+
+function profileServerLabel(profile: Profile, servers: OwnAvailabilityServer[]): string {
+  const resolved = resolveProfileServer(profile, servers);
+  if (resolved) return [resolved.name || resolved.id, resolved.country].filter(Boolean).join(' · ');
+  return profile.server || profile.server_id || '—';
+}
+
+function generatedNameForProfile(profile: Profile, servers: OwnAvailabilityServer[], userName: string): string {
+  const resolved = resolveProfileServer(profile, servers);
+  const serverName = resolved?.name || profile.server_id || '';
+  const serverCountry = resolved?.country ?? '';
+  return generateClientKeyName({
+    userName,
+    route: profile.route === 'Double Hop' ? 'Double Hop' : 'Direct',
+    protocol: profile.protocol,
+    serverName,
+    serverCountry,
+  });
 }
 
 export function App() {
@@ -160,44 +209,22 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
   const [section, setSection] = useState<LkSection>(readSection);
   const [authError, setAuthError] = useState<string | null>(null);
   const [loginNotice, setLoginNotice] = useState<string | null>(null);
-  const [opsTick, setOpsTick] = useState(0);
+  const [keysTick, setKeysTick] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [exportProfile, setExportProfile] = useState<Profile | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedProfile, setSelectedProfile] = useState<Profile | null>(null);
-  const [filter, setFilter] = useState<'all' | 'active' | 'pending' | 'draft' | 'archived'>('all');
-  const [search, setSearch] = useState('');
-  const [createDraftName, setCreateDraftName] = useState('');
-  const [createDraftProtocol, setCreateDraftProtocol] = useState('AmneziaWG');
-  const [createDraftRoute, setCreateDraftRoute] = useState<'Direct' | 'Double Hop'>('Direct');
-  const [createDraftServer, setCreateDraftServer] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
-  const [createBusy, setCreateBusy] = useState(false);
-  const [telegramPromptOpen, setTelegramPromptOpen] = useState(false);
 
   const session = state.session;
   const profileName = session?.name?.trim() || session?.actorId || 'U';
   const isUser = session?.role === 'user';
   const authenticated = state.sessionAccepted && isUser;
 
-  useEffect(() => client.subscribeOperations(() => setOpsTick((value) => value + 1)), [client]);
-
   useEffect(() => {
     const onHash = () => setSection(readSection());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-
-  useEffect(() => {
-    if (section !== 'operations' && section !== 'overview' && section !== 'keys') return;
-    const now = Date.now();
-    for (const operation of state.operations) {
-      if (operation.status !== 'AcceptedLocally' && operation.status !== 'Applying') continue;
-      const updated = new Date(operation.updatedAt).getTime();
-      if (now - updated < 1200) continue;
-      void client.tracker.poll(operation.operationId).catch(() => undefined);
-    }
-  }, [client, state.operations, section]);
 
   const navigate = useCallback((next: LkSection) => {
     setSection(next);
@@ -226,18 +253,13 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
     state.refresh();
     const resumed = await client.resumePendingOperations().catch(() => []);
     if (resumed.length > 0) {
-      setMessage(`Операции продолжены с прежним OperationID: ${resumed.length}.`);
-      setOpsTick((value) => value + 1);
+      setMessage(`Незавершённые действия продолжены: ${resumed.length}.`);
+      setKeysTick((value) => value + 1);
     }
-    setTelegramPromptOpen(client.auth.session?.telegram_bound === false);
   }, [client, state]);
 
-  if (!authenticated) {
-    const pending = state.operations.filter((operation) => !['Applied', 'Rejected'].includes(operation.status));
-    const hasContext = state.drafts.length > 0 || pending.length > 0;
-    const notice = loginNotice ?? (hasContext
-      ? `Сохранён контекст: черновиков ${state.drafts.length}, незавершённых операций ${pending.length}. После входа они продолжатся с тем же OperationID.`
-      : undefined);
+  if (!authenticated || !session) {
+    const notice = loginNotice ?? undefined;
     return (
       <>
         {authError ? <div className="login-shell"><Notice variant="danger" role="alert" title="Доступ ограничен">{authError}</Notice></div> : null}
@@ -246,87 +268,18 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
     );
   }
 
-  const trustedServerIds = client.snapshot.trustedNodes.map((node) => node.id);
-  const fallbackServerId = trustedServerIds[0] ?? '';
-  const selectedServerId = trustedServerIds.includes(createDraftServer) ? createDraftServer : fallbackServerId;
+  const currentSection = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0]!;
+  const offline = state.snapshot.state !== 'connected';
 
-  const openCreate = () => {
-    const draft = client.tracker.getDraft('lk-create-profile');
-    if (draft) {
-      const draftProtocol = String(draft.payload.protocol ?? 'AmneziaWG');
-      const draftServer = String(draft.payload.serverId ?? '');
-      setCreateDraftName(String(draft.payload.name ?? ''));
-      setCreateDraftProtocol(isProtocolEnabled(draftProtocol) ? draftProtocol : 'AmneziaWG');
-      setCreateDraftRoute(draft.payload.route === 'Double Hop' ? 'Double Hop' : 'Direct');
-      setCreateDraftServer(trustedServerIds.includes(draftServer) ? draftServer : fallbackServerId);
-    } else {
-      setCreateDraftName('');
-      setCreateDraftProtocol('AmneziaWG');
-      setCreateDraftRoute('Direct');
-      setCreateDraftServer(fallbackServerId);
-    }
-    setFormError(null);
-    setCreateOpen(true);
-  };
-
-  const saveCreateDraft = (patch: { name?: string; protocol?: string; route?: 'Direct' | 'Double Hop'; serverId?: string }) => {
-    const next = {
-      name: patch.name ?? createDraftName,
-      protocol: patch.protocol ?? createDraftProtocol,
-      route: patch.route ?? createDraftRoute,
-      serverId: patch.serverId ?? createDraftServer,
-    };
-    client.tracker.saveDraft({
-      id: 'lk-create-profile',
-      kind: 'self',
-      action: 'self:profile:create',
-      payload: next,
-    });
-  };
-
-  const submitCreate = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (createBusy) return;
-    if (!createDraftName.trim()) { setFormError('Укажите название ключа'); return; }
-    if (!selectedServerId) { setFormError('Нет доступного доверенного сервера для создания ключа'); return; }
-    setFormError(null);
-    setCreateBusy(true);
-    try {
-      const operation = await client.api.createOwnProfile({
-        name: createDraftName.trim(),
-        protocol: createDraftProtocol,
-        route: createDraftRoute,
-        ownerId: selectedServerId,
-        serverId: selectedServerId,
-      });
-      client.tracker.deleteDraft('lk-create-profile');
-      closeCreate();
-      setMessage(`Команда принята локально: ${operationLabel(operation.status)}. OperationID ${operation.operationId}.`);
-      setOpsTick((value) => value + 1);
-    } catch (error) {
-      if (isAvariError(error) && error.kind === 'forbidden') {
-        setFormError('Недостаточно прав для создания ключа в текущей роли.');
-      } else if (isAvariError(error) && error.kind === 'unauthorized') {
-        setFormError('Сессия истекла. Войдите заново — черновик формы сохранён.');
-      } else {
-        setFormError(errorMessage(error));
-      }
-    } finally {
-      setCreateBusy(false);
-    }
-  };
-
-  const profileProps = { client, opsTick, offline: state.snapshot.state !== 'connected', setExportProfile, setSelectedProfile, navigate, openCreate, refreshSession };
   return (
     <div className="lk-shell" data-lk-shell>
-      <div className="lk-ambient" aria-hidden="true" />
       <aside className="lk-sidebar" aria-label="Личный кабинет">
         <div className="lk-sidebar__top">
-          <a className="av-brand" href="#overview" aria-label="Avari Keys v2.0, личный кабинет" onClick={(event) => { event.preventDefault(); navigate('overview'); }}>
+          <a className="av-brand" href="#keys" aria-label="Avari Keys, личный кабинет" onClick={(event) => { event.preventDefault(); navigate('keys'); }}>
             <span className="av-brand__mark" aria-hidden="true"><span className="av-brand__water" /></span>
             <span className="av-brand__text">
               <span className="av-brand__name">Avari<span className="av-brand__accent">.Keys</span></span>
-              <small>v2.0 · Личный кабинет</small>
+              <small>Личный кабинет</small>
             </span>
           </a>
         </div>
@@ -335,8 +288,7 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
           <div className="lk-profile__info">
             <div className="lk-profile__name" title={session.actorId} data-testid="lk-profile-name">{profileName}</div>
             <div className="lk-profile__meta">
-              <span className="lk-profile__handle">роль: {session.role}</span>
-              <span className="av-badge av-badge--info">Стандарт</span>
+              <span className="lk-profile__handle">Личный кабинет</span>
             </div>
           </div>
         </div>
@@ -351,14 +303,13 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
             >
               <span className="av-nav-icon" aria-hidden="true"><Icon name={item.icon} /></span>
               <span>{item.label}</span>
-              {item.id === 'keys' ? <span className="av-nav__badge">{state.operations.length}</span> : null}
             </a>
           ))}
         </nav>
         <div className="lk-sidebar__spacer" />
         <div className="lk-sidebar__footer">
           <ThemeSwitch theme={theme} onChange={setTheme} />
-          <p className="av-note">{fixtureMode ? 'Fixtures · синтетические данные' : 'Реальный API'}</p>
+          {fixtureMode ? <p className="av-note">Демо-данные</p> : null}
         </div>
       </aside>
 
@@ -368,13 +319,9 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
             <span className="av-brand__mark"><span className="av-brand__water" /></span>
             <span className="av-brand__name">Avari<span className="av-brand__accent">.Keys</span></span>
           </div>
-          <div className="lk-topbar__title">Личный кабинет <span className="av-muted">/ {SECTIONS.find((item) => item.id === section)?.label}</span></div>
+          <div className="lk-topbar__title">Личный кабинет <span className="av-muted">/ {currentSection.label}</span></div>
           <div className="lk-topbar__actions">
-            {fixtureMode ? <span className="av-badge av-badge--warning">Fixtures</span> : null}
-            <span className={`lk-api ${state.snapshot.state === 'connected' ? '' : 'is-offline'}`.trim()} title="Текущий API Node">
-              <span className="lk-api__dot" aria-hidden="true" />
-              <span>API · {state.snapshot.selected?.id ?? 'нет'}</span>
-            </span>
+            {fixtureMode ? <span className="av-badge av-badge--warning">Демо</span> : null}
             <span className="av-avatar av-avatar--sm" aria-hidden="true">{profileName.slice(0, 1).toUpperCase()}</span>
           </div>
         </header>
@@ -384,33 +331,31 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
             client={client}
             snapshot={state.snapshot}
             sessionAccepted={state.sessionAccepted}
-            onLoginRequired={() => { setLoginNotice('Сессия не принята новым API Node. Черновик и операции сохранены.'); state.refresh(); }}
+            onLoginRequired={() => { setLoginNotice('Сессия не принята. Черновик и операции сохранены.'); state.refresh(); }}
           />
         </div>
         {message ? (
           <div role="status" className="lk-draft-banner">
-            <Notice variant="info" title="Состояние" actions={<button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setMessage(null)}>Скрыть</button>}>{message}</Notice>
+            <Notice variant="info" title="Готово" actions={<button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setMessage(null)}>Скрыть</button>}>{message}</Notice>
           </div>
         ) : null}
 
         <main className="lk-grid">
           <div className="lk-feed">
-            {section === 'overview' ? <OverviewSection {...profileProps} availabilityTick={opsTick} /> : null}
             {section === 'keys' ? (
               <KeysSection
-                {...profileProps}
-                filter={filter}
-                setFilter={setFilter}
-                search={search}
-                setSearch={setSearch}
+                client={client}
+                refreshTick={keysTick}
+                offline={offline}
+                userName={profileName}
+                setExportProfile={setExportProfile}
+                setSelectedProfile={setSelectedProfile}
+                openCreate={() => setCreateOpen(true)}
+                refreshSession={refreshSession}
               />
             ) : null}
-            {section === 'routing' ? <RoutingProposalSection client={client} /> : null}
+            {section === 'architecture' ? <ArchitectureSection client={client} offline={offline} /> : null}
             {section === 'billing' ? <BillingSection client={client} /> : null}
-            {section === 'availability' ? <AvailabilitySection client={client} opsTick={opsTick} offline={state.snapshot.state !== 'connected'} /> : null}
-            {section === 'operations' ? (
-              <OperationsSection client={client} operations={state.operations} drafts={state.drafts} />
-            ) : null}
             {section === 'settings' ? (
               <SettingsSection
                 client={client}
@@ -418,45 +363,13 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
                 setTheme={setTheme}
                 snapshot={state.snapshot}
                 refresh={state.refresh}
-                onLogout={async () => { await client.logout().catch(() => undefined); setTelegramPromptOpen(false); state.refresh(); }}
+                onLogout={async () => { await client.logout().catch(() => undefined); state.refresh(); }}
                 fixtureMode={fixtureMode}
                 passkeyEnabled={passkeyEnabled}
                 telegramBotUsername={loaded.runtimeConfig?.telegramBotUsername}
               />
             ) : null}
           </div>
-          <aside className="lk-rail">
-            <section className="av-card av-card--glass lk-hero">
-              <div className="lk-hero__body" style={{ paddingInline: 0 }}>
-                <span className="av-eyebrow">Связь и API Node</span>
-                <h2 className="lk-hero__title">API · {state.snapshot.selected?.id ?? 'нет'}</h2>
-                <p className="av-muted av-small">Owner и VPN-профиль отображаются отдельно и не меняются при смене API Node.</p>
-                <div className="lk-hero__meta">
-                  <span><Icon name="clock" className="av-icon--sm" /> синхронизация {state.snapshot.lastSyncAt ? new Date(state.snapshot.lastSyncAt).toLocaleTimeString('ru-RU') : '—'}</span>
-                  <span><Icon name="server" className="av-icon--sm" /> доверенных Node: {state.snapshot.trustedNodes.length}</span>
-                </div>
-                <div className="av-row">
-                  <span className="av-badge av-badge--info">Owner сохраняется</span>
-                  <span className="av-badge av-badge--info">VPN-профиль не меняется</span>
-                </div>
-              </div>
-            </section>
-            <section className="av-card">
-              <div className="av-card__head"><h2 className="av-card__title">Последние операции</h2></div>
-              {state.operations.length === 0 ? (
-                <p className="av-muted av-small">Операций пока нет.</p>
-              ) : (
-                <ul className="av-stack av-stack--sm">
-                  {state.operations.slice(0, 3).map((operation) => (
-                    <li key={operation.operationId} className="lk-meta-row">
-                      <span>{operation.title}</span>
-                      <StatusBadge status={operation.status} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </aside>
         </main>
       </div>
 
@@ -470,57 +383,39 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
       </nav>
 
       <ConfigExportSheet client={client} profile={exportProfile} open={!!exportProfile} onClose={() => setExportProfile(null)} />
+
+      {createOpen ? (
+        <CreateKeySheet
+          client={client}
+          userName={profileName}
+          refreshSession={refreshSession}
+          onClose={closeCreate}
+          onCreated={() => {
+            closeCreate();
+            setKeysTick((value) => value + 1);
+            setMessage('Ключ создан. Настраивается…');
+          }}
+        />
+      ) : null}
+
       <Sheet
-        open={telegramPromptOpen && session.telegram_bound === false}
-        onClose={() => setTelegramPromptOpen(false)}
-        title="Привяжите Telegram-аккаунт"
-        subtitle="Необязательно, но открывает быстрый вход, уведомления и TMA"
-        testId="telegram-link-prompt"
-        footer={(
-          <>
-            <button
-              type="button"
-              className="av-btn av-btn--primary"
-              onClick={() => { setTelegramPromptOpen(false); navigate('settings'); }}
-              data-testid="telegram-go-settings"
-            >
-              Перейти в настройки
-            </button>
-            <button
-              type="button"
-              className="av-btn av-btn--ghost"
-              onClick={() => setTelegramPromptOpen(false)}
-              data-autofocus
-              data-testid="telegram-later"
-            >
-              Позже
-            </button>
-          </>
-        )}
+        open={!!selectedProfile}
+        onClose={() => setSelectedProfile(null)}
+        title="Подробности"
+        subtitle={selectedProfile?.name}
       >
-        <div className="av-stack av-stack--sm">
-          <Notice variant="info" title="Telegram ещё не привязан" testId="telegram-link-prompt-notice">
-            Telegram-аккаунт не привязан к вашей учётной записи. Привяжите его в настройках профиля, чтобы получить:
-          </Notice>
-          <ul className="av-stack av-stack--sm av-small" style={{ paddingLeft: 18, margin: 0 }}>
-            <li><strong>Быстрый вход через Telegram</strong> — вход в личный кабинет без пароля.</li>
-            <li><strong>Уведомления о серверах</strong> — доступность и статусы ваших серверов.</li>
-            <li><strong>TMA для минимального управления ключами</strong> — управление ключами с телефона через Telegram.</li>
-          </ul>
-        </div>
-      </Sheet>
-      <Sheet open={!!selectedProfile} onClose={() => setSelectedProfile(null)} title={selectedProfile?.name ?? 'Профиль'} subtitle={selectedProfile ? `${protocolDisplayName(selectedProfile.protocol)} · ${selectedProfile.route} · Owner ${selectedProfile.owner_id}` : undefined}>
         {selectedProfile ? (
           <>
             <div className="av-detail-grid">
               <div><span>Протокол</span><strong>{protocolDisplayName(selectedProfile.protocol)}</strong></div>
-              <div><span>Маршрут</span><strong>{selectedProfile.route}</strong></div>
-              <div><span>Узел-владелец</span><strong>{selectedProfile.owner_id}</strong></div>
-              <div><span>Статус</span><strong><StatusBadge status={selectedProfile.status} /></strong></div>
-              <div><span>Сервер</span><strong>{selectedProfile.server ?? '—'}</strong></div>
+              <div><span>Тип подключения</span><strong>{routeLabel(selectedProfile.route)}</strong></div>
+              <div><span>Статус</span><strong><StatusBadge status={selectedProfile.status} label={keyStatusLabel(selectedProfile.status)} /></strong></div>
+              <div><span>Сервер</span><strong>{selectedProfile.server || selectedProfile.server_id || '—'}</strong></div>
               <div><span>Трафик</span><strong>{selectedProfile.traffic ?? '—'}</strong></div>
-              <div><span>Обновлено</span><strong>{selectedProfile.updated_at ? new Date(selectedProfile.updated_at).toLocaleString('ru-RU') : '—'}</strong></div>
+              <div><span>Обновлено</span><strong>{formatDateTime(selectedProfile.updated_at)}</strong></div>
+              <div><span>Owner</span><strong>{selectedProfile.owner_id}</strong></div>
               <div><span>OperationID</span><strong className="av-mono">{selectedProfile.operation_id ?? '—'}</strong></div>
+              <div><span>API Node</span><strong>{session.nodeId}</strong></div>
             </div>
             <Notice title="Только метаданные">Секреты не показываются здесь. Конфигурация запрашивается напрямую с узла-владельца.</Notice>
             <div className="av-sheet__actions">
@@ -529,79 +424,12 @@ function LkWorkspace({ loaded, theme, setTheme }: { loaded: LoadedClient; theme:
           </>
         ) : null}
       </Sheet>
-      <Sheet open={createOpen} onClose={closeCreate} title="Создать ключ" subtitle="Черновик формы сохраняется без секретов и переживает смену API Node" testId="create-key-sheet">
-        <form className="av-stack" onSubmit={submitCreate}>
-          <div className="av-field">
-            <label htmlFor="lk-create-name">Название</label>
-            <input
-              id="lk-create-name"
-              className="av-input"
-              value={createDraftName}
-              onChange={(event) => { setCreateDraftName(event.target.value); saveCreateDraft({ name: event.target.value }); }}
-              data-autofocus
-              data-testid="create-key-name"
-              required
-            />
-          </div>
-          <div className="av-field">
-            <label htmlFor="lk-create-protocol">Протокол</label>
-            <select id="lk-create-protocol" className="av-select" value={createDraftProtocol} onChange={(event) => { setCreateDraftProtocol(event.target.value); saveCreateDraft({ protocol: event.target.value }); }}>
-              {PROTOCOL_CHOICES.map((protocol) => <option key={protocol}>{protocol}</option>)}
-            </select>
-          </div>
-          <div className="av-field">
-            <label htmlFor="lk-create-route">Маршрут</label>
-            <select id="lk-create-route" className="av-select" value={createDraftRoute} onChange={(event) => { const route = event.target.value as 'Direct' | 'Double Hop'; setCreateDraftRoute(route); saveCreateDraft({ route }); }}>
-              <option value="Direct">Direct</option>
-              <option value="Double Hop">Double Hop</option>
-            </select>
-          </div>
-          <div className="av-field">
-            <label htmlFor="lk-create-server">Сервер (Owner)</label>
-            <select id="lk-create-server" className="av-select" value={selectedServerId} onChange={(event) => { setCreateDraftServer(event.target.value); saveCreateDraft({ serverId: event.target.value }); }}>
-              {client.snapshot.trustedNodes.map((node) => <option key={node.id} value={node.id}>{node.id}</option>)}
-            </select>
-          </div>
-          {!client.hasPermission('self:profile:create') ? <Notice variant="warning" title="Создание недоступно">Недостаточно прав для создания ключа в текущей роли.</Notice> : null}
-          {formError ? (
-            <Notice
-              variant="danger"
-              role="alert"
-              title="Не удалось создать"
-              actions={client.hasPermission('self:profile:create') ? undefined : (
-                <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => { void refreshSession(); }}>
-                  Проверить сессию
-                </button>
-              )}
-            >
-              {formError}
-            </Notice>
-          ) : null}
-          <div className="av-sheet__actions">
-            <button type="submit" className="av-btn av-btn--primary" disabled={createBusy || !client.hasPermission('self:profile:create') || !selectedServerId} data-testid="create-key-submit">
-              {createBusy ? 'Создаём…' : 'Создать ключ'}
-            </button>
-            <button type="button" className="av-btn av-btn--ghost" onClick={closeCreate}>Отмена</button>
-          </div>
-        </form>
-      </Sheet>
     </div>
   );
 }
 
-interface ProfileSectionProps {
-  client: LoadedClient['client'];
-  opsTick: number;
-  offline: boolean;
-  setExportProfile: (profile: Profile | null) => void;
-  setSelectedProfile: (profile: Profile | null) => void;
-  navigate: (section: LkSection) => void;
-  openCreate: () => void;
-  refreshSession: () => Promise<void>;
-}
-
-function useOwnProfiles(client: LoadedClient['client'], opsTick: number) {
-  return useAsyncData(() => client.api.listOwnProfiles(), [client, opsTick]);
+function useOwnProfiles(client: LoadedClient['client'], refreshTick: number) {
+  return useAsyncData(() => client.api.listOwnProfiles(), [client, refreshTick]);
 }
 
 function ProfilesLoadNotice({
@@ -645,351 +473,633 @@ function ProfilesLoadNotice({
   return <ErrorState title={title} error={errorMessage(error)} retry={reload} />;
 }
 
-function ownArchitectureNodes(servers: OwnAvailability['servers']): ArchitectureNode[] {
-  return servers.map((server) => ({
-    id: server.id,
-    name: server.name || server.id,
-    role: server.role,
-    address: server.address,
-    status: server.status === 'Available' ? 'available' : server.status === 'Checking' ? 'checking' : 'unavailable',
-    statusLabel: server.status === 'Available' ? 'Доступен' : server.status === 'Checking' ? 'Проверка' : 'Недоступен',
-    installed: server.protocols ?? [],
-    source: server.source,
-    meta: [server.country, server.exit].filter(Boolean).join(' · ') || undefined,
-    error: server.reason,
-  }));
-}
-
-function OverviewSection({ client, opsTick, offline, setExportProfile, setSelectedProfile, navigate, openCreate, refreshSession }: ProfileSectionProps & { availabilityTick?: number }) {
-  const { loading, data, error, reload } = useOwnProfiles(client, opsTick);
-  const availabilityState = useAsyncData(() => client.api.getOwnAvailability(), [client, opsTick]);
-  const active = (data?.profiles ?? []).filter((profile) => profile.status === 'Applied');
-  const pending = (data?.profiles ?? []).filter((profile) => profile.status === 'Pending');
-  const heroProfiles = active.slice(0, 3);
-  return (
-    <div className="lk-page-stack" aria-labelledby="lk-overview-title">
-      <div className="lk-greeting">
-        <div>
-          <p className="av-eyebrow" style={{ marginBottom: 8 }}>Обзор</p>
-          <h1 id="lk-overview-title">Личный кабинет</h1>
-          <p>Собственные профили, выдача конфигурации с узла-владельца и доступность серверов. Административные разделы доступны только в Admin.</p>
-        </div>
-        <span className="av-badge av-badge--success"><span className="av-badge__dot" aria-hidden="true" />Доступ активен</span>
-      </div>
-      {offline ? (
-        <Notice variant="warning" role="status" title="Данные могут быть устаревшими" testId="lk-stale-banner">
-          Связь с API Node потеряна. Показаны сохранённые данные{data?.synced_at ? ` на ${new Date(data.synced_at).toLocaleTimeString('ru-RU')}` : ''}; они не выдаются за актуальные. VPN-подключение не прерывается.
-        </Notice>
-      ) : null}
-      {error ? <ProfilesLoadNotice error={error} reload={reload} refreshSession={refreshSession} title="Не удалось загрузить профили" /> : null}
-      {loading && !data ? <Skeleton label="Загрузка профилей" /> : null}
-      {heroProfiles.length > 0 ? (
-        heroProfiles.map((profile, index) => (
-          <article key={profile.id} className="av-card av-card--glass lk-hero" data-testid={`lk-hero-${profile.id}`}>
-            <div className="lk-hero__body">
-              <div className="av-row av-between av-row--nowrap">
-                <span className="av-eyebrow">Активное подключение {index + 1}</span>
-                <StatusBadge status={profile.status} />
-              </div>
-              <div>
-                <h2 className="lk-hero__title">{profile.name} · {protocolDisplayName(profile.protocol)} · {profile.route}</h2>
-                <p className="av-muted av-small">Узел-владелец {profile.owner_id} · {profile.server ?? '—'} · обновлено {profile.updated_at ? new Date(profile.updated_at).toLocaleString('ru-RU') : '—'}</p>
-              </div>
-              <div className="lk-hero__actions">
-                <button type="button" className="av-btn av-btn--primary" onClick={() => setExportProfile(profile)}>Получить конфигурацию</button>
-                <button type="button" className="av-btn av-btn--secondary" onClick={openCreate}>Создать ещё ключ</button>
-              </div>
-            </div>
-          </article>
-        ))
-      ) : !loading && !error ? (
-        <EmptyState icon="key" title="Активных подключений пока нет" text="Создайте ключ, чтобы получить конфигурацию с узла-владельца." action={<button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={openCreate}>Создать ключ</button>} />
-      ) : null}
-      {availabilityState.loading && availabilityState.data === undefined ? <Skeleton label="Загрузка архитектуры кластера" /> : null}
-      {availabilityState.error && availabilityState.data === undefined ? (
-        <Notice variant="warning" role="status" title="Архитектура недоступна">{errorMessage(availabilityState.error)}</Notice>
-      ) : null}
-      {availabilityState.data ? (
-        <ClusterArchitecture
-          title="Архитектура"
-          subtitle="Текущий кластер с серверами, их доступностью и установленными протоколами. Наведите на ноду, чтобы открыть подсказку."
-          clusterName={client.auth.session?.cluster}
-          nodes={ownArchitectureNodes(availabilityState.data.servers)}
-          testId="lk-architecture"
-        />
-      ) : null}
-      <div className="lk-grid-2">
-        <section className="av-card lk-card-list">
-          <div className="av-card__head" style={{ marginBottom: 0 }}>
-            <div><h2 className="av-card__title">Мои ключи</h2><p className="av-card__sub">Всего {data?.profiles.length ?? 0} · активных {active.length} · ожидают {pending.length}</p></div>
-            <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => navigate('keys')}>Открыть</button>
-          </div>
-          <div className="av-row">
-            <span className="av-badge av-badge--success">Применено: {active.length}</span>
-            <span className="av-badge av-badge--warning">Ожидает: {pending.length}</span>
-            <span className="av-badge av-badge--neutral">Архив: {(data?.profiles ?? []).filter((profile) => profileState(profile) === 'archived').length}</span>
-          </div>
-        </section>
-        <section className="av-card lk-card-list">
-          <div className="av-card__head" style={{ marginBottom: 0 }}>
-            <div><h2 className="av-card__title">Доступность серверов</h2><p className="av-card__sub">Базовый статус и время проверки</p></div>
-            <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => navigate('availability')}>Открыть</button>
-          </div>
-          <p className="av-muted av-small">Полная диагностика доступна в Admin. При потере связи сохранённые данные помечаются как устаревшие.</p>
-        </section>
-      </div>
-      {pending.length > 0 ? (
-        <section className="av-card lk-card-list">
-          <h2 className="av-card__title">Ожидают узел-владелец</h2>
-          {pending.map((profile) => (
-            <div key={profile.id} className="av-row av-between">
-              <div><strong>{profile.name}</strong><div className="av-muted av-small">Команда принята локально · {profile.operation_id ?? '—'}</div></div>
-              <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setSelectedProfile(profile)}>Проверить статус</button>
-            </div>
-          ))}
-        </section>
-      ) : null}
-    </div>
-  );
+interface KeysSectionProps {
+  client: LoadedClient['client'];
+  refreshTick: number;
+  offline: boolean;
+  userName: string;
+  setExportProfile: (profile: Profile | null) => void;
+  setSelectedProfile: (profile: Profile | null) => void;
+  openCreate: () => void;
+  refreshSession: () => Promise<void>;
 }
 
 function KeysSection({
   client,
-  opsTick,
+  refreshTick,
   offline,
+  userName,
   setExportProfile,
   setSelectedProfile,
   openCreate,
   refreshSession,
-  filter,
-  setFilter,
-  search,
-  setSearch,
-}: ProfileSectionProps & {
-  filter: 'all' | 'active' | 'pending' | 'draft' | 'archived';
-  setFilter: (filter: 'all' | 'active' | 'pending' | 'draft' | 'archived') => void;
-  search: string;
-  setSearch: (value: string) => void;
-}) {
-  const { loading, data, error, reload } = useOwnProfiles(client, opsTick);
-  const [checkingId, setCheckingId] = useState<string | null>(null);
-  const [checkNotice, setCheckNotice] = useState<{ variant: 'info' | 'success' | 'danger'; text: string } | null>(null);
+}: KeysSectionProps) {
+  const { loading, data, error, reload } = useOwnProfiles(client, refreshTick);
+  const availabilityState = useAsyncData(() => client.api.getOwnAvailability(), [client, refreshTick]);
+  const [search, setSearch] = useState('');
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const profiles = data?.profiles ?? [];
-  const checkStatus = async (profile: Profile) => {
-    if (!profile.operation_id) {
-      setSelectedProfile(profile);
-      return;
-    }
-    setCheckingId(profile.id);
-    setCheckNotice(null);
-    try {
-      const operation = await client.tracker.pollUntilTerminal(profile.operation_id, { intervalMs: 200, timeoutMs: 5000 });
-      if (operation.status === 'Applied') {
-        setCheckNotice({ variant: 'success', text: `Ключ «${profile.name}» применён.` });
-      } else if (['Rejected', 'Conflict', 'Forbidden', 'StaleTrust'].includes(operation.status)) {
-        setCheckNotice({ variant: 'danger', text: `Операция завершилась: ${operationLabel(operation.status)}${operation.error ? ` — ${operation.error}` : ''}` });
-      } else {
-        setCheckNotice({ variant: 'info', text: `Статус операции: ${operationLabel(operation.status)}. Проверьте ещё раз чуть позже.` });
-      }
-      reload();
-    } catch (cause) {
-      setCheckNotice({ variant: 'danger', text: errorMessage(cause) });
-    } finally {
-      setCheckingId(null);
-    }
+  const servers = availabilityState.data?.servers ?? [];
+  const pendingKey = profiles
+    .filter((profile) => keyState(profile) === 'pending' && profile.operation_id)
+    .map((profile) => `${profile.id}:${profile.operation_id}`)
+    .join('|');
+
+  useEffect(() => {
+    if (!pendingKey) return;
+    let active = true;
+    const poll = async () => {
+      const entries = pendingKey.split('|').filter(Boolean);
+      await Promise.all(entries.map((entry) => {
+        const operationId = entry.slice(entry.indexOf(':') + 1);
+        return operationId ? client.tracker.poll(operationId).catch(() => undefined) : Promise.resolve();
+      }));
+      if (active) reload();
+    };
+    void poll();
+    const timer = window.setInterval(() => { void poll(); }, 2000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [client, pendingKey, reload]);
+
+  const query = search.trim().toLowerCase();
+  const matchesSearch = (profile: Profile): boolean => {
+    if (!query) return true;
+    const haystack = [
+      profile.name,
+      generatedNameForProfile(profile, servers, userName),
+      protocolDisplayName(profile.protocol),
+      routeLabel(profile.route),
+      profileServerLabel(profile, servers),
+    ].join(' ').toLowerCase();
+    return haystack.includes(query);
   };
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return profiles.filter((profile) => {
-      if (filter !== 'all' && profileState(profile) !== filter) return false;
-      if (query && !`${profile.name} ${profile.protocol} ${profile.owner_id} ${profile.server ?? ''}`.toLowerCase().includes(query)) return false;
-      return true;
-    });
-  }, [profiles, filter, search, ]);
-  const counts = {
-    all: profiles.length,
-    active: profiles.filter((p) => profileState(p) === 'active').length,
-    pending: profiles.filter((p) => profileState(p) === 'pending').length,
-    draft: profiles.filter((p) => profileState(p) === 'draft').length,
-    archived: profiles.filter((p) => profileState(p) === 'archived').length,
+  const archived = profiles.filter((profile) => keyState(profile) === 'archived');
+  const mainProfiles = profiles.filter((profile) => keyState(profile) !== 'archived');
+  const visibleMain = mainProfiles.filter(matchesSearch);
+  const visibleArchived = archived.filter(matchesSearch);
+  const showSearch = profiles.length > 5;
+
+  const renderCard = (profile: Profile) => {
+    const status = profile.status as string;
+    const stateName = keyState(profile);
+    const generatedName = generatedNameForProfile(profile, servers, userName);
+    const serverLabel = profileServerLabel(profile, servers);
+    return (
+      <article key={profile.id} className="av-key-card" data-key-state={stateName} data-testid={`lk-profile-${profile.id}`}>
+        <div className="av-key-card__head">
+          <div className="av-key-card__device">
+            <span className="av-key-card__icon" aria-hidden="true"><Icon name="key" /></span>
+            <div>
+              <h3>{profile.name}</h3>
+              {generatedName ? <p className="lk-key-card__keyname" data-testid={`lk-key-name-${profile.id}`}>{generatedName}</p> : null}
+            </div>
+          </div>
+          <StatusBadge status={profile.status} label={keyStatusLabel(profile.status)} />
+        </div>
+        <div className="av-key-card__meta">
+          <div><span>Протокол</span><strong>{protocolDisplayName(profile.protocol)}</strong></div>
+          <div><span>Тип подключения</span><strong>{routeLabel(profile.route)}</strong></div>
+          <div><span>Сервер</span><strong>{serverLabel}</strong></div>
+        </div>
+        {stateName === 'pending' ? (
+          <p className="av-key-card__note" role="status"><Icon name="clock" className="av-icon--sm" /><span>Настраивается… Статус обновится автоматически.</span></p>
+        ) : null}
+        {stateName === 'draft' ? (
+          <p className="av-key-card__note"><Icon name="clock" className="av-icon--sm" /><span>На проверке у администратора. Ключ станет доступен после одобрения.</span></p>
+        ) : null}
+        {stateName === 'archived' ? (
+          <p className="av-key-card__note">
+            <Icon name="archive" className="av-icon--sm" />
+            <span>Отключён{profile.updated_at ? ` ${new Date(profile.updated_at).toLocaleDateString('ru-RU')}` : ''}. Восстановление и подключение недоступны.</span>
+          </p>
+        ) : null}
+        <div className="av-key-card__actions">
+          {status === 'Applied' ? (
+            <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setExportProfile(profile)}>Подключиться</button>
+          ) : null}
+          <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setSelectedProfile(profile)}>Открыть</button>
+        </div>
+      </article>
+    );
   };
+
   return (
     <div className="lk-page-stack" aria-labelledby="lk-keys-title">
       <div className="lk-section-head">
         <div>
-          <p className="av-eyebrow">Личный кабинет / Ключи</p>
-          <h1 id="lk-keys-title">Мои ключи</h1>
-          <p className="av-muted">Только ваши профили. Чужие профили недоступны и отклоняются сервером.</p>
+          <h1 id="lk-keys-title">Ключи</h1>
+          <p className="av-muted">Ваши ключи и подключения.</p>
         </div>
         <div className="av-row">
-          <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Обновляем…' : 'Обновить'}</button>
-          <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!client.hasPermission('self:profile:create')} onClick={openCreate}>
+          <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={reload} disabled={loading}>
+            {loading ? 'Обновляем…' : 'Обновить'}
+          </button>
+          <button
+            type="button"
+            className="av-btn av-btn--primary av-btn--sm"
+            disabled={!client.hasPermission('self:profile:create')}
+            onClick={openCreate}
+          >
             <Icon name="plus" className="av-icon--sm" /> Создать ключ
           </button>
         </div>
       </div>
+
       {offline || data?.stale ? (
-        <Notice variant="warning" role="status" title="Данные могут быть устаревшими">Последняя синхронизация {data?.synced_at ? new Date(data.synced_at).toLocaleTimeString('ru-RU') : '—'}. Кэш не выдаётся за актуальные данные.</Notice>
-      ) : null}
-      <div className="lk-toolbar">
-        <div className="av-tabs" role="tablist" aria-label="Фильтр ключей">
-          {([
-            ['all', 'Все', counts.all],
-            ['active', 'Активные', counts.active],
-            ['pending', 'Ожидают', counts.pending],
-            ['draft', 'Черновик', counts.draft],
-            ['archived', 'Архив', counts.archived],
-          ] as const).map(([id, label, count]) => (
-            <button key={id} type="button" role="tab" aria-selected={filter === id} className={`av-tab ${filter === id ? 'is-active' : ''}`.trim()} onClick={() => setFilter(id)}>
-              {label}<span className="av-tab__count">{data ? count : '—'}</span>
-            </button>
-          ))}
-        </div>
-        <div className="av-field lk-filter">
-          <label htmlFor="lk-search">Поиск</label>
-          <input id="lk-search" className="av-input" type="search" placeholder="Название, протокол, сервер" value={search} onChange={(event) => setSearch(event.target.value)} />
-        </div>
-      </div>
-      {error ? <ProfilesLoadNotice error={error} reload={reload} refreshSession={refreshSession} title="Не удалось загрузить ключи" /> : null}
-      {checkNotice ? (
-        <Notice
-          variant={checkNotice.variant}
-          role={checkNotice.variant === 'danger' ? 'alert' : 'status'}
-          title="Проверка статуса ключа"
-          testId="key-check-status"
-        >
-          {checkNotice.text}
+        <Notice variant="warning" role="status" title="Данные могут быть устаревшими">
+          Нет связи с сервером. Показаны последние сохранённые данные{data?.synced_at ? ` на ${new Date(data.synced_at).toLocaleTimeString('ru-RU')}` : ''}.
         </Notice>
       ) : null}
+
+      {error ? <ProfilesLoadNotice error={error} reload={reload} refreshSession={refreshSession} title="Не удалось загрузить ключи" /> : null}
       {loading && !data ? <Skeleton label="Загрузка ключей" /> : null}
-      {data && filtered.length === 0 ? (
+
+      {showSearch ? (
+        <div className="lk-toolbar">
+          <div className="av-field lk-filter">
+            <label htmlFor="lk-search">Поиск</label>
+            <input
+              id="lk-search"
+              className="av-input"
+              type="search"
+              placeholder="Название, протокол или сервер"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {data && profiles.length === 0 ? (
         <EmptyState
           icon="key"
-          title={profiles.length === 0 ? 'В этом разделе пока нет ключей' : 'По выбранному фильтру ключей нет'}
-          text={profiles.length === 0 ? 'Создайте ключ — он появится здесь.' : 'Сбросьте фильтр или измените поиск.'}
-          action={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => { setFilter('all'); setSearch(''); }}>Показать все</button>}
+          title="Ключей пока нет"
+          text="Нажмите «Создать ключ», чтобы добавить первый ключ."
         />
       ) : null}
-      <div className="lk-keys-list">
-        {filtered.map((profile) => {
-          const stateName = profileState(profile);
-          return (
-            <article key={profile.id} className="av-key-card" data-key-state={stateName === 'active' ? 'active' : stateName === 'pending' ? 'pending' : stateName === 'draft' ? 'draft' : 'archived'} data-testid={`lk-profile-${profile.id}`}>
-              <div className="av-key-card__head">
-                <div className="av-key-card__device">
-                  <span className="av-key-card__icon" aria-hidden="true"><Icon name="laptop" /></span>
-                  <div>
-                    <h3>{profile.name}</h3>
-                    <p>{protocolDisplayName(profile.protocol)} · {profile.route} · Owner {profile.owner_id}</p>
-                  </div>
-                </div>
-                <StatusBadge status={profile.status} />
-              </div>
-              <div className="av-key-card__meta">
-                <div><span>Сервер</span><strong>{profile.server ?? '—'}</strong></div>
-                <div><span>Трафик</span><strong>{profile.traffic ?? '—'}</strong></div>
-                <div><span>Обновлено</span><strong>{profile.updated_at ? new Date(profile.updated_at).toLocaleDateString('ru-RU') : '—'}</strong></div>
-              </div>
-              {profile.status === 'Pending' ? (
-                <Notice variant="warning" title="Ожидает узел-владелец">Команда принята локально. Профиль будет применён после подтверждения Owner и runtime; отзыв или изменение до подтверждения не считается завершённым.</Notice>
-              ) : null}
-              {profile.status === 'Draft' ? (
-                <Notice variant="info" title="Черновик · ожидает одобрения">Профиль сверх лимита не выдаёт конфигурацию до одобрения администратора.</Notice>
-              ) : null}
-              {profile.status === 'Revoked' || profile.status === 'Blocked' ? (
-                <p className="av-key-card__note"><Icon name="archive" className="av-icon--sm" /><span>Архив · отключён {profile.updated_at ? new Date(profile.updated_at).toLocaleDateString('ru-RU') : '—'}. Восстановление и получение конфигурации недоступны.</span></p>
-              ) : null}
-              <div className="av-key-card__actions">
-                {stateName === 'active' ? (
-                  <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setExportProfile(profile)}>Получить конфигурацию</button>
-                ) : null}
-                {stateName === 'pending' ? (
-                  <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={checkingId === profile.id} onClick={() => { void checkStatus(profile); }}>
-                    {checkingId === profile.id ? 'Проверяем…' : 'Проверить статус'}
-                  </button>
-                ) : null}
-                <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setSelectedProfile(profile)}>Открыть</button>
-              </div>
-            </article>
-          );
-        })}
-      </div>
+
+      {data && profiles.length > 0 && visibleMain.length === 0 ? (
+        <EmptyState
+          icon="key"
+          title={query ? 'Ничего не найдено' : 'Активных ключей нет'}
+          text={query ? 'Измените запрос или сбросьте поиск.' : 'Все ключи находятся в архиве.'}
+          action={query ? <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setSearch('')}>Сбросить поиск</button> : undefined}
+        />
+      ) : null}
+
+      {visibleMain.length > 0 ? <div className="lk-keys-list">{visibleMain.map(renderCard)}</div> : null}
+
+      {archived.length > 0 ? (
+        <div className="lk-archive">
+          <button
+            type="button"
+            className="av-btn av-btn--ghost av-btn--sm lk-archive__toggle"
+            aria-expanded={archiveOpen}
+            aria-controls="lk-archive-list"
+            onClick={() => setArchiveOpen((open) => !open)}
+            data-testid="lk-archive-toggle"
+          >
+            <Icon name="archive" className="av-icon--sm" />
+            {archiveOpen ? 'Скрыть архив' : 'Показать архив'} ({archived.length})
+          </button>
+          {archiveOpen ? (
+            <div className="lk-keys-list" id="lk-archive-list" data-testid="lk-archive-list">
+              {visibleArchived.length > 0 ? visibleArchived.map(renderCard) : (
+                <p className="av-muted av-small">В архиве ничего не найдено.</p>
+              )}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function AvailabilitySection({ client, opsTick, offline }: { client: LoadedClient['client']; opsTick: number; offline: boolean }) {
-  const { loading, data, error, reload } = useAsyncData(() => client.api.getOwnAvailability(), [client, opsTick]);
+function ArchitectureSection({ client, offline }: { client: LoadedClient['client']; offline: boolean }) {
+  const { loading, data, error, reload } = useAsyncData(() => client.api.getOwnAvailability(), [client]);
+  const servers = useMemo(() => data?.servers ?? [], [data]);
+  const groups = useMemo(() => groupServersByCountry(servers), [servers]);
+  const availableCount = servers.filter((server) => server.status === 'Available').length;
+
   return (
-    <div className="lk-page-stack" aria-labelledby="lk-availability-title">
+    <div className="lk-page-stack" aria-labelledby="lk-architecture-title">
       <div className="lk-section-head">
         <div>
-          <p className="av-eyebrow">Личный кабинет / Доступность</p>
-          <h1 id="lk-availability-title">Доступность серверов</h1>
-          <p className="av-muted">Базовый статус ваших серверов и время проверки. Полная диагностика — в Admin.</p>
+          <h1 id="lk-architecture-title">Архитектура</h1>
+          <p className="av-muted">Серверы кластера, доступность и протоколы.</p>
         </div>
-        <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>{loading ? 'Проверяю…' : 'Обновить'}</button>
+        <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>
+          {loading ? 'Обновляем…' : 'Обновить'}
+        </button>
       </div>
+
       {offline || data?.stale ? (
         <Notice variant="warning" role="status" title="Данные могут быть устаревшими" testId="lk-availability-stale">
-          Нет связи с API. Показаны последние сохранённые данные{data?.checked_at ? ` · ${data.checked_at}` : ''}; время помечено как устаревшее.
+          Нет связи с сервером. Показаны последние сохранённые данные{data?.checked_at ? ` · проверено ${formatDateTime(data.checked_at)}` : ''}.
         </Notice>
       ) : null}
-      {error ? <ErrorState title="Не удалось загрузить доступность" error={errorMessage(error)} retry={reload} /> : null}
-      {loading && !data ? <Skeleton label="Загрузка доступности" /> : null}
+      {error ? <ErrorState title="Не удалось загрузить серверы" error={errorMessage(error)} retry={reload} /> : null}
+      {loading && !data ? <Skeleton label="Загрузка серверов" /> : null}
+
       {data ? (
-        <section className="av-card lk-card-list">
-          <div className="av-card__head" style={{ marginBottom: 0 }}>
-            <div><h2 className="av-card__title">Ваши серверы</h2><p className="av-card__sub">Проверено {new Date(data.checked_at).toLocaleString('ru-RU')}</p></div>
-            <span className="av-badge av-badge--info">{data.servers.filter((server) => server.status === 'Available').length} из {data.servers.length}</span>
-          </div>
-          {data.servers.length === 0 ? <EmptyState icon="server" title="Серверов пока нет" /> : data.servers.map((server) => (
-            <div key={server.id} className="lk-server-row av-row av-between">
-              <div>
-                <strong>{server.name} · {server.country ?? '—'}</strong>
-                <div className="av-muted av-small">{server.exit ?? server.id} · источник {server.source ?? '—'} · {server.at ? new Date(server.at).toLocaleTimeString('ru-RU') : '—'}</div>
-                {server.reason ? <div className="av-muted av-small">{server.reason}</div> : null}
+        servers.length === 0 ? (
+          <EmptyState icon="server" title="Серверов пока нет" text="Список серверов появится после синхронизации." />
+        ) : (
+          <section className="lk-architecture" data-testid="lk-architecture" aria-label="Серверы кластера">
+            <p className="av-muted av-small">Доступно {availableCount} из {servers.length} · проверено {formatDateTime(data.checked_at)}</p>
+            {groups.map((group) => (
+              <div key={group.country} className="lk-server-group">
+                <h2 className="lk-server-group__title">{group.country}</h2>
+                <div className="lk-server-list">
+                  {group.servers.map((server) => {
+                    const protocols = displayProtocols(server.protocols);
+                    return (
+                      <article key={server.id} className="av-card lk-server-card" data-testid={`lk-server-${server.id}`}>
+                        <div className="lk-server-card__head">
+                          <div>
+                            <h3>{server.name || server.id}</h3>
+                            <p className="av-muted av-small">
+                              {server.role || 'Сервер'}
+                              {server.source ? ` · ${server.source}` : ''}
+                              {server.at ? ` · проверено ${formatDateTime(server.at)}` : ''}
+                            </p>
+                          </div>
+                          <StatusBadge status={server.status} label={availabilityStatusLabel(server.status)} />
+                        </div>
+                        <div className="lk-server-card__protocols">
+                          {protocols.length > 0
+                            ? protocols.map((label) => <span key={label} className="av-badge av-badge--neutral">{label}</span>)
+                            : <span className="av-muted av-small">Протоколы не указаны</span>}
+                        </div>
+                        {server.status !== 'Available' ? (
+                          <p className="av-key-card__note">
+                            <Icon name="alert" className="av-icon--sm" />
+                            <span>{server.reason?.trim() || 'Причина не указана'}</span>
+                          </p>
+                        ) : null}
+                      </article>
+                    );
+                  })}
+                </div>
               </div>
-              <StatusBadge status={server.status} />
-            </div>
-          ))}
-        </section>
+            ))}
+          </section>
+        )
       ) : null}
     </div>
   );
 }
 
-function OperationsSection({ client, operations, drafts }: { client: LoadedClient['client']; operations: OperationRecord[]; drafts: Array<{ id: string; action: string; updatedAt: string }> }) {
+interface CreateDraftState {
+  name: string;
+  route: Route;
+  protocol: string;
+  serverId: string;
+}
+
+function readCreateDraft(client: LoadedClient['client']): CreateDraftState {
+  const draft = client.tracker.getDraft('lk-create-profile');
+  const payload = (draft?.payload ?? {}) as Record<string, unknown>;
+  const rawName = typeof payload.name === 'string' ? payload.name : '';
+  const rawRoute = payload.route === 'Double Hop' ? 'Double Hop' : 'Direct';
+  const rawProtocol = typeof payload.protocol === 'string' ? payload.protocol : '';
+  const protocol = isProtocolEnabled(rawProtocol) ? protocolDisplayName(rawProtocol) : '';
+  const serverId = typeof payload.serverId === 'string' ? payload.serverId : '';
+  return {
+    name: rawName.slice(0, 64),
+    route: rawRoute,
+    protocol,
+    serverId,
+  };
+}
+
+function CreateKeySheet({
+  client,
+  userName,
+  refreshSession,
+  onClose,
+  onCreated,
+}: {
+  client: LoadedClient['client'];
+  userName: string;
+  refreshSession: () => Promise<void>;
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const availability = useAsyncData(() => client.api.getOwnAvailability(), [client]);
+  const [initialDraft] = useState(() => readCreateDraft(client));
+  const [name, setName] = useState(initialDraft.name);
+  const [route, setRoute] = useState<Route>(initialDraft.route);
+  const [protocolChoice, setProtocolChoice] = useState(initialDraft.protocol);
+  const [serverId, setServerId] = useState(initialDraft.serverId);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const servers = useMemo(() => availability.data?.servers ?? [], [availability.data]);
+  const groups = useMemo(() => groupServersByCountry(servers), [servers]);
+  const selectable = selectableServersFor(servers, route);
+  const selectedServer = selectable.find((server) => server.id === serverId) ?? selectable[0];
+  const supportedProtocols = selectedServer ? enabledServerProtocols(selectedServer) : [];
+  const selectedProtocol = supportedProtocols.includes(protocolChoice)
+    ? protocolChoice
+    : pickPreferredProtocol(supportedProtocols);
+  const effectiveServerId = selectedServer?.id ?? '';
+  const autoName = selectedServer && selectedProtocol
+    ? generateClientKeyName({
+      userName,
+      route,
+      protocol: selectedProtocol,
+      serverName: selectedServer.name || selectedServer.id,
+      serverCountry: selectedServer.country,
+    })
+    : '';
+  const canCreate = client.hasPermission('self:profile:create');
+  const ownerId = client.snapshot.selected?.id ?? client.snapshot.trustedNodes[0]?.id ?? client.auth.session?.nodeId ?? '';
+
+  useEffect(() => {
+    if (!availability.data) return;
+    const selectableNow = selectableServersFor(availability.data.servers, route);
+    if (serverId && selectableNow.some((server) => server.id === serverId)) return;
+    const nextServer = selectableNow[0];
+    const nextId = nextServer?.id ?? '';
+    const nextProtocols = nextServer ? enabledServerProtocols(nextServer) : [];
+    const nextProtocol = nextProtocols.includes(protocolChoice)
+      ? protocolChoice
+      : pickPreferredProtocol(nextProtocols);
+    if (nextId !== serverId) setServerId(nextId);
+    client.tracker.saveDraft({
+      id: 'lk-create-profile',
+      kind: 'self',
+      action: 'self:profile:create',
+      payload: {
+        name,
+        route,
+        protocol: nextProtocol,
+        serverId: nextId,
+      },
+    });
+  }, [availability.data, client, name, protocolChoice, route, serverId]);
+
+  const saveDraft = (patch: Partial<CreateDraftState>) => {
+    client.tracker.saveDraft({
+      id: 'lk-create-profile',
+      kind: 'self',
+      action: 'self:profile:create',
+      payload: {
+        name: patch.name ?? name,
+        route: patch.route ?? route,
+        protocol: patch.protocol ?? (selectedProtocol || protocolChoice),
+        serverId: patch.serverId ?? effectiveServerId,
+      },
+    });
+  };
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setNameError('Укажите название ключа');
+      return;
+    }
+    if (trimmedName.length > 64) {
+      setNameError('Название должно быть не длиннее 64 символов');
+      return;
+    }
+    setNameError(null);
+    if (!selectedServer) {
+      setFormError('Выберите доступный сервер');
+      return;
+    }
+    if (!selectedProtocol) {
+      setFormError('Для выбранного сервера нет доступного протокола');
+      return;
+    }
+    if (!ownerId) {
+      setFormError('Нет доступного узла для создания ключа');
+      return;
+    }
+    setFormError(null);
+    setBusy(true);
+    try {
+      await client.api.createOwnProfile({
+        name: trimmedName,
+        protocol: selectedProtocol,
+        route,
+        ownerId,
+        serverId: selectedServer.id,
+      });
+      client.tracker.deleteDraft('lk-create-profile');
+      onCreated();
+    } catch (error) {
+      if (isAvariError(error) && error.kind === 'forbidden') {
+        setFormError('Недостаточно прав для создания ключа в текущей роли.');
+      } else if (isAvariError(error) && error.kind === 'unauthorized') {
+        setFormError('Сессия истекла. Войдите заново — черновик формы сохранён.');
+      } else {
+        setFormError(errorMessage(error));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <div className="lk-page-stack" aria-labelledby="lk-operations-title">
-      <div className="lk-section-head">
-        <div>
-          <p className="av-eyebrow">Личный кабинет / Операции</p>
-          <h1 id="lk-operations-title">Мои операции</h1>
-          <p className="av-muted">Pending, Conflict и статус отправленной операции сохраняются при смене API Node и перезагрузке страницы.</p>
+    <Sheet
+      open
+      onClose={onClose}
+      title="Создать ключ"
+      subtitle="Название, тип подключения и сервер. Черновик сохраняется."
+      testId="create-key-sheet"
+    >
+      <form className="av-stack" onSubmit={(event) => { void submit(event); }}>
+        <div className="av-field">
+          <label htmlFor="lk-create-name">Название</label>
+          <input
+            id="lk-create-name"
+            className="av-input"
+            value={name}
+            maxLength={64}
+            onChange={(event) => {
+              const next = event.target.value.slice(0, 64);
+              setName(next);
+              if (nameError) setNameError(null);
+              if (formError) setFormError(null);
+              saveDraft({ name: next });
+            }}
+            placeholder="Например: Домашний ноутбук"
+            autoComplete="off"
+            data-autofocus
+            aria-required="true"
+            aria-invalid={nameError ? 'true' : undefined}
+            aria-describedby={nameError ? 'lk-create-name-error' : undefined}
+            data-testid="create-key-name"
+          />
+          {nameError ? <p id="lk-create-name-error" className="av-help lk-field-error" role="alert" data-testid="create-key-name-error">{nameError}</p> : null}
         </div>
-      </div>
-      <section className="av-card lk-card-list">
-        <h2 className="av-card__title">Черновики</h2>
-        {drafts.length === 0 ? <p className="av-muted av-small">Черновиков нет. Черновик формы создания ключа сохраняется автоматически без секретов.</p> : (
-          <ul className="av-stack av-stack--sm">
-            {drafts.map((draft) => (
-              <li key={draft.id} className="av-row av-between">
-                <span><strong>{draft.action}</strong> · обновлён {new Date(draft.updatedAt).toLocaleString('ru-RU')}</span>
-                <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => client.tracker.deleteDraft(draft.id)}>Удалить</button>
-              </li>
+
+        <div className="av-field">
+          <label htmlFor="lk-create-route">Тип подключения</label>
+          <select
+            id="lk-create-route"
+            className="av-select"
+            value={route}
+            aria-describedby="lk-create-route-help"
+            data-testid="create-key-route"
+            onChange={(event) => {
+              const nextRoute = event.target.value === 'Double Hop' ? 'Double Hop' : 'Direct';
+              const selectableNow = selectableServersFor(servers, nextRoute);
+              const nextServer = selectableNow.find((server) => server.id === effectiveServerId) ?? selectableNow[0];
+              const nextProtocols = nextServer ? enabledServerProtocols(nextServer) : [];
+              const nextProtocol = nextProtocols.includes(protocolChoice)
+                ? protocolChoice
+                : pickPreferredProtocol(nextProtocols);
+              setRoute(nextRoute);
+              setServerId(nextServer?.id ?? '');
+              if (formError) setFormError(null);
+              saveDraft({
+                route: nextRoute,
+                serverId: nextServer?.id ?? '',
+                protocol: nextProtocol,
+              });
+            }}
+          >
+            <option value="Direct">Прямой</option>
+            <option value="Double Hop">Каскад</option>
+          </select>
+          <p id="lk-create-route-help" className="av-help">{routeExplanation(route)}</p>
+        </div>
+
+        <div className="av-field">
+          <label htmlFor="lk-create-server">Страна / сервер</label>
+          {availability.error ? (
+            <Notice
+              variant="warning"
+              role="status"
+              title="Не удалось загрузить серверы"
+              actions={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={availability.reload}>Повторить</button>}
+            >
+              {errorMessage(availability.error)}
+            </Notice>
+          ) : null}
+          <select
+            id="lk-create-server"
+            className="av-select"
+            value={effectiveServerId}
+            disabled={availability.loading || !!availability.error || servers.length === 0}
+            data-testid="create-key-server"
+            onChange={(event) => {
+              const nextServerId = event.target.value;
+              const nextServer = servers.find((server) => server.id === nextServerId);
+              const nextProtocols = nextServer ? enabledServerProtocols(nextServer) : [];
+              const nextProtocol = nextProtocols.includes(protocolChoice)
+                ? protocolChoice
+                : pickPreferredProtocol(nextProtocols);
+              setServerId(nextServerId);
+              if (formError) setFormError(null);
+              saveDraft({ serverId: nextServerId, protocol: nextProtocol });
+            }}
+          >
+            {availability.loading && servers.length === 0 ? <option value="">Загружаем серверы…</option> : null}
+            {!availability.loading && servers.length === 0 ? <option value="">Нет доступных серверов</option> : null}
+            {groups.map((group) => (
+              <optgroup key={group.country} label={group.country}>
+                {group.servers.map((server) => {
+                  const selectableServer = isServerSelectable(server, route);
+                  const statusLabel = availabilityStatusLabel(server.status);
+                  const reason = selectableServer ? '' : serverDisabledReason(server, route);
+                  const optionStatus = selectableServer || server.status !== 'Available' ? statusLabel : 'Недоступен';
+                  const suffix = selectableServer
+                    ? ` · ${statusLabel}`
+                    : ` · ${optionStatus}${reason && reason !== optionStatus && reason !== statusLabel ? ` — ${reason}` : ''}`;
+                  return (
+                    <option key={server.id} value={server.id} disabled={!selectableServer}>
+                      {server.name || server.id}{suffix}
+                    </option>
+                  );
+                })}
+              </optgroup>
             ))}
-          </ul>
-        )}
-      </section>
-      {operations.length === 0 ? (
-        <EmptyState icon="archive" title="Операций пока нет" text="Здесь появятся отправленные команды и их статус." />
-      ) : (
-        <div className="lk-op-list" data-testid="lk-operation-list">
-          {operations.map((operation) => <OperationCard key={operation.operationId} client={client} operation={operation} />)}
+          </select>
+          {availability.data && selectable.length === 0 ? (
+            <p className="av-help lk-field-error" role="status">Нет доступных серверов для выбранного типа подключения.</p>
+          ) : null}
         </div>
-      )}
-    </div>
+
+        <div className="lk-summary-line" data-testid="create-key-protocol-summary">
+          <span className="av-muted av-small">Протокол</span>
+          <strong>{selectedProtocol || '—'}</strong>
+        </div>
+
+        <details className="lk-details" data-testid="create-key-advanced">
+          <summary>Дополнительно</summary>
+          <div className="lk-details__body">
+            <div className="av-field">
+              <label htmlFor="lk-create-protocol">Протокол</label>
+              <select
+                id="lk-create-protocol"
+                className="av-select"
+                value={selectedProtocol}
+                disabled={!selectedServer || supportedProtocols.length === 0}
+                data-testid="create-key-protocol"
+                onChange={(event) => {
+                  const nextProtocol = event.target.value;
+                  setProtocolChoice(nextProtocol);
+                  saveDraft({ protocol: nextProtocol });
+                }}
+              >
+                {supportedProtocols.length === 0 ? <option value="">Нет доступных протоколов</option> : null}
+                {supportedProtocols.map((protocol) => <option key={protocol} value={protocol}>{protocol}</option>)}
+              </select>
+              <p className="av-help">Обычно подходит AmneziaWG. Можно выбрать другой протокол, поддерживаемый сервером.</p>
+            </div>
+          </div>
+        </details>
+
+        <div className="av-field">
+          <label htmlFor="lk-create-auto-name">Название ключа</label>
+          <input
+            id="lk-create-auto-name"
+            className="av-input"
+            value={autoName}
+            readOnly
+            placeholder="Появится после выбора типа, протокола и сервера"
+            aria-describedby="lk-create-auto-name-help"
+            data-testid="create-key-auto-name"
+          />
+          <p id="lk-create-auto-name-help" className="av-help">Сформируется автоматически после выбора типа, протокола и сервера.</p>
+        </div>
+
+        {!canCreate ? (
+          <Notice variant="warning" title="Создание недоступно">Недостаточно прав для создания ключа в текущей роли.</Notice>
+        ) : null}
+        {formError ? (
+          <Notice
+            variant="danger"
+            role="alert"
+            title="Не удалось создать"
+            actions={canCreate ? undefined : (
+              <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => { void refreshSession(); }}>
+                Проверить сессию
+              </button>
+            )}
+          >
+            {formError}
+          </Notice>
+        ) : null}
+
+        <div className="av-sheet__actions">
+          <button type="submit" className="av-btn av-btn--primary" disabled={busy || !canCreate} data-testid="create-key-submit">
+            {busy ? 'Создаём…' : 'Создать ключ'}
+          </button>
+          <button type="button" className="av-btn av-btn--ghost" onClick={onClose}>Отмена</button>
+        </div>
+      </form>
+    </Sheet>
   );
 }
 
@@ -1043,25 +1153,31 @@ function SettingsSection({
       setNameBusy(false);
     }
   };
+
   return (
     <div className="lk-page-stack" aria-labelledby="lk-settings-title">
       <div className="lk-section-head">
         <div>
-          <p className="av-eyebrow">Личный кабинет / Профиль</p>
-          <h1 id="lk-settings-title">Профиль и настройки</h1>
+          <h1 id="lk-settings-title">Профиль</h1>
+          <p className="av-muted">Имя, Telegram и оформление.</p>
         </div>
+        <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => { void onLogout(); }} data-testid="lk-logout">
+          Выйти
+        </button>
       </div>
-      {message ? <Notice variant="info" role="status" title="Состояние">{message}</Notice> : null}
+
+      {message ? <Notice variant="info" role="status" title="Сохранено">{message}</Notice> : null}
+
       <TelegramLinkCard
         client={client}
         telegramBound={session?.telegram_bound}
         telegramBotUsername={telegramBotUsername}
         fixtureMode={fixtureMode}
       />
-      <McpTokensCard client={client} fixtureMode={fixtureMode} />
-      <section className="av-card lk-card-list">
-        <h2 className="av-card__title">Учётная запись</h2>
-        <form className="av-stack av-stack--sm" onSubmit={saveDisplayName}>
+
+      <section className="av-card lk-card-list" aria-labelledby="lk-account-title">
+        <h2 className="av-card__title" id="lk-account-title">Учётная запись</h2>
+        <form className="av-stack av-stack--sm" onSubmit={(event) => { void saveDisplayName(event); }}>
           <div className="av-field">
             <label htmlFor="lk-account-name">Отображаемое имя</label>
             <input
@@ -1076,7 +1192,7 @@ function SettingsSection({
               aria-invalid={nameError ? 'true' : undefined}
               data-testid="account-name-input"
             />
-            <p className="av-help">Меняется только имя вашей учётной записи; логин, роль и ключи остаются прежними. Пустое значение покажет идентификатор учётной записи.</p>
+            <p className="av-help">Имя показывается в кабинете и в названиях ключей. Пустое поле вернёт идентификатор учётной записи.</p>
           </div>
           {nameError ? <Notice variant="danger" role="alert" title="Не удалось сохранить имя" testId="account-name-error">{nameError}</Notice> : null}
           <div className="av-row">
@@ -1086,44 +1202,13 @@ function SettingsSection({
           </div>
         </form>
         <div className="av-detail-grid">
-          <div><span>Имя</span><strong data-testid="account-name-value">{session?.name?.trim() || '—'}</strong></div>
-          <div><span>Учётная запись</span><strong>{session?.actorId ?? '—'}</strong></div>
-          <div><span>Роль</span><strong>{session?.role ?? '—'}</strong></div>
-          <div><span>API Node</span><strong>{state.selected?.id ?? '—'}</strong></div>
-          <div><span>Сессия принята Node</span><strong>{client.isSessionAccepted() ? 'да' : 'нет'}</strong></div>
-          <div><span>Режим</span><strong>{fixtureMode ? 'fixtures (синтетические данные)' : 'реальный API'}</strong></div>
-          <div><span>Синхронизация</span><strong>{state.lastSyncAt ? new Date(state.lastSyncAt).toLocaleString('ru-RU') : '—'}</strong></div>
-        </div>
-        <p className="av-help">Passkey — дополнительный способ входа. Сессия Node-локальна; после смены API Node требуется подтвердить вход, черновик и OperationID сохраняются.</p>
-        <div className="av-row">
-          <button
-            type="button"
-            className="av-btn av-btn--secondary av-btn--sm"
-            disabled={!passkeyEnabled || passkeyBusy}
-            title={!passkeyEnabled ? 'Passkey не настроен на сервере' : undefined}
-            onClick={async () => {
-              setPasskeyBusy(true);
-              setMessage(null);
-              try {
-                const result = await client.registerPasskey(session?.actorId);
-                setMessage(`Passkey зарегистрирован: ${result.credential_id.slice(0, 12)}…`);
-              } catch (cause) {
-                setMessage(errorMessage(cause));
-              } finally {
-                setPasskeyBusy(false);
-              }
-            }}
-            data-testid="register-passkey"
-          >
-            {passkeyBusy ? 'Регистрируем passkey…' : client.auth.hasPasskeyCredential ? 'Добавить ещё passkey' : 'Зарегистрировать passkey'}
-          </button>
-          <span className="av-badge av-badge--info">{client.auth.hasPasskeyCredential ? 'Passkey зарегистрирован' : passkeyEnabled ? 'Passkey доступен' : 'Passkey недоступен'}</span>
+          <div><span>Текущее имя</span><strong data-testid="account-name-value">{session?.name?.trim() || '—'}</strong></div>
         </div>
       </section>
+
       {canReadLimits ? (
         <section className="av-card lk-card-list" aria-labelledby="lk-limits-title">
-          <h2 className="av-card__title" id="lk-limits-title">Мои лимиты</h2>
-          <p className="av-help">Лимиты, применимые к учётной записи и роли (GET /api/v1/self/limits). Создание профиля сверяется с минимальным из ролевого и персонального лимита.</p>
+          <h2 className="av-card__title" id="lk-limits-title">Лимиты</h2>
           {limitsState.error ? (
             <Notice variant="warning" role="status" title="Лимиты недоступны">{errorMessage(limitsState.error)}</Notice>
           ) : limitsState.loading && limitsState.data === undefined ? (
@@ -1131,50 +1216,92 @@ function SettingsSection({
           ) : (limitsState.data ?? []).length === 0 ? (
             <p className="av-muted av-small">Для роли и учётной записи лимиты не заданы.</p>
           ) : (
-            <div className="ad-table-wrap">
-              <table className="ad-table ad-table--stack">
-                <thead><tr><th scope="col">Лимит</th><th scope="col">Область</th><th scope="col">Значение</th><th scope="col">Использовано</th></tr></thead>
-                <tbody>
-                  {(limitsState.data ?? []).map((limit) => (
-                    <tr key={`${limit.subject_type}-${limit.subject}-${limit.limit_key}`}>
-                      <td data-label="Лимит" className="av-mono">{limit.limit_key}</td>
-                      <td data-label="Область">{limit.subject_type === 'role' ? `роль ${limit.subject}` : 'персональный'}</td>
-                      <td data-label="Значение">{limit.value}</td>
-                      <td data-label="Использовано">{limit.used ?? '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ul className="lk-limit-list">
+              {(limitsState.data ?? []).map((limit) => {
+                const label = limit.limit_key === 'profiles' || limit.limit_key === 'keys' ? 'Ключи' : limit.limit_key;
+                const used = limit.used;
+                return (
+                  <li key={`${limit.subject_type}-${limit.subject}-${limit.limit_key}`}>
+                    <span>{label}{limit.subject_type === 'role' ? ' · роль' : ''}</span>
+                    <strong>{used !== undefined && used !== null ? `${used} из ${limit.value}` : String(limit.value)}</strong>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </section>
       ) : null}
-      <section className="av-card lk-card-list">
-        <h2 className="av-card__title">Оформление</h2>
+
+      <section className="av-card lk-card-list" aria-labelledby="lk-theme-title">
+        <h2 className="av-card__title" id="lk-theme-title">Оформление</h2>
         <ThemeSwitch theme={theme} onChange={setTheme} />
       </section>
-      <section className="av-card lk-card-list">
-        <h2 className="av-card__title">Связь с API</h2>
-        {state.pinnedNodeId ? <p className="av-small">Закреплённый узел: <strong>{state.pinnedNodeId}</strong></p> : null}
-        <div className="av-row">
-          <button
-            type="button"
-            className="av-btn av-btn--secondary av-btn--sm"
-            onClick={() => { void client.retryConnection().then((result) => { setMessage(result.ok ? `Связь с ${result.nodeId} подтверждена.` : result.error ?? 'Проверка не удалась'); refresh(); }); }}
-          >
-            Проверить связь
-          </button>
-          <button
-            type="button"
-            className="av-btn av-btn--secondary av-btn--sm"
-            onClick={() => { void client.refreshRegistry().then((next) => { setMessage(`Доверенных Node: ${next.trustedNodes.length}.`); refresh(); }).catch((error) => setMessage(errorMessage(error))); }}
-          >
-            Обновить доверенный реестр
-          </button>
-          {state.pinnedNodeId ? <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => { client.unpinNode(); refresh(); }}>Снять закрепление</button> : null}
-          <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => { void onLogout(); }}>Выйти</button>
+
+      <details className="lk-details" data-testid="lk-profile-advanced">
+        <summary>Дополнительно</summary>
+        <div className="lk-details__body av-stack">
+          <section className="av-card lk-card-list" aria-labelledby="lk-passkey-title">
+            <h2 className="av-card__title" id="lk-passkey-title">Passkey</h2>
+            <p className="av-help">Дополнительный способ входа без пароля.</p>
+            <div className="av-row">
+              <button
+                type="button"
+                className="av-btn av-btn--secondary av-btn--sm"
+                disabled={!passkeyEnabled || passkeyBusy}
+                title={!passkeyEnabled ? 'Passkey не настроен на сервере' : undefined}
+                onClick={async () => {
+                  setPasskeyBusy(true);
+                  setMessage(null);
+                  try {
+                    await client.registerPasskey(session?.actorId);
+                    setMessage('Passkey зарегистрирован.');
+                  } catch (cause) {
+                    setMessage(errorMessage(cause));
+                  } finally {
+                    setPasskeyBusy(false);
+                  }
+                }}
+                data-testid="register-passkey"
+              >
+                {passkeyBusy ? 'Регистрируем passkey…' : client.auth.hasPasskeyCredential ? 'Добавить ещё passkey' : 'Зарегистрировать passkey'}
+              </button>
+              <span className="av-badge av-badge--info">{client.auth.hasPasskeyCredential ? 'Passkey зарегистрирован' : passkeyEnabled ? 'Passkey доступен' : 'Passkey недоступен'}</span>
+            </div>
+          </section>
+
+          <McpTokensCard client={client} fixtureMode={fixtureMode} />
+
+          <section className="av-card lk-card-list" aria-labelledby="lk-diagnostics-title">
+            <h2 className="av-card__title" id="lk-diagnostics-title">Диагностика</h2>
+            <div className="av-detail-grid">
+              <div><span>Учётная запись</span><strong>{session?.actorId ?? '—'}</strong></div>
+              <div><span>Роль</span><strong>{session?.role ?? '—'}</strong></div>
+              <div><span>API Node</span><strong>{state.selected?.id ?? '—'}</strong></div>
+              <div><span>Сессия принята</span><strong>{client.isSessionAccepted() ? 'да' : 'нет'}</strong></div>
+              <div><span>Режим</span><strong>{fixtureMode ? 'демо-данные' : 'обычный'}</strong></div>
+              <div><span>Синхронизация</span><strong>{formatDateTime(state.lastSyncAt)}</strong></div>
+            </div>
+            {state.pinnedNodeId ? <p className="av-small">Закреплённый узел: <strong>{state.pinnedNodeId}</strong></p> : null}
+            <div className="av-row">
+              <button
+                type="button"
+                className="av-btn av-btn--secondary av-btn--sm"
+                onClick={() => { void client.retryConnection().then((result) => { setMessage(result.ok ? `Связь с ${result.nodeId} подтверждена.` : result.error ?? 'Проверка не удалась'); refresh(); }); }}
+              >
+                Проверить связь
+              </button>
+              <button
+                type="button"
+                className="av-btn av-btn--secondary av-btn--sm"
+                onClick={() => { void client.refreshRegistry().then((next) => { setMessage(`Доверенных Node: ${next.trustedNodes.length}.`); refresh(); }).catch((error) => setMessage(errorMessage(error))); }}
+              >
+                Обновить доверенный реестр
+              </button>
+              {state.pinnedNodeId ? <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => { client.unpinNode(); refresh(); }}>Снять закрепление</button> : null}
+            </div>
+          </section>
         </div>
-      </section>
+      </details>
     </div>
   );
 }

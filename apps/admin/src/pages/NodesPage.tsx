@@ -20,6 +20,8 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
     const form = new FormData(event.currentTarget);
     const input = {
       id: String(form.get('id') ?? '').trim(),
+      name: String(form.get('name') ?? '').trim(),
+      country: String(form.get('country') ?? '').trim(),
       role: String(form.get('role') ?? 'Exit'),
       address: String(form.get('address') ?? '').trim(),
       access: String(form.get('access') ?? 'public') as 'public' | 'exclusive' | 'admin',
@@ -30,15 +32,20 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
     if (input.protocols.length === 0) { setFormError('Укажите хотя бы один протокол'); return; }
     setFormError(null);
     setAddOpen(false);
+    const nodeLabel = input.name ? `${input.id} (${input.name})` : input.id;
     askConfirm({
       title: editNode ? 'Изменить узел?' : 'Добавить узел?',
       targetLabel: 'Узел',
-      target: `${input.id} · ${input.role} · ${input.address} · ${input.access}`,
+      target: `${nodeLabel}${input.country ? ` · ${input.country}` : ''} · ${input.role} · ${input.address} · ${input.access}`,
       consequence: 'Изменение реестра узлов требует authority-подписи: без подписанного avari-node-record-v1 событие останется AcceptedLocally с handoff, после подписи metadata применится к реестру. Критическое действие требует свежего доверия и аудита.',
       confirmLabel: editNode ? 'Сохранить узел' : 'Добавить узел',
       requirePasskey: true,
       action: async () => {
-        const operation = await client.api.addNode(input);
+        const operation = await client.api.addNode({
+          ...input,
+          name: input.name || undefined,
+          country: input.country || undefined,
+        });
         reportOperation(operation);
         setEditNode(null);
         return operation;
@@ -74,7 +81,7 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
               <tbody>
                 {nodes.map((node) => (
                   <tr key={node.id}>
-                    <td data-label="Узел"><div className="ad-table__user"><strong>{node.id}</strong><span className="ad-mono">{node.address}</span></div></td>
+                    <td data-label="Узел"><div className="ad-table__user"><strong>{node.id}</strong>{node.name || node.country ? <span>{[node.name, node.country].filter(Boolean).join(' · ')}</span> : null}<span className="ad-mono">{node.address}</span></div></td>
                     <td data-label="Роль">{node.role}</td>
                     <td data-label="Доступ">{node.access}</td>
                     <td data-label="Протоколы">{node.protocols.join(', ') || '—'}</td>
@@ -95,6 +102,8 @@ export function NodesPage({ client, fixtureMode, opsTick, askConfirm, reportOper
         <form className="av-stack" key={editNode?.id ?? 'new-node'} onSubmit={submitAdd}>
           <div className="av-form-grid">
             <div className="av-field"><label htmlFor="node-id">ID</label><input id="node-id" name="id" className="av-input" required placeholder="node-e" defaultValue={editNode?.id ?? ''} readOnly={!!editNode} /></div>
+            <div className="av-field"><label htmlFor="node-name">Название сервера</label><input id="node-name" name="name" className="av-input" maxLength={128} placeholder="Entry A" defaultValue={editNode?.name ?? ''} /></div>
+            <div className="av-field"><label htmlFor="node-country">Страна</label><input id="node-country" name="country" className="av-input" maxLength={64} placeholder="Финляндия" defaultValue={editNode?.country ?? ''} /></div>
             <div className="av-field"><label htmlFor="node-role">Роль</label><select id="node-role" name="role" className="av-select" defaultValue={editNode?.role ?? 'Exit'}><option>Entry</option><option>Exit</option><option>Owner</option></select></div>
             <div className="av-field"><label htmlFor="node-address">Адрес</label><input id="node-address" name="address" className="av-input" required placeholder="exit-e.synthetic.invalid" defaultValue={editNode?.address ?? ''} /></div>
             <div className="av-field"><label htmlFor="node-access">Класс доступа</label><select id="node-access" name="access" className="av-select" defaultValue={editNode?.access ?? 'public'}><option value="public">public</option><option value="exclusive">exclusive</option><option value="admin">admin</option></select></div>

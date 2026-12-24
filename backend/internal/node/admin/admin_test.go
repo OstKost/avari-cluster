@@ -6,10 +6,12 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -289,7 +291,7 @@ func TestMembershipSignedHandoffVersionAndRevocation(t *testing.T) {
 
 func TestNodeMetadataSignedHandoffAndValidation(t *testing.T) {
 	e := newTestEnv(t)
-	payload := []byte(`{"id":"node-c","role":"Entry","address":"entry-c.lab.invalid:443","access":"public","protocols":["awg","Hysteria 2"]}`)
+	payload := []byte(`{"id":"node-c","role":"Entry","address":"entry-c.lab.invalid:443","access":"public","protocols":["awg","Hysteria 2"],"name":"Москва Точка","country":"Россия"}`)
 	op, created := e.createNamedOp("op-node-1", "node:write", "admin-1", "g-admin", "cluster", "node-c", 0, payload)
 	if !created {
 		t.Fatal("node op not created")
@@ -297,6 +299,9 @@ func TestNodeMetadataSignedHandoffAndValidation(t *testing.T) {
 	in, err := DecodeNodePayload(op.Payload)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if in.Name != "Москва Точка" || in.Country != "Россия" {
+		t.Fatalf("decoded display metadata: %+v", in)
 	}
 	if err := e.store.HandleNodeWrite(e.ctx, op, in); err != nil {
 		t.Fatal(err)
@@ -311,6 +316,9 @@ func TestNodeMetadataSignedHandoffAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	ev := pending.PendingAuthority.SigningPayload
+	if ev.Name != "Москва Точка" || ev.Country != "Россия" {
+		t.Fatalf("handoff missing display metadata: %+v", ev)
+	}
 	ev.IssuedAt, ev.Expires = e.now.Unix(), e.now.Add(10*time.Minute).Unix()
 	token, err := SignNodeEvent(e.root, ev)
 	if err != nil {
@@ -324,10 +332,11 @@ func TestNodeMetadataSignedHandoffAndValidation(t *testing.T) {
 		t.Fatalf("node not applied: %+v", op)
 	}
 	metas, err := e.store.ListNodeMetadata(e.ctx)
-	if err != nil || len(metas) != 1 || metas[0].ID != "node-c" || metas[0].Role != "Entry" || metas[0].Address != "entry-c.lab.invalid:443" || metas[0].Version != 1 || len(metas[0].Protocols) != 2 {
+	if err != nil || len(metas) != 1 || metas[0].ID != "node-c" || metas[0].Role != "Entry" || metas[0].Address != "entry-c.lab.invalid:443" || metas[0].Version != 1 || len(metas[0].Protocols) != 2 || metas[0].Name != "Москва Точка" || metas[0].Country != "Россия" {
 		t.Fatalf("metadata: %+v %v", metas, err)
 	}
-	// Signed update bumps version with optimistic concurrency.
+	// Signed update bumps version with optimistic concurrency and clears old
+	// optional display fields when omitted by the payload and event.
 	updatePayload := []byte(`{"id":"node-c","role":"Exit","address":"exit-c.lab.invalid","access":"exclusive","protocols":["amneziawg","hy2"]}`)
 	updateOp, created := e.createNamedOp("op-node-2", "node:write", "admin-1", "g-admin", "cluster", "node-c", 1, updatePayload)
 	if !created {
@@ -341,10 +350,14 @@ func TestNodeMetadataSignedHandoffAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	metas, _ = e.store.ListNodeMetadata(e.ctx)
-	if len(metas) != 1 || metas[0].Role != "Exit" || metas[0].Access != "exclusive" || metas[0].Version != 2 {
+	if len(metas) != 1 || metas[0].Role != "Exit" || metas[0].Access != "exclusive" || metas[0].Version != 2 || metas[0].Name != "" || metas[0].Country != "" {
 		t.Fatalf("updated metadata: %+v", metas)
 	}
-	// Strict validation rejects URI junk, userinfo, zones, bad ports and duplicate protocols.
+	// Maximum Unicode display lengths are accepted; oversized or control text is rejected.
+	if err := e.store.ValidateNodeInput(NodeInput{ID: "node-c", Role: "Entry", Address: "ok.lab.invalid", Access: "public", Protocols: []string{"awg"}, Name: strings.Repeat("я", 128), Country: strings.Repeat("ж", 64)}, Operation{TargetID: "node-c"}); err != nil {
+		t.Fatalf("max display fields rejected: %v", err)
+	}
+	// Strict validation rejects URI junk, userinfo, zones, bad ports, duplicate protocols and invalid display text.
 	badInputs := []NodeInput{
 		{ID: "node-c", Role: "Entry", Address: "https://user@host/path", Access: "public", Protocols: []string{"awg"}},
 		{ID: "node-c", Role: "Entry", Address: "host:99999", Access: "public", Protocols: []string{"awg"}},
@@ -356,12 +369,65 @@ func TestNodeMetadataSignedHandoffAndValidation(t *testing.T) {
 		{ID: "node-c", Role: "Entry", Address: "ok.lab.invalid", Access: "admin", Protocols: []string{"vless+reality", "awg", "hy2", "mieru", "awg"}},
 		{ID: "node-c", Role: "Entry", Address: "ok.lab.invalid", Access: "public", Protocols: []string{"vless+reality"}},
 		{ID: "node-c", Role: "Entry", Address: "ok.lab.invalid", Access: "public", Protocols: []string{"VLESS + REALITY"}},
+		{ID: "node-c", Role: "Entry", Address: "ok.lab.invalid", Access: "public", Protocols: []string{"awg"}, Name: strings.Repeat("я", 129)},
+		{ID: "node-c", Role: "Entry", Address: "ok.lab.invalid", Access: "public", Protocols: []string{"awg"}, Country: strings.Repeat("ж", 65)},
+		{ID: "node-c", Role: "Entry", Address: "ok.lab.invalid", Access: "public", Protocols: []string{"awg"}, Name: "bad\nname"},
+		{ID: "node-c", Role: "Entry", Address: "ok.lab.invalid", Access: "public", Protocols: []string{"awg"}, Country: "bad\x00country"},
 	}
 	for i, bad := range badInputs {
 		if err := e.store.ValidateNodeInput(bad, Operation{TargetID: "node-c"}); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("case %d accepted: %+v", i, bad)
 		}
 	}
+}
+
+func TestOpenMigratesLegacyNodesTablePreservingRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE nodes(
+		node_id TEXT PRIMARY KEY NOT NULL,
+		role TEXT NOT NULL,
+		address TEXT NOT NULL,
+		access TEXT NOT NULL,
+		protocols_json TEXT NOT NULL,
+		version INTEGER NOT NULL,
+		event_jws TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO nodes(node_id,role,address,access,protocols_json,version,event_jws,updated_at)
+		VALUES('node-legacy','Entry','legacy.lab.invalid','public','["awg"]',1,'legacy-token','2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := func() time.Time { return time.Unix(1_700_000_000, 0) }
+	openAndCheck := func() {
+		t.Helper()
+		store, err := Open(path, "lab", "node-legacy", pub, now, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer store.Close()
+		metas, err := store.ListNodeMetadata(context.Background())
+		if err != nil || len(metas) != 1 || metas[0].ID != "node-legacy" || metas[0].Role != "Entry" ||
+			metas[0].Address != "legacy.lab.invalid" || metas[0].Name != "" || metas[0].Country != "" ||
+			len(metas[0].Protocols) != 1 || metas[0].Protocols[0] != "awg" || metas[0].Version != 1 {
+			t.Fatalf("migrated metadata: %+v %v", metas, err)
+		}
+	}
+	openAndCheck()
+	// Opening an already migrated database is idempotent.
+	openAndCheck()
 }
 
 func grantEvent(e *testEnv, action string, version uint64, grantID, grant string) string {

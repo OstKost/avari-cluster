@@ -240,6 +240,7 @@ export interface Profile {
   last_activity?: string;
   traffic?: string;
   server?: string;
+  server_id?: string;
   stale?: boolean;
 }
 
@@ -342,6 +343,10 @@ export interface RoleMatrix {
 
 export interface NodeInfo {
   id: string;
+  /** Optional human-readable display name from admin metadata. */
+  name?: string;
+  /** Optional human-readable country/region from admin metadata. */
+  country?: string;
   role: 'Entry' | 'Exit' | 'Owner' | string;
   address: string;
   access: 'public' | 'exclusive' | 'admin';
@@ -549,22 +554,27 @@ export interface OwnProfile extends Profile {
   is_own?: boolean;
 }
 
+export interface OwnAvailabilityServer {
+  id: string;
+  name: string;
+  country?: string;
+  exit?: string;
+  role?: string;
+  address?: string;
+  access?: string;
+  protocols?: string[];
+  status: 'Available' | 'Checking' | 'Unavailable';
+  at?: string;
+  source?: string;
+  reason?: string;
+  supports_direct?: boolean;
+  supports_double_hop?: boolean;
+}
+
 export interface OwnAvailability {
   checked_at: string;
   stale: boolean;
-  servers: {
-    id: string;
-    name: string;
-    country?: string;
-    exit?: string;
-    role?: string;
-    address?: string;
-    protocols?: string[];
-    status: 'Available' | 'Checking' | 'Unavailable';
-    at?: string;
-    source?: string;
-    reason?: string;
-  }[];
+  servers: OwnAvailabilityServer[];
 }
 
 export interface ExportChallenge {

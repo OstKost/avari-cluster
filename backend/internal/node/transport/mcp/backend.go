@@ -161,7 +161,7 @@ func (b *NodeBackend) GetAvailability(ctx context.Context, actorID string) (map[
 	if b == nil {
 		return nil, ErrUnavailable
 	}
-	return httpapi.AvailabilityView(ctx, b.NodeID, b.Admin, b.now()), nil
+	return httpapi.AvailabilityView(ctx, b.NodeID, b.Admin, b.Registry, b.now()), nil
 }
 
 func (b *NodeBackend) GetLimits(ctx context.Context, actorID, role string) (map[string]any, error) {
@@ -441,6 +441,11 @@ func (b *NodeBackend) PrepareCreateProfile(ctx context.Context, p Principal, inp
 	}
 	if input.ServerID != "" && !validID(input.ServerID) {
 		return PendingActionView{}, ErrInvalid
+	}
+	if input.ServerID != "" {
+		if err := httpapi.ValidateServerSelection(ctx, b.NodeID, b.Admin, b.Registry, input.ServerID, mcpNowTime(b)); err != nil {
+			return PendingActionView{}, ErrInvalid
+		}
 	}
 	profileID := strings.TrimSpace(input.ProfileID)
 	if profileID == "" {

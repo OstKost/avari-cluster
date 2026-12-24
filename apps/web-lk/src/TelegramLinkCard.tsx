@@ -133,7 +133,7 @@ export function TelegramLinkCard({
           ) : null}
           {fixtureMode ? (
             <Notice variant="info" role="status" title="Режим fixtures" testId="telegram-link-fixture-note">
-              Telegram-привязка недоступна в режиме fixtures: нужен реальный бот и API Node.
+              Telegram-привязка недоступна в режиме fixtures: нужен реальный бот.
             </Notice>
           ) : telegramBotUsername ? (
             <>

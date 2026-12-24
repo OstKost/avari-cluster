@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "release": "1.3.0",
+  "release": "2.4.0",
   "components": [
     "avari-node",
     "avari-runtime",
@@ -208,6 +208,20 @@
       "upgrade": "not-verified",
       "rollback": "verified-synthetic",
       "note": "Rollback 1.3.0 -> 1.2.1 with unchanged Node storage schema 10 on isolated root; consistent pre-upgrade backup required by runbook (MCP is disabled by default and auth.db additive tables are ignored by 1.2.1). Evidence: _docs/development/release/evidence/1.3.0-release-2026-12-24.md"
+    },
+    {
+      "from": "1.3.0",
+      "to": "2.4.0",
+      "upgrade": "verified-synthetic",
+      "rollback": "verified-synthetic",
+      "note": "Isolated-root upgrade/rollback rehearsal 2026-12-24 on 1.3.0 -> 2.4.0 bundle with unchanged Node storage schema 10 (node.db unchanged; admin.db additive name/country node metadata migration is idempotent and tolerant for rollback); stable release adds simplified Web ЛК/TMA UX (4 Web sections, 3 TMA tabs, all cluster servers in self availability with server selection validation, auto-generated client key name, balance card billing, profile details) and Admin node name/country fields; role-aware activation PASS. Evidence: _docs/development/release/evidence/2.4.0-release-2026-12-24.md"
+    },
+    {
+      "from": "2.4.0",
+      "to": "1.3.0",
+      "upgrade": "not-verified",
+      "rollback": "verified-synthetic",
+      "note": "Rollback 2.4.0 -> 1.3.0 with unchanged Node storage schema 10 on isolated root; consistent pre-upgrade backup required by runbook (admin.db extra name/country columns are ignored by 1.3.0). Evidence: _docs/development/release/evidence/2.4.0-release-2026-12-24.md"
     }
   ],
   "rollback_requires_backup": true

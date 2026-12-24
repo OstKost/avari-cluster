@@ -461,6 +461,33 @@ func TestOperatorMCPConfirmationProfileExecuteWrongTelegramReplayRevokeExpiryLim
 	}
 }
 
+func TestOperatorMCPCreateConfirmRejectsUnknownServerSelection(t *testing.T) {
+	fx := newMCPConfirmationFixture(t)
+	ctx := context.Background()
+	params := []byte(`{"operation_id":"op-op-bad-server","tool":"prepare_create_profile","profile_id":"p-op-bad-server","name":"Bad server","protocol":"awg","route":"Direct","server_id":"node-missing"}`)
+	sum := sha256.Sum256(params)
+	action, err := fx.f.store.CreateMCPPendingAction(ctx, accounts.CreateMCPPendingActionInput{
+		ActorID: "user-1", TokenID: fx.userToken.Record.ID, OperationID: "op-op-bad-server",
+		Tool: "prepare_create_profile", TargetID: "p-op-bad-server",
+		Params: params, ParamsDigest: hex.EncodeToString(sum[:]), Summary: "Create profile on unknown server",
+		TTL: accounts.MCPPendingActionTTL, Now: fx.f.now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := fx.decide(action.ID, "approve", 42)
+	if w.Code != http.StatusBadRequest || errorCodeOf(t, w) != "invalid_request" || !strings.Contains(w.Body.String(), "unknown server_id") {
+		t.Fatalf("unknown server confirm: %d %s", w.Code, w.Body.String())
+	}
+	got := fx.pendingAction(action.ID)
+	if got.Status != accounts.MCPPendingStatusFailed || !strings.Contains(got.ResultJSON, "invalid_request") {
+		t.Fatalf("unknown server pending status: %+v", got)
+	}
+	if _, err := fx.f.storage.Get(ctx, "op-op-bad-server"); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("unknown server pending created operation: %v", err)
+	}
+}
+
 func TestOperatorMCPConfirmationAdminRequestStaleTrustApproveRejectConflict(t *testing.T) {
 	fx := newMCPConfirmationFixture(t)
 	ctx := context.Background()

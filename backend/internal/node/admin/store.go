@@ -121,7 +121,52 @@ func Open(path, cluster, nodeID string, root ed25519.PublicKey, now func() time.
 		db.Close()
 		return nil, fmt.Errorf("initialize admin schema: %w", err)
 	}
+	if err := migrateAdminSchema(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &Store{db: db, cluster: cluster, nodeID: nodeID, root: append(ed25519.PublicKey(nil), root...), now: now, registrar: reg}, nil
+}
+
+// migrateAdminSchema adds optional node display columns to existing admin
+// databases. It is idempotent and keeps old rows readable with empty display
+// fields.
+func migrateAdminSchema(db *sql.DB) error {
+	rows, err := db.Query(`PRAGMA table_info(nodes)`)
+	if err != nil {
+		return fmt.Errorf("inspect admin nodes schema: %w", err)
+	}
+	columns := map[string]bool{}
+	for rows.Next() {
+		var cid, notNull, pk int
+		var name, columnType string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &pk); err != nil {
+			rows.Close()
+			return fmt.Errorf("read admin nodes schema: %w", err)
+		}
+		columns[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("read admin nodes schema: %w", err)
+	}
+	rows.Close()
+	for _, col := range []struct {
+		name string
+		ddl  string
+	}{
+		{"name", `ALTER TABLE nodes ADD COLUMN name TEXT NOT NULL DEFAULT ''`},
+		{"country", `ALTER TABLE nodes ADD COLUMN country TEXT NOT NULL DEFAULT ''`},
+	} {
+		if columns[col.name] {
+			continue
+		}
+		if _, err := db.Exec(col.ddl); err != nil {
+			return fmt.Errorf("migrate admin nodes %s: %w", col.name, err)
+		}
+	}
+	return nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -195,6 +240,8 @@ CREATE TABLE IF NOT EXISTS nodes(
  address TEXT NOT NULL,
  access TEXT NOT NULL CHECK(access IN ('public','exclusive','admin')),
  protocols_json TEXT NOT NULL,
+ name TEXT NOT NULL DEFAULT '',
+ country TEXT NOT NULL DEFAULT '',
  version INTEGER NOT NULL,
  event_jws TEXT NOT NULL,
  updated_at TEXT NOT NULL

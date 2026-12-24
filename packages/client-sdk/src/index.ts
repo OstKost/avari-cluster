@@ -11,6 +11,8 @@ export { AvariError, ERROR_MATRIX, classifyHttpError, errorMessage, isAvariError
 export type { ApiErrorKind, ErrorMatrixCase } from './errors';
 export { HttpTransport } from './http';
 export type { FetchLike, HttpRequestOptions, HttpTransportOptions, RawResponse } from './http';
+export { clientKeyFileName, generateClientKeyName } from './key-name';
+export type { ClientKeyRoute, GenerateClientKeyNameInput } from './key-name';
 export { NodeSelector, trustedOriginFor } from './node-selector';
 export type { NodeSelectorOptions, NodeSelectorSnapshot } from './node-selector';
 export { DraftStore, OperationTracker } from './operations';

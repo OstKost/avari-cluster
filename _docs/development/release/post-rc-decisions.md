@@ -146,6 +146,7 @@
 | Check-only updater | `packaging/systemd/avari-cluster-updater.service` | release tests | требуется canary-окно | таймер не применяет обновления |
 | Делегированный registration key | не требуется: одобрение регистрации роль-based без authority key; `Auth.Registration` игнорируется | unit/HTTP-тесты регистрации | — | не реализуется как избыточный; root на серверах не хранится |
 | MCP-доступ (ADR-038, отдельный post-RC релиз 1.3.0) | `internal/node/mcp/{scopes,export_artifact}.go`, `internal/node/auth/accounts/{mcp_tokens,mcp_pending}.go`, `internal/node/transport/httpapi/{mcp_tokens,operator_mcp_confirmations,export,export_eligibility}.go`, `internal/node/transport/mcp/`, `internal/telegrambot/{bot,mcp,mcp_export_test}.go`, `cmd/avari-node/main.go`, `cmd/avari-bot/`, `api/mcp/tools-v3.json` (+ исторические `tools-v2.json`/`tools-v1.json`), OpenAPI v14, `packages/client-sdk/src/{types,errors,auth,client}.ts`, `packages/client-sdk/src/fixtures/index.ts`, `packages/ui-react/src/mcp.tsx`, `apps/web-lk/`, `apps/admin/src/pages/SettingsPage.tsx`, `apps/tma/`, `tests/e2e/run-fixtures.mjs`, `tests/e2e/run-real.mjs` | unit/race/контрактные тесты W1+W2+W3: токены/scopes, `/mcp/v1`, read + prepare + export tools, pending store TTL/digest/actor binding, operator endpoints (stale/wrong Telegram/conflict/expired/revoked/limit/replay), `prepare_export_profile` → approve → файл/QR артефакт, `resources/list`/`read` одноразовость/изоляция/TTL, бот multipart `sendDocument`/`sendPhoto`/fallback, rate limit `429`, redaction аудита/логов/ответов; Collector down/stale trust; W4: SDK unit 46/46 (MCP create/list/revoke, `telegram_required`, reset/admin scopes, raw token не в storage/persist), UI 19/19 (`McpTokensCard`), fixtures E2E 28/28 (`P10-LK-MCP`, `P10-S02-MCP`, `P10-TMA-MCP`, unbound notice), bot `/mcp` tests; W5a: merge 1.2.1 (`be712ec`), real E2E **20/20** (`P10-REAL-17`: токен из UI, `/mcp/v1`, prepare/confirm create+export, QR/файл, `resources/read` один раз, revoke `401`, raw token не в storage); W5b: `regression:release` PASS (fixtures 28/28, Playwright Web 4 passed/1 skipped, real single 20/20), свежий `go test -race -count=1 ./...` 38 ok/8 без тестов/0 FAIL, `test_release.py` 12/12, preflight `matching_pairs=1`, synthetic upgrade/rollback rehearsal PASS; `e2e:real:multinode` FAIL 0/7 из-за macOS-лимита длины пути сокета | на реальном узле по умолчанию не включён (`MCP.Enabled=false`, в E2E синтетического узла включён); метрики rate limit, реальный MCP-клиент/Telegram/runtime gate export не проверялись (release-time); admin MCP-токен в real E2E не проверялся (нет TelegramID у синтетического ADMIN; admin-инструменты покрыты unit/HTTP); executing-action после сбоя Node не восстанавливается автоматически; экспортные артефакты процесс-локальные (TTL 5 мин, max 64, не реплицируются) | W1+W2+W3+W4 реализованы 24.12.2026: scoped bearer-токены в аддитивной `auth.db` (`node_storage_schema`/`compat.json` не менялись), `/api/v1/self/mcp/tokens*`, read-инструменты, `prepare_create_profile`/`prepare_approve_request`/`prepare_reject_request`/`prepare_export_profile` (манифест v3), pending store, operator mTLS `GET/POST /admin/v1/mcp/confirmations*`, Telegram-бот подтверждения/доставка файлом/QR и `/mcp`, MCP `resources/list`/`read`, rate limit 60/мин; W4 — SDK/types, fixtures, UI `McpTokensCard` в Web ЛК/Admin/TMA; W5a — ветка объединена с 1.2.1, normalizing legacy role для MCP scopes/principal, реальный E2E `P10-REAL-17` и `npm run verify` зелёные; W5b — release 1.3.0 подготовлен: `compat.json` `release=1.3.0` с парами `1.2.1 -> 1.3.0` (`upgrade/rollback: verified-synthetic`) и `1.3.0 -> 1.2.1` (`upgrade: not-verified`, `rollback: verified-synthetic`), схема 10 без изменений, preflight PASS, synthetic rehearsal PASS, evidence `_docs/development/release/evidence/1.3.0-release-2026-12-24.md`; релиз `v1.3.0` опубликован 24.12.2026 (workflow `Release` `51455115099`, assets/подпись проверены; выкладка на серверы не выполнялась) и ручные release-time проверки живым MCP-клиентом/Telegram остаются владельцу; user rotate/revoke/block/unblock не экспонируются по действующей политике |
+| Упрощение UI/UX и все серверы кластера (релиз 2.4.0) | `apps/web-lk/src/{App,BillingSection,TelegramLinkCard}.tsx`, `apps/tma/src/{App,ProfilesScreen,CreateKeySheet,MonitorScreen,BillingScreen,ProfileSheet}.tsx`, `apps/admin/src/pages/NodesPage.tsx`, `packages/client-sdk/src/{types,key-name,fixtures/index}.ts`, `backend/internal/node/transport/httpapi/{self_projection,session_commands,operator_mcp_confirmations}.go`, `backend/internal/node/admin/{nodes,authority,store}.go`, `backend/api/openapi.yaml`, `tests/e2e/{run-fixtures,run-real,run-real-multinode}.mjs`, `tests/e2e/web/specs/{keys,live}.spec.ts` | unit/race/HTTP/SDK 55/55/UI 19/19; fixtures E2E 31/31 (`P10-S02-LK-CREATE`, `P10-TMA-CREATE-MONITOR`, `P10-TMA-BILLING`, A11Y/overflow), Playwright 4 passed/1 skipped, real single 20/20; backend 38 ok/8 no tests/0 fail; `test_release.py` 12/12; preflight 2.4.0 PASS; synthetic upgrade/rollback 1.3.0 <-> 2.4.0 PASS; evidence `_docs/development/release/evidence/2.4.0-release-2026-12-24.md` | `e2e:real:multinode` не проходил в macOS-окружении из-за длины пути сокета; `oasdiff`/`protoc` отсутствуют; реальный Telegram/MCP/runtime — release-time; `GET /self/billing` не отдаёт числовой баланс (карточка «Баланс» выводится из статуса); группировка Admin-разделов не входила | реализовано 24.12.2026: Web ЛК 4 раздела, TMA 3 вкладки, создание ключа (русское название, прямой/каскад, страна/сервер, авто-протокол, авто-имя после всех выборов), все серверы кластера в self availability/мониторинге/архитектуре, выбор сервера валидируется, node metadata name/country с аддитивной миграцией admin.db, `node_storage_schema` 10 без изменений, `compat.json` release 2.4.0 |
 | Ubuntu 24.04/26 | qualification/evidence | [ubuntu-entmoot-2026-12-23.md](evidence/ubuntu-entmoot-2026-12-23.md) | Entmoot 26.04 amd64: 1.1.0 synthetic Direct-only, upgrade/rollback, reboot, 180s soak; 24h soak pending; 24.04 amd64 в эксплуатации | разрешено решением владельца 2026-12-23 для всех ролей, включая публичные Entry/Exit; ограничения исправляются в процессе |
 | VLESS + REALITY Direct | временно отключён во всех слоях; пакет и тесты сохранены | unit/HTTP/SDK/E2E fixtures; Linux runtime test скомпилирован | не используется | не заявляется до повторного включения и отдельной приёмки; см. [vless-disabled.md](vless-disabled.md) |
 
@@ -180,3 +181,35 @@
   выкладка на серверы не выполнялась и остаётся владельцу (maintenance
   window/canary/backup), ручная проверка живым MCP-клиентом/Telegram —
   release-time.
+
+## 11. Релиз 2.4.0 (упрощение Web ЛК/TMA и все серверы кластера, 2026-12-24)
+
+- Стабильный релиз `2.4.0` поверх `1.3.0` подготовлен в ветке
+  `OstKost/release-2.4.0` (отдельный Orca workspace): пользовательский UX
+  упрощён — Web ЛК 4 раздела («Ключи», «Архитектура», «Оплата», «Профиль»),
+  TMA 3 вкладки («Профили», «Мониторинг», «Оплата»), создание ключа по шагам
+  «русское название → тип Прямой/Каскад → страна/сервер → авто-протокол»,
+  авто-имя ключа формируется SDK `generateClientKeyName` после всех выборов,
+  Pending обновляется автоматически, технические Owner/OperationID убраны в
+  «Подробности», авто-модалка Telegram удалена; архитектура/мониторинг
+  показывают все серверы кластера со статусами; оплата показывает карточку
+  «Баланс» из существующего `BillingStatus` (числовой ledger-баланс не
+  добавлялся).
+- Backend/контракт аддитивно: `GET /api/v1/self/availability` агрегирует
+  локальный Node + admin-метаданные + trust-реестр без адресов/секретов;
+  `self:profile:create` и MCP `prepare_create_profile` валидируют непустой
+  `server_id`; node metadata получили опциональные `name`/`country` с
+  идемпотентной миграцией `admin.db` (`node.db`/`node_storage_schema: 10` без
+  изменений); OpenAPI — уведомление
+  [e06-contract-v15-notice.md](e06-contract-v15-notice.md); `compat.json`
+  `release=2.4.0` с парами `1.3.0 -> 2.4.0` (`verified-synthetic`) и
+  `2.4.0 -> 1.3.0` (`upgrade: not-verified`, `rollback: verified-synthetic`).
+- Проверки: `regression:release` PASS (SDK 55/55, UI 19/19, fixtures 31/31,
+  Playwright 4 passed/1 skipped, real single 20/20), backend `go test -race
+  -count=1 ./...` 38 ok/8 без тестов/0 FAIL, `go vet`,
+  `check-boundaries.sh`, `test_release.py` 12/12, preflight PASS,
+  synthetic upgrade/rollback rehearsal PASS. Ограничения: `e2e:real:multinode`
+  не проверялся (macOS-лимит пути сокета), `oasdiff`/`protoc` отсутствуют,
+  реальные Telegram/MCP/runtime — release-time, группировка Admin-разделов не
+  выполнялась. Evidence:
+  [2.4.0-release-2026-12-24.md](evidence/2.4.0-release-2026-12-24.md).

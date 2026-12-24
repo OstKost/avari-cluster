@@ -122,6 +122,16 @@ func RegisterSessionCommands(mux *http.ServeMux, submitter Submitter, auth *Auth
 			writeAuthError(w, http.StatusBadRequest, "invalid_request", buildErr.Error())
 			return
 		}
+		if input.Command.Action == "self:profile:create" && cmd.ServerID != "" {
+			var registry NodeRegistry
+			if auth.Registry != nil {
+				registry = auth.Registry
+			}
+			if err := ValidateServerSelection(r.Context(), auth.NodeID, auth.Admin, registry, cmd.ServerID, auth.now()); err != nil {
+				writeAuthError(w, http.StatusBadRequest, "invalid_request", err.Error())
+				return
+			}
+		}
 		if cmd.Kind == profiles.Create && !enforceProfileLimit(w, r, auth, s.ActorID, s.Role, cmd.OperationID, cmd.UserID) {
 			return
 		}

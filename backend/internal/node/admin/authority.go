@@ -62,6 +62,8 @@ type NodeEvent struct {
 	Address     string   `json:"address"`
 	Access      string   `json:"access"`
 	Protocols   []string `json:"protocols"`
+	Name        string   `json:"name,omitempty"`
+	Country     string   `json:"country,omitempty"`
 	IssuedAt    int64    `json:"issued_at"`
 	Expires     int64    `json:"expires"`
 }
@@ -169,7 +171,8 @@ func ValidateNodeEventShape(ev NodeEvent, cluster string) error {
 		!idPattern.MatchString(ev.ActorID) || !idPattern.MatchString(ev.NodeID) || ev.Version == 0 {
 		return ErrInvalid
 	}
-	if !ValidNodeRole(ev.Role) || !ValidNodeAccess(ev.Access) || !ValidNodeAddress(ev.Address) || !ValidProtocols(ev.Protocols) {
+	if !ValidNodeRole(ev.Role) || !ValidNodeAccess(ev.Access) || !ValidNodeAddress(ev.Address) || !ValidProtocols(ev.Protocols) ||
+		!validOptionalNodeText(ev.Name, maxNodeNameRunes) || !validOptionalNodeText(ev.Country, maxNodeCountryRunes) {
 		return ErrInvalid
 	}
 	if ev.IssuedAt <= 0 || ev.Expires <= ev.IssuedAt || ev.Expires-ev.IssuedAt > int64(maxEventLifetime/time.Second) {

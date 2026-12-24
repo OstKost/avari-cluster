@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+	"unicode/utf8"
 )
 
 type NodeInput struct {
@@ -15,6 +16,8 @@ type NodeInput struct {
 	Address        string   `json:"address"`
 	Access         string   `json:"access"`
 	Protocols      []string `json:"protocols"`
+	Name           string   `json:"name,omitempty"`
+	Country        string   `json:"country,omitempty"`
 	AuthorityEvent string   `json:"authority_event"`
 }
 
@@ -24,8 +27,30 @@ type NodeMeta struct {
 	Address   string   `json:"address"`
 	Access    string   `json:"access"`
 	Protocols []string `json:"protocols"`
+	Name      string   `json:"name,omitempty"`
+	Country   string   `json:"country,omitempty"`
 	Version   uint64   `json:"version"`
 	UpdatedAt string   `json:"updated_at,omitempty"`
+}
+
+const (
+	maxNodeNameRunes    = 128
+	maxNodeCountryRunes = 64
+)
+
+func validOptionalNodeText(value string, max int) bool {
+	if value == "" {
+		return true
+	}
+	if !utf8.ValidString(value) || utf8.RuneCountInString(value) > max {
+		return false
+	}
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 func DecodeNodePayload(raw []byte) (NodeInput, error) {
@@ -43,7 +68,8 @@ func DecodeNodePayload(raw []byte) (NodeInput, error) {
 
 func (s *Store) ValidateNodeInput(in NodeInput, op Operation) error {
 	if !ValidID(in.ID) || op.TargetID != in.ID || !ValidNodeRole(in.Role) || !ValidNodeAccess(in.Access) ||
-		!ValidNodeAddress(in.Address) || !ValidProtocols(in.Protocols) {
+		!ValidNodeAddress(in.Address) || !ValidProtocols(in.Protocols) ||
+		!validOptionalNodeText(in.Name, maxNodeNameRunes) || !validOptionalNodeText(in.Country, maxNodeCountryRunes) {
 		return ErrInvalid
 	}
 	return nil
@@ -73,7 +99,8 @@ func protocolsEqual(a, b []string) bool {
 func (s *Store) eventMatchesNode(ev NodeEvent, op Operation, in NodeInput, version uint64) error {
 	if ev.Cluster != s.cluster || ev.OperationID != op.OperationID || ev.ActorID != op.ActorID ||
 		ev.NodeID != in.ID || ev.Version != version || ev.Role != in.Role || ev.Address != in.Address ||
-		ev.Access != in.Access || !protocolsEqual(ev.Protocols, normalizeProtocols(in.Protocols)) {
+		ev.Access != in.Access || ev.Name != in.Name || ev.Country != in.Country ||
+		!protocolsEqual(ev.Protocols, normalizeProtocols(in.Protocols)) {
 		return ErrConflict
 	}
 	return nil
@@ -120,8 +147,8 @@ func (s *Store) HandleNodeWrite(ctx context.Context, op Operation, in NodeInput)
 			"signing_payload": NodeEvent{
 				Typ: NodeEventType, Cluster: s.cluster, OperationID: op.OperationID, ActorID: op.ActorID,
 				NodeID: in.ID, Version: nextVersion, Role: in.Role, Address: in.Address, Access: in.Access,
-				Protocols: normalizeProtocols(in.Protocols),
-				IssuedAt:  s.now().Unix(), Expires: s.now().Add(10 * time.Minute).Unix(),
+				Protocols: normalizeProtocols(in.Protocols), Name: in.Name, Country: in.Country,
+				IssuedAt: s.now().Unix(), Expires: s.now().Add(10 * time.Minute).Unix(),
 			},
 		}
 		raw, _ := json.Marshal(map[string]any{"pending_authority": handoff})
@@ -138,10 +165,10 @@ func (s *Store) HandleNodeWrite(ctx context.Context, op Operation, in NodeInput)
 	}
 	protocolsJSON, _ := json.Marshal(normalizeProtocols(in.Protocols))
 	now := s.now()
-	_, err = tx.ExecContext(ctx, `INSERT INTO nodes(node_id,role,address,access,protocols_json,version,event_jws,updated_at)
-		VALUES(?,?,?,?,?,?,?,?)
-		ON CONFLICT(node_id) DO UPDATE SET role=excluded.role,address=excluded.address,access=excluded.access,protocols_json=excluded.protocols_json,version=excluded.version,event_jws=excluded.event_jws,updated_at=excluded.updated_at`,
-		in.ID, in.Role, in.Address, in.Access, string(protocolsJSON), nextVersion, in.AuthorityEvent, now.UTC().Format(time.RFC3339Nano))
+	_, err = tx.ExecContext(ctx, `INSERT INTO nodes(node_id,role,address,access,protocols_json,name,country,version,event_jws,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(node_id) DO UPDATE SET role=excluded.role,address=excluded.address,access=excluded.access,protocols_json=excluded.protocols_json,name=excluded.name,country=excluded.country,version=excluded.version,event_jws=excluded.event_jws,updated_at=excluded.updated_at`,
+		in.ID, in.Role, in.Address, in.Access, string(protocolsJSON), in.Name, in.Country, nextVersion, in.AuthorityEvent, now.UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return err
 	}
@@ -176,7 +203,7 @@ func (s *Store) ApplyNodeAuthorityEvent(ctx context.Context, token string) error
 }
 
 func (s *Store) ListNodeMetadata(ctx context.Context) ([]NodeMeta, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT node_id,role,address,access,protocols_json,version,updated_at FROM nodes ORDER BY node_id")
+	rows, err := s.db.QueryContext(ctx, "SELECT node_id,role,address,access,protocols_json,name,country,version,updated_at FROM nodes ORDER BY node_id")
 	if err != nil {
 		return nil, err
 	}
@@ -185,13 +212,49 @@ func (s *Store) ListNodeMetadata(ctx context.Context) ([]NodeMeta, error) {
 	for rows.Next() {
 		var m NodeMeta
 		var protocols string
-		if err := rows.Scan(&m.ID, &m.Role, &m.Address, &m.Access, &protocols, &m.Version, &m.UpdatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.Role, &m.Address, &m.Access, &protocols, &m.Name, &m.Country, &m.Version, &m.UpdatedAt); err != nil {
 			return nil, err
 		}
 		if json.Unmarshal([]byte(protocols), &m.Protocols) != nil {
 			m.Protocols = []string{}
 		}
 		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// ListCascadeEndpointIDs returns node identifiers referenced by stored
+// cascades without querying the runtime gate. Availability projections use it
+// to derive double-hop capability cheaply.
+func (s *Store) ListCascadeEndpointIDs(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT entry_id,exit_id,exits_json FROM cascades WHERE status != 'Unavailable'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var entryID, exitID, exitsRaw string
+		if err := rows.Scan(&entryID, &exitID, &exitsRaw); err != nil {
+			return nil, err
+		}
+		if entryID != "" {
+			out = append(out, entryID)
+		}
+		if exitID != "" {
+			out = append(out, exitID)
+		}
+		var exits []struct {
+			ID      string `json:"id"`
+			Enabled bool   `json:"enabled"`
+		}
+		if json.Unmarshal([]byte(exitsRaw), &exits) == nil {
+			for _, ex := range exits {
+				if ex.Enabled && ex.ID != "" {
+					out = append(out, ex.ID)
+				}
+			}
+		}
 	}
 	return out, rows.Err()
 }

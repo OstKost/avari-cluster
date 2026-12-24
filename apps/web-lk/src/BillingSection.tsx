@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import {
   EmptyState,
   ErrorState,
-  Icon,
   Notice,
   Skeleton,
   StatusBadge,
@@ -55,7 +54,7 @@ function dateOnly(value?: string | null): string {
 
 function PaymentHistoryItem({ payment }: { payment: BillingPayment }) {
   return (
-    <article className="av-card av-card--glass" style={{ padding: 16 }} data-testid={`lk-payment-${payment.id}`}>
+    <article className="av-card" style={{ padding: 16 }} data-testid={`lk-payment-${payment.id}`}>
       <div className="av-row av-between av-row--nowrap">
         <div>
           <strong>{formatKopecks(payment.amount_kopecks, payment.currency)}</strong>
@@ -78,6 +77,34 @@ function PaymentHistoryItem({ payment }: { payment: BillingPayment }) {
       ) : null}
     </article>
   );
+}
+
+function balanceHeadline(data: BillingStatus, pendingPayment: BillingPayment | null): { title: string; hint?: string } {
+  switch (data.status) {
+    case 'due':
+      return {
+        title: `К оплате ${formatKopecks(data.recommended_amount_kopecks, data.currency)}`,
+        hint: `за ${data.period_days} дней · следующий срок ${dateOnly(data.next_due_at)}`,
+      };
+    case 'paid':
+      return {
+        title: `Оплачено до ${dateOnly(data.next_due_at)}`,
+        hint: data.days_remaining > 0 ? `осталось ${data.days_remaining} дн.` : undefined,
+      };
+    case 'pending':
+      return {
+        title: 'Платёж на проверке',
+        hint: pendingPayment
+          ? `${formatKopecks(pendingPayment.amount_kopecks, pendingPayment.currency)} · заявка #${pendingPayment.id}`
+          : 'Заявка отправлена администратору',
+      };
+    case 'snoozed':
+      return {
+        title: `Напоминание отложено до ${dateTime(data.snoozed_until)}`,
+      };
+    default:
+      return { title: 'Статус оплаты' };
+  }
 }
 
 export function BillingSection({ client }: { client: LoadedClient['client'] }) {
@@ -140,13 +167,14 @@ export function BillingSection({ client }: { client: LoadedClient['client'] }) {
     }
   };
 
+  const headline = data ? balanceHeadline(data, pendingPayment) : null;
+
   return (
     <div className="lk-page-stack" aria-labelledby="lk-billing-title">
       <div className="lk-section-head">
         <div>
-          <p className="av-eyebrow">Личный кабинет / Биллинг</p>
-          <h1 id="lk-billing-title">Биллинг и оплата</h1>
-          <p className="av-muted">Взнос, реквизиты для перевода и история подтверждений. Данные принадлежат только вашей учётной записи на текущем API Node.</p>
+          <h1 id="lk-billing-title">Оплата</h1>
+          <p className="av-muted">Взнос, реквизиты и история платежей.</p>
         </div>
         <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>
           {loading ? 'Обновляем…' : 'Обновить'}
@@ -154,21 +182,40 @@ export function BillingSection({ client }: { client: LoadedClient['client'] }) {
       </div>
 
       {error ? (
-        <ErrorState title="Не удалось загрузить биллинг" error={errorMessage(error)} retry={reload} />
+        <ErrorState title="Не удалось загрузить оплату" error={errorMessage(error)} retry={reload} />
       ) : null}
-      {loading && !data ? <Skeleton label="Загрузка данных биллинга" /> : null}
+      {loading && !data ? <Skeleton label="Загрузка данных об оплате" /> : null}
 
-      {data ? (
+      {data && headline ? (
         <>
           {notice ? <Notice variant={notice.variant} role={notice.variant === 'danger' ? 'alert' : 'status'} title={notice.title} testId="lk-billing-notice">{notice.text}</Notice> : null}
+
+          <section className="av-card lk-balance-card" aria-labelledby="lk-billing-balance-title" data-testid="lk-billing-balance">
+            <div className="av-card__head" style={{ marginBottom: 0 }}>
+              <div>
+                <p className="av-eyebrow">Баланс</p>
+                <h2 className="lk-balance-card__value" id="lk-billing-balance-title">{headline.title}</h2>
+                {headline.hint ? <p className="av-muted av-small">{headline.hint}</p> : null}
+              </div>
+              <StatusBadge status={data.status} />
+            </div>
+            {data.status === 'due' && canSnooze ? (
+              <div className="av-row">
+                <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => { void snooze(); }} disabled={busy}>
+                  Отложить напоминание на 3 дня
+                </button>
+              </div>
+            ) : null}
+          </section>
+
           {data.status === 'due' ? (
             <Notice variant="warning" role="status" title="Взнос ожидает оплаты" testId="lk-billing-due">
-              Оплатите взнос по реквизитам ниже и отправьте подтверждение. Рекомендуемая сумма — {formatKopecks(data.recommended_amount_kopecks, data.currency)} за {data.period_days} дней.
+              Оплатите взнос по реквизитам и отправьте подтверждение.
             </Notice>
           ) : null}
           {data.status === 'pending' ? (
             <Notice variant="info" role="status" title="Платёж на проверке" testId="lk-billing-pending">
-              Заявка отправлена администратору. После подтверждения оплаченный период продлится на {pendingPayment?.period_days ?? data.period_days} дней.
+              Заявка отправлена администратору. После подтверждения период продлится на {pendingPayment?.period_days ?? data.period_days} дней.
             </Notice>
           ) : null}
           {data.status === 'snoozed' ? (
@@ -181,47 +228,6 @@ export function BillingSection({ client }: { client: LoadedClient['client'] }) {
               Оплаченный период действует до {dateOnly(data.next_due_at)} (осталось дней: {data.days_remaining}).
             </Notice>
           ) : null}
-
-          <div className="lk-grid-2">
-            <section className="av-card lk-card-list" aria-labelledby="lk-billing-status-title">
-              <div className="av-card__head" style={{ marginBottom: 0 }}>
-                <div>
-                  <h2 className="av-card__title" id="lk-billing-status-title">Статус взноса</h2>
-                  <p className="av-card__sub">Данные получены с API Node {data.owner_id}</p>
-                </div>
-                <StatusBadge status={data.status} />
-              </div>
-              <div className="av-detail-grid">
-                <div><span>Рекомендуемая сумма</span><strong>{formatKopecks(data.recommended_amount_kopecks, data.currency)}</strong></div>
-                <div><span>Период</span><strong>{data.period_days} дней</strong></div>
-                <div><span>Следующий срок</span><strong>{dateOnly(data.next_due_at)}</strong></div>
-                <div><span>Осталось дней</span><strong>{data.days_remaining}</strong></div>
-                <div><span>Последняя оплата</span><strong>{dateTime(data.last_paid_at)}</strong></div>
-                <div><span>Отложено до</span><strong>{dateTime(data.snoozed_until)}</strong></div>
-              </div>
-              {data.status === 'due' && canSnooze ? (
-                <div className="av-row">
-                  <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => { void snooze(); }} disabled={busy}>
-                    Отложить напоминание на 3 дня
-                  </button>
-                </div>
-              ) : null}
-            </section>
-
-            <section className="av-card lk-card-list" aria-labelledby="lk-billing-requisites-title">
-              <h2 className="av-card__title" id="lk-billing-requisites-title">Реквизиты для оплаты</h2>
-              {data.requisites.sbp_phone || data.requisites.sbp_bank || data.requisites.payment_note ? (
-                <div className="av-detail-grid">
-                  <div><span>СБП — телефон</span><strong>{data.requisites.sbp_phone || '—'}</strong></div>
-                  <div><span>СБП — банк</span><strong>{data.requisites.sbp_bank || '—'}</strong></div>
-                  {data.requisites.payment_note ? <div><span>Комментарий</span><strong>{data.requisites.payment_note}</strong></div> : null}
-                </div>
-              ) : (
-                <Notice variant="warning" title="Реквизиты не настроены">Администратор ещё не указал реквизиты для перевода. Повторите позже.</Notice>
-              )}
-              <p className="av-muted av-small">Переведите сумму по реквизитам и отправьте подтверждение. Платёжные данные и номера карт здесь не хранятся.</p>
-            </section>
-          </div>
 
           <section className="av-card lk-card-list" aria-labelledby="lk-billing-submit-title">
             <h2 className="av-card__title" id="lk-billing-submit-title">Подтверждение оплаты</h2>
@@ -245,10 +251,10 @@ export function BillingSection({ client }: { client: LoadedClient['client'] }) {
                     defaultValue={plainRubles(data.recommended_amount_kopecks)}
                     aria-describedby="lk-billing-amount-hint"
                   />
-                  <p id="lk-billing-amount-hint" className="av-help">Целая сумма или до двух знаков после запятой. Деньги передаются на сервер в копейках.</p>
+                  <p id="lk-billing-amount-hint" className="av-help">Целая сумма или до двух знаков после запятой.</p>
                 </div>
                 <div className="av-field">
-                  <label htmlFor="lk-billing-note">Комментарий / заметка к переводу</label>
+                  <label htmlFor="lk-billing-note">Комментарий к переводу</label>
                   <textarea
                     id="lk-billing-note"
                     name="note"
@@ -260,7 +266,7 @@ export function BillingSection({ client }: { client: LoadedClient['client'] }) {
                 </div>
                 {!canPay ? <Notice variant="warning" title="Отправка недоступна">Недостаточно прав для отправки подтверждения оплаты в текущей роли.</Notice> : null}
                 <div className="av-row">
-                  <button type="submit" className="av-btn av-btn--primary av-btn--sm" disabled={!canPay || busy}>
+                  <button type="submit" className="av-btn av-btn--primary av-btn--sm" disabled={!canPay || busy} data-testid="lk-billing-submit">
                     {busy ? 'Отправляем…' : 'Отправить подтверждение оплаты'}
                   </button>
                 </div>
@@ -268,23 +274,53 @@ export function BillingSection({ client }: { client: LoadedClient['client'] }) {
             )}
           </section>
 
-          <section className="av-card lk-card-list" aria-labelledby="lk-billing-history-title">
-            <div className="av-card__head" style={{ marginBottom: 0 }}>
-              <div>
-                <h2 className="av-card__title" id="lk-billing-history-title">История платежей</h2>
-                <p className="av-card__sub">Записи только вашей учётной записи</p>
-              </div>
-              <span className="av-badge av-badge--neutral">{data.history.length}</span>
+          <details className="lk-details" data-testid="lk-billing-details">
+            <summary>Подробнее / История платежей</summary>
+            <div className="lk-details__body av-stack">
+              <section className="av-card lk-card-list" aria-labelledby="lk-billing-terms-title">
+                <h2 className="av-card__title" id="lk-billing-terms-title">Условия взноса</h2>
+                <div className="av-detail-grid">
+                  <div><span>Рекомендуемая сумма</span><strong>{formatKopecks(data.recommended_amount_kopecks, data.currency)}</strong></div>
+                  <div><span>Период</span><strong>{data.period_days} дней</strong></div>
+                  <div><span>Следующий срок</span><strong>{dateOnly(data.next_due_at)}</strong></div>
+                  <div><span>Осталось дней</span><strong>{data.days_remaining}</strong></div>
+                  <div><span>Последняя оплата</span><strong>{dateTime(data.last_paid_at)}</strong></div>
+                  <div><span>Отложено до</span><strong>{dateTime(data.snoozed_until)}</strong></div>
+                </div>
+              </section>
+
+              <section className="av-card lk-card-list" aria-labelledby="lk-billing-requisites-title">
+                <h2 className="av-card__title" id="lk-billing-requisites-title">Реквизиты для оплаты</h2>
+                {data.requisites.sbp_phone || data.requisites.sbp_bank || data.requisites.payment_note ? (
+                  <div className="av-detail-grid">
+                    <div><span>СБП — телефон</span><strong>{data.requisites.sbp_phone || '—'}</strong></div>
+                    <div><span>СБП — банк</span><strong>{data.requisites.sbp_bank || '—'}</strong></div>
+                    {data.requisites.payment_note ? <div><span>Комментарий</span><strong>{data.requisites.payment_note}</strong></div> : null}
+                  </div>
+                ) : (
+                  <Notice variant="warning" title="Реквизиты не настроены">Администратор ещё не указал реквизиты для перевода. Повторите позже.</Notice>
+                )}
+                <p className="av-help">Переведите сумму по реквизитам и отправьте подтверждение.</p>
+              </section>
+
+              <section className="av-card lk-card-list" aria-labelledby="lk-billing-history-title">
+                <div className="av-card__head" style={{ marginBottom: 0 }}>
+                  <div>
+                    <h2 className="av-card__title" id="lk-billing-history-title">История платежей</h2>
+                    <p className="av-card__sub">Ваши заявки и подтверждения</p>
+                  </div>
+                  <span className="av-badge av-badge--neutral">{data.history.length}</span>
+                </div>
+                {data.history.length === 0 ? (
+                  <EmptyState icon="card" title="Платежей пока нет" text="После отправки подтверждения заявка появится здесь." />
+                ) : (
+                  <div className="av-stack av-stack--sm">
+                    {data.history.map((payment) => <PaymentHistoryItem key={payment.id} payment={payment} />)}
+                  </div>
+                )}
+              </section>
             </div>
-            {data.history.length === 0 ? (
-              <EmptyState icon="card" title="Платежей пока нет" text="После отправки подтверждения оплаты заявка появится здесь со статусом «На проверке»." />
-            ) : (
-              <div className="av-stack av-stack--sm">
-                {data.history.map((payment) => <PaymentHistoryItem key={payment.id} payment={payment} />)}
-              </div>
-            )}
-          </section>
-          <p className="av-muted av-small"><Icon name="shield" className="av-icon--sm" /> Данные Node-локальные: история платежей хранится на текущем API Node {data.owner_id}; после смены Node потребуется повторный вход.</p>
+          </details>
         </>
       ) : null}
     </div>

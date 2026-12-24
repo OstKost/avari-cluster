@@ -13,6 +13,8 @@ import (
 // MCP read tools. It contains no secrets, private keys or Collector tokens.
 type NodeView struct {
 	ID        string   `json:"id"`
+	Name      string   `json:"name,omitempty"`
+	Country   string   `json:"country,omitempty"`
 	Role      string   `json:"role"`
 	Address   string   `json:"address"`
 	Access    string   `json:"access"`
@@ -47,7 +49,7 @@ func ListNodesView(ctx context.Context, registry interface {
 		if n, ok := byID[id]; ok {
 			return n
 		}
-		n := &nodeView{NodeView: NodeView{ID: id, Address: id, Protocols: []string{}}}
+		n := &nodeView{NodeView: NodeView{ID: id, Name: id, Address: id, Protocols: []string{}}}
 		byID[id] = n
 		return n
 	}
@@ -84,6 +86,10 @@ func ListNodesView(ctx context.Context, registry interface {
 			n := get(m.ID)
 			n.metadata = true
 			n.Role, n.Address, n.Access, n.Protocols = m.Role, m.Address, m.Access, m.Protocols
+			if m.Name != "" {
+				n.Name = m.Name
+			}
+			n.Country = m.Country
 			n.Version = m.Version
 			if n.Status == "" || n.Status == "Active" {
 				n.Status = "Applied"

@@ -32,6 +32,30 @@ async function pollUntilApplied(page, operationLocator) {
   }
 }
 
+function webNav(page, section) {
+  return page.locator(`.lk-sidebar .av-nav a[href="#${section}"]`);
+}
+
+async function openDetails(page, testId) {
+  const details = page.locator(`details[data-testid="${testId}"]`);
+  await details.waitFor({ state: 'visible' });
+  if ((await details.getAttribute('open')) === null) {
+    await details.locator('summary').click();
+  }
+  await page.waitForFunction((id) => document.querySelector(`details[data-testid="${id}"]`)?.hasAttribute('open'), testId);
+}
+
+async function readStoredOperations(page, cluster = 'cluster-synthetic') {
+  return page.evaluate((clusterId) => {
+    const raw = localStorage.getItem(`avari.operations.v1.${clusterId}`);
+    return raw ? JSON.parse(raw) : [];
+  }, cluster);
+}
+
+async function waitForCardState(page, testId, state, timeout = 15000) {
+  await page.waitForFunction(({ id, expected }) => document.querySelector(`[data-testid="${id}"]`)?.getAttribute('data-key-state') === expected, { id: testId, expected: state }, { timeout });
+}
+
 async function main() {
   await ensureArtifacts();
   const servers = await startPreviewServers();
@@ -702,38 +726,187 @@ async function main() {
       }
     });
 
-    await runner.run('P10-S02-LK-01', 'Web ЛК: вход пользователем, только собственные профили, чужие недоступны', async (entry) => {
+    await runner.run('P10-S02-LK-01', 'Web ЛК: вход пользователем, только собственные профили, навигация из 4 разделов и архитектура всех серверов', async (entry) => {
       await lkPage.goto(`${servers.lk}/?fixtures=1`);
       await lkPage.waitForSelector('[data-testid="login-screen"]');
       await auditPage(lkPage, entry, 'web-lk-login');
       await login(lkPage, 'user@avari', 'user-pass');
       await lkPage.waitForSelector('[data-lk-shell]');
-      await lkPage.waitForSelector('#lk-overview-title');
-      await lkPage.waitForSelector('[data-testid="lk-hero-p-laptop"]', { timeout: 8000 });
-      await lkPage.waitForSelector('[data-testid="lk-architecture"]');
-      const architectureText = await lkPage.locator('[data-testid="lk-architecture"]').innerText();
-      assert.match(architectureText, /Entry A/);
-      assert.match(architectureText, /Exit B/);
-      assert.match(architectureText, /Доступен|Недоступен/);
-      await lkPage.locator('[data-testid="architecture-node-node-b"]').hover();
-      await lkPage.waitForSelector('[data-testid="architecture-tooltip-node-b"]');
-      const architectureTooltip = await lkPage.locator('[data-testid="architecture-tooltip-node-b"]').innerText();
-      assert.match(architectureTooltip, /Exit B/);
-      assert.match(architectureTooltip, /Установлено на сервере/i);
-      assert.match(architectureTooltip, /AmneziaWG|Hysteria 2/);
-      const text = await lkPage.locator('.lk-content').innerText();
-      assert.match(text, /MacBook Pro|iPhone/);
-      assert.doesNotMatch(text, /Рабочий ноутбук|Роутер|Ноутбук Марии/);
-      await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+      await lkPage.waitForSelector('#lk-keys-title');
       await lkPage.waitForSelector('[data-testid="lk-profile-p-laptop"]', { timeout: 8000 });
+
+      // Ровно четыре раздела навигации; старые разделы отсутствуют, неизвестный hash ведёт в «Ключи».
+      const navItems = await lkPage.locator('.lk-sidebar .av-nav a').evaluateAll((links) => links.map((link) => ({ href: link.getAttribute('href'), text: link.textContent?.replace(/\s+/g, ' ').trim() })));
+      assert.deepEqual(navItems.map((item) => item.href), ['#keys', '#architecture', '#billing', '#settings']);
+      assert.deepEqual(navItems.map((item) => item.text), ['Ключи', 'Архитектура', 'Оплата', 'Профиль']);
+      for (const removed of ['overview', 'routing', 'availability', 'operations']) {
+        assert.equal(await lkPage.locator(`a[href="#${removed}"]`).count(), 0, `removed section #${removed} must be absent`);
+      }
+      await lkPage.evaluate(() => { location.hash = '#unknown-section'; });
+      await lkPage.waitForFunction(() => document.querySelector('#lk-keys-title') && document.querySelector('.lk-topbar__title')?.textContent?.includes('Ключи'));
+      assert.equal(await lkPage.locator('#lk-keys-title').count(), 1, 'unknown hash must fall back to keys');
+
       const keysText = await lkPage.locator('.lk-feed').innerText();
       assert.match(keysText, /MacBook Pro/);
-      assert.doesNotMatch(keysText, /Рабочий ноутбук/);
+      assert.match(keysText, /iPhone/);
+      assert.match(keysText, /Игровой ПК/);
+      assert.doesNotMatch(keysText, /Рабочий ноутбук|Роутер|Ноутбук Марии/);
+      assert.match(keysText, /Работает/);
+      assert.match(keysText, /Настраивается/);
+      assert.match(keysText, /На проверке у администратора/);
+      // Архив скрыт под переключателем и содержит только собственный отключённый ключ.
+      const archiveToggle = lkPage.locator('[data-testid="lk-archive-toggle"]');
+      await archiveToggle.waitFor();
+      assert.match(await archiveToggle.innerText(), /Показать архив \(1\)/);
+      await archiveToggle.click();
+      await lkPage.waitForSelector('[data-testid="lk-archive-list"]');
+      const archiveText = await lkPage.locator('[data-testid="lk-archive-list"]').innerText();
+      assert.match(archiveText, /Планшет/);
+      assert.match(archiveText, /Отключён/);
+      assert.doesNotMatch(archiveText, /Рабочий ноутбук|Ноутбук Марии/);
+      assert.equal(await lkPage.locator('[data-testid="lk-archive-list"] article button', { hasText: 'Подключиться' }).count(), 0, 'archived key must not offer connect');
       await auditPage(lkPage, entry, 'web-lk-keys');
       await screenshot(lkPage, entry, 'web-lk-keys');
+
+      // Архитектура: все серверы кластера сгруппированы по странам, без внутренних адресов.
+      await webNav(lkPage, 'architecture').click();
+      await lkPage.waitForSelector('#lk-architecture-title');
+      await lkPage.waitForSelector('[data-testid="lk-architecture"]');
+      for (const id of ['node-a', 'node-b', 'node-c', 'node-d']) {
+        await lkPage.waitForSelector(`[data-testid="lk-server-${id}"]`);
+      }
+      const architectureText = await lkPage.locator('[data-testid="lk-architecture"]').innerText();
+      assert.match(architectureText, /Финляндия/i);
+      assert.match(architectureText, /Германия/i);
+      assert.match(architectureText, /Нидерланды/i);
+      for (const name of ['Entry A', 'Exit B', 'Exit C', 'Exit D']) assert.match(architectureText, new RegExp(name));
+      assert.match(architectureText, /Доступен/);
+      assert.match(architectureText, /Недоступен/);
+      assert.match(architectureText, /AmneziaWG/);
+      assert.match(architectureText, /Hysteria 2/);
+      assert.match(architectureText, /Mieru/);
+      assert.doesNotMatch(architectureText, /synthetic\.invalid|address/i);
+      assert.match(await lkPage.locator('[data-testid="lk-server-node-c"]').innerText(), /Недоступен/);
+      assert.match(await lkPage.locator('[data-testid="lk-server-node-c"]').innerText(), /Нет ответа/);
+      assert.match(await lkPage.locator('[data-testid="lk-server-node-a"]').innerText(), /Доступен/);
+      await auditPage(lkPage, entry, 'web-lk-architecture');
+      await screenshot(lkPage, entry, 'web-lk-architecture');
+      entry.evidence.push({ nav: navItems, unknownHashFallback: 'keys', architectureServers: ['node-a', 'node-b', 'node-c', 'node-d'], archiveToggle: true, noAddresses: true });
     });
 
-    await runner.run('P10-LK-TELEGRAM', 'Web ЛК: Telegram — модальное окно при входе, привязка в профиле и статус', async (entry) => {
+    await runner.run('P10-S02-LK-CREATE', 'Web ЛК: создание ключа — русское название, каскад, сервер, авто-имя, авто-статус и подробности', async (entry) => {
+      const createCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      const createPage = await createCtx.newPage();
+      const createErrors = attachPageDiagnostics(createPage, entry, 'web-lk-create');
+      try {
+        await createPage.goto(`${servers.lk}/?fixtures=1`);
+        await createPage.waitForSelector('[data-testid="login-screen"]');
+        await login(createPage, 'user@avari', 'user-pass');
+        await createPage.waitForSelector('[data-lk-shell]');
+        await createPage.waitForSelector('#lk-keys-title');
+        await createPage.getByRole('button', { name: 'Создать ключ' }).first().click();
+        const dialog = createPage.getByTestId('create-key-sheet');
+        await dialog.waitFor();
+        await dialog.locator('[data-testid="create-key-name"]').fill('Мамин телефон');
+        await createPage.waitForFunction(() => {
+          const select = document.querySelector('#lk-create-server');
+          return !!(select && select.value);
+        });
+        const autoInput = dialog.locator('[data-testid="create-key-auto-name"]');
+        assert.equal(await autoInput.isEditable(), false, 'auto key name is read-only');
+        const initialAutoName = await autoInput.inputValue();
+        assert.ok(initialAutoName.length > 0, 'auto key name appears once defaults are available');
+        assert.doesNotMatch(initialAutoName, /Каскад/);
+
+        await dialog.locator('[data-testid="create-key-route"]').selectOption('Double Hop');
+        await dialog.locator('[data-testid="create-key-server"]').selectOption('node-b');
+        const expectedAutoName = 'Алексей · Каскад · AmneziaWG · Финляндия';
+        await createPage.waitForFunction((expected) => document.querySelector('[data-testid="create-key-auto-name"]')?.value === expected, expectedAutoName, { timeout: 5000 });
+        assert.equal(await autoInput.inputValue(), expectedAutoName);
+        assert.match(await autoInput.inputValue(), /^Алексей · Каскад · AmneziaWG · /);
+        assert.match(await autoInput.inputValue(), /Финляндия/);
+
+        const advanced = dialog.locator('details.lk-details');
+        await advanced.waitFor();
+        assert.equal(await advanced.getAttribute('open'), null, 'protocol override is collapsed by default');
+        await advanced.locator('summary').click();
+        await createPage.waitForFunction(() => document.querySelector('details.lk-details')?.hasAttribute('open'));
+        const protocolSelect = dialog.locator('[data-testid="create-key-protocol"]');
+        assert.equal(await protocolSelect.inputValue(), 'AmneziaWG');
+        assert.deepEqual(await protocolSelect.locator('option').evaluateAll((options) => options.map((option) => option.value)), ['AmneziaWG', 'Hysteria 2', 'Mieru']);
+        assert.equal(await dialog.locator('#lk-create-protocol').count(), 1);
+        await dialog.locator('[data-testid="create-key-submit"]').click();
+        await createPage.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 10000 });
+        await createPage.waitForSelector('.lk-draft-banner');
+        assert.match(await createPage.locator('.lk-draft-banner').innerText(), /Ключ создан\. Настраивается…/);
+
+        const card = createPage.locator('.lk-keys-list article', { hasText: 'Мамин телефон' });
+        await card.waitFor({ timeout: 8000 });
+        const cardTestId = await card.getAttribute('data-testid');
+        assert.ok(cardTestId?.startsWith('lk-profile-'));
+        assert.equal(await card.getAttribute('data-key-state'), 'pending');
+        const cardTextPending = await card.innerText();
+        assert.match(cardTextPending, /Настраивается/);
+        assert.match(cardTextPending, /Статус обновится автоматически/);
+        assert.match(cardTextPending, /Каскад/);
+        assert.match(cardTextPending, /AmneziaWG/);
+        assert.match(cardTextPending, /Exit B · Финляндия/);
+        const keyName = card.locator(`[data-testid="lk-key-name-${cardTestId.replace('lk-profile-', '')}"]`);
+        await keyName.waitFor();
+        assert.equal((await keyName.innerText()).trim(), expectedAutoName);
+        assert.equal(await card.getByRole('button', { name: 'Проверить статус' }).count(), 0, 'pending key must not show manual status button');
+        assert.equal(await createPage.getByRole('button', { name: 'Проверить статус' }).count(), 0, 'manual status polling is removed from keys');
+
+        await waitForCardState(createPage, cardTestId, 'active', 10000);
+        const cardTextActive = await card.innerText();
+        assert.match(cardTextActive, /Работает/);
+        assert.equal(await card.getByRole('button', { name: 'Проверить статус' }).count(), 0);
+        await card.getByRole('button', { name: 'Подключиться' }).waitFor();
+        await card.getByRole('button', { name: 'Открыть' }).waitFor();
+        const stored = await createPage.evaluate(() => {
+          const fixture = window.__avariFixture.state();
+          const profile = fixture.profiles.find((item) => item.name === 'Мамин телефон');
+          const operation = Object.values(fixture.operations).find((item) => item.action === 'self:profile:create' && item.targetId === profile?.id);
+          return { profile, operation };
+        });
+        assert.equal(stored.profile?.server_id, 'node-b');
+        assert.equal(stored.profile?.route, 'Double Hop');
+        assert.equal(stored.profile?.protocol, 'awg');
+        assert.equal(stored.profile?.user_id, 'user-alexey');
+        assert.equal(stored.profile?.status, 'Applied');
+        assert.equal(stored.operation?.status, 'Applied');
+
+        await card.getByRole('button', { name: 'Открыть' }).click();
+        const details = createPage.getByRole('dialog');
+        await details.waitFor();
+        const detailsText = await details.innerText();
+        assert.match(detailsText, /Подробности/);
+        assert.match(detailsText, /Протокол[\s\S]*AmneziaWG/);
+        assert.match(detailsText, /Тип подключения[\s\S]*Каскад/);
+        assert.match(detailsText, /Сервер[\s\S]*Exit B · Финляндия/);
+        assert.match(detailsText, /Owner[\s\S]*node-a/);
+        assert.match(detailsText, /OperationID/);
+        assert.match(detailsText, /API Node[\s\S]*node-a/);
+        assert.match(detailsText, /Только метаданные/);
+        assert.doesNotMatch(detailsText, /synthetic\.invalid|private_key|config_base64/i);
+        await details.getByRole('button', { name: 'Закрыть' }).last().click();
+        await createPage.waitForSelector('[role="dialog"]', { state: 'detached' });
+
+        await card.getByRole('button', { name: 'Подключиться' }).click();
+        await createPage.waitForSelector('[data-testid="export-ready"]', { timeout: 10000 });
+        const exportText = await createPage.locator('[data-testid="config-export-sheet"]').innerText();
+        assert.match(exportText, /node-a/);
+        assert.match(exportText, /Выдача напрямую с узла-владельца/);
+        await createPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
+        await auditPage(createPage, entry, 'web-lk-keys-created');
+        assert.equal(createErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web ЛК create console errors: ${createErrors.join('; ')}`);
+        entry.evidence.push({ title: 'Мамин телефон', server: 'node-b', route: 'Double Hop', autoName: expectedAutoName, pendingToActiveAuto: true, details: true, exportOwner: 'node-a' });
+      } finally {
+        await createCtx.close();
+      }
+    });
+
+    await runner.run('P10-LK-TELEGRAM', 'Web ЛК: Telegram — без авто-модального окна после входа, привязка и статус в профиле', async (entry) => {
       const telegramCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
       const telegramPage = await telegramCtx.newPage();
       const telegramErrors = attachPageDiagnostics(telegramPage, entry, 'web-lk-telegram');
@@ -744,37 +917,47 @@ async function main() {
         await telegramPage.fill('#login-password', 'synthetic-sergey-pass');
         await telegramPage.click('[data-testid="login-submit"]');
         await telegramPage.waitForSelector('[data-lk-shell]');
-        await telegramPage.waitForSelector('[data-testid="telegram-link-prompt"]');
-        const promptText = await telegramPage.locator('[data-testid="telegram-link-prompt"]').innerText();
-        assert.match(promptText, /Telegram ещё не привязан/i);
-        assert.match(promptText, /Быстрый вход через Telegram/i);
-        assert.match(promptText, /Уведомления о серверах/i);
-        assert.match(promptText, /TMA для минимального управления ключами/i);
-        await screenshot(telegramPage, entry, 'web-lk-telegram-prompt');
-        await telegramPage.click('[data-testid="telegram-go-settings"]');
+        await telegramPage.waitForSelector('#lk-keys-title');
+        await telegramPage.waitForTimeout(300);
+        assert.equal(await telegramPage.locator('[data-testid="telegram-link-prompt"]').count(), 0, 'automatic Telegram modal must be gone');
+        assert.equal(await telegramPage.locator('[data-testid="telegram-go-settings"]').count(), 0, 'Telegram modal settings CTA must be gone');
+        assert.equal(await telegramPage.locator('[role="dialog"]').count(), 0, 'no Telegram dialog must open after login');
+        await webNav(telegramPage, 'settings').click();
         await telegramPage.waitForSelector('#lk-settings-title');
         await telegramPage.waitForSelector('[data-testid="telegram-link-card"]');
         assert.match(await telegramPage.locator('[data-testid="telegram-link-status"]').innerText(), /Не привязан/);
         assert.match(await telegramPage.locator('[data-testid="telegram-link-fixture-note"]').innerText(), /fixtures/);
+        const tgCardText = await telegramPage.locator('[data-testid="telegram-link-card"]').innerText();
+        assert.match(tgCardText, /Быстрый вход через Telegram/i);
+        assert.match(tgCardText, /Уведомления о серверах/i);
+        assert.match(tgCardText, /TMA для минимального управления ключами/i);
+        // MCP-карточка теперь в свёрнутом «Дополнительно»; открываем перед проверкой.
+        await openDetails(telegramPage, 'lk-profile-advanced');
         await telegramPage.waitForSelector('[data-testid="mcp-tokens-card"]');
         await telegramPage.waitForSelector('[data-testid="mcp-telegram-required"]');
         assert.match(await telegramPage.locator('[data-testid="mcp-telegram-required"]').innerText(), /Telegram не привязан/);
         assert.equal(await telegramPage.locator('[data-testid="mcp-token-create"]').count(), 0, 'unbound account must not see MCP create form');
         assert.equal(await telegramPage.locator('[data-testid="mcp-token-name"]').count(), 0, 'unbound account must not see MCP name input');
+        assert.equal(await telegramPage.locator('[data-testid="register-passkey"]').isDisabled(), true, 'passkey is disabled in fixtures');
         await auditPage(telegramPage, entry, 'web-lk-settings-telegram-unbound');
 
         await telegramPage.getByRole('button', { name: 'Выйти' }).click();
         await telegramPage.waitForSelector('[data-testid="login-screen"]');
         await login(telegramPage, 'user@avari', 'user-pass');
         await telegramPage.waitForSelector('[data-lk-shell]');
-        assert.equal(await telegramPage.locator('[data-testid="telegram-link-prompt"]').count(), 0, 'linked account must not see the prompt');
-        await telegramPage.locator('.lk-sidebar a[href="#settings"]').click();
+        await telegramPage.waitForTimeout(200);
+        assert.equal(await telegramPage.locator('[data-testid="telegram-link-prompt"]').count(), 0, 'linked account must not see any auto prompt');
+        assert.equal(await telegramPage.locator('[role="dialog"]').count(), 0, 'no dialog after linked login');
+        await webNav(telegramPage, 'settings').click();
         await telegramPage.waitForSelector('#lk-settings-title');
         assert.match(await telegramPage.locator('[data-testid="telegram-link-status"]').innerText(), /Привязан/);
         await telegramPage.waitForSelector('[data-testid="telegram-link-bound"]');
+        await openDetails(telegramPage, 'lk-profile-advanced');
+        await telegramPage.waitForSelector('[data-testid="mcp-tokens-card"]');
+        assert.equal(await telegramPage.locator('[data-testid="mcp-telegram-required"]').count(), 0, 'bound account must not see telegram-required');
         await auditPage(telegramPage, entry, 'web-lk-settings-telegram-bound');
         assert.equal(telegramErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web ЛК Telegram console errors: ${telegramErrors.join('; ')}`);
-        entry.evidence.push({ prompt: true, settingsLink: true, linkedStatus: true, benefits: ['telegram-login', 'server-notifications', 'tma-keys'] });
+        entry.evidence.push({ autoModal: false, profileTelegramStatus: true, unboundMcpRequired: true, boundMcpAvailable: true, benefits: ['telegram-login', 'server-notifications', 'tma-keys'] });
       } finally {
         await telegramCtx.close();
       }
@@ -789,7 +972,7 @@ async function main() {
         await namePage.waitForSelector('[data-testid="login-screen"]');
         await login(namePage, 'user@avari', 'user-pass');
         await namePage.waitForSelector('[data-lk-shell]');
-        await namePage.locator('.lk-sidebar a[href="#settings"]').click();
+        await namePage.locator('.lk-sidebar .av-nav a[href="#settings"]').click();
         await namePage.waitForSelector('#lk-settings-title');
         const input = namePage.locator('[data-testid="account-name-input"]');
         assert.equal(await input.inputValue(), 'Алексей');
@@ -803,7 +986,7 @@ async function main() {
         });
         await namePage.reload();
         await namePage.waitForSelector('[data-lk-shell]');
-        await namePage.locator('.lk-sidebar a[href="#settings"]').click();
+        await namePage.locator('.lk-sidebar .av-nav a[href="#settings"]').click();
         await namePage.waitForSelector('#lk-settings-title');
         assert.equal(await namePage.locator('[data-testid="account-name-input"]').inputValue(), 'Алексей Новый');
         assert.match(await namePage.locator('[data-testid="lk-profile-name"]').innerText(), /Алексей Новый/);
@@ -826,8 +1009,9 @@ async function main() {
         await mcpPage.waitForSelector('[data-testid="login-screen"]');
         await login(mcpPage, 'user@avari', 'user-pass');
         await mcpPage.waitForSelector('[data-lk-shell]');
-        await mcpPage.locator('.lk-sidebar a[href="#settings"]').click();
+        await mcpPage.locator('.lk-sidebar .av-nav a[href="#settings"]').click();
         await mcpPage.waitForSelector('#lk-settings-title');
+        await openDetails(mcpPage, 'lk-profile-advanced');
         await mcpPage.waitForSelector('[data-testid="mcp-tokens-card"]');
         await mcpPage.waitForSelector('[data-testid="mcp-token-empty"]');
         for (const scope of ['profiles-read', 'profiles-write', 'profiles-export']) {
@@ -866,8 +1050,9 @@ async function main() {
 
         await mcpPage.reload();
         await mcpPage.waitForSelector('[data-lk-shell]');
-        await mcpPage.locator('.lk-sidebar a[href="#settings"]').click();
+        await mcpPage.locator('.lk-sidebar .av-nav a[href="#settings"]').click();
         await mcpPage.waitForSelector('#lk-settings-title');
+        await openDetails(mcpPage, 'lk-profile-advanced');
         await mcpPage.waitForSelector('[data-testid="mcp-tokens-card"]');
         await mcpPage.waitForSelector(`[data-testid="mcp-token-${record.id}"]`);
         assert.equal(await mcpPage.locator('[data-testid="mcp-token-created"]').count(), 0, 'one-time token panel must be gone after reload');
@@ -893,11 +1078,11 @@ async function main() {
       }
     });
 
-        await runner.run('P10-S02-LK-02', 'Web ЛК: экспорт напрямую с Owner; Owner unavailable показан явно', async () => {
-      await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+    await runner.run('P10-S02-LK-02', 'Web ЛК: экспорт напрямую с Owner; Owner unavailable показан явно', async () => {
+      await lkPage.locator('.lk-sidebar .av-nav a[href="#keys"]').click();
       await lkPage.waitForSelector('[data-testid="lk-profile-p-laptop"]');
       const laptop = lkPage.locator('[data-testid="lk-profile-p-laptop"]');
-      await laptop.getByRole('button', { name: 'Получить конфигурацию' }).click();
+      await laptop.getByRole('button', { name: 'Подключиться' }).click();
       await lkPage.waitForSelector('[data-testid="export-ready"]');
       const ready = await lkPage.locator('[data-testid="config-export-sheet"]').innerText();
       assert.match(ready, /node-a/);
@@ -913,17 +1098,24 @@ async function main() {
       assert.equal(await qrToggle.getAttribute('aria-expanded'), 'true');
       await lkPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
       await lkPage.evaluate(() => { window.__avariFixture.setScenario('owner-unavailable'); });
-      await laptop.getByRole('button', { name: 'Получить конфигурацию' }).click();
+      await laptop.getByRole('button', { name: 'Подключиться' }).click();
       await lkPage.waitForSelector('[data-testid="export-error"]');
       assert.match(await lkPage.locator('[data-testid="export-error"]').innerText(), /временно недоступна|Недоступен|недоступен/i);
       await lkPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
       await lkPage.evaluate(() => { window.__avariFixture.setScenario('normal'); });
     });
 
-    await runner.run('P10-S02-LK-03', 'Web ЛК: биллинг — статус, реквизиты, snooze, отправка pending и история', async (entry) => {
-      await lkPage.locator('.lk-sidebar a[href="#billing"]').click();
+    await runner.run('P10-S02-LK-03', 'Web ЛК: биллинг — карточка баланса, реквизиты в details, snooze, отправка pending и история', async (entry) => {
+      await lkPage.locator('.lk-sidebar .av-nav a[href="#billing"]').click();
       await lkPage.waitForSelector('#lk-billing-title');
       await lkPage.waitForSelector('[data-testid="lk-billing-due"]');
+      await lkPage.waitForSelector('[data-testid="lk-billing-balance"]');
+      const balanceText = await lkPage.locator('[data-testid="lk-billing-balance"]').innerText();
+      assert.match(balanceText, /Баланс/i);
+      assert.match(balanceText, /К оплате 200,00 ₽/);
+      assert.match(balanceText, /за 30 дней/);
+
+      await openDetails(lkPage, 'lk-billing-details');
       const billingText = await lkPage.locator('.lk-feed').innerText();
       assert.match(billingText, /200,00 ₽/);
       assert.match(billingText, /\+7 \(900\) 000-00-00/);
@@ -933,23 +1125,26 @@ async function main() {
       await lkPage.getByRole('button', { name: 'Отложить напоминание на 3 дня' }).click();
       await lkPage.waitForSelector('[data-testid="lk-billing-snoozed"]');
       assert.match(await lkPage.locator('[data-testid="lk-billing-snoozed"]').innerText(), /отложено/i);
+      await lkPage.waitForFunction(() => document.querySelector('[data-testid="lk-billing-balance"]')?.textContent?.includes('Напоминание отложено'));
 
       await lkPage.locator('#lk-billing-amount').fill('200,50');
       await lkPage.locator('#lk-billing-note').fill('Оплата по СБП <script>alert(1)</script>');
       await lkPage.getByRole('button', { name: 'Отправить подтверждение оплаты' }).click();
       await lkPage.waitForSelector('[data-testid="lk-billing-pending"]');
+      await openDetails(lkPage, 'lk-billing-details');
       await lkPage.waitForFunction(() => document.body.innerText.includes('Оплата по СБП <script>alert(1)</script>'), null, { timeout: 8000 });
+      assert.match(await lkPage.locator('[data-testid="lk-billing-balance"]').innerText(), /Платёж на проверке/);
       const historyText = await lkPage.locator('.lk-feed').innerText();
       assert.match(historyText, /На проверке/);
       assert.match(historyText, /200,50 ₽/);
       assert.equal(await lkPage.evaluate(() => document.querySelectorAll('.lk-feed script').length), 0, 'note is rendered as text, not HTML');
       await auditPage(lkPage, entry, 'web-lk-billing');
       await screenshot(lkPage, entry, 'web-lk-billing');
-      entry.evidence.push({ snooze: true, submittedPending: true, xssRenderedAsText: true });
+      entry.evidence.push({ balanceCard: true, detailsOpened: true, snooze: true, submittedPending: true, xssRenderedAsText: true });
     });
 
     await runner.run('P10-09/P10-10', 'Web ЛК: черновик и OperationID переживают reload, смену Node и повторный вход', async (entry) => {
-      await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+      await lkPage.locator('.lk-sidebar .av-nav a[href="#keys"]').click();
       await lkPage.waitForSelector('#lk-keys-title');
       await lkPage.getByRole('button', { name: 'Создать ключ' }).first().click();
       const dialog = lkPage.getByRole('dialog');
@@ -957,20 +1152,31 @@ async function main() {
       await dialog.getByRole('button', { name: 'Отмена' }).click();
       await lkPage.reload();
       await lkPage.waitForSelector('[data-lk-shell]');
-      await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+      await lkPage.locator('.lk-sidebar .av-nav a[href="#keys"]').click();
       await lkPage.waitForSelector('#lk-keys-title');
       await lkPage.getByRole('button', { name: 'Создать ключ' }).first().click();
       assert.equal(await lkPage.getByRole('dialog').locator('#lk-create-name').inputValue(), 'E2E ключ ЛК');
+      await lkPage.waitForFunction(() => {
+        const select = document.querySelector('#lk-create-server');
+        return !!(select && select.value);
+      });
+      const autoName = await lkPage.getByRole('dialog').locator('[data-testid="create-key-auto-name"]').inputValue();
+      assert.match(autoName, /Алексей · Прямой · AmneziaWG · Финляндия/);
       await lkPage.getByRole('dialog').getByRole('button', { name: 'Создать ключ' }).click();
-      await lkPage.waitForTimeout(200);
-      await lkPage.locator('.lk-sidebar a[href="#operations"]').click();
-      await lkPage.waitForSelector('[data-testid="lk-operation-list"] .operation-card');
-      const operationId = (await lkPage.locator('[data-testid="lk-operation-list"] .operation-card').first().getAttribute('data-testid'))?.replace('operation-', '') ?? '';
+      await lkPage.waitForSelector('[role="dialog"]', { state: 'detached' });
+      const createdCard = lkPage.locator('.lk-keys-list article', { hasText: 'E2E ключ ЛК' });
+      await createdCard.waitFor({ timeout: 8000 });
+      const profileId = (await createdCard.getAttribute('data-testid'))?.replace('lk-profile-', '') ?? '';
+      assert.ok(profileId.length > 0);
+      const storedAfterCreate = await readStoredOperations(lkPage);
+      const createdOperation = storedAfterCreate.find((item) => item.action === 'self:profile:create' && item.targetId === profileId);
+      assert.ok(createdOperation?.operationId, 'create operation persisted with stable OperationID');
+      const operationId = createdOperation.operationId;
       assert.ok(operationId.length > 8);
 
       // Node failure: two failed refreshes -> offline banner with confirmation switch
       await lkPage.evaluate(() => { window.__avariFixture.failNode('node-a', true); });
-      await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+      await lkPage.locator('.lk-sidebar .av-nav a[href="#keys"]').click();
       await lkPage.waitForSelector('#lk-keys-title');
       await lkPage.getByRole('button', { name: 'Обновить', exact: true }).click();
       await lkPage.waitForTimeout(250);
@@ -987,25 +1193,44 @@ async function main() {
       await login(lkPage, 'user@avari', 'user-pass');
       await lkPage.waitForSelector('[data-lk-shell]');
       await lkPage.waitForTimeout(300);
-      await lkPage.locator('.lk-sidebar a[href="#operations"]').click();
-      await lkPage.waitForSelector(`[data-testid="operation-${operationId}"]`);
-      await pollUntilApplied(lkPage, lkPage.locator(`[data-testid="operation-${operationId}"]`));
-      await lkPage.waitForTimeout(200);
-      assert.match(await lkPage.locator(`[data-testid="operation-${operationId}"]`).innerText(), /Применено/);
-      await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
-      await lkPage.waitForSelector('[data-testid="lk-profile-p-laptop"]', { timeout: 8000 });
+      assert.equal(await lkPage.locator('a[href="#operations"]').count(), 0, 'operations section is removed from Web ЛК');
+      const cardAfterLogin = lkPage.locator(`[data-testid="lk-profile-${profileId}"]`);
+      await cardAfterLogin.waitFor({ timeout: 10000 });
+      await waitForCardState(lkPage, `lk-profile-${profileId}`, 'active', 15000);
+      const storedAfterLogin = await readStoredOperations(lkPage);
+      const retainedOperation = storedAfterLogin.find((item) => item.operationId === operationId);
+      assert.ok(retainedOperation, 'OperationID retained after node switch and re-login');
+      assert.equal(retainedOperation.status, 'Applied', 'operation reaches Applied via automatic polling');
+      await cardAfterLogin.getByRole('button', { name: 'Открыть' }).click();
+      const details = lkPage.getByRole('dialog');
+      await details.waitFor();
+      assert.match(await details.innerText(), /Подробности/);
+      assert.match(await details.innerText(), new RegExp(operationId));
+      assert.match(await details.innerText(), /E2E ключ ЛК/);
+      await details.getByRole('button', { name: 'Закрыть' }).last().click();
+      await lkPage.waitForSelector('[role="dialog"]', { state: 'detached' });
       const keysText = await lkPage.locator('.lk-feed').innerText();
       assert.match(keysText, /E2E ключ ЛК/);
-      entry.evidence.push({ operationId, draftRestored: true, reauth: true });
+      entry.evidence.push({ operationId, draftRestored: true, reauth: true, detailsOperationId: true, autoPolledToApplied: true });
     });
 
-    await runner.run('P10-LK-A11Y', 'Web ЛК: доступность, контраст и мобильная ширина', async (entry) => {
+    await runner.run('P10-LK-A11Y', 'Web ЛК: доступность, контраст и мобильная ширина всех разделов', async (entry) => {
       await auditPage(lkPage, entry, 'web-lk-final');
       await lkPage.setViewportSize({ width: 375, height: 812 });
-      await lkPage.locator('.lk-bottom-nav a[href="#overview"]').click();
-      const overflow = await lkPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      assert.ok(overflow <= 1, `horizontal overflow ${overflow}px`);
-      await auditPage(lkPage, entry, 'web-lk-mobile');
+      const bottomNav = await lkPage.locator('.lk-bottom-nav a').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+      assert.deepEqual(bottomNav, ['#keys', '#architecture', '#billing', '#settings']);
+      await lkPage.locator('.lk-bottom-nav a[href="#keys"]').click();
+      await lkPage.waitForSelector('#lk-keys-title');
+      let overflow = await lkPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(overflow <= 1, `horizontal overflow keys ${overflow}px`);
+      await auditPage(lkPage, entry, 'web-lk-mobile-keys');
+      for (const [section, title] of [['architecture', '#lk-architecture-title'], ['billing', '#lk-billing-title'], ['settings', '#lk-settings-title']]) {
+        await lkPage.locator(`.lk-bottom-nav a[href="#${section}"]`).click();
+        await lkPage.waitForSelector(title);
+        overflow = await lkPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(overflow <= 1, `horizontal overflow ${section} ${overflow}px`);
+        await auditPage(lkPage, entry, `web-lk-mobile-${section}`);
+      }
     });
     assert.equal(lkErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `Web ЛК console errors: ${lkErrors.join('; ')}`);
     await lkContext.close();
@@ -1016,39 +1241,73 @@ async function main() {
     const tmaPage = await tmaContext.newPage();
     let tmaErrors = [];
 
-    await runner.run('P10-S04-01', 'TMA: синтетический initData, только собственные профили, мобильный контур', async (entry) => {
+    await runner.run('P10-S04-01', 'TMA: синтетический initData, 3 вкладки, только собственные профили и авто-имя ключа', async (entry) => {
       tmaErrors = attachPageDiagnostics(tmaPage, entry, 'tma');
       await tmaPage.goto(`${servers.tma}/?fixtures=1`);
-      await tmaPage.waitForSelector('[data-testid="tma-home"]', { timeout: 10000 });
-      await tmaPage.waitForSelector('[data-testid="tma-hero-p-laptop"]', { timeout: 8000 });
-      const homeText = await tmaPage.locator('.tma-shell').innerText();
-      assert.match(homeText, /Собственные ключи/);
-      assert.match(homeText, /MacBook Pro|iPhone/);
-      assert.doesNotMatch(homeText, /Рабочий ноутбук|Роутер/);
-      assert.match(homeText, /Fixtures/);
-      await auditPage(tmaPage, entry, 'tma-home');
-      await screenshot(tmaPage, entry, 'tma-home');
-      await tmaPage.locator('.tma-tabbar a[href="#keys"]').click();
-      await tmaPage.waitForSelector('[data-testid="tma-keys"]');
+      await tmaPage.waitForSelector('[data-testid="tma-profiles"]', { timeout: 10000 });
       await tmaPage.waitForSelector('[data-testid="tma-profile-p-laptop"]', { timeout: 8000 });
-      const keysText = await tmaPage.locator('.tma-main').innerText();
-      assert.match(keysText, /MacBook Pro/);
-      assert.doesNotMatch(keysText, /Рабочий ноутбук/);
-      await auditPage(tmaPage, entry, 'tma-keys');
+      const tabItems = await tmaPage.locator('.tma-tabbar a').evaluateAll((links) => links.map((link) => ({ href: link.getAttribute('href'), text: link.textContent?.replace(/\s+/g, ' ').trim(), current: link.getAttribute('aria-current') })));
+      assert.deepEqual(tabItems.map((item) => item.href), ['#profiles', '#monitor', '#billing']);
+      assert.deepEqual(tabItems.map((item) => item.text), ['Профили', 'Мониторинг', 'Оплата']);
+      assert.equal(tabItems[0].current, 'page');
+      for (const removed of ['home', 'keys']) {
+        assert.equal(await tmaPage.locator(`.tma-tabbar a[href="#${removed}"]`).count(), 0, `removed TMA tab #${removed} must be absent`);
+      }
+      assert.equal(await tmaPage.locator('[data-testid="tma-home"]').count(), 0, 'removed TMA home screen must be absent');
+      const profilesText = await tmaPage.locator('.tma-shell').innerText();
+      assert.match(profilesText, /Только собственные ключи/);
+      assert.match(profilesText, /MacBook Pro|iPhone/);
+      assert.doesNotMatch(profilesText, /Рабочий ноутбук|Роутер/);
+      assert.match(profilesText, /Fixtures/);
+      await tmaPage.waitForSelector('[data-testid="tma-keys"]');
+      const laptopCard = tmaPage.locator('[data-testid="tma-profile-p-laptop"]');
+      const laptopAutoName = await laptopCard.locator('[data-testid="tma-profile-auto-name-p-laptop"]').innerText();
+      assert.match(laptopAutoName, /^Алексей · Прямой · AmneziaWG · /);
+      assert.match(laptopAutoName, /Финляндия/);
+      const laptopCardText = await laptopCard.innerText();
+      assert.match(laptopCardText, /Работает/);
+      assert.match(laptopCardText, /Каскад|Прямой/);
+      await laptopCard.getByRole('button', { name: 'Подключиться' }).waitFor();
+      await auditPage(tmaPage, entry, 'tma-profiles');
+      await screenshot(tmaPage, entry, 'tma-profiles');
+      entry.evidence.push({ tabs: tabItems.map((item) => item.href), defaultTab: 'profiles', laptopAutoName });
     });
 
-    await runner.run('P10-12/P10-15', 'TMA: получение конфигурации с Owner, восстановление стартового URL', async (entry) => {
-      await tmaPage.locator('[data-testid="tma-profile-p-laptop"]').getByRole('button', { name: 'Конфигурация' }).click();
+    await runner.run('P10-12/P10-15', 'TMA: подробности, получение конфигурации с Owner, профиль с Техническим details и восстановление стартового URL', async (entry) => {
+      const laptopCard = tmaPage.locator('[data-testid="tma-profile-p-laptop"]');
+      await laptopCard.getByRole('button', { name: 'Открыть' }).click();
+      const detailsSheet = tmaPage.getByTestId('tma-profile-details');
+      await detailsSheet.waitFor();
+      const detailsText = await detailsSheet.innerText();
+      assert.match(detailsText, /Подробности/);
+      assert.match(detailsText, /Протокол[\s\S]*AmneziaWG/);
+      assert.match(detailsText, /Тип подключения[\s\S]*Прямой/);
+      assert.match(detailsText, /Сервер[\s\S]*Exit B · Финляндия/);
+      assert.match(detailsText, /OperationID[\s\S]*op-7f34c8a1/);
+      assert.match(detailsText, /Только метаданные/);
+      await detailsSheet.getByRole('button', { name: 'Закрыть' }).last().click();
+      await tmaPage.waitForSelector('[data-testid="tma-profile-details"]', { state: 'detached' });
+
+      await laptopCard.getByRole('button', { name: 'Подключиться' }).click();
       await tmaPage.waitForSelector('[data-testid="export-ready"]');
       assert.match(await tmaPage.locator('[data-testid="config-export-sheet"]').innerText(), /node-a/);
       await tmaPage.getByTestId('config-qr-toggle').click();
       await tmaPage.waitForSelector('[data-testid="config-qr"] svg[role="img"]');
       assert.ok(((await tmaPage.locator('[data-testid="config-qr"] path').getAttribute('d')) ?? '').startsWith('M'));
       await tmaPage.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).last().click();
+      await tmaPage.waitForSelector('[data-testid="config-export-sheet"]', { state: 'detached' });
+
       await tmaPage.locator('.tma-avatar-btn').click();
-      const profileSheet = tmaPage.getByRole('dialog');
+      const profileSheet = tmaPage.getByTestId('tma-profile-sheet');
       await profileSheet.waitFor();
-      assert.match(await profileSheet.innerText(), /initData signature/);
+      const status = await profileSheet.locator('[data-testid="tma-telegram-link-status"]').innerText();
+      assert.equal(status.trim(), 'Привязан');
+      assert.ok((await profileSheet.locator('[data-testid="mcp-tokens-card"]').count()) === 1, 'MCP card is in profile sheet');
+      await openDetails(tmaPage, 'tma-profile-technical');
+      const profileText = await profileSheet.innerText();
+      assert.match(profileText, /initData signature/);
+      assert.match(profileText, /Учётная запись/);
+      assert.match(profileText, /API Node/);
       const tmaNameInput = profileSheet.locator('[data-testid="tma-account-name-input"]');
       assert.equal(await tmaNameInput.inputValue(), 'Алексей');
       await tmaNameInput.fill('Алексей TMA');
@@ -1064,26 +1323,51 @@ async function main() {
       assert.match(text, /BotFather/);
       await auditPage(tmaPage, entry, 'tma-recovery-sheet');
       await recoverySheet.getByRole('button', { name: 'Закрыть' }).last().click();
+      await tmaPage.waitForSelector('[role="dialog"]', { state: 'detached' });
+      entry.evidence.push({ detailsSheet: true, profileTechnical: true, telegramStatus: 'Привязан', accountName: 'Алексей TMA', exportOwner: 'node-a' });
     });
 
     await runner.run('P10-05/P10-09/P10-14', 'TMA: потеря API Node, подтверждение смены, повторная Telegram-сессия, сохранение OperationID и черновика', async (entry) => {
-      await tmaPage.locator('.tma-tabbar a[href="#keys"]').click();
-      await tmaPage.waitForSelector('[data-testid="tma-keys"]');
-      await tmaPage.getByRole('button', { name: 'Создать ключ' }).first().click();
-      const createDialog = tmaPage.getByRole('dialog');
-      await createDialog.locator('#tma-create-name').fill('E2E ключ TMA');
+      await tmaPage.locator('.tma-tabbar a[href="#profiles"]').click();
+      await tmaPage.waitForSelector('[data-testid="tma-profiles"]');
+      await tmaPage.locator('[data-testid="tma-create-key"]').click();
+      let createDialog = tmaPage.getByTestId('create-key-sheet');
+      await createDialog.waitFor();
+      await createDialog.locator('[data-testid="create-key-name"]').fill('E2E ключ TMA');
       await createDialog.getByRole('button', { name: 'Отмена' }).click();
+      await tmaPage.waitForSelector('[data-testid="create-key-sheet"]', { state: 'detached' });
       await tmaPage.reload();
-      await tmaPage.waitForSelector('[data-testid="tma-home"]');
-      await tmaPage.locator('.tma-tabbar a[href="#keys"]').click();
-      await tmaPage.getByRole('button', { name: 'Создать ключ' }).first().click();
-      assert.equal(await tmaPage.getByRole('dialog').locator('#tma-create-name').inputValue(), 'E2E ключ TMA');
-      await tmaPage.getByRole('dialog').getByRole('button', { name: 'Создать ключ' }).click();
-      await tmaPage.waitForTimeout(200);
-      await tmaPage.locator('.tma-tabbar a[href="#home"]').click();
-      await tmaPage.waitForSelector('[data-testid="tma-home"] .operation-card');
-      const operationId = (await tmaPage.locator('.operation-card').first().getAttribute('data-testid'))?.replace('operation-', '') ?? '';
+      await tmaPage.waitForSelector('[data-testid="tma-profiles"]');
+      await tmaPage.locator('[data-testid="tma-create-key"]').click();
+      createDialog = tmaPage.getByTestId('create-key-sheet');
+      await createDialog.waitFor();
+      await tmaPage.waitForFunction(() => document.querySelector('#tma-create-name')?.value === 'E2E ключ TMA', null, { timeout: 5000 });
+      assert.equal(await createDialog.locator('[data-testid="create-key-name"]').inputValue(), 'E2E ключ TMA');
+      await tmaPage.waitForFunction(() => {
+        const select = document.querySelector('#tma-create-server');
+        return !!(select && select.value);
+      });
+      const autoName = await createDialog.locator('[data-testid="create-key-auto-name"]').inputValue();
+      assert.match(autoName, /Каскад|Прямой/);
+      await createDialog.locator('[data-testid="create-key-submit"]').click();
+      await tmaPage.waitForSelector('[data-testid="create-key-sheet"]', { state: 'detached' });
+      await tmaPage.waitForFunction(() => document.body.innerText.includes('Ключ «E2E ключ TMA» создаётся'));
+      const createdCard = tmaPage.locator('.tma-profile-card', { hasText: 'E2E ключ TMA' });
+      await createdCard.waitFor({ timeout: 8000 });
+      const profileId = (await createdCard.getAttribute('data-testid'))?.replace('tma-profile-', '') ?? '';
+      assert.ok(profileId.length > 0);
+      const storedAfterCreate = await readStoredOperations(tmaPage);
+      const createdOperation = storedAfterCreate.find((item) => item.action === 'self:profile:create' && item.targetId === profileId);
+      assert.ok(createdOperation?.operationId, 'TMA create operation persisted');
+      const operationId = createdOperation.operationId;
       assert.ok(operationId.length > 8);
+
+      await openDetails(tmaPage, 'tma-profiles-operations');
+      const opLocator = tmaPage.locator(`[data-testid="operation-${operationId}"]`);
+      await opLocator.waitFor();
+      await pollUntilApplied(tmaPage, opLocator);
+      await tmaPage.waitForTimeout(200);
+      assert.match(await opLocator.innerText(), /Применено/);
 
       await tmaPage.evaluate(() => { window.__avariFixture.failNode('node-a', true); });
       await tmaPage.locator('.tma-tabbar a[href="#monitor"]').click();
@@ -1101,13 +1385,18 @@ async function main() {
       // TMA re-authenticates with the same Telegram initData on the new Node.
       await tmaPage.waitForFunction(() => document.querySelector('.tma-api')?.textContent?.includes('node-b'), null, { timeout: 8000 });
       await tmaPage.waitForTimeout(400);
-      await tmaPage.locator('.tma-tabbar a[href="#home"]').click();
+      await tmaPage.locator('.tma-tabbar a[href="#profiles"]').click();
+      await tmaPage.waitForSelector('[data-testid="tma-profiles"]');
+      await openDetails(tmaPage, 'tma-profiles-operations');
       await tmaPage.waitForSelector(`[data-testid="operation-${operationId}"]`);
-      await pollUntilApplied(tmaPage, tmaPage.locator(`[data-testid="operation-${operationId}"]`));
+      const opAfterSwitch = tmaPage.locator(`[data-testid="operation-${operationId}"]`);
+      await pollUntilApplied(tmaPage, opAfterSwitch);
       await tmaPage.waitForTimeout(200);
-      const opText = await tmaPage.locator(`[data-testid="operation-${operationId}"]`).innerText();
-      assert.match(opText, /Применено/);
-      entry.evidence.push({ operationId, node: 'node-b', draftRestored: true });
+      assert.match(await opAfterSwitch.innerText(), /Применено/);
+      const storedAfterSwitch = await readStoredOperations(tmaPage);
+      assert.ok(storedAfterSwitch.some((item) => item.operationId === operationId && item.status === 'Applied'), 'OperationID survives node switch');
+      await tmaPage.waitForSelector(`[data-testid="tma-profile-${profileId}"]`, { timeout: 10000 });
+      entry.evidence.push({ operationId, node: 'node-b', draftRestored: true, operationRetained: true });
       await auditPage(tmaPage, entry, 'tma-after-switch');
     });
 
@@ -1126,17 +1415,22 @@ async function main() {
       await offlinePage.close();
     });
 
-    await runner.run('P10-TMA-MCP', 'TMA: MCP-токен в шторке профиля — создание, показ один раз и отсутствие горизонтальной прокрутки', async (entry) => {
+    await runner.run('P10-TMA-MCP', 'TMA: MCP-токен и технические details в шторке профиля — создание, показ один раз и отсутствие горизонтальной прокрутки', async (entry) => {
       const mcpTmaCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
       await mcpTmaCtx.route('https://telegram.org/**', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '/* isolated test stub */' }));
       const mcpTmaPage = await mcpTmaCtx.newPage();
       const mcpTmaErrors = attachPageDiagnostics(mcpTmaPage, entry, 'tma-mcp');
       try {
         await mcpTmaPage.goto(`${servers.tma}/?fixtures=1`);
-        await mcpTmaPage.waitForSelector('[data-testid="tma-home"]', { timeout: 10000 });
+        await mcpTmaPage.waitForSelector('[data-testid="tma-profiles"]', { timeout: 10000 });
         await mcpTmaPage.locator('.tma-avatar-btn').click();
-        const profileSheet = mcpTmaPage.getByRole('dialog');
+        const profileSheet = mcpTmaPage.getByTestId('tma-profile-sheet');
         await profileSheet.waitFor();
+        await openDetails(mcpTmaPage, 'tma-profile-technical');
+        const profileText = await profileSheet.innerText();
+        assert.match(profileText, /initData signature/);
+        assert.match(profileText, /Учётная запись/);
+        assert.match(profileText, /API Node/);
         await profileSheet.locator('[data-testid="mcp-tokens-card"]').waitFor();
         await profileSheet.locator('[data-testid="mcp-token-empty"]').waitFor();
         await profileSheet.locator('[data-testid="mcp-token-name"]').fill('E2E TMA MCP');
@@ -1162,17 +1456,191 @@ async function main() {
         assert.ok(cardOverflow <= 1, `MCP card horizontal overflow ${cardOverflow}px`);
         await screenshot(mcpTmaPage, entry, 'tma-mcp');
         assert.equal(mcpTmaErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `TMA MCP console errors: ${mcpTmaErrors.join('; ')}`);
-        entry.evidence.push({ tokenId: record.id, rawTokenOneTime: true, rawTokenInStorage: false, viewport: '390x844', overflow, cardOverflow });
+        entry.evidence.push({ tokenId: record.id, rawTokenOneTime: true, rawTokenInStorage: false, viewport: '390x844', overflow, cardOverflow, technicalDetails: true });
       } finally {
         await mcpTmaCtx.close();
       }
     });
 
-        await runner.run('P10-TMA-A11Y', 'TMA: доступность, контраст, фокус, отсутствие горизонтальной прокрутки', async (entry) => {
-      const overflow = await tmaPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      assert.ok(overflow <= 1, `horizontal overflow ${overflow}px`);
-      await tmaPage.locator('.tma-tabbar a[href="#home"]').click();
-      await auditPage(tmaPage, entry, 'tma-final-mobile');
+    await runner.run('P10-TMA-CREATE-MONITOR', 'TMA: создание ключа с авто-именем и авто-статусом, подробности и мониторинг всех серверов', async (entry) => {
+      const createCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      await createCtx.route('https://telegram.org/**', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '/* isolated test stub */' }));
+      const createPage = await createCtx.newPage();
+      const createErrors = attachPageDiagnostics(createPage, entry, 'tma-create-monitor');
+      try {
+        await createPage.goto(`${servers.tma}/?fixtures=1`);
+        await createPage.waitForSelector('[data-testid="tma-profiles"]', { timeout: 10000 });
+        await createPage.locator('[data-testid="tma-create-key"]').click();
+        const dialog = createPage.getByTestId('create-key-sheet');
+        await dialog.waitFor();
+        await dialog.locator('[data-testid="create-key-name"]').fill('Мамин телефон TMA');
+        await createPage.waitForFunction(() => {
+          const select = document.querySelector('#tma-create-server');
+          return !!(select && select.value);
+        });
+        const autoInput = dialog.locator('[data-testid="create-key-auto-name"]');
+        assert.equal(await autoInput.isEditable(), false, 'TMA auto key name is read-only');
+        const initialAuto = await autoInput.inputValue();
+        assert.ok(initialAuto.includes('Алексей'));
+        assert.ok(initialAuto.includes('Прямой'));
+        assert.ok(!initialAuto.includes('Каскад'));
+        await dialog.locator('[data-testid="create-key-route"]').selectOption('Double Hop');
+        await dialog.locator('[data-testid="create-key-server"]').selectOption('node-b');
+        const expectedAuto = 'Алексей · Каскад · AmneziaWG · Финляндия';
+        await createPage.waitForFunction((expected) => document.querySelector('[data-testid="create-key-auto-name"]')?.value === expected, expectedAuto, { timeout: 5000 });
+        await openDetails(createPage, 'create-key-advanced');
+        assert.equal(await dialog.locator('[data-testid="create-key-protocol"]').inputValue(), 'awg');
+        const summary = await dialog.locator('[data-testid="create-key-server-summary"]').innerText();
+        assert.match(summary, /Финляндия · Exit B/);
+        assert.match(summary, /Доступен/);
+        assert.match(summary, /AmneziaWG/);
+        await dialog.locator('[data-testid="create-key-submit"]').click();
+        await createPage.waitForSelector('[data-testid="create-key-sheet"]', { state: 'detached' });
+        await createPage.waitForFunction(() => document.body.innerText.includes('Ключ «Мамин телефон TMA» создаётся'));
+        const card = createPage.locator('.tma-profile-card', { hasText: 'Мамин телефон TMA' });
+        await card.waitFor({ timeout: 8000 });
+        const cardTestId = await card.getAttribute('data-testid');
+        assert.ok(cardTestId?.startsWith('tma-profile-'));
+        assert.equal(await card.getAttribute('data-key-state'), 'pending');
+        const pendingText = await card.innerText();
+        assert.match(pendingText, /Настраивается/);
+        assert.match(pendingText, /Статус обновится без действий|обновится автоматически/);
+        assert.equal(await card.getByRole('button', { name: 'Проверить статус' }).count(), 0, 'TMA pending key has no manual status button');
+        await waitForCardState(createPage, cardTestId, 'active', 20000);
+        const activeText = await card.innerText();
+        assert.match(activeText, /Работает/);
+        assert.match(activeText, /Каскад/);
+        assert.match(activeText, /AmneziaWG/);
+        assert.match(activeText, /Exit B/);
+        await card.getByRole('button', { name: 'Подключиться' }).waitFor();
+        const autoNameText = await card.locator(`[data-testid="tma-profile-auto-name-${cardTestId.replace('tma-profile-', '')}"]`).innerText();
+        assert.equal(autoNameText.trim(), expectedAuto);
+        const storedProfile = await createPage.evaluate(() => {
+          const state = window.__avariFixture.state();
+          return state.profiles.find((item) => item.name === 'Мамин телефон TMA');
+        });
+        assert.equal(storedProfile?.server_id, 'node-b');
+        assert.equal(storedProfile?.route, 'Double Hop');
+        assert.equal(storedProfile?.protocol, 'awg');
+        assert.equal(storedProfile?.status, 'Applied');
+
+        await card.getByRole('button', { name: 'Открыть' }).click();
+        const details = createPage.getByTestId('tma-profile-details');
+        await details.waitFor();
+        const detailsText = await details.innerText();
+        assert.match(detailsText, /Подробности/);
+        assert.match(detailsText, /Протокол[\s\S]*AmneziaWG/);
+        assert.match(detailsText, /Тип подключения[\s\S]*Каскад/);
+        assert.match(detailsText, /Сервер[\s\S]*Exit B · Финляндия/);
+        assert.match(detailsText, /OperationID/);
+        assert.match(detailsText, /Только метаданные/);
+        assert.doesNotMatch(detailsText, /synthetic\.invalid|private_key|config_base64/i);
+        await details.getByRole('button', { name: 'Закрыть' }).last().click();
+        await createPage.waitForSelector('[data-testid="tma-profile-details"]', { state: 'detached' });
+
+        await createPage.locator('.tma-tabbar a[href="#monitor"]').click();
+        await createPage.waitForSelector('[data-testid="tma-monitor"]');
+        for (const id of ['node-a', 'node-b', 'node-c', 'node-d']) {
+          await createPage.waitForSelector(`[data-testid="tma-monitor-server-${id}"]`);
+        }
+        assert.match(await createPage.locator('[data-testid="tma-monitor-summary"]').innerText(), /Доступно 3 из 4/);
+        const monitorText = await createPage.locator('[data-testid="tma-monitor"]').innerText();
+        for (const name of ['Entry A', 'Exit B', 'Exit C', 'Exit D']) assert.match(monitorText, new RegExp(name));
+        for (const country of ['Финляндия', 'Германия', 'Нидерланды']) assert.match(monitorText, new RegExp(country));
+        assert.match(monitorText, /Доступен/);
+        assert.match(monitorText, /Недоступен/);
+        assert.match(monitorText, /AmneziaWG/);
+        assert.match(monitorText, /Hysteria 2/);
+        assert.match(monitorText, /Mieru/);
+        assert.doesNotMatch(monitorText, /synthetic\.invalid|address/i);
+        assert.match(await createPage.locator('[data-testid="tma-monitor-server-node-c"]').innerText(), /Недоступен/);
+        let overflow = await createPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(overflow <= 1, `horizontal overflow monitor ${overflow}px`);
+        await auditPage(createPage, entry, 'tma-monitor');
+        await screenshot(createPage, entry, 'tma-monitor');
+        assert.equal(createErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `TMA create/monitor console errors: ${createErrors.join('; ')}`);
+        entry.evidence.push({ title: 'Мамин телефон TMA', autoName: expectedAuto, pendingToActiveAuto: true, details: true, monitorServers: ['node-a', 'node-b', 'node-c', 'node-d'], monitorNoAddresses: true });
+      } finally {
+        await createCtx.close();
+      }
+    });
+
+    await runner.run('P10-TMA-BILLING', 'TMA: оплата — баланс, реквизиты/история в details, snooze и форма подтверждения', async (entry) => {
+      const billingCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      await billingCtx.route('https://telegram.org/**', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '/* isolated test stub */' }));
+      const billingPage = await billingCtx.newPage();
+      const billingErrors = attachPageDiagnostics(billingPage, entry, 'tma-billing');
+      try {
+        await billingPage.goto(`${servers.tma}/?fixtures=1`);
+        await billingPage.waitForSelector('[data-testid="tma-profiles"]', { timeout: 10000 });
+        await billingPage.locator('.tma-tabbar a[href="#billing"]').click();
+        await billingPage.waitForSelector('[data-testid="tma-billing"]');
+        await billingPage.waitForSelector('[data-testid="tma-billing-headline"]');
+        assert.match(await billingPage.locator('[data-testid="tma-billing-headline"]').innerText(), /К оплате 200 ₽/);
+        assert.match(await billingPage.locator('[data-testid="tma-billing-meta"]').innerText(), /период 30 дн\./);
+        await openDetails(billingPage, 'tma-billing-requisites');
+        await openDetails(billingPage, 'tma-billing-history');
+        const requisitesText = await billingPage.locator('[data-testid="tma-billing-requisites"]').innerText();
+        assert.match(requisitesText, /\+7 \(900\) 000-00-00/);
+        assert.match(requisitesText, /Т-Банк/);
+        const historyBefore = await billingPage.locator('[data-testid="tma-billing-history"]').innerText();
+        assert.match(historyBefore, /Взнос за прошлый период/);
+        assert.match(historyBefore, /200 ₽/);
+        assert.match(historyBefore, /Подтверждён/);
+
+        await billingPage.locator('[data-testid="tma-billing-snooze"]').click();
+        await billingPage.waitForSelector('[data-testid="tma-billing-notice"]');
+        assert.match(await billingPage.locator('[data-testid="tma-billing-notice"]').innerText(), /Напоминание отложено/);
+        await billingPage.waitForFunction(() => document.querySelector('[data-testid="tma-billing-headline"]')?.textContent?.includes('Напоминание отложено до'));
+        assert.equal(await billingPage.locator('[data-testid="tma-billing-snooze"]').count(), 0, 'snooze hidden once reminder snoozed');
+
+        await billingPage.locator('[data-testid="tma-billing-pay-open"]').click();
+        const paySheet = billingPage.getByTestId('tma-pay-sheet');
+        await paySheet.waitFor();
+        assert.equal(await paySheet.locator('[data-testid="tma-pay-amount"]').inputValue(), '200');
+        await paySheet.locator('[data-testid="tma-pay-amount"]').fill('200,50');
+        await paySheet.locator('[data-testid="tma-pay-note"]').fill('Оплата TMA <script>alert(1)</script>');
+        await paySheet.locator('[data-testid="tma-pay-submit"]').click();
+        await billingPage.waitForSelector('[data-testid="tma-pay-sheet"]', { state: 'detached' });
+        await billingPage.waitForSelector('[data-testid="tma-billing-notice"]');
+        assert.match(await billingPage.locator('[data-testid="tma-billing-notice"]').innerText(), /Заявка отправлена/);
+        await billingPage.waitForFunction(() => document.querySelector('[data-testid="tma-billing-headline"]')?.textContent?.includes('Платёж на проверке'));
+        await openDetails(billingPage, 'tma-billing-history');
+        await billingPage.waitForFunction(() => document.querySelector('[data-testid="tma-billing-history"]')?.innerText.includes('Оплата TMA <script>alert(1)</script>'));
+        const historyAfter = await billingPage.locator('[data-testid="tma-billing-history"]').innerText();
+        assert.match(historyAfter, /На проверке/);
+        assert.match(historyAfter, /200,50 ₽/);
+        assert.equal(await billingPage.evaluate(() => document.querySelectorAll('.tma-main script').length), 0, 'TMA note rendered as text, not HTML');
+        const savedPayment = await billingPage.evaluate(() => {
+          const state = window.__avariFixture.state();
+          return state.billing.payments.find((payment) => payment.actor_id === 'user-alexey' && payment.status === 'pending');
+        });
+        assert.equal(savedPayment?.amount_kopecks, 20050);
+        assert.equal(savedPayment?.note, 'Оплата TMA <script>alert(1)</script>');
+        const overflow = await billingPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(overflow <= 1, `horizontal overflow billing ${overflow}px`);
+        await auditPage(billingPage, entry, 'tma-billing');
+        await screenshot(billingPage, entry, 'tma-billing');
+        assert.equal(billingErrors.filter((error) => !error.includes('Failed to load resource')).length, 0, `TMA billing console errors: ${billingErrors.join('; ')}`);
+        entry.evidence.push({ balanceHeadline: true, detailsOpened: true, snooze: true, paymentSubmitted: true, xssRenderedAsText: true, overflow });
+      } finally {
+        await billingCtx.close();
+      }
+    });
+
+    await runner.run('P10-TMA-A11Y', 'TMA: доступность, контраст, фокус, отсутствие горизонтальной прокрутки на всех вкладках', async (entry) => {
+      await tmaPage.locator('.tma-tabbar a[href="#profiles"]').click();
+      await tmaPage.waitForSelector('[data-testid="tma-profiles"]');
+      let overflow = await tmaPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(overflow <= 1, `horizontal overflow profiles ${overflow}px`);
+      await auditPage(tmaPage, entry, 'tma-final-mobile-profiles');
+      for (const [tab, testId] of [['monitor', 'tma-monitor'], ['billing', 'tma-billing']]) {
+        await tmaPage.locator(`.tma-tabbar a[href="#${tab}"]`).click();
+        await tmaPage.waitForSelector(`[data-testid="${testId}"]`);
+        overflow = await tmaPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(overflow <= 1, `horizontal overflow ${tab} ${overflow}px`);
+        await auditPage(tmaPage, entry, `tma-final-mobile-${tab}`);
+      }
     });
     await runner.run('P10-TMA-ADMIN', 'TMA: минимальный экран администратора — trust и заявки', async (entry) => {
       await tmaPage.goto(`${servers.tma}/?fixtures=1&fixtureRole=admin`);

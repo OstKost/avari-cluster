@@ -18,6 +18,7 @@ import type {
   MonitoringOverview,
   NodeInfo,
   OwnAvailability,
+  OwnAvailabilityServer,
   Profile,
   RoleMatrix,
   SessionGrant,
@@ -44,6 +45,69 @@ export const FIXTURE_CONFIG = {
   seedUrls: FIXTURE_NODES.map((node) => node.url),
   allowInsecureLoopback: false,
 };
+
+interface FixtureServerMeta {
+  name: string;
+  country: string;
+  exit: string;
+  source: string;
+  atOffsetMs: number;
+  supportsDirect: boolean;
+  supportsDoubleHop: boolean;
+  reason?: string;
+}
+
+/** Display metadata for fixture cluster servers, keyed by node id. */
+const FIXTURE_SERVER_META: Record<string, FixtureServerMeta> = {
+  'node-a': {
+    name: 'Entry A', country: 'Финляндия', exit: 'Direct', source: 'Local Probe',
+    atOffsetMs: -30000, supportsDirect: true, supportsDoubleHop: true,
+  },
+  'node-b': {
+    name: 'Exit B', country: 'Финляндия', exit: 'Entry A → Exit B', source: 'Remote Probe',
+    atOffsetMs: -30000, supportsDirect: true, supportsDoubleHop: true,
+  },
+  'node-c': {
+    name: 'Exit C', country: 'Германия', exit: 'Entry A → Exit C', source: 'External Probe',
+    atOffsetMs: -300000, supportsDirect: true, supportsDoubleHop: false, reason: 'Нет ответа',
+  },
+  'node-d': {
+    name: 'Exit D', country: 'Нидерланды', exit: 'Entry A → Exit D', source: 'Remote Probe',
+    atOffsetMs: -45000, supportsDirect: true, supportsDoubleHop: true,
+  },
+};
+
+function fixtureServerLabel(serverId: string | undefined): string {
+  if (!serverId) return 'Не выбран';
+  const meta = FIXTURE_SERVER_META[serverId];
+  if (meta) return `${meta.name} · ${meta.country}`;
+  return serverId;
+}
+
+function fixtureAvailabilityServers(nodes: NodeInfo[]): OwnAvailabilityServer[] {
+  return nodes.map((node) => {
+    const meta = FIXTURE_SERVER_META[node.id];
+    const online = node.online !== false;
+    const status: OwnAvailabilityServer['status'] = online ? 'Available' : 'Unavailable';
+    const reason = online ? undefined : (meta?.reason ?? node.error ?? 'Нет ответа');
+    return {
+      id: node.id,
+      name: meta?.name ?? node.id,
+      ...(meta?.country ? { country: meta.country } : {}),
+      ...(meta?.exit ? { exit: meta.exit } : {}),
+      role: node.role,
+      address: node.address,
+      access: node.access,
+      protocols: [...node.protocols],
+      status,
+      at: iso(meta?.atOffsetMs ?? -30000),
+      source: meta?.source ?? 'Local Probe',
+      ...(reason ? { reason } : {}),
+      supports_direct: meta?.supportsDirect ?? true,
+      supports_double_hop: meta?.supportsDoubleHop ?? true,
+    };
+  });
+}
 
 export type FixtureScenario = 'normal' | 'stale-trust' | 'conflict' | 'forbidden' | 'owner-unavailable' | 'collector-unavailable' | 'node-b-down' | 'all-down' | 'registration-rate-limited' | 'self-read-forbidden' | 'single-node';
 
@@ -285,10 +349,10 @@ function initialState(): FixtureState {
       { subject_type: 'role', subject: 'user', role: 'user', limit_key: 'profiles', value: 5, version: 1, updated_at: iso(-86400000) },
     ],
     nodes: [
-      { id: 'node-a', role: 'Entry', address: 'entry-a.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru'], profiles: 14, online: true, api_rtt_ms: 18 },
-      { id: 'node-b', role: 'Exit', address: 'exit-b.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru'], profiles: 9, online: true, api_rtt_ms: 26 },
-      { id: 'node-c', role: 'Exit', address: 'exit-c.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Mieru'], profiles: 4, online: false, api_rtt_ms: null, error: 'не отвечает' },
-      { id: 'node-d', role: 'Exit', address: 'exit-d.synthetic.invalid', access: 'exclusive', protocols: ['AmneziaWG'], profiles: 1, online: true, api_rtt_ms: 41 },
+      { id: 'node-a', name: 'Entry A', country: 'Финляндия', role: 'Entry', address: 'entry-a.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru'], profiles: 14, online: true, api_rtt_ms: 18 },
+      { id: 'node-b', name: 'Exit B', country: 'Финляндия', role: 'Exit', address: 'exit-b.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru'], profiles: 9, online: true, api_rtt_ms: 26 },
+      { id: 'node-c', name: 'Exit C', country: 'Германия', role: 'Exit', address: 'exit-c.synthetic.invalid', access: 'public', protocols: ['AmneziaWG', 'Mieru'], profiles: 4, online: false, api_rtt_ms: null, error: 'не отвечает' },
+      { id: 'node-d', name: 'Exit D', country: 'Нидерланды', role: 'Exit', address: 'exit-d.synthetic.invalid', access: 'exclusive', protocols: ['AmneziaWG'], profiles: 1, online: true, api_rtt_ms: 41 },
     ],
     cascades: [
       { id: 'cascade-a-b-awg', name: 'Entry A → Exit B', entry_id: 'node-a', exit_id: 'node-b', protocol: 'AmneziaWG', mode: 'Double Hop', status: 'Active', profiles_count: 14, version: 1, policy_version: 1, last_switch_at: iso(-86400000), exits: [{ id: 'node-b', name: 'Exit B · Финляндия', status: 'Active' }, { id: 'node-d', name: 'Exit D · Эксклюзив', status: 'Reserve' }, { id: 'node-c', name: 'Exit C · Германия', status: 'Unavailable' }] },
@@ -998,11 +1062,15 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       } else if (kind === 'self') {
         if (command.action === 'self:profile:create') {
           const profileId = payload.profile_id ?? command.profile_id ?? randomId('profile');
+          const selectedServerId = typeof payload.server_id === 'string' && payload.server_id.trim()
+            ? payload.server_id.trim()
+            : (typeof payload.owner_id === 'string' && payload.owner_id.trim() ? payload.owner_id.trim() : nodeId);
+          const actorAccount = findAccountByActor(session.actorId);
           const profile: Profile = {
             id: profileId,
             name: payload.name ?? 'Новый ключ',
             user_id: session.actorId,
-            user_name: 'Алексей',
+            user_name: actorAccount?.name ?? 'Пользователь',
             owner_id: payload.owner_id ?? command.owner_id ?? nodeId,
             protocol: payload.protocol ?? 'AmneziaWG',
             route: payload.route === 'Double Hop' ? 'Double Hop' : 'Direct',
@@ -1011,7 +1079,8 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
             operation_id: command.operation_id,
             created_at: iso(),
             updated_at: iso(),
-            server: payload.server_id === 'node-b' ? 'Exit B · Финляндия' : 'Exit A · Москва',
+            server_id: selectedServerId,
+            server: fixtureServerLabel(selectedServerId),
             traffic: '—',
           };
           state.profiles.unshift(profile);
@@ -1149,14 +1218,18 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       }
       case 'node:write': {
         const existing = state.nodes.find((node) => node.id === payload.id);
+        const name = typeof payload.name === 'string' ? payload.name : '';
+        const country = typeof payload.country === 'string' ? payload.country : '';
         if (existing) {
           Object.assign(existing, {
+            name, country,
             role: payload.role, address: payload.address, access: payload.access,
             protocols: payload.protocols ?? [], version: (existing.version ?? 1) + 1, status: 'Applied', error: undefined,
           });
         } else {
           state.nodes.push({
-            id: payload.id, role: payload.role, address: payload.address, access: payload.access,
+            id: payload.id, ...(name ? { name } : {}), ...(country ? { country } : {}),
+            role: payload.role, address: payload.address, access: payload.access,
             protocols: payload.protocols ?? [], profiles: 0, online: false, api_rtt_ms: null,
             version: 1, status: 'Applied', error: 'ожидает проверки identity',
           });
@@ -1828,11 +1901,7 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       const availability: OwnAvailability = {
         checked_at: iso(-30000),
         stale: false,
-        servers: [
-          { id: 'node-a', name: 'Entry A', role: 'Entry', country: 'Финляндия', exit: 'Direct', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru'], status: 'Available', at: iso(-30000), source: 'Local Probe' },
-          { id: 'node-b', name: 'Exit B', role: 'Exit', country: 'Финляндия', exit: 'Entry A → Exit B', protocols: ['AmneziaWG', 'Hysteria 2', 'Mieru'], status: 'Available', at: iso(-30000), source: 'Remote Probe' },
-          { id: 'node-c', name: 'Exit C', role: 'Exit', country: 'Германия', exit: 'Entry A → Exit C', protocols: ['AmneziaWG', 'Mieru'], status: 'Unavailable', at: iso(-300000), source: 'External Probe', reason: 'Нет ответа' },
-        ],
+        servers: fixtureAvailabilityServers(state.nodes),
       };
       return jsonResponse(availability);
     }

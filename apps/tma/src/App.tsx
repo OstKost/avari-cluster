@@ -1,32 +1,35 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppShellError,
   ConfigExportSheet,
   ConnectionBanner,
-  EmptyState,
-  ErrorState,
   Icon,
-  McpTokensCard,
   Notice,
-  OperationCard,
   Sheet,
   Skeleton,
   StatusBadge,
-  ThemeSwitch,
+  errorMessage,
   loadClient,
   loadRuntimeConfig,
-  operationLabel,
   useClientState,
   useTheme,
-  errorMessage,
-  profileState,
-  useAsyncData,
   type LoadedClient,
   type RuntimeClientConfig,
   type ThemeName,
 } from '@avari/ui-react';
-import { PROTOCOL_CHOICES, isAvariError, isProtocolEnabled, protocolDisplayName, type AccessRequest, type Profile, type TrustState } from '@avari/client-sdk';
-import { HeroSlider } from './HeroSlider';
+import {
+  isAvariError,
+  protocolDisplayName,
+  type AccessRequest,
+  type Profile,
+  type TrustState,
+} from '@avari/client-sdk';
+import { BillingScreen } from './BillingScreen';
+import { CreateKeySheet } from './CreateKeySheet';
+import { MonitorScreen } from './MonitorScreen';
+import { ProfileSheet } from './ProfileSheet';
+import { ProfilesScreen } from './ProfilesScreen';
+import { formatDateTime, profileStatusLabel, routeLabel } from './format';
 
 declare global {
   interface Window {
@@ -43,7 +46,20 @@ declare global {
   }
 }
 
-type TmaView = 'home' | 'keys' | 'monitor';
+type TmaView = 'profiles' | 'monitor' | 'billing';
+
+const TMA_TABS = [
+  ['profiles', 'Профили', 'key'],
+  ['monitor', 'Мониторинг', 'monitor'],
+  ['billing', 'Оплата', 'wallet'],
+] as const;
+
+function initialView(): TmaView {
+  if (typeof location === 'undefined') return 'profiles';
+  if (location.hash === '#monitor') return 'monitor';
+  if (location.hash === '#billing') return 'billing';
+  return 'profiles';
+}
 
 export function App() {
   const [loaded, setLoaded] = useState<LoadedClient | null>(null);
@@ -97,7 +113,7 @@ function RecoveryScreen({ title, description, startUrl, fallbackUrl, busy, error
   };
   return (
     <main className="tma-recovery" data-testid="tma-recovery">
-      <div className="av-card av-card--glass tma-recovery-card">
+      <div className="av-card tma-recovery-card">
         <div className="av-row av-between">
           <span className="av-brand">
             <span className="av-brand__mark" aria-hidden="true"><span className="av-brand__water" /></span>
@@ -161,7 +177,7 @@ function TmaWorkspace({
 }) {
   const { client, fixtureMode } = loaded;
   const state = useClientState(client);
-  const [view, setView] = useState<TmaView>('home');
+  const [view, setView] = useState<TmaView>(initialView);
   const [phase, setPhase] = useState<'checking' | 'need-telegram' | 'authenticating' | 'ready' | 'failed'>('checking');
   const [authError, setAuthError] = useState<string | null>(null);
   const [reauthNotice, setReauthNotice] = useState<string | null>(null);
@@ -173,22 +189,7 @@ function TmaWorkspace({
   const [exportProfile, setExportProfile] = useState<Profile | null>(null);
   const [selectedProfile, setSelectedProfile] = useState<Profile | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [filter, setFilter] = useState<'all' | 'active' | 'pending' | 'draft' | 'archived'>('all');
-  const [heroIndex, setHeroIndex] = useState(0);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [draftName, setDraftName] = useState('');
-  const [draftProtocol, setDraftProtocol] = useState('AmneziaWG');
-  const [draftRoute, setDraftRoute] = useState<'Direct' | 'Double Hop'>('Direct');
-  const [draftServer, setDraftServer] = useState('');
   const [busy, setBusy] = useState(false);
-  const [createBusy, setCreateBusy] = useState(false);
-  const [displayName, setDisplayName] = useState(state.session?.name ?? '');
-  const [nameBusy, setNameBusy] = useState(false);
-  const [nameError, setNameError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setDisplayName(state.session?.name ?? '');
-  }, [state.session?.name]);
 
   const startUrl = config?.startUrl ?? (typeof location !== 'undefined' ? location.origin : 'https://bootstrap.avari.invalid');
   const fallbackUrl = config?.fallbackStartUrl;
@@ -258,12 +259,20 @@ function TmaWorkspace({
 
   useEffect(() => {
     if (phase !== 'ready') return;
-    const now = Date.now();
-    for (const operation of state.operations) {
-      if (operation.status !== 'AcceptedLocally' && operation.status !== 'Applying') continue;
-      if (now - new Date(operation.updatedAt).getTime() < 1200) continue;
-      void client.tracker.poll(operation.operationId).catch(() => undefined);
-    }
+    const pending = state.operations.filter((operation) => (
+      operation.status === 'AcceptedLocally' || operation.status === 'Applying' || operation.status === 'Submitting'
+    ));
+    if (pending.length === 0) return;
+    const poll = () => {
+      const now = Date.now();
+      for (const operation of pending) {
+        if (operation.status === 'Submitting') continue;
+        if (now - new Date(operation.updatedAt).getTime() < 1200) continue;
+        void client.tracker.poll(operation.operationId).catch(() => undefined);
+      }
+    };
+    const timer = window.setInterval(poll, 2000);
+    return () => window.clearInterval(timer);
   }, [client, state.operations, phase]);
 
   const retryAll = async () => {
@@ -341,109 +350,29 @@ function TmaWorkspace({
     return <TmaAdminScreen client={client} fixtureMode={fixtureMode} onLogout={() => { void client.logout(); }} />;
   }
 
-  const trustedServerIds = client.snapshot.trustedNodes.map((node) => node.id);
-  const fallbackServerId = trustedServerIds[0] ?? '';
-  const selectedServerId = trustedServerIds.includes(draftServer) ? draftServer : fallbackServerId;
-  const closeCreate = () => setCreateOpen(false);
-
-  const openCreate = () => {
-    const draft = client.tracker.getDraft('tma-create-profile');
-    if (draft) {
-      const draftProtocol = String(draft.payload.protocol ?? 'AmneziaWG');
-      const draftServerId = String(draft.payload.serverId ?? '');
-      setDraftName(String(draft.payload.name ?? ''));
-      setDraftProtocol(isProtocolEnabled(draftProtocol) ? draftProtocol : 'AmneziaWG');
-      setDraftRoute(draft.payload.route === 'Double Hop' ? 'Double Hop' : 'Direct');
-      setDraftServer(trustedServerIds.includes(draftServerId) ? draftServerId : fallbackServerId);
-    } else {
-      setDraftName('');
-      setDraftProtocol('AmneziaWG');
-      setDraftRoute('Direct');
-      setDraftServer(fallbackServerId);
-    }
-    setFormError(null);
-    setCreateOpen(true);
-  };
-
-  const saveDraft = (patch: { name?: string; protocol?: string; route?: 'Direct' | 'Double Hop'; serverId?: string }) => {
-    client.tracker.saveDraft({
-      id: 'tma-create-profile',
-      kind: 'self',
-      action: 'self:profile:create',
-      payload: {
-        name: patch.name ?? draftName,
-        protocol: patch.protocol ?? draftProtocol,
-        route: patch.route ?? draftRoute,
-        serverId: patch.serverId ?? draftServer,
-      },
-    });
-  };
-
-  const submitCreate = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (createBusy) return;
-    if (!draftName.trim()) { setFormError('Укажите название ключа'); return; }
-    if (!selectedServerId) { setFormError('Нет доступного доверенного сервера для создания ключа'); return; }
-    setFormError(null);
-    setCreateBusy(true);
-    try {
-      const operation = await client.api.createOwnProfile({
-        name: draftName.trim(),
-        protocol: draftProtocol,
-        route: draftRoute,
-        ownerId: selectedServerId,
-        serverId: selectedServerId,
-      });
-      client.tracker.deleteDraft('tma-create-profile');
-      closeCreate();
-      setMessage(`Команда принята локально: ${operationLabel(operation.status)}. OperationID ${operation.operationId}.`);
-      setOpsTick((value) => value + 1);
-    } catch (error) {
-      if (isAvariError(error) && error.kind === 'forbidden') {
-        setFormError('Недостаточно прав для создания ключа в текущей роли.');
-      } else if (isAvariError(error) && error.kind === 'unauthorized') {
-        setFormError('Сессия истекла. Войдите заново — черновик формы сохранён.');
-      } else {
-        setFormError(errorMessage(error));
-      }
-    } finally {
-      setCreateBusy(false);
-    }
-  };
-
-  const saveDisplayName = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (nameBusy) return;
-    setNameBusy(true);
-    setNameError(null);
-    setMessage(null);
-    try {
-      const result = await client.updateAccountName(displayName);
-      setDisplayName(result.name);
-      setMessage(result.name ? `Имя профиля сохранено: ${result.name}.` : 'Имя профиля очищено: показывается идентификатор учётной записи.');
-    } catch (error) {
-      setNameError(errorMessage(error));
-    } finally {
-      setNameBusy(false);
-    }
-  };
-
   const navigate = (next: TmaView) => {
     if (next === view) return;
     setView(next);
+    try {
+      history.replaceState(null, '', `#${next}`);
+    } catch {
+      // Hash updates are optional in embedded webviews.
+    }
     window.scrollTo(0, 0);
   };
 
+  const sessionDisplayName = state.session?.name?.trim() || state.session?.actorId || '';
   const userLabel = state.session?.name?.trim() || state.session?.actorId || 'пользователь';
+
   return (
     <div className="tma-shell" data-tma-shell>
       <div className="tma-top-stack">
         <header className="tma-topbar">
           <a
             className="av-brand tma-brand"
-            href="#home"
-            aria-label="Avari Keys v2.0, личный кабинет в Telegram"
-            onClick={(event) => { event.preventDefault(); navigate('home'); }}
+            href="#profiles"
+            aria-label="Avari Keys, профили в Telegram"
+            onClick={(event) => { event.preventDefault(); navigate('profiles'); }}
           >
             <span className="av-brand__mark" aria-hidden="true"><span className="av-brand__water" /></span>
             <span className="av-brand__text">
@@ -491,41 +420,27 @@ function TmaWorkspace({
           </Notice>
         ) : null}
 
-        <div hidden={view !== 'home'}>
-          <HomeView
-            client={client}
-            state={state}
-            opsTick={opsTick}
-            heroIndex={heroIndex}
-            setHeroIndex={setHeroIndex}
-            setExportProfile={setExportProfile}
-            openCreate={openCreate}
-            navigate={navigate}
-            setSelectedProfile={setSelectedProfile}
-          />
-        </div>
-        <div hidden={view !== 'keys'}>
-          <KeysView
+        <div hidden={view !== 'profiles'}>
+          <ProfilesScreen
             client={client}
             opsTick={opsTick}
-            filter={filter}
-            setFilter={setFilter}
-            setExportProfile={setExportProfile}
-            setSelectedProfile={setSelectedProfile}
-            openCreate={openCreate}
+            sessionName={sessionDisplayName}
+            operations={state.operations}
+            onOpenCreate={() => setCreateOpen(true)}
+            onExport={setExportProfile}
+            onSelectProfile={setSelectedProfile}
           />
         </div>
         <div hidden={view !== 'monitor'}>
-          <MonitorView client={client} opsTick={opsTick} offline={state.snapshot.state !== 'connected'} />
+          <MonitorScreen client={client} opsTick={opsTick} offline={state.snapshot.state !== 'connected'} />
+        </div>
+        <div hidden={view !== 'billing'}>
+          <BillingScreen client={client} />
         </div>
       </main>
 
       <nav className="tma-tabbar" aria-label="Основная навигация">
-        {([
-          ['home', 'Обзор', 'home'],
-          ['keys', 'Ключи', 'key'],
-          ['monitor', 'Мониторинг', 'monitor'],
-        ] as const).map(([id, label, icon]) => (
+        {TMA_TABS.map(([id, label, icon]) => (
           <a key={id} href={`#${id}`} aria-current={view === id ? 'page' : undefined} onClick={(event) => { event.preventDefault(); navigate(id); }}>
             <Icon name={icon} />
             <span>{label}</span>
@@ -535,26 +450,43 @@ function TmaWorkspace({
 
       <ConfigExportSheet client={client} profile={exportProfile} open={!!exportProfile} onClose={() => setExportProfile(null)} />
 
-      <Sheet open={!!selectedProfile} onClose={() => setSelectedProfile(null)} title={selectedProfile?.name ?? 'Ключ'} subtitle={selectedProfile ? `${protocolDisplayName(selectedProfile.protocol)} · ${selectedProfile.route} · Owner ${selectedProfile.owner_id}` : undefined}>
+      <Sheet
+        open={!!selectedProfile}
+        onClose={() => setSelectedProfile(null)}
+        title="Подробности"
+        subtitle={selectedProfile ? `${selectedProfile.name} · ${profileStatusLabel(selectedProfile.status)}` : undefined}
+        testId="tma-profile-details"
+      >
         {selectedProfile ? (
           <>
             <div className="av-detail-grid">
+              <div><span>Название</span><strong>{selectedProfile.name}</strong></div>
               <div><span>Протокол</span><strong>{protocolDisplayName(selectedProfile.protocol)}</strong></div>
-              <div><span>Маршрут</span><strong>{selectedProfile.route}</strong></div>
+              <div><span>Тип подключения</span><strong>{routeLabel(selectedProfile.route)}</strong></div>
+              <div><span>Статус</span><strong><StatusBadge status={selectedProfile.status} label={profileStatusLabel(selectedProfile.status)} /></strong></div>
+              <div><span>Сервер</span><strong>{selectedProfile.server ?? selectedProfile.server_id ?? '—'}</strong></div>
               <div><span>Узел-владелец</span><strong>{selectedProfile.owner_id}</strong></div>
-              <div><span>Статус</span><strong><StatusBadge status={selectedProfile.status} /></strong></div>
-              <div><span>Сервер</span><strong>{selectedProfile.server ?? '—'}</strong></div>
-              <div><span>Трафик</span><strong>{selectedProfile.traffic ?? '—'}</strong></div>
-              <div><span>Activity</span><strong>{selectedProfile.last_activity ? new Date(selectedProfile.last_activity).toLocaleString('ru-RU') : '—'}</strong></div>
               <div><span>OperationID</span><strong className="av-mono">{selectedProfile.operation_id ?? '—'}</strong></div>
+              <div><span>Трафик</span><strong>{selectedProfile.traffic ?? '—'}</strong></div>
+              <div><span>Обновлено</span><strong>{formatDateTime(selectedProfile.updated_at)}</strong></div>
+              <div><span>Активность</span><strong>{formatDateTime(selectedProfile.last_activity)}</strong></div>
             </div>
-            {selectedProfile.status === 'Pending' ? (
-              <Notice variant="warning" title="Ожидает узел-владелец">Команда принята локально. Отзыв или изменение профиля не считается завершённым, пока Owner и runtime не подтвердят результат.</Notice>
+            {selectedProfile.status === 'Draft' ? (
+              <Notice variant="info" title="На проверке у администратора">Ключ ожидает одобрения. Подключение станет доступно после подтверждения.</Notice>
+            ) : null}
+            {selectedProfile.status === 'Pending' || (selectedProfile.status as string) === 'Applying' ? (
+              <Notice variant="warning" title="Настраивается">Команда принята локально. Статус обновится автоматически; отзыв или изменение не считается завершённым, пока Owner и runtime не подтвердят результат.</Notice>
             ) : null}
             <Notice title="Только метаданные">Секреты выдаются только напрямую с узла-владельца при получении конфигурации.</Notice>
             <div className="av-sheet__actions">
               {selectedProfile.status === 'Applied' ? (
-                <button type="button" className="av-btn av-btn--primary" onClick={() => { setSelectedProfile(null); setExportProfile(selectedProfile); }}>Получить конфигурацию</button>
+                <button
+                  type="button"
+                  className="av-btn av-btn--primary"
+                  onClick={() => { setSelectedProfile(null); setExportProfile(selectedProfile); }}
+                >
+                  Подключиться
+                </button>
               ) : null}
               <button type="button" className="av-btn av-btn--ghost" onClick={() => setSelectedProfile(null)} data-autofocus>Закрыть</button>
             </div>
@@ -562,105 +494,40 @@ function TmaWorkspace({
         ) : null}
       </Sheet>
 
-      <Sheet open={createOpen} onClose={closeCreate} title="Создать ключ" subtitle="Черновик сохраняется без секретов и переживает смену API Node">
-        <form className="av-stack" onSubmit={submitCreate}>
-          <div className="av-field">
-            <label htmlFor="tma-create-name">Название</label>
-            <input id="tma-create-name" className="av-input" value={draftName} onChange={(event) => { setDraftName(event.target.value); saveDraft({ name: event.target.value }); }} required data-autofocus />
-          </div>
-          <div className="av-field">
-            <label htmlFor="tma-create-protocol">Протокол</label>
-            <select id="tma-create-protocol" className="av-select" value={draftProtocol} onChange={(event) => { setDraftProtocol(event.target.value); saveDraft({ protocol: event.target.value }); }}>
-              {PROTOCOL_CHOICES.map((protocol) => <option key={protocol}>{protocol}</option>)}
-            </select>
-          </div>
-          <div className="av-field">
-            <label htmlFor="tma-create-route">Маршрут</label>
-            <select id="tma-create-route" className="av-select" value={draftRoute} onChange={(event) => { const route = event.target.value as 'Direct' | 'Double Hop'; setDraftRoute(route); saveDraft({ route }); }}>
-              <option value="Direct">Direct</option>
-              <option value="Double Hop">Double Hop</option>
-            </select>
-          </div>
-          <div className="av-field">
-            <label htmlFor="tma-create-server">Сервер (Owner)</label>
-            <select id="tma-create-server" className="av-select" value={selectedServerId} onChange={(event) => { setDraftServer(event.target.value); saveDraft({ serverId: event.target.value }); }}>
-              {client.snapshot.trustedNodes.map((node) => <option key={node.id} value={node.id}>{node.id}</option>)}
-            </select>
-          </div>
-          {formError ? <Notice variant="danger" role="alert" title="Не удалось создать">{formError}</Notice> : null}
-          <div className="av-sheet__actions">
-            <button type="submit" className="av-btn av-btn--primary" disabled={createBusy || !client.hasPermission('self:profile:create') || !selectedServerId}>{createBusy ? 'Создаём…' : 'Создать ключ'}</button>
-            <button type="button" className="av-btn av-btn--ghost" onClick={closeCreate}>Отмена</button>
-          </div>
-        </form>
-      </Sheet>
+      <CreateKeySheet
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        client={client}
+        sessionName={sessionDisplayName}
+        onCreated={(name) => {
+          setCreateOpen(false);
+          setMessage(`Ключ «${name}» создаётся. Статус обновится автоматически.`);
+          setOpsTick((value) => value + 1);
+        }}
+      />
 
-      <Sheet open={profileSheetOpen} onClose={() => setProfileSheetOpen(false)} title="Профиль и настройки" subtitle="Только собственные ресурсы и базовый статус серверов">
-        <div className="av-stack">
-          <form className="av-stack av-stack--sm" onSubmit={saveDisplayName}>
-            <div className="av-field">
-              <label htmlFor="tma-account-name">Отображаемое имя</label>
-              <input
-                id="tma-account-name"
-                className="av-input"
-                name="name"
-                autoComplete="name"
-                value={displayName}
-                maxLength={128}
-                onChange={(event) => setDisplayName(event.target.value)}
-                placeholder="Как вас показывать в интерфейсе"
-                aria-invalid={nameError ? 'true' : undefined}
-                data-testid="tma-account-name-input"
-              />
-              <p className="av-help">Меняется только имя учётной записи; логин, роль и ключи остаются прежними.</p>
-            </div>
-            {nameError ? <Notice variant="danger" role="alert" title="Не удалось сохранить имя" testId="tma-account-name-error">{nameError}</Notice> : null}
-            <div className="av-row">
-              <button type="submit" className="av-btn av-btn--primary av-btn--sm" disabled={nameBusy} data-testid="tma-account-name-save">
-                {nameBusy ? 'Сохраняем…' : 'Сохранить имя'}
-              </button>
-            </div>
-          </form>
-          <div className="av-detail-grid">
-            <div><span>Имя</span><strong data-testid="tma-account-name-value">{state.session?.name?.trim() || '—'}</strong></div>
-            <div><span>Учётная запись</span><strong>{state.session?.actorId ?? '—'}</strong></div>
-            <div><span>Роль</span><strong>{state.session?.role ?? '—'}</strong></div>
-            <div><span>API Node</span><strong>{state.snapshot.selected?.id ?? '—'}</strong></div>
-            <div><span>Сессия принята</span><strong>{state.sessionAccepted ? 'да' : 'нет'}</strong></div>
-            <div><span>Режим</span><strong>{fixtureMode ? 'fixtures' : 'Telegram initData'}</strong></div>
-            <div><span>initData signature</span><strong>{fixtureMode ? 'fixtures' : new URLSearchParams(initData).has('signature') ? 'присутствует' : 'отсутствует (fallback auth-сервис)'}</strong></div>
-          </div>
-          <McpTokensCard client={client} fixtureMode={fixtureMode} />
-          <Notice title="Восстановление стартового URL">
-            Если стартовый URL недоступен, откройте бота и отправьте /start либо используйте резервный URL из сообщения бота/оператора.
-            <div className="av-row" style={{ marginTop: 8 }}>
-              <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => { setProfileSheetOpen(false); setRecoverySheetOpen(true); }}>Показать инструкцию</button>
-            </div>
-          </Notice>
-          <div className="av-field">
-            <span className="av-field__label">Тема оформления</span>
-            <ThemeSwitch theme={theme} onChange={setTheme} />
-          </div>
-          <div className="av-row">
-            <button
-              type="button"
-              className="av-btn av-btn--secondary av-btn--sm"
-              onClick={() => { void client.retryConnection().then((result) => { setMessage(result.ok ? `Связь с ${result.nodeId} подтверждена.` : result.error ?? 'Проверка не удалась'); state.refresh(); }); }}
-            >
-              Проверить связь
-            </button>
-            <button
-              type="button"
-              className="av-btn av-btn--secondary av-btn--sm"
-              onClick={() => { void client.logout().catch(() => undefined).then(() => { state.refresh(); setProfileSheetOpen(false); setPhase('need-telegram'); }); }}
-            >
-              Завершить сессию
-            </button>
-            <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setProfileSheetOpen(false)}>Закрыть</button>
-          </div>
-          <p className="av-help">Административные разделы в TMA отсутствуют. VPN-подключение не меняется при переключении API Node; переключение выполняется только после подтверждения.</p>
-        </div>
-      </Sheet>
+      <ProfileSheet
+        open={profileSheetOpen}
+        onClose={() => setProfileSheetOpen(false)}
+        client={client}
+        session={state.session}
+        snapshot={state.snapshot}
+        sessionAccepted={state.sessionAccepted}
+        fixtureMode={fixtureMode}
+        initData={initData}
+        theme={theme}
+        setTheme={setTheme}
+        onOpenRecovery={() => { setProfileSheetOpen(false); setRecoverySheetOpen(true); }}
+        onLogout={() => {
+          void client.logout().catch(() => undefined).then(() => {
+            state.refresh();
+            setProfileSheetOpen(false);
+            setPhase('need-telegram');
+          });
+        }}
+        onMessage={(text) => setMessage(text)}
+        onRefresh={state.refresh}
+      />
 
       <Sheet open={recoverySheetOpen} onClose={() => setRecoverySheetOpen(false)} title="Восстановление стартового URL" wide>
         <div className="av-stack">
@@ -681,242 +548,6 @@ function TmaWorkspace({
         </div>
       </Sheet>
     </div>
-  );
-}
-
-function HomeView({
-  client,
-  state,
-  opsTick,
-  heroIndex,
-  setHeroIndex,
-  setExportProfile,
-  openCreate,
-  navigate,
-  setSelectedProfile,
-}: {
-  client: LoadedClient['client'];
-  state: ReturnType<typeof useClientState>;
-  opsTick: number;
-  heroIndex: number;
-  setHeroIndex: (index: number) => void;
-  setExportProfile: (profile: Profile | null) => void;
-  openCreate: () => void;
-  navigate: (view: TmaView) => void;
-  setSelectedProfile: (profile: Profile | null) => void;
-}) {
-  const profiles = useAsyncData(() => client.api.listOwnProfiles(), [client, opsTick]);
-  const availability = useAsyncData(() => client.api.getOwnAvailability(), [client, opsTick]);
-  const active = useMemo(() => (profiles.data?.profiles ?? []).filter((profile) => profile.status === 'Applied'), [profiles.data]);
-  const pending = (profiles.data?.profiles ?? []).filter((profile) => profile.status === 'Pending');
-  const current = active.length > 0 ? active[Math.min(heroIndex, active.length - 1)]! : null;
-  const recentOps = state.operations.slice(0, 3);
-  return (
-    <section className="tma-view" aria-labelledby="tma-home-title" data-testid="tma-home">
-      <div className="tma-view-head">
-        <div>
-          <p className="av-eyebrow" style={{ marginBottom: 6 }}>Обзор</p>
-          <h1 id="tma-home-title">Собственные ключи</h1>
-          <p>Ключи, конфигурация с узла-владельца и базовый мониторинг. Управление кластером остаётся в Admin.</p>
-        </div>
-        <span className="av-badge av-badge--success" style={{ marginTop: 4 }}><span className="av-badge__dot" aria-hidden="true" />Доступ активен</span>
-      </div>
-      {state.snapshot.state !== 'connected' ? (
-        <Notice variant="warning" role="status" title="Данные могут быть устаревшими">
-          Связь с API Node потеряна. Сохранённые данные не выдаются за актуальные; VPN-подключение не прерывается.
-        </Notice>
-      ) : null}
-      {profiles.loading && !profiles.data ? <Skeleton label="Загрузка ключей" /> : null}
-      {profiles.error ? <ErrorState title="Не удалось загрузить ключи" error={errorMessage(profiles.error)} retry={profiles.reload} /> : null}
-      {current ? (
-        <HeroSlider
-          profiles={active}
-          index={heroIndex}
-          onIndexChange={setHeroIndex}
-          onExport={setExportProfile}
-          onCreate={openCreate}
-        />
-      ) : !profiles.loading && !profiles.error ? (
-        <EmptyState icon="key" title="В этом разделе пока нет ключей" text="Создайте собственный ключ, чтобы получить конфигурацию с узла-владельца." action={<button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={openCreate}>Создать ключ</button>} />
-      ) : null}
-
-      {recentOps.length > 0 ? (
-        <section className="tma-card-list">
-          <div className="av-row av-between">
-            <h2 className="av-card__title">Операции</h2>
-            <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => navigate('keys')}>К ключам</button>
-          </div>
-          {recentOps.map((operation) => <OperationCard key={operation.operationId} client={client} operation={operation} />)}
-        </section>
-      ) : null}
-
-      {pending.length > 0 ? (
-        <section className="av-card tma-card tma-card-list">
-          <h2 className="av-card__title">Ожидают узел-владелец</h2>
-          {pending.map((profile) => (
-            <div key={profile.id} className="tma-meta-row">
-              <div><strong>{profile.name}</strong><div className="av-muted av-small">Команда принята локально · {profile.operation_id ?? '—'}</div></div>
-              <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setSelectedProfile(profile)}>Проверить</button>
-            </div>
-          ))}
-        </section>
-      ) : null}
-
-      <section className="av-card tma-card tma-monitor-card" aria-labelledby="tma-monitor-preview-title">
-        <div className="av-card__head" style={{ marginBottom: 0 }}>
-          <div><h2 className="av-card__title" id="tma-monitor-preview-title">Ваши серверы</h2><p className="av-card__sub">Базовый статус доступности</p></div>
-          <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => navigate('monitor')}>Открыть</button>
-        </div>
-        {availability.data ? (
-          <>
-            <div className="tma-meta-row"><span>Доступно {availability.data.servers.filter((server) => server.status === 'Available').length} из {availability.data.servers.length}</span><span className="av-badge av-badge--info">{availability.data.stale || state.snapshot.state !== 'connected' ? 'устаревшие данные' : 'актуально'}</span></div>
-            <p className="av-muted av-small">Проверено {new Date(availability.data.checked_at).toLocaleTimeString('ru-RU')} · источник {availability.data.servers[0]?.source ?? '—'}</p>
-          </>
-        ) : <Skeleton label="Загрузка доступности" />}
-      </section>
-    </section>
-  );
-}
-
-function KeysView({
-  client,
-  opsTick,
-  filter,
-  setFilter,
-  setExportProfile,
-  setSelectedProfile,
-  openCreate,
-}: {
-  client: LoadedClient['client'];
-  opsTick: number;
-  filter: 'all' | 'active' | 'pending' | 'draft' | 'archived';
-  setFilter: (filter: 'all' | 'active' | 'pending' | 'draft' | 'archived') => void;
-  setExportProfile: (profile: Profile | null) => void;
-  setSelectedProfile: (profile: Profile | null) => void;
-  openCreate: () => void;
-}) {
-  const { loading, data, error, reload } = useAsyncData(() => client.api.listOwnProfiles(), [client, opsTick]);
-  const profiles = data?.profiles ?? [];
-  const filtered = profiles.filter((profile) => filter === 'all' || profileState(profile) === filter);
-  const counts = {
-    all: profiles.length,
-    active: profiles.filter((p) => profileState(p) === 'active').length,
-    pending: profiles.filter((p) => profileState(p) === 'pending').length,
-    draft: profiles.filter((p) => profileState(p) === 'draft').length,
-    archived: profiles.filter((p) => profileState(p) === 'archived').length,
-  };
-  return (
-    <section className="tma-view" aria-labelledby="tma-keys-title" data-testid="tma-keys">
-      <div className="tma-view-head">
-        <div>
-          <p className="av-eyebrow" style={{ marginBottom: 6 }}>Ключи</p>
-          <h1 id="tma-keys-title">Мои ключи</h1>
-          <p>Только собственные профили. Чужие профили отклоняются сервером.</p>
-        </div>
-        <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!client.hasPermission('self:profile:create')} onClick={openCreate}>
-          <Icon name="plus" className="av-icon--sm" /> Создать ключ
-        </button>
-      </div>
-      <div className="av-tabs tma-tabs" role="tablist" aria-label="Фильтр ключей">
-        {([
-          ['all', 'Все', counts.all],
-          ['active', 'Активные', counts.active],
-          ['pending', 'Ожидают', counts.pending],
-          ['draft', 'Черновик', counts.draft],
-          ['archived', 'Архив', counts.archived],
-        ] as const).map(([id, label, count]) => (
-          <button key={id} type="button" role="tab" aria-selected={filter === id} className={`av-tab ${filter === id ? 'is-active' : ''}`.trim()} onClick={() => setFilter(id)}>
-            {label}<span className="av-tab__count">{count}</span>
-          </button>
-        ))}
-      </div>
-      {error ? <ErrorState title="Не удалось загрузить ключи" error={errorMessage(error)} retry={reload} /> : null}
-      {loading && !data ? <Skeleton label="Загрузка ключей" /> : null}
-      {data && filtered.length === 0 ? (
-        <EmptyState
-          icon="key"
-          title={profiles.length === 0 ? 'В этом разделе пока нет ключей' : 'По выбранному фильтру ключей нет'}
-          action={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setFilter('all')}>Показать все</button>}
-        />
-      ) : null}
-      <div className="tma-card-list">
-        {filtered.map((profile) => {
-          const stateName = profileState(profile);
-          return (
-            <article key={profile.id} className="av-key-card" data-key-state={stateName} data-testid={`tma-profile-${profile.id}`}>
-              <div className="av-key-card__head">
-                <div className="av-key-card__device">
-                  <span className="av-key-card__icon" aria-hidden="true"><Icon name="laptop" /></span>
-                  <div>
-                    <h3>{profile.name}</h3>
-                    <p>{protocolDisplayName(profile.protocol)} · {profile.route} · Owner {profile.owner_id}</p>
-                  </div>
-                </div>
-                <StatusBadge status={profile.status} />
-              </div>
-              <div className="av-key-card__meta">
-                <div><span>Сервер</span><strong>{profile.server ?? '—'}</strong></div>
-                <div><span>Трафик</span><strong>{profile.traffic ?? '—'}</strong></div>
-                <div><span>Обновлено</span><strong>{profile.updated_at ? new Date(profile.updated_at).toLocaleDateString('ru-RU') : '—'}</strong></div>
-              </div>
-              {profile.status === 'Draft' ? <Notice variant="info" title="Черновик · ожидает одобрения">Конфигурация недоступна до одобрения.</Notice> : null}
-              {profile.status === 'Pending' ? <Notice variant="warning" title="Ожидает узел-владелец">Команда принята локально. Проверьте статус после подтверждения Owner.</Notice> : null}
-              {stateName === 'archived' ? <p className="av-key-card__note"><Icon name="archive" className="av-icon--sm" /><span>Архив · восстановление и конфигурация недоступны.</span></p> : null}
-              <div className="av-key-card__actions tma-key-actions">
-                {stateName === 'active' ? <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setExportProfile(profile)}>Конфигурация</button> : null}
-                <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setSelectedProfile(profile)}>{stateName === 'pending' ? 'Проверить статус' : 'Открыть'}</button>
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-function MonitorView({ client, opsTick, offline }: { client: LoadedClient['client']; opsTick: number; offline: boolean }) {
-  const { loading, data, error, reload } = useAsyncData(() => client.api.getOwnAvailability(), [client, opsTick]);
-  return (
-    <section className="tma-view" aria-labelledby="tma-monitor-title" data-testid="tma-monitor">
-      <div className="tma-view-head">
-        <div>
-          <p className="av-eyebrow" style={{ marginBottom: 6 }}>Мониторинг</p>
-          <h1 id="tma-monitor-title">Доступность серверов</h1>
-          <p>Базовый статус и время проверки. Полная диагностика — в Admin.</p>
-        </div>
-        <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={reload} disabled={loading}>
-          {loading ? 'Проверяю…' : 'Обновить'}
-        </button>
-      </div>
-      {offline || data?.stale ? (
-        <Notice variant="warning" role="status" title="Данные могут быть устаревшими" testId="tma-monitor-stale">
-          Нет связи с API. Показаны последние сохранённые данные{data?.checked_at ? ` · ${new Date(data.checked_at).toLocaleString('ru-RU')}` : ''}; обновление не выдаёт их за актуальные.
-        </Notice>
-      ) : null}
-      {error ? <ErrorState title="Не удалось получить доступность" error={errorMessage(error)} retry={reload} /> : null}
-      {loading && !data ? <Skeleton label="Загрузка доступности" /> : null}
-      {data ? (
-        <section className="av-card tma-card tma-monitor-card">
-          <div className="av-card__head" style={{ marginBottom: 0 }}>
-            <div><h2 className="av-card__title">Ваши серверы</h2><p className="av-card__sub">Проверено {new Date(data.checked_at).toLocaleTimeString('ru-RU')}</p></div>
-            <span className="av-badge av-badge--info">{data.servers.filter((server) => server.status === 'Available').length} из {data.servers.length}</span>
-          </div>
-          <div className="tma-monitor-list">
-            {data.servers.map((server) => (
-              <div key={server.id} className="tma-meta-row">
-                <div>
-                  <strong>{server.name} · {server.country ?? '—'}</strong>
-                  <div className="av-muted av-small">{server.exit ?? server.id} · {server.source ?? '—'} · {server.at ? new Date(server.at).toLocaleTimeString('ru-RU') : '—'}</div>
-                  {server.reason ? <div className="av-muted av-small">{server.reason}</div> : null}
-                </div>
-                <StatusBadge status={server.status} />
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
-      <Notice title="Без административных действий">В TMA нет управления каскадами, ролями или чужими профилями. При недоступности API Node переключение выполняется только после подтверждения.</Notice>
-    </section>
   );
 }
 

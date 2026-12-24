@@ -379,6 +379,8 @@ export class AvariApi {
 
   async addNode(input: {
     id: string;
+    name?: string;
+    country?: string;
     role: string;
     address: string;
     access: NodeInfo['access'];
@@ -395,7 +397,15 @@ export class AvariApi {
       targetId: input.id,
       ownerId: 'cluster',
       expectedVersion: input.expectedVersion ?? 0,
-      payload: { id: input.id, role: input.role, address: input.address, access: input.access, protocols: enabledProtocols(input.protocols) },
+      payload: {
+        id: input.id,
+        role: input.role,
+        address: input.address,
+        access: input.access,
+        protocols: enabledProtocols(input.protocols),
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.country !== undefined ? { country: input.country } : {}),
+      },
     });
   }
 

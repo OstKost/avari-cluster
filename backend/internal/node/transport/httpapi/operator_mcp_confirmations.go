@@ -234,6 +234,16 @@ func executeMCPCreateProfile(w http.ResponseWriter, r *http.Request, auth *AuthS
 		finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "invalid_request", http.StatusBadRequest, "invalid_request", "invalid prepared action")
 		return
 	}
+	if params.ServerID != "" {
+		var registry NodeRegistry
+		if auth.Registry != nil {
+			registry = auth.Registry
+		}
+		if err := ValidateServerSelection(ctx, auth.NodeID, auth.Admin, registry, params.ServerID, now); err != nil {
+			finishMCPActionFailure(w, r, auth, action, accounts.MCPPendingStatusFailed, "invalid_request", http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
+	}
 	payload, err := json.Marshal(commands.ProfilePayload{
 		Protocol: params.Protocol, Name: params.Name, Route: params.Route,
 		OwnerID: auth.NodeID, ProfileID: params.ProfileID, ServerID: params.ServerID,

@@ -529,6 +529,28 @@ async function readStoredOperations(page, cluster = CLUSTER) {
   }, cluster);
 }
 
+async function waitForCreateServer(page, selector, timeout = 15000) {
+  await page.waitForFunction((sel) => {
+    const select = document.querySelector(sel);
+    return !!(select && select.value);
+  }, selector, { timeout });
+}
+
+async function waitForProfileCardActive(page, testId, timeout = 30000) {
+  await page.waitForFunction((id) => document.querySelector(`[data-testid="${id}"]`)?.getAttribute('data-key-state') === 'active', testId, { timeout });
+}
+
+async function waitForSelectedNode(page, nodeId, cluster = CLUSTER, timeout = 15000) {
+  await page.waitForFunction(({ clusterId, expected }) => {
+    try {
+      const raw = localStorage.getItem(`avari.selector.v1.${clusterId}`);
+      return !!(raw && JSON.parse(raw).selectedNodeId === expected);
+    } catch {
+      return false;
+    }
+  }, { clusterId: cluster, expected: nodeId }, { timeout });
+}
+
 async function readStoredDrafts(page, cluster = CLUSTER) {
   return page.evaluate((clusterId) => {
     const raw = localStorage.getItem(`avari.drafts.v1.${clusterId}`);
@@ -756,44 +778,46 @@ async function main() {
       await state.lkPage.goto(`${FRONTEND_ORIGIN}/lk/`);
       await login(state.lkPage, USER.login, USER.password);
       await state.lkPage.waitForSelector('[data-lk-shell]', { timeout: 15000 });
-      assert.match(await state.lkPage.locator('.lk-api').innerText(), /node-a/);
-      await state.lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+      await waitForSelectedNode(state.lkPage, 'node-a');
+      await state.lkPage.locator('.lk-sidebar .av-nav a[href="#keys"]').click();
       await state.lkPage.waitForSelector('#lk-keys-title');
       await state.lkPage.getByRole('button', { name: 'Создать ключ' }).first().click();
       let dialog = state.lkPage.getByRole('dialog');
-      await dialog.locator('#lk-create-name').fill('Multi LK Key A');
-      await dialog.locator('#lk-create-server').selectOption('node-a');
-      await dialog.getByRole('button', { name: 'Создать ключ' }).click();
-      await state.lkPage.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 10000 }).catch(() => undefined);
-      await state.lkPage.waitForTimeout(400);
-      await state.lkPage.locator('.lk-sidebar a[href="#operations"]').click();
-      await state.lkPage.waitForSelector('[data-testid="lk-operation-list"] .operation-card');
-      const opCard = state.lkPage.locator('[data-testid="lk-operation-list"] .operation-card').first();
-      state.lkOperationId = (await opCard.getAttribute('data-testid'))?.replace('operation-', '') ?? '';
-      const lkStatus = await pollOperationUi(state.lkPage, opCard, 30000);
-      assert.equal(lkStatus, 'Applied', `LK profile A status ${lkStatus}`);
-      const lkRecord = (await readStoredOperations(state.lkPage)).find((item) => item.operationId === state.lkOperationId);
-      state.lkProfileId = lkRecord?.targetId ?? '';
+      await dialog.locator('[data-testid="create-key-name"]').fill('Multi LK Key A');
+      await state.lkPage.waitForSelector('#lk-create-server option[value="node-a"]', { state: 'attached', timeout: 15000 });
+      await dialog.locator('[data-testid="create-key-server"]').selectOption('node-a');
+      const autoNameA = await dialog.locator('[data-testid="create-key-auto-name"]').inputValue();
+      assert.match(autoNameA, /· Прямой · AmneziaWG · /, `multi LK A auto name: ${autoNameA}`);
+      await dialog.locator('[data-testid="create-key-submit"]').click();
+      await state.lkPage.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 10000 });
+      const storedAfterCreate = await readStoredOperations(state.lkPage);
+      const createRecord = storedAfterCreate.find((item) => item.action === 'self:profile:create' && item.title?.includes('Multi LK Key A'));
+      assert.ok(createRecord?.operationId, 'LK profile A operation saved');
+      state.lkOperationId = createRecord.operationId;
+      state.lkProfileId = createRecord.targetId ?? '';
       assert.ok(state.lkProfileId.length > 8, 'LK profile A id');
-      await state.lkPage.locator('.lk-sidebar a[href="#keys"]').click();
-      await state.lkPage.waitForSelector(`[data-testid="lk-profile-${state.lkProfileId}"]`, { timeout: 10000 });
+      await waitForProfileCardActive(state.lkPage, `lk-profile-${state.lkProfileId}`, 30000);
+      const lkRecord = (await readStoredOperations(state.lkPage)).find((item) => item.operationId === state.lkOperationId);
+      const lkStatus = lkRecord?.status ?? '';
+      assert.equal(lkStatus, 'Applied', `LK profile A status ${lkStatus}`);
       const article = state.lkPage.locator(`[data-testid="lk-profile-${state.lkProfileId}"]`);
+      await article.waitFor({ timeout: 10000 });
       assert.match(await article.innerText(), /Multi LK Key A/);
-      await article.getByRole('button', { name: 'Получить конфигурацию' }).click();
+      await article.getByRole('button', { name: 'Подключиться' }).click();
       await state.lkPage.waitForSelector('[data-testid="export-ready"]', { timeout: 10000 });
       assert.match(await state.lkPage.locator('[data-testid="config-export-sheet"]').innerText(), /node-a/);
       await closeExport(state.lkPage);
 
       await state.lkPage.getByRole('button', { name: 'Создать ключ' }).first().click();
       dialog = state.lkPage.getByRole('dialog');
-      await dialog.locator('#lk-create-name').fill('Черновик через переключение');
-      await dialog.locator('#lk-create-route').selectOption('Double Hop');
+      await dialog.locator('[data-testid="create-key-name"]').fill('Черновик через переключение');
+      await dialog.locator('[data-testid="create-key-route"]').selectOption('Double Hop');
       await dialog.getByRole('button', { name: 'Отмена' }).click();
       await state.lkPage.waitForSelector('[role="dialog"]', { state: 'detached' }).catch(() => undefined);
       const drafts = await readStoredDrafts(state.lkPage);
       assert.equal(drafts.find((item) => item.id === 'lk-create-profile')?.payload?.name, 'Черновик через переключение');
       assert.equal(drafts.find((item) => item.id === 'lk-create-profile')?.payload?.route, 'Double Hop');
-      entry.evidence.push({ lkOperationId: state.lkOperationId, lkProfileId: state.lkProfileId, lkStatus, draftSaved: true, exportOwnerA: 'node-a' });
+      entry.evidence.push({ lkOperationId: state.lkOperationId, lkProfileId: state.lkProfileId, lkStatus, autoName: autoNameA, draftSaved: true, exportOwnerA: 'node-a' });
     });
 
     await runner.run('P10-MULTI-REAL-04', 'Failover Admin: остановка node-a → подтверждаемое переключение на node-b → 401/повторный вход → OperationID/статус, Owner export и VPN-профиль', async (entry) => {
@@ -882,7 +906,7 @@ async function main() {
 
     await runner.run('P10-MULTI-REAL-05', 'Failover Web ЛК: 401/повторный вход с сохранением OperationID, черновика и статуса; новый профиль node-b и Owner export', async (entry) => {
       const lkPage = state.lkPage;
-      await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+      await lkPage.locator('.lk-sidebar .av-nav a[href="#keys"]').click();
       await lkPage.waitForSelector('#lk-keys-title');
       await triggerSwitchOffer(lkPage);
       await confirmSwitchToNodeB(lkPage);
@@ -894,40 +918,48 @@ async function main() {
       assert.equal(draftsBefore.find((item) => item.id === 'lk-create-profile')?.payload?.name, 'Черновик через переключение');
       await login(lkPage, USER.login, USER.password);
       await lkPage.waitForSelector('[data-lk-shell]', { timeout: 15000 });
-      assert.match(await lkPage.locator('.lk-api').innerText(), /node-b/);
+      await waitForSelectedNode(lkPage, 'node-b');
       const retained = (await readStoredOperations(lkPage)).find((item) => item.operationId === state.lkOperationId);
       assert.equal(retained?.status, 'Applied', 'LK operation status retained after failover');
-      await lkPage.locator('.lk-sidebar a[href="#operations"]').click();
-      await lkPage.waitForSelector(`[data-testid="lk-operation-list"] [data-testid="operation-${state.lkOperationId}"]`);
-      assert.match(await lkPage.locator(`[data-testid="operation-${state.lkOperationId}"]`).innerText(), /Applied|Применено/);
+      assert.equal(await lkPage.locator('a[href="#operations"]').count(), 0, 'operations section is removed from Web ЛК');
 
-      await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
+      await lkPage.locator('.lk-sidebar .av-nav a[href="#keys"]').click();
       await lkPage.waitForSelector('#lk-keys-title');
       await lkPage.getByRole('button', { name: 'Создать ключ' }).first().click();
       const dialog = lkPage.getByRole('dialog');
-      assert.equal(await dialog.locator('#lk-create-name').inputValue(), 'Черновик через переключение');
-      assert.equal(await dialog.locator('#lk-create-route').inputValue(), 'Double Hop');
-      await dialog.locator('#lk-create-name').fill('Multi LK Key B');
-      await dialog.locator('#lk-create-server').selectOption('node-b');
-      await dialog.locator('#lk-create-route').selectOption('Direct');
-      await dialog.getByRole('button', { name: 'Создать ключ' }).click();
-      await lkPage.waitForTimeout(400);
-      await lkPage.locator('.lk-sidebar a[href="#operations"]').click();
-      await lkPage.waitForSelector('[data-testid="lk-operation-list"] .operation-card');
+      assert.equal(await dialog.locator('[data-testid="create-key-name"]').inputValue(), 'Черновик через переключение');
+      assert.equal(await dialog.locator('[data-testid="create-key-route"]').inputValue(), 'Double Hop');
+      await dialog.locator('[data-testid="create-key-name"]').fill('Multi LK Key B');
+      await dialog.locator('[data-testid="create-key-route"]').selectOption('Direct');
+      await lkPage.waitForSelector('#lk-create-server option[value="node-b"]', { state: 'attached', timeout: 15000 });
+      await dialog.locator('[data-testid="create-key-server"]').selectOption('node-b');
+      await waitForCreateServer(lkPage, '#lk-create-server');
+      assert.equal(await dialog.locator('[data-testid="create-key-server"]').inputValue(), 'node-b');
+      const autoNameB = await dialog.locator('[data-testid="create-key-auto-name"]').inputValue();
+      assert.match(autoNameB, /· Прямой · AmneziaWG · /, `multi LK B auto name: ${autoNameB}`);
+      await dialog.locator('[data-testid="create-key-submit"]').click();
+      await lkPage.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 10000 });
       const allOps = await readStoredOperations(lkPage);
-      const createdB = allOps.find((item) => item.title?.includes('Multi LK Key B'));
+      const createdB = allOps.find((item) => item.action === 'self:profile:create' && item.title?.includes('Multi LK Key B'));
       assert.ok(createdB, 'new LK operation record stored');
       state.lkProfileBOperationId = createdB.operationId;
-      state.lkProfileBId = createdB.targetId;
-      const cardB = lkPage.locator(`[data-testid="lk-operation-list"] [data-testid="operation-${state.lkProfileBOperationId}"]`);
-      await cardB.waitFor();
-      const statusB = await pollOperationUi(lkPage, cardB, 30000);
+      state.lkProfileBId = createdB.targetId ?? '';
+      assert.ok(state.lkProfileBId.length > 8, 'LK profile B id');
+      await waitForProfileCardActive(lkPage, `lk-profile-${state.lkProfileBId}`, 30000);
+      const storedAfterB = (await readStoredOperations(lkPage)).find((item) => item.operationId === state.lkProfileBOperationId);
+      const statusB = storedAfterB?.status ?? '';
       assert.equal(statusB, 'Applied', `LK profile B status ${statusB}`);
-      await lkPage.locator('.lk-sidebar a[href="#keys"]').click();
-      await lkPage.waitForSelector(`[data-testid="lk-profile-${state.lkProfileBId}"]`, { timeout: 10000 });
       const articleB = lkPage.locator(`[data-testid="lk-profile-${state.lkProfileBId}"]`);
+      await articleB.waitFor({ timeout: 10000 });
       assert.match(await articleB.innerText(), /Multi LK Key B/);
-      await articleB.getByRole('button', { name: 'Получить конфигурацию' }).click();
+      await articleB.getByRole('button', { name: 'Открыть' }).click();
+      const detailsB = lkPage.getByRole('dialog');
+      await detailsB.waitFor();
+      assert.match(await detailsB.innerText(), new RegExp(state.lkProfileBOperationId));
+      assert.match(await detailsB.innerText(), /Owner[\s\S]*node-b/);
+      await detailsB.getByRole('button', { name: 'Закрыть' }).last().click();
+      await lkPage.waitForSelector('[role="dialog"]', { state: 'detached' });
+      await articleB.getByRole('button', { name: 'Подключиться' }).click();
       await lkPage.waitForSelector('[data-testid="export-ready"]', { timeout: 10000 });
       const exportB = await lkPage.locator('[data-testid="config-export-sheet"]').innerText();
       assert.match(exportB, /node-b/);
@@ -943,6 +975,7 @@ async function main() {
         retainedOperationId: state.lkOperationId,
         newOperationId: state.lkProfileBOperationId,
         newProfileId: state.lkProfileBId,
+        autoName: autoNameB,
         exportOwner: 'node-b',
       });
     });
@@ -991,28 +1024,33 @@ async function main() {
         await v6Page.fill('#login-password', v6.password);
         await v6Page.click('[data-testid="login-submit"]');
         await v6Page.waitForSelector('[data-lk-shell]', { timeout: 15000 });
-        await v6Page.waitForSelector('.lk-api');
-        assert.match(await v6Page.locator('.lk-api').innerText(), /node-b/);
-        await v6Page.locator('.lk-sidebar a[href="#keys"]').click();
+        await waitForSelectedNode(v6Page, 'node-b');
+        await v6Page.locator('.lk-sidebar .av-nav a[href="#keys"]').click();
         await v6Page.waitForSelector('#lk-keys-title');
         await v6Page.getByRole('button', { name: 'Создать ключ' }).first().click();
         const dialog = v6Page.getByRole('dialog');
-        await dialog.locator('#lk-create-name').fill('Multi Registered Key');
-        await dialog.locator('#lk-create-server').selectOption('node-b');
-        await dialog.getByRole('button', { name: 'Создать ключ' }).click();
-        await v6Page.waitForTimeout(400);
-        await v6Page.locator('.lk-sidebar a[href="#operations"]').click();
-        await v6Page.waitForSelector('[data-testid="lk-operation-list"] .operation-card');
-        const opCard = v6Page.locator('[data-testid="lk-operation-list"] .operation-card').first();
-        const opId = (await opCard.getAttribute('data-testid'))?.replace('operation-', '') ?? '';
-        const finalStatus = await pollOperationUi(v6Page, opCard, 30000);
-        assert.equal(finalStatus, 'Applied', `multi v6 create status ${finalStatus}`);
+        await dialog.locator('[data-testid="create-key-name"]').fill('Multi Registered Key');
+        await v6Page.waitForSelector('#lk-create-server option[value="node-b"]', { state: 'attached', timeout: 15000 });
+        await dialog.locator('[data-testid="create-key-server"]').selectOption('node-b');
+        await waitForCreateServer(v6Page, '#lk-create-server');
+        const autoName = await dialog.locator('[data-testid="create-key-auto-name"]').inputValue();
+        assert.match(autoName, /· Прямой · AmneziaWG · /, `multi registered auto name: ${autoName}`);
+        await dialog.locator('[data-testid="create-key-submit"]').click();
+        await v6Page.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 10000 });
+        const storedAfterCreate = await readStoredOperations(v6Page);
+        const createdRecord = storedAfterCreate.find((item) => item.action === 'self:profile:create' && item.title?.includes('Multi Registered Key'));
+        assert.ok(createdRecord?.operationId, 'multi registered create operation saved');
+        const opId = createdRecord.operationId;
+        v6.profileId = createdRecord.targetId ?? '';
+        assert.ok(v6.profileId.length > 8, 'multi registered profile id');
+        await waitForProfileCardActive(v6Page, `lk-profile-${v6.profileId}`, 30000);
         const stored = await readStoredOperations(v6Page);
-        v6.profileId = stored.find((item) => item.operationId === opId)?.targetId ?? '';
-        await v6Page.locator('.lk-sidebar a[href="#keys"]').click();
-        await v6Page.waitForSelector(`[data-testid="lk-profile-${v6.profileId}"]`, { timeout: 10000 });
+        const finalStatus = stored.find((item) => item.operationId === opId)?.status ?? '';
+        assert.equal(finalStatus, 'Applied', `multi v6 create status ${finalStatus}`);
         const article = v6Page.locator(`[data-testid="lk-profile-${v6.profileId}"]`);
-        await article.getByRole('button', { name: 'Получить конфигурацию' }).click();
+        await article.waitFor({ timeout: 10000 });
+        assert.match(await article.innerText(), /Multi Registered Key/);
+        await article.getByRole('button', { name: 'Подключиться' }).click();
         await v6Page.waitForSelector('[data-testid="export-ready"]', { timeout: 10000 });
         assert.match(await v6Page.locator('[data-testid="config-export-sheet"]').innerText(), /node-b/);
         await closeExport(v6Page);

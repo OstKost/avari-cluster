@@ -424,7 +424,15 @@ paths:
         command.owner_id — "cluster", payload — RoleAssignment;
         command.expected_version (или payload.expected_version) — текущая версия
         роли аккаунта (optimistic concurrency); ответ 202 содержит status
-        Applied, role и version.
+        Applied, role и version. Для action node:write payload содержит
+        id, role, address, access, protocols и необязательные name (до 128
+        символов, включая кириллицу) и country (до 64 символов), которые
+        сохраняются в admin metadata и подписываются в authority handoff.
+        Для action self:profile:create непустой payload.server_id должен
+        ссылаться на доступный сервер кластера из проекции availability;
+        неизвестный или недоступный сервер отклоняется с 400 invalid_request,
+        пустой server_id сохраняется для обратной совместимости, маршруты
+        Direct и Double Hop принимаются.
       security:
         - SessionCookie: []
           CSRFHeader: []
@@ -821,10 +829,31 @@ paths:
                 required: [checked_at, stale, servers]
                 properties:
                   checked_at: {type: string, format: date-time}
-                  stale: {type: boolean}
+                  stale: {type: boolean, description: 'true, когда часть источников (registry/admin metadata) недоступна и возвращён безопасный частичный результат.'}
                   servers:
                     type: array
-                    items: {type: object, additionalProperties: true}
+                    description: >-
+                      Безопасная проекция всех серверов кластера (локальный узел,
+                      admin metadata и trust registry) без address, секретов,
+                      токенов и внутренних ключей; отсортирована по id.
+                    items:
+                      type: object
+                      additionalProperties: true
+                      properties:
+                        id: {$ref: '#/components/schemas/Identifier'}
+                        name: {type: string, maxLength: 128, description: Отображаемое имя из метаданных или id}
+                        country: {type: string, maxLength: 64, description: Необязательная страна/регион из метаданных}
+                        role: {type: string, enum: [Entry, Exit, Owner, Node]}
+                        access: {type: string, enum: [public, exclusive, admin]}
+                        protocols:
+                          type: array
+                          items: {type: string}
+                        status: {type: string, enum: [Available, Checking, Unavailable]}
+                        at: {type: string, format: date-time}
+                        source: {type: string, minLength: 1, description: 'Источник: Local, Metadata или Registry'}
+                        reason: {type: string, description: Безопасная причина недоступности без внутренних деталей}
+                        supports_direct: {type: boolean}
+                        supports_double_hop: {type: boolean}
         '401':
           $ref: '#/components/responses/AuthUnauthorized'
   /api/v1/membership:
@@ -902,7 +931,19 @@ paths:
                 properties:
                   nodes:
                     type: array
-                    items: {type: object, additionalProperties: true}
+                    items:
+                      type: object
+                      additionalProperties: true
+                      properties:
+                        id: {$ref: '#/components/schemas/Identifier'}
+                        name: {type: string, maxLength: 128, description: Необязательное отображаемое имя узла из admin metadata}
+                        country: {type: string, maxLength: 64, description: Необязательная страна/регион узла из admin metadata}
+                        role: {type: string, enum: [Entry, Exit, Owner, Node]}
+                        address: {type: string}
+                        access: {type: string, enum: [public, exclusive, admin]}
+                        protocols:
+                          type: array
+                          items: {type: string}
         '401':
           $ref: '#/components/responses/AuthUnauthorized'
         '403':

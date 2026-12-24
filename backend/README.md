@@ -467,7 +467,27 @@ go test -race ./internal/updater ./cmd/avari-cluster-updater
 payload профиля `{protocol, name?, route?, owner_id?, user_id?, profile_id?,
 server_id?}` поддержан для `create`/`critical:create`/`self:profile:create`;
 `revoke`/`critical:revoke`, `rotate`/`critical:rotate` и `user:write`
-(каталог через session) также поддержаны. Owner export
+(каталог через session) также поддержаны. Для `self:profile:create` непустой
+`server_id` проверяется по агрегированному каталогу серверов (локальный узел,
+admin metadata и trust registry): неизвестный или недоступный сервер даёт
+`400 invalid_request`, пустой `server_id` сохранён для обратной совместимости,
+маршруты `Direct` и `Double Hop` принимаются как прежде.
+
+`GET /api/v1/self/availability` и MCP `get_availability` возвращают безопасную
+проекцию всех серверов кластера (не только текущего узла): `id`, `name`
+(отображаемое имя из admin metadata или `id`), `country?`, `role`
+(`Entry`/`Exit`/`Owner`/`Node`), `access?`, `protocols`, `status`
+(`Available`/`Checking`/`Unavailable`), `at`, `source` (`Local`/`Metadata`/
+`Registry`), `reason?`, `supports_direct` и `supports_double_hop` (по
+сохранённым metadata/cascades), а также `checked_at` и `stale`. `address`,
+секреты, токены и внутренние ключи не возвращаются; при сбое чтения registry
+или admin metadata локальный узел остаётся в проекции, а ответ помечается
+`stale=true` без деталей ошибки. Admin metadata узлов (`node:write`) принимает
+необязательные `name` (до 128 символов, включая кириллицу) и `country` (до 64
+символов) с обратной совместимостью существующих payload/событий и additive
+миграцией `admin.db`.
+
+Owner export
 `/api/v1/profiles/{id}/config/{challenge,}` работает по session cookie
 (admin — любой профиль, user — только свой) и по прежнему
 operator mTLS+proof.

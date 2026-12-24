@@ -121,6 +121,7 @@ func TestMCPPrepareCreateProfileValidationIdempotencyAndEvaluation(t *testing.T)
 		{"name": "Bad", "protocol": "awg", "route": "Direct", "extra": true},
 		{"name": "Bad", "protocol": "awg", "route": "Direct", "operation_id": "bad id!"},
 		{"name": "Bad", "protocol": "awg", "route": "Direct", "server_id": "bad id!"},
+		{"name": "Bad", "protocol": "awg", "route": "Direct", "server_id": "node-missing"},
 	} {
 		_, _, tr, data = f.callTool(t, f.userWriteToken, "prepare_create_profile", bad)
 		if !tr.IsError || toolErrorCode(t, data) != "invalid_request" {
