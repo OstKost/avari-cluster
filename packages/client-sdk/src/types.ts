@@ -121,6 +121,12 @@ export interface TelegramLinkResponse {
   telegram_bound: boolean;
 }
 
+export interface TelegramBotLoginStart {
+  token: string;
+  poll_token: string;
+  expires_at: string;
+}
+
 export interface MCPTokenView {
   id: string;
   name: string;

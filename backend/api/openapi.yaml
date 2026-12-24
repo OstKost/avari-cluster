@@ -272,6 +272,97 @@ paths:
           $ref: '#/components/responses/AuthForbidden'
         '415':
           $ref: '#/components/responses/UnsupportedMedia'
+  /api/v1/auth/telegram/bot/start:
+    post:
+      operationId: startTelegramBotLogin
+      summary: Начать вход через Telegram-бота
+      description: >-
+        Создаёт одноразовый запрос входа (TTL 10 минут). Возвращает token для
+        deep-link t.me/<bot>?start=login_<token> и отдельный poll_token,
+        который остаётся в браузере. В БД хранятся только SHA-256 хеши обоих
+        секретов; запрос ждёт подтверждения бота и затем меняется на сессию
+        через /api/v1/auth/telegram/bot/exchange. Доверенный Origin проверяется
+        при наличии.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TelegramBotLoginStartRequest'
+      responses:
+        '200':
+          description: Запрос входа создан
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelegramBotLoginStart'
+        '400':
+          $ref: '#/components/responses/AuthInvalid'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '415':
+          $ref: '#/components/responses/AuthUnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/AuthUnavailable'
+  /api/v1/auth/telegram/bot/exchange:
+    post:
+      operationId: exchangeTelegramBotLogin
+      summary: Проверить подтверждение входа через Telegram-бота и выдать сессию
+      description: >-
+        Браузер опрашивает запрос входа с token и poll_token. Пока бот не
+        подтвердил вход, возвращается 202 {"status":"pending"}. После
+        подтверждения запрос атомарно потребляется и выдаётся Node-локальная
+        сессия привязанному активному аккаунту; роль проверяет приложение.
+        Неверный poll_token и неизвестный/использованный token одинаково дают
+        404 telegram_login_invalid, истёкший запрос — 410 telegram_login_expired.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TelegramBotLoginExchange'
+      responses:
+        '200':
+          description: Сессия создана
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionIssued'
+        '202':
+          description: Вход ещё не подтверждён ботом
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelegramBotLoginPending'
+        '400':
+          $ref: '#/components/responses/AuthInvalid'
+        '403':
+          $ref: '#/components/responses/AuthForbidden'
+        '404':
+          $ref: '#/components/responses/AuthNotFound'
+        '410':
+          description: Срок действия запроса входа истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthError'
+        '415':
+          $ref: '#/components/responses/AuthUnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/AuthUnavailable'
   /api/v1/auth/logout:
     post:
       operationId: logoutSession
@@ -2139,6 +2230,30 @@ components:
           additionalProperties:
             type: string
             maxLength: 2048
+    TelegramBotLoginStartRequest:
+      type: object
+      additionalProperties: false
+    TelegramBotLoginStart:
+      type: object
+      additionalProperties: false
+      required: [token, poll_token, expires_at]
+      properties:
+        token: {type: string, minLength: 1, maxLength: 128}
+        poll_token: {type: string, minLength: 1, maxLength: 128}
+        expires_at: {type: string, format: date-time}
+    TelegramBotLoginExchange:
+      type: object
+      additionalProperties: false
+      required: [token, poll_token]
+      properties:
+        token: {type: string, minLength: 1, maxLength: 128}
+        poll_token: {type: string, minLength: 1, maxLength: 128}
+    TelegramBotLoginPending:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {type: string, enum: [pending]}
     TelegramLinkRequest:
       type: object
       additionalProperties: false

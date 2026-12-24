@@ -203,6 +203,8 @@ export interface FixtureController {
   setScenario(scenario: FixtureScenario): void;
   scenario(): FixtureScenario;
   state(): FixtureState;
+  /** Approves a fixture Telegram bot sign-in request like a bot /start login_. */
+  approveTelegramLogin(token: string, telegramId?: number): boolean;
   reset(): void;
 }
 
@@ -549,6 +551,8 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     failedNodes.add('node-a');
     failedNodes.add('node-b');
   }
+  let telegramLoginSeq = 0;
+  const telegramLogins = new Map<string, { pollToken: string; approved: boolean; telegramId: number }>();
   const calls: FixtureController['calls'] = [];
   const latencies: Record<string, number> = { 'node-a': options.latency?.['node-a'] ?? 8, 'node-b': options.latency?.['node-b'] ?? 22 };
 
@@ -1499,6 +1503,32 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
       }
       return authErrorResponse(403, 'account_not_bound', 'account is not bound');
     }
+    if (method === 'POST' && path === '/api/v1/auth/telegram/bot/start') {
+      const body = await parseBody(req);
+      if (body && typeof body === 'object' && Object.keys(body).length > 0) {
+        return authErrorResponse(400, 'invalid_request', 'invalid request');
+      }
+      telegramLoginSeq += 1;
+      const token = `synthetic-bot-login-${telegramLoginSeq}`;
+      const pollToken = `synthetic-bot-poll-${telegramLoginSeq}`;
+      telegramLogins.set(token, { pollToken, approved: false, telegramId: 0 });
+      return jsonResponse({ token, poll_token: pollToken, expires_at: iso(600000) });
+    }
+    if (method === 'POST' && path === '/api/v1/auth/telegram/bot/exchange') {
+      const body = await parseBody(req);
+      const token = String(body.token ?? '');
+      const pollToken = String(body.poll_token ?? '');
+      if (!token || !pollToken) return authErrorResponse(400, 'invalid_request', 'invalid request');
+      if (token.includes('expired')) return authErrorResponse(410, 'telegram_login_expired', 'telegram login expired');
+      const entry = telegramLogins.get(token);
+      if (!entry || entry.pollToken !== pollToken) return authErrorResponse(404, 'telegram_login_invalid', 'telegram login invalid');
+      if (!entry.approved) return jsonResponse({ status: 'pending' }, 202);
+      telegramLogins.delete(token);
+      const account = accounts()?.find((item) => item.telegram_user_id === entry.telegramId && item.status === 'active');
+      if (!account) return authErrorResponse(403, 'account_not_bound', 'account is not bound');
+      const issued = issueSession(nodeId, account.actor_id, account.role);
+      return jsonResponse({ actor_id: issued.actorId, role: issued.role, csrf_token: issued.csrf, node_id: nodeId, cluster: FIXTURE_CLUSTER });
+    }
     if (method === 'POST' && path === '/api/v1/auth/passkey/login/options') {
       return errorResponse(404, 'passkey not configured');
     }
@@ -1942,11 +1972,20 @@ export function createFixtureFetch(options: FixtureOptions = {}): FixtureFetchHa
     state() {
       return state;
     },
+    approveTelegramLogin(token: string, telegramId = 42) {
+      const entry = telegramLogins.get(token);
+      if (!entry || entry.approved) return false;
+      entry.approved = true;
+      entry.telegramId = telegramId;
+      return true;
+    },
     reset() {
       state = initialState();
       sessions.clear();
       saveSessions();
       failedNodes.clear();
+      telegramLogins.clear();
+      telegramLoginSeq = 0;
       calls.length = 0;
       if (persist && typeof localStorage !== 'undefined') {
         try { localStorage.removeItem(storageKey()); } catch { /* ignore */ }

@@ -16,6 +16,9 @@
 .login-telegram .av-notice { width: 100%; }
 .login-telegram .av-note { text-align: center; }
 .login-telegram__widget { min-height: 40px; display: flex; align-items: center; justify-content: center; }
+.login-methods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+.login-method { display: grid; min-width: 0; }
+.login-methods .av-btn { width: 100%; min-width: 0; height: 100%; }
 .fixture-badge { margin-top: 6px; }
 .av-page-stack { display: grid; gap: 18px; }
 .av-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }

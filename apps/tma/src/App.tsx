@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  APP_VERSION_LABEL,
   AppShellError,
   ConfigExportSheet,
   ConnectionBanner,
@@ -119,7 +120,7 @@ function RecoveryScreen({ title, description, startUrl, fallbackUrl, busy, error
             <span className="av-brand__mark" aria-hidden="true"><span className="av-brand__water" /></span>
             <span className="av-brand__text">
               <span className="av-brand__name">Avari<span className="av-brand__accent">.Keys</span></span>
-              <small>Telegram Mini App</small>
+              <small>{APP_VERSION_LABEL} · Telegram Mini App</small>
             </span>
           </span>
           {fixtureMode ? <span className="av-badge av-badge--warning">Fixtures</span> : null}
@@ -377,7 +378,7 @@ function TmaWorkspace({
             <span className="av-brand__mark" aria-hidden="true"><span className="av-brand__water" /></span>
             <span className="av-brand__text">
               <span className="av-brand__name">Avari<span className="av-brand__accent">.Keys</span></span>
-              <small>v2.0 · Mini App</small>
+              <small>{APP_VERSION_LABEL} · Mini App</small>
             </span>
           </a>
           <div className="tma-topbar__spacer" />

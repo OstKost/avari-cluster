@@ -12,6 +12,7 @@ import type {
   SessionInfoResponse,
   SessionIssued,
   SessionState,
+  TelegramBotLoginStart,
 } from './types';
 
 export interface AuthSessionOptions {
@@ -205,6 +206,47 @@ export class AuthSession {
       authenticated: false,
     });
     const state = this.setFromIssued(issued, nodeId);
+    await this.loadSessionInfo(nodeId).catch(() => undefined);
+    return this.state ?? state;
+  }
+
+  /**
+   * Starts a Telegram bot deep-link sign-in request. The returned token goes
+   * into t.me/<bot>?start=login_<token>; poll_token stays in the browser and
+   * is required to exchange the approved request for a session.
+   */
+  async startTelegramLogin(): Promise<TelegramBotLoginStart> {
+    const result = await this.options.transport.request<Partial<TelegramBotLoginStart>>('POST', '/api/v1/auth/telegram/bot/start', {
+      body: {},
+      authenticated: false,
+    });
+    if (
+      !result ||
+      typeof result.token !== 'string' || !result.token ||
+      typeof result.poll_token !== 'string' || !result.poll_token ||
+      typeof result.expires_at !== 'string' || !result.expires_at
+    ) {
+      throw new AvariError('unavailable', 'Некорректный ответ запуска Telegram-входа');
+    }
+    return { token: result.token, poll_token: result.poll_token, expires_at: result.expires_at };
+  }
+
+  /**
+   * Polls a Telegram bot sign-in request. Returns null while the bot awaits
+   * confirmation; once approved the request is consumed and a session is set.
+   */
+  async pollTelegramLogin(token: string, pollToken: string, nodeId: string): Promise<SessionState | null> {
+    if (!token || !pollToken) {
+      throw new AvariError('invalid', 'Не хватает данных Telegram-входа');
+    }
+    const result = await this.options.transport.request<SessionIssued | { status?: string }>('POST', '/api/v1/auth/telegram/bot/exchange', {
+      body: { token, poll_token: pollToken },
+      authenticated: false,
+    });
+    if (result && typeof result === 'object' && (result as { status?: unknown }).status === 'pending') {
+      return null;
+    }
+    const state = this.setFromIssued(result as SessionIssued, nodeId);
     await this.loadSessionInfo(nodeId).catch(() => undefined);
     return this.state ?? state;
   }

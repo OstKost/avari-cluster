@@ -129,14 +129,25 @@ TMA replay-маркеры) и `sessions.db` (хеши opaque-сессий). Па
   При отсутствии `signature` используется только выделенный fallback-сервис
   `cmd/avari-auth` (HMAC Bot Token, подписанное Ed25519 краткоживущее
   подтверждение); неверная `signature` не вызывает downgrade.
-- `POST /api/v1/auth/telegram/web` — вход в Admin/Web ЛК через Telegram
-  Login Widget (`data` — поля callback с `id`, `auth_date`, `hash` и профилем).
-  Node отправляет данные во внутренний `cmd/avari-auth` (`HMAC-SHA256(bot_token)`
-  и проверка `auth_date`), получает краткоживущее Ed25519-подтверждение и
-  выдаёт сессию аккаунту, привязанному к Telegram ID; роль проверяет
-  приложение. Bot Token на Node не хранится. Username бота для виджета
-  передаётся в `avari-config.json` полем `telegramBotUsername`; домен виджета
-  должен быть добавлен у @BotFather командой `/setdomain`.
+- `POST /api/v1/auth/telegram/bot/start` и `POST /api/v1/auth/telegram/bot/exchange` — вход
+  в Admin/Web ЛК через Telegram-бота: экран входа создаёт одноразовый запрос
+  (`token` для `https://t.me/<bot>?start=login_<token>`, отдельный `poll_token`
+  остаётся в браузере), открывает Telegram (десктоп/мобильный/веб) и опрашивает
+  `exchange` (`202 pending` → `200` сессия + cookie). Бот по `/start login_<token>`
+  показывает inline-кнопки «Подтвердить вход»/«Отмена» и через operator mTLS
+  `POST /admin/v1/telegram/login/claim` подтверждает Telegram user.id. TTL 10 минут,
+  в `auth.db` только SHA-256 хеши, повторный обмен невозможен, аудит без секретов;
+  `403 account_not_bound` для непривязанного Telegram, `404 telegram_login_invalid`,
+  `410 telegram_login_expired`. Домен/имя бота передаются в `avari-config.json`
+  полем `telegramBotUsername`.
+- `POST /api/v1/auth/telegram/web` — совместимый вход через Telegram Login Widget
+  (`data` — поля callback с `id`, `auth_date`, `hash` и профилем). Node отправляет
+  данные во внутренний `cmd/avari-auth` (`HMAC-SHA256(bot_token)` и проверка
+  `auth_date`), получает краткоживущее Ed25519-подтверждение и выдаёт сессию
+  аккаунту, привязанному к Telegram ID; роль проверяет приложение. Bot Token на
+  Node не хранится. Веб-экраны входа используют bot deep-link, виджет остаётся
+  только для совместимости/привязки; домен виджета должен быть добавлен у
+  @BotFather командой `/setdomain`.
 - `POST /api/v1/self/telegram/link` — привязка Telegram-аккаунта к текущей
   учётной записи из настроек: session cookie + `X-Avari-CSRF` + доверенный
   `Origin`, body `{data}` — callback Telegram Login Widget. Подпись и
@@ -154,7 +165,9 @@ TMA replay-маркеры) и `sessions.db` (хеши opaque-сессий). Па
   `account_rename` не содержит значение имени.
 - `cmd/avari-bot` — минимальный Telegram-бот TMA: читает Bot Token из файла
   `0600`, настраивает Menu Button `web_app` на доверенный `startUrl` и отвечает
-  на `/start`/`/url` основной и резервной ссылкой с inline-кнопкой. Только
+  на `/start`/`/url` основной и резервной ссылкой с inline-кнопкой. При блоке
+  `link` обрабатывает `/start link_<token>` (привязка) и `/start login_<token>`
+  (вход через бота с inline-подтверждением и operator mTLS claim). Только
   исходящий HTTPS long polling; токен не пишется в логи. См.
   [`cmd/avari-bot/README.md`](cmd/avari-bot/README.md) и systemd units
   `avari-bot.service`/`avari-auth.service`.

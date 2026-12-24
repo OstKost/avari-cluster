@@ -7,10 +7,90 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/OstKost/avari-cluster/backend/internal/node/auth/accounts"
 	_ "modernc.org/sqlite"
 )
+
+func TestTelegramLoginTokenLifecycle(t *testing.T) {
+	ctx := context.Background()
+	store, err := accounts.Open(filepath.Join(t.TempDir(), "auth.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Unix(1_700_000_000, 0)
+	if err := store.Create(ctx, accounts.Account{ActorID: "user-1", Login: "user1", Role: "user", TelegramUserID: 42}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreatePending(ctx, accounts.Account{ActorID: "pending-1", Login: "pending1", Role: "user", TelegramUserID: 43}); err != nil {
+		t.Fatal(err)
+	}
+	start, err := store.IssueTelegramLoginToken(ctx, now)
+	if err != nil || start.Token == "" || start.PollToken == "" || start.Token == start.PollToken || !start.ExpiresAt.Equal(now.Add(accounts.TelegramLoginTokenTTL)) {
+		t.Fatalf("issue login token: %+v %v", start, err)
+	}
+	pending, _, err := store.ExchangeTelegramLoginToken(ctx, start.Token, start.PollToken, now)
+	if err != nil || !pending {
+		t.Fatalf("pending exchange: pending=%v err=%v", pending, err)
+	}
+	if _, _, err := store.ExchangeTelegramLoginToken(ctx, start.Token, "wrong-poll-token", now); !errors.Is(err, accounts.ErrLoginTokenInvalid) {
+		t.Fatalf("mismatched poll token: %v", err)
+	}
+	if _, err := store.ClaimTelegramLoginToken(ctx, start.Token, 999, now); !errors.Is(err, accounts.ErrNotFound) {
+		t.Fatalf("unbound claim: %v", err)
+	}
+	if _, _, err := store.ExchangeTelegramLoginToken(ctx, start.Token, start.PollToken, now); !errors.Is(err, accounts.ErrLoginTokenInvalid) {
+		t.Fatalf("consumed request was reusable: %v", err)
+	}
+
+	inactive, err := store.IssueTelegramLoginToken(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ClaimTelegramLoginToken(ctx, inactive.Token, 43, now); !errors.Is(err, accounts.ErrInactive) {
+		t.Fatalf("inactive account claim: %v", err)
+	}
+	if _, _, err := store.ExchangeTelegramLoginToken(ctx, inactive.Token, inactive.PollToken, now); !errors.Is(err, accounts.ErrLoginTokenInvalid) {
+		t.Fatalf("inactive request was reusable: %v", err)
+	}
+
+	approved, err := store.IssueTelegramLoginToken(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc, err := store.ClaimTelegramLoginToken(ctx, approved.Token, 42, now)
+	if err != nil || acc.ActorID != "user-1" {
+		t.Fatalf("claim approved: %+v %v", acc, err)
+	}
+	if _, err := store.ClaimTelegramLoginToken(ctx, approved.Token, 42, now); !errors.Is(err, accounts.ErrLoginTokenInvalid) {
+		t.Fatalf("approved claim repeated: %v", err)
+	}
+	pending, acc, err = store.ExchangeTelegramLoginToken(ctx, approved.Token, approved.PollToken, now)
+	if err != nil || pending || acc.ActorID != "user-1" {
+		t.Fatalf("approved exchange: pending=%v acc=%+v err=%v", pending, acc, err)
+	}
+	if _, _, err := store.ExchangeTelegramLoginToken(ctx, approved.Token, approved.PollToken, now); !errors.Is(err, accounts.ErrLoginTokenInvalid) {
+		t.Fatalf("approved request reused: %v", err)
+	}
+
+	expired, err := store.IssueTelegramLoginToken(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := now.Add(accounts.TelegramLoginTokenTTL + time.Second)
+	if _, _, err := store.ExchangeTelegramLoginToken(ctx, expired.Token, expired.PollToken, later); !errors.Is(err, accounts.ErrLoginTokenExpired) {
+		t.Fatalf("expired exchange: %v", err)
+	}
+	expiredClaim, err := store.IssueTelegramLoginToken(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ClaimTelegramLoginToken(ctx, expiredClaim.Token, 42, later); !errors.Is(err, accounts.ErrLoginTokenExpired) {
+		t.Fatalf("expired claim: %v", err)
+	}
+}
 
 func TestUpdateDisplayName(t *testing.T) {
 	ctx := context.Background()

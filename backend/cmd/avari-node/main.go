@@ -578,6 +578,11 @@ func run(ctx context.Context, c config) error {
 	}); err != nil {
 		return err
 	}
+	if err := httpapi.RegisterOperatorTelegramLogin(mux, authSvc, func(r *http.Request) bool {
+		return auth.AuthorizeOperation(r.Context(), r, "") == nil
+	}); err != nil {
+		return err
+	}
 	if err := httpapi.RegisterOperatorMCPConfirmationsWithOptions(mux, authSvc, freshness.RequireFresh, func(r *http.Request) bool {
 		return auth.AuthorizeOperation(r.Context(), r, "") == nil
 	}, httpapi.OperatorMCPOptions{ExportGate: gate, Artifacts: mcpArtifacts}); err != nil {
