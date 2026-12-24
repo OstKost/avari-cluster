@@ -241,3 +241,11 @@
   deep-link — release-time, `e2e:real:multinode` не запускался из-за
   macOS-лимита пути сокета, `oasdiff`/`protoc` отсутствуют. Evidence:
   [2.5.0-release-2026-12-24.md](evidence/2.5.0-release-2026-12-24.md).
+- Публикация: `v2.5.0` опубликован как стабильный GitHub Release 24.12.2026
+  (workflow `Release` run `51524670116`; Environment `release` подтверждён;
+  assets/`release-manifest.json`/`.sig` проверены, подпись `manifest
+  signature OK`, `amd64` SHA-256 совпал с rehearsal). Выкладка на серверы не
+  выполнялась: окно 03:00–06:00 МСК закрыто, Rivendell недоступен; read-only
+  инвентаризация и оставшиеся ручные шаги (canary/backup, static assets,
+  authority-подписанные `node:write` metadata, проверки availability/Web
+  ЛК/TMA, живой Telegram) перечислены в evidence.
