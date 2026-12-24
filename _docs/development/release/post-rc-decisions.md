@@ -218,3 +218,26 @@
   assets/`release-manifest.json`/`.sig` проверены; `amd64` SHA-256 совпал с
   rehearsal). Выкладка на серверы не выполнялась — ручные шаги canary/
   maintenance/backup и release-time проверки остаются владельцу.
+
+## 12. Релиз 2.5.0 (вход через Telegram-бота и версия приложений, 2026-12-24)
+
+- Стабильный релиз `2.5.0` поверх `2.4.0`: аддитивный вход через
+  Telegram-бота по deep-link (`/api/v1/auth/telegram/bot/start|exchange`,
+  operator mTLS `/admin/v1/telegram/login/claim`, inline-подтверждение в
+  `avari-bot`), кнопки Telegram/passkey в одной строке, версия релиза из
+  `compat.json` в Admin/Web ЛК/TMA; сохранены MCP-доступ 1.3.0 и
+  UX/агрегация всех серверов 2.4.0. `node_storage_schema: 10` без изменений
+  (`auth.db` — аддитивная `auth_telegram_login_tokens`, `admin.db` — ранее
+  добавленные `name`/`country`).
+- `compat.json`: `release=2.5.0`, сохранены все прежние пары, добавлены
+  `1.2.1 -> 2.5.0` и `2.4.0 -> 2.5.0` (`upgrade/rollback:
+  verified-synthetic`) и обратные пары (`upgrade: not-verified`, `rollback:
+  verified-synthetic`); preflight PASS (`matching_pairs=2`), synthetic
+  upgrade/rollback rehearsal на изолированном root PASS.
+- Проверки: `regression:release` PASS (SDK 56/56, UI 19/19, fixtures 31/31,
+  Playwright 4 passed/1 skipped, real single 20/20), backend `go test -race
+  -count=1 ./...` 38 ok/8 без тестов/0 FAIL, `go vet`,
+  `check-boundaries.sh`, `test_release.py` 12/12. Ограничения: живой Telegram
+  deep-link — release-time, `e2e:real:multinode` не запускался из-за
+  macOS-лимита пути сокета, `oasdiff`/`protoc` отсутствуют. Evidence:
+  [2.5.0-release-2026-12-24.md](evidence/2.5.0-release-2026-12-24.md).

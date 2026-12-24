@@ -25,5 +25,5 @@
 ## Пропущенные проверки и ограничения
 
 - Живой Telegram deep-link (`t.me/<bot>?start=login_...`), нажатие inline-кнопки в реальном боте и operator mTLS на стенде требуют тестового бота и публичного HTTPS — release-time QA.
-- `e2e:real:multinode` и полный `go test -race ./...` в этой задаче не запускались.
+- `e2e:real:multinode` в этой задаче не запускался; полный `go test -race ./...` и `npm run regression:release` дополнительно выполнены при подготовке релиза 2.5.0 — PASS (см. [2.5.0-release-2026-12-24.md](2.5.0-release-2026-12-24.md)).
 - Изменение экрана входа не меняет старый `/api/v1/auth/telegram/web` и привязку Telegram в профиле (Login Widget остаётся для совместимости рядом с кнопкой «Привязать через бота»).
